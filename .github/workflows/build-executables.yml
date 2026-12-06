@@ -1,0 +1,95 @@
+name: Build KOVA Executables (Desktop & Mobile)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-web:
+    name: Build Standalone Web Bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kova-web-standalone
+          path: .next/standalone
+
+  build-desktop:
+    name: Desktop Executable (${{ matrix.os }})
+    needs: build-web
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: mac
+            ext: dmg
+          - os: windows-latest
+            target: win
+            ext: exe
+          - os: ubuntu-latest
+            target: linux
+            ext: AppImage
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Install Electron Packager
+        run: npm install --no-save electron electron-builder
+      - name: Package KOVA Desktop (${{ matrix.target }})
+        run: |
+          npx electron-builder --${{ matrix.target }} \
+            --config.appId=com.xeno.kova \
+            --config.productName=KOVA \
+            --config.directories.output=dist-desktop \
+            --config.files='["electron/**/*",".next/standalone/**/*",".next/static/**/*","public/**/*","package.json"]' \
+            --config.extraMetadata.main=electron/main.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kova-desktop-${{ matrix.target }}
+          path: dist-desktop/*.${{ matrix.ext }}
+
+  build-mobile:
+    name: Mobile Packages (Android APK & iOS Project)
+    needs: build-web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+      - name: Sync Capacitor Android Shell
+        run: |
+          npx cap add android || true
+          npx cap sync android
+      - name: Assemble Android Release APK
+        working-directory: android
+        run: ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kova-android-apk
+          path: android/app/build/outputs/apk/debug/*.apk

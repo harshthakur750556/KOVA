@@ -1,0 +1,184 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@source "../app";
+@source "../components";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Braun Light Hardware Chassis (default :root when .dark is removed) */
+:root {
+  --kova-bg: #f5f5f2;
+  --kova-surface: #fdfdfb;
+  --kova-surface-alt: #eceae4;
+  --kova-line: #dddbd5;
+  --kova-text: #151515;
+  --kova-muted: #57554f;
+  --kova-signal: #ff5a1f;
+  --kova-signal-text: #a83406;
+  --kova-disp: #0b0b0b;
+}
+
+/* Obsidian Dark Hardware Chassis (default active via <html class="dark">) */
+.dark {
+  --kova-bg: #050505;
+  --kova-surface: #0e0e0e;
+  --kova-surface-alt: #161616;
+  --kova-line: #222222;
+  --kova-text: #eeede6;
+  --kova-muted: #8a8880;
+  --kova-signal: #ff5a1f;
+  --kova-signal-text: #ff7a49;
+  --kova-disp: #080808;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--kova-bg);
+    color: var(--kova-text);
+    font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+    overflow-x: hidden;
+  }
+
+  * {
+    border-color: var(--kova-line);
+  }
+}
+
+.font-doto {
+  font-family: var(--font-doto), var(--font-mono), monospace;
+}
+
+.font-shoulders {
+  font-family: var(--font-shoulders), var(--font-sans), sans-serif;
+}
+
+.font-mono {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+}
+
+/* Replicated Hardware Keyframes from losslesslocker.com aesthetic */
+@keyframes rv-focus {
+  0% {
+    opacity: 0;
+    filter: blur(4px);
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0);
+  }
+}
+
+@keyframes rv-rule {
+  0% {
+    transform: scaleX(0);
+    transform-origin: left center;
+  }
+  100% {
+    transform: scaleX(1);
+    transform-origin: left center;
+  }
+}
+
+@keyframes ed-led-stretch {
+  0% {
+    width: 14%;
+    opacity: 0.75;
+  }
+  50% {
+    width: 88%;
+    opacity: 1;
+  }
+  100% {
+    width: 14%;
+    opacity: 0.75;
+  }
+}
+
+@keyframes llseg {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@keyframes os-sweep {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(240%) skewX(-18deg);
+  }
+}
+
+@keyframes os-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes os-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.kova-rv-focus {
+  animation: rv-focus 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kova-rv-rule {
+  animation: rv-rule 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kova-ed-led {
+  animation: ed-led-stretch 3.8s ease-in-out infinite;
+}
+
+.kova-llseg {
+  animation: llseg 2.6s ease-in-out infinite;
+}
+
+.kova-os-pop {
+  animation: os-pop 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kova-os-rise {
+  animation: os-rise 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kova-os-sweep {
+  position: absolute;
+  inset: 0;
+  width: 38%;
+  background: linear-gradient(90deg, transparent, rgba(255, 90, 31, 0.12), transparent);
+  animation: os-sweep 5.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kova-rv-focus,
+  .kova-rv-rule,
+  .kova-ed-led,
+  .kova-llseg,
+  .kova-os-pop,
+  .kova-os-rise,
+  .kova-os-sweep {
+    animation: none !important;
+  }
+}

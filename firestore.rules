@@ -1,0 +1,77 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() { return request.auth != null; }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+    function isValidString(val, minLen, maxLen) { return val is string && val.size() >= minLen && val.size() <= maxLen; }
+
+    function isValidProfile(data, userId) {
+      return data.keys().hasOnly(['uid', 'displayName', 'email', 'theme', 'qualityMode', 'storageQuotaBytes', 'updatedAt'])
+        && data.uid == userId
+        && isValidString(data.displayName, 1, 64)
+        && (data.theme == 'dark' || data.theme == 'light')
+        && (data.qualityMode == 'original' || data.qualityMode == 'data_saver')
+        && isValidString(data.updatedAt, 10, 40)
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && (!('storageQuotaBytes' in data) || (data.storageQuotaBytes is number && data.storageQuotaBytes > 0));
+    }
+
+    function isValidTrack(data, userId) {
+      return data.keys().hasOnly(['id', 'ownerUid', 'title', 'artist', 'album', 'year', 'durationSec', 'codec', 'bitDepth', 'sampleRateKhz', 'bitrateKbps', 'fileSizeBytes', 'coverUrl', 'source', 'externalUrl', 'synthPreset', 'liked', 'offlineCached', 'addedAt', 'lrcText'])
+        && data.ownerUid == userId
+        && isValidString(data.id, 1, 128) && isValidString(data.title, 1, 180)
+        && isValidString(data.artist, 1, 140) && isValidString(data.album, 1, 160)
+        && data.year is number && data.year >= 1900 && data.year <= 2100
+        && data.durationSec is number && data.durationSec > 0 && data.durationSec <= 43200
+        && data.codec in ['FLAC', 'ALAC', 'WAV', 'AIFF', 'DSD64', 'DSD128', 'MP3', 'AAC', 'OPUS']
+        && data.bitDepth is number && data.bitDepth >= 1 && data.bitDepth <= 64
+        && data.sampleRateKhz is number && data.sampleRateKhz >= 8 && data.sampleRateKhz <= 6144
+        && data.fileSizeBytes is number && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 10737418240
+        && data.source in ['vault', 'local', 'spotify', 'youtube', 'external']
+        && isValidString(data.addedAt, 10, 40)
+        && (!('bitrateKbps' in data) || (data.bitrateKbps is number && data.bitrateKbps >= 0 && data.bitrateKbps <= 25000))
+        && (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 600))
+        && (!('externalUrl' in data) || (data.externalUrl is string && data.externalUrl.size() <= 600))
+        && (!('synthPreset' in data) || (data.synthPreset is string && data.synthPreset.size() <= 40))
+        && (!('liked' in data) || data.liked is bool)
+        && (!('offlineCached' in data) || data.offlineCached is bool)
+        && (!('lrcText' in data) || (data.lrcText is string && data.lrcText.size() <= 12000));
+    }
+
+    function isValidPlaylist(data, userId) {
+      return data.keys().hasOnly(['id', 'ownerUid', 'name', 'description', 'trackIds', 'createdAt', 'updatedAt', 'sourceProvider', 'externalUrl', 'autoSync', 'lastSyncedAt'])
+        && data.ownerUid == userId
+        && isValidString(data.id, 1, 128) && isValidString(data.name, 1, 80)
+        && data.trackIds is list && data.trackIds.size() <= 500
+        && isValidString(data.createdAt, 10, 40) && isValidString(data.updatedAt, 10, 40)
+        && (!('description' in data) || (data.description is string && data.description.size() <= 240))
+        && (!('sourceProvider' in data) || data.sourceProvider in ['spotify', 'youtube', 'apple_music', 'tidal', 'soundcloud', 'm3u'])
+        && (!('externalUrl' in data) || (data.externalUrl is string && data.externalUrl.size() <= 600))
+        && (!('autoSync' in data) || data.autoSync is bool)
+        && (!('lastSyncedAt' in data) || isValidString(data.lastSyncedAt, 10, 40));
+    }
+
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidProfile(request.resource.data, userId);
+      allow update: if isOwner(userId) && isValidProfile(request.resource.data, userId) && request.resource.data.uid == resource.data.uid;
+      allow delete: if isOwner(userId);
+
+      match /tracks/{trackId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidTrack(request.resource.data, userId);
+        allow update: if isOwner(userId) && isValidTrack(request.resource.data, userId) && request.resource.data.ownerUid == resource.data.ownerUid;
+        allow delete: if isOwner(userId);
+      }
+
+      match /playlists/{playlistId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidPlaylist(request.resource.data, userId);
+        allow update: if isOwner(userId) && isValidPlaylist(request.resource.data, userId) && request.resource.data.ownerUid == resource.data.ownerUid;
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    match /{document=**} { allow read, write: if false; }
+  }
+}
