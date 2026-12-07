@@ -6,30 +6,30 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Braun Light Hardware Chassis (default :root when .dark is removed) */
+/* Braun Matte Light Hardware Chassis */
 :root {
-  --kova-bg: #f5f5f2;
-  --kova-surface: #fdfdfb;
-  --kova-surface-alt: #eceae4;
-  --kova-line: #dddbd5;
-  --kova-text: #151515;
-  --kova-muted: #57554f;
+  --kova-bg: #f3f3ef;
+  --kova-surface: #ffffff;
+  --kova-surface-alt: #eae9e3;
+  --kova-line: #dcdbd4;
+  --kova-text: #141416;
+  --kova-muted: #585753;
   --kova-signal: #ff5a1f;
-  --kova-signal-text: #a83406;
-  --kova-disp: #0b0b0b;
+  --kova-signal-text: #b53a08;
+  --kova-disp: #0b0b0f;
 }
 
-/* Obsidian Dark Hardware Chassis (default active via <html class="dark">) */
+/* Obsidian Studio Dark Hardware Chassis (default) */
 .dark {
-  --kova-bg: #050505;
-  --kova-surface: #0e0e0e;
-  --kova-surface-alt: #161616;
-  --kova-line: #222222;
-  --kova-text: #eeede6;
-  --kova-muted: #8a8880;
+  --kova-bg: #08080b;
+  --kova-surface: #111116;
+  --kova-surface-alt: #1a1a22;
+  --kova-line: #25252f;
+  --kova-text: #f2f1eb;
+  --kova-muted: #93918b;
   --kova-signal: #ff5a1f;
   --kova-signal-text: #ff7a49;
-  --kova-disp: #080808;
+  --kova-disp: #09090d;
 }
 
 @layer base {
@@ -58,7 +58,16 @@
   font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
-/* Replicated Hardware Keyframes from losslesslocker.com aesthetic */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Hardware Keyframe Animations */
 @keyframes rv-focus {
   0% {
     opacity: 0;

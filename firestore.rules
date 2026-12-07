@@ -10,14 +10,14 @@ service cloud.firestore {
         && data.uid == userId
         && isValidString(data.displayName, 1, 64)
         && (data.theme == 'dark' || data.theme == 'light')
-        && (data.qualityMode == 'original' || data.qualityMode == 'data_saver')
+        && data.qualityMode in ['original', 'lossless_16', 'high_320', 'data_saver']
         && isValidString(data.updatedAt, 10, 40)
         && (!('email' in data) || (data.email is string && data.email.size() <= 160))
         && (!('storageQuotaBytes' in data) || (data.storageQuotaBytes is number && data.storageQuotaBytes > 0));
     }
 
     function isValidTrack(data, userId) {
-      return data.keys().hasOnly(['id', 'ownerUid', 'title', 'artist', 'album', 'year', 'durationSec', 'codec', 'bitDepth', 'sampleRateKhz', 'bitrateKbps', 'fileSizeBytes', 'coverUrl', 'source', 'externalUrl', 'synthPreset', 'liked', 'offlineCached', 'addedAt', 'lrcText'])
+      return data.keys().hasOnly(['id', 'ownerUid', 'title', 'artist', 'album', 'year', 'durationSec', 'codec', 'bitDepth', 'sampleRateKhz', 'bitrateKbps', 'fileSizeBytes', 'coverUrl', 'source', 'streamUrl', 'youtubeVideoId', 'videoStreamUrl', 'videoThumbnailUrl', 'genre', 'bpm', 'explicit', 'externalUrl', 'synthPreset', 'liked', 'offlineCached', 'addedAt', 'lrcText'])
         && data.ownerUid == userId
         && isValidString(data.id, 1, 128) && isValidString(data.title, 1, 180)
         && isValidString(data.artist, 1, 140) && isValidString(data.album, 1, 160)
@@ -27,10 +27,17 @@ service cloud.firestore {
         && data.bitDepth is number && data.bitDepth >= 1 && data.bitDepth <= 64
         && data.sampleRateKhz is number && data.sampleRateKhz >= 8 && data.sampleRateKhz <= 6144
         && data.fileSizeBytes is number && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 10737418240
-        && data.source in ['vault', 'local', 'spotify', 'youtube', 'external']
+        && data.source in ['backend', 'vault', 'local', 'spotify', 'youtube', 'external']
         && isValidString(data.addedAt, 10, 40)
         && (!('bitrateKbps' in data) || (data.bitrateKbps is number && data.bitrateKbps >= 0 && data.bitrateKbps <= 25000))
         && (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 600))
+        && (!('streamUrl' in data) || (data.streamUrl is string && data.streamUrl.size() <= 900))
+        && (!('youtubeVideoId' in data) || (data.youtubeVideoId is string && data.youtubeVideoId.size() <= 40))
+        && (!('videoStreamUrl' in data) || (data.videoStreamUrl is string && data.videoStreamUrl.size() <= 900))
+        && (!('videoThumbnailUrl' in data) || (data.videoThumbnailUrl is string && data.videoThumbnailUrl.size() <= 600))
+        && (!('genre' in data) || (data.genre is string && data.genre.size() <= 80))
+        && (!('bpm' in data) || (data.bpm is number && data.bpm >= 30 && data.bpm <= 260))
+        && (!('explicit' in data) || data.explicit is bool)
         && (!('externalUrl' in data) || (data.externalUrl is string && data.externalUrl.size() <= 600))
         && (!('synthPreset' in data) || (data.synthPreset is string && data.synthPreset.size() <= 40))
         && (!('liked' in data) || data.liked is bool)
@@ -39,16 +46,35 @@ service cloud.firestore {
     }
 
     function isValidPlaylist(data, userId) {
-      return data.keys().hasOnly(['id', 'ownerUid', 'name', 'description', 'trackIds', 'createdAt', 'updatedAt', 'sourceProvider', 'externalUrl', 'autoSync', 'lastSyncedAt'])
+      return data.keys().hasOnly(['id', 'ownerUid', 'name', 'description', 'coverUrl', 'trackIds', 'createdAt', 'updatedAt', 'sourceProvider', 'externalUrl', 'autoSync', 'lastSyncedAt', 'aiPrompt', 'isDefaultSet'])
         && data.ownerUid == userId
         && isValidString(data.id, 1, 128) && isValidString(data.name, 1, 80)
-        && data.trackIds is list && data.trackIds.size() <= 500
+        && data.trackIds is list && data.trackIds.size() <= 2000
         && isValidString(data.createdAt, 10, 40) && isValidString(data.updatedAt, 10, 40)
         && (!('description' in data) || (data.description is string && data.description.size() <= 240))
+        && (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 600))
         && (!('sourceProvider' in data) || data.sourceProvider in ['spotify', 'youtube', 'apple_music', 'tidal', 'soundcloud', 'm3u'])
         && (!('externalUrl' in data) || (data.externalUrl is string && data.externalUrl.size() <= 600))
         && (!('autoSync' in data) || data.autoSync is bool)
-        && (!('lastSyncedAt' in data) || isValidString(data.lastSyncedAt, 10, 40));
+        && (!('lastSyncedAt' in data) || isValidString(data.lastSyncedAt, 10, 40))
+        && (!('aiPrompt' in data) || (data.aiPrompt is string && data.aiPrompt.size() <= 240))
+        && (!('isDefaultSet' in data) || data.isDefaultSet is bool);
+    }
+
+    function isValidListeningEvent(data, userId) {
+      return data.keys().hasOnly(['id', 'ownerUid', 'trackId', 'title', 'artist', 'album', 'coverUrl', 'genre', 'codec', 'qualityMode', 'durationListenedSec', 'playedAt'])
+        && data.ownerUid == userId
+        && isValidString(data.id, 1, 128)
+        && isValidString(data.trackId, 1, 128)
+        && isValidString(data.title, 1, 180)
+        && isValidString(data.artist, 1, 140)
+        && isValidString(data.genre, 1, 80)
+        && data.codec in ['FLAC', 'ALAC', 'WAV', 'AIFF', 'DSD64', 'DSD128', 'MP3', 'AAC', 'OPUS']
+        && data.qualityMode in ['original', 'lossless_16', 'high_320', 'data_saver']
+        && data.durationListenedSec is number && data.durationListenedSec >= 0 && data.durationListenedSec <= 43200
+        && isValidString(data.playedAt, 10, 40)
+        && (!('album' in data) || (data.album is string && data.album.size() <= 160))
+        && (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 600));
     }
 
     match /users/{userId} {
@@ -68,6 +94,13 @@ service cloud.firestore {
         allow read: if isOwner(userId);
         allow create: if isOwner(userId) && isValidPlaylist(request.resource.data, userId);
         allow update: if isOwner(userId) && isValidPlaylist(request.resource.data, userId) && request.resource.data.ownerUid == resource.data.ownerUid;
+        allow delete: if isOwner(userId);
+      }
+
+      match /listeningEvents/{eventId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidListeningEvent(request.resource.data, userId);
+        allow update: if isOwner(userId) && isValidListeningEvent(request.resource.data, userId) && request.resource.data.ownerUid == resource.data.ownerUid;
         allow delete: if isOwner(userId);
       }
     }

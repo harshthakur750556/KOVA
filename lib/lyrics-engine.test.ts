@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  cleanTrackTitleForSearch,
   detectExternalPlaylistProvider,
+  extractPrimaryArtist,
   getActiveLyricIndex,
-  getFallbackLrcForTrack,
   parseExternalTracklistText,
   parseLrc,
+  parsePlainLyrics,
 } from './lyrics-engine.ts';
 
 test('parseLrc parses multi-timestamp and standard LRC lines sorted chronologically', () => {
@@ -21,12 +23,29 @@ test('parseLrc parses multi-timestamp and standard LRC lines sorted chronologica
   assert.equal(lines[3].timeSec, 60.25);
 });
 
-test('getActiveLyricIndex returns accurate synced index', () => {
-  const lines = parseLrc(getFallbackLrcForTrack('Solstice Drift', 'Klara Vey', 248));
+test('getActiveLyricIndex returns accurate synced index for real LRC timestamps', () => {
+  const lrc = `[00:00.07] You say you love me
+[00:03.77] You say you care
+[00:07.71] And when you're with me`;
+  const lines = parseLrc(lrc);
   assert.equal(getActiveLyricIndex(lines, 0), 0);
-  assert.equal(getActiveLyricIndex(lines, 6.2), 1);
-  assert.equal(getActiveLyricIndex(lines, 15), 2);
+  assert.equal(getActiveLyricIndex(lines, 4.0), 1);
+  assert.equal(getActiveLyricIndex(lines, 8.2), 2);
   assert.equal(getActiveLyricIndex([], 10), -1);
+});
+
+test('cleanTrackTitleForSearch and extractPrimaryArtist normalize noisy Spotify metadata', () => {
+  assert.equal(cleanTrackTitleForSearch('Kesariya (From "Brahmastra")'), 'Kesariya');
+  assert.equal(cleanTrackTitleForSearch('Blinding Lights - Radio Edit'), 'Blinding Lights');
+  assert.equal(extractPrimaryArtist('Pritam, Arijit Singh, Amitabh Bhattacharya'), 'Pritam');
+});
+
+test('parsePlainLyrics evenly distributes plain lyrics across track duration', () => {
+  const lines = parsePlainLyrics('Line one\n\nLine two\nLine three', 192);
+  assert.equal(lines.length, 3);
+  assert.equal(lines[0].timeSec, 0);
+  assert.equal(lines[1].timeSec, 60);
+  assert.equal(lines[2].timeSec, 120);
 });
 
 test('detectExternalPlaylistProvider detects Spotify, YouTube, Apple Music, Tidal, SoundCloud, and M3U', () => {

@@ -1,11 +1,14 @@
 'use client';
 
 import React from 'react';
+import { motion } from 'motion/react';
 import {
   Home,
+  Compass,
+  BarChart3,
+  ListMusic,
   Disc3,
   Music2,
-  ListMusic,
   Upload,
   Radio,
   Cloud,
@@ -15,13 +18,17 @@ import {
   HardDrive,
   Download,
 } from 'lucide-react';
-import type { NavSection, ThemeMode } from '@/lib/types';
+import type { NavSection, Playlist, ThemeMode } from '@/lib/types';
 import { formatBytes } from '@/lib/audio-utils';
 import { KovaLogo } from './KovaLogo';
+import { AlbumArt } from './AlbumArt';
 
 interface SidebarProps {
   activeNav: NavSection;
   onSelectNav: (nav: NavSection) => void;
+  playlists: Playlist[];
+  activePlaylistId: string | null;
+  onSelectPlaylist: (playlistId: string) => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
   usedBytes: number;
@@ -34,23 +41,28 @@ interface SidebarProps {
   onInstallPwa: () => void;
 }
 
-const PRIMARY_ITEMS: Array<{ id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { id: 'home', label: 'Vault', icon: Home },
-  { id: 'albums', label: 'Albums', icon: Disc3 },
-  { id: 'songs', label: 'Songs', icon: Music2 },
-  { id: 'playlists', label: 'Playlists', icon: ListMusic },
+const STUDIO_ITEMS: Array<{ id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'home', label: 'Home', icon: Home },
+  { id: 'discover', label: 'Discover', icon: Compass },
+  { id: 'insights', label: 'Insights', icon: BarChart3 },
 ];
 
-const SYSTEM_ITEMS: Array<{ id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+const LIBRARY_ITEMS: Array<{ id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'playlists', label: 'Playlists', icon: ListMusic },
+  { id: 'songs', label: 'All Songs', icon: Music2 },
+  { id: 'albums', label: 'Albums', icon: Disc3 },
+  { id: 'harvest', label: 'Harvest & Sync', icon: Radio },
   { id: 'upload', label: 'Upload Master', icon: Upload },
-  { id: 'harvest', label: 'Harvest Bridge', icon: Radio },
   { id: 'sync', label: 'Cloud & Export', icon: Cloud },
-  { id: 'platforms', label: 'Platforms', icon: MonitorSmartphone },
+  { id: 'platforms', label: 'Apps & Builds', icon: MonitorSmartphone },
 ];
 
 export function Sidebar({
   activeNav,
   onSelectNav,
+  playlists,
+  activePlaylistId,
+  onSelectPlaylist,
   theme,
   onToggleTheme,
   usedBytes,
@@ -63,9 +75,9 @@ export function Sidebar({
   onInstallPwa,
 }: SidebarProps) {
   return (
-    <aside className="hidden lg:flex lg:flex-col lg:w-[232px] lg:shrink-0 border-r border-[var(--kova-line)] bg-[var(--kova-surface)] h-full select-none">
+    <aside className="hidden lg:flex lg:flex-col lg:w-[248px] lg:shrink-0 border-r border-[var(--kova-line)] bg-[var(--kova-surface)] h-full select-none">
       {/* Brand header */}
-      <div className="px-5 pt-5 pb-4 border-b border-[var(--kova-line)] flex items-center justify-between gap-2">
+      <div className="h-14 px-4 border-b border-[var(--kova-line)] flex items-center justify-between gap-2 shrink-0">
         <button
           type="button"
           onClick={() => onSelectNav('home')}
@@ -73,10 +85,10 @@ export function Sidebar({
         >
           <KovaLogo size={18} className="text-[var(--kova-text)] shrink-0" />
           <div className="leading-none">
-            <span className="block font-doto text-base font-bold tracking-[0.22em] text-[var(--kova-text)]">
+            <span className="block font-doto text-[15px] font-bold tracking-[0.22em] text-[var(--kova-text)]">
               KOVA
             </span>
-            <span className="block font-mono text-[9px] uppercase tracking-[0.18em] text-[var(--kova-muted)] mt-1 whitespace-nowrap">
+            <span className="block font-mono text-[9px] uppercase tracking-[0.16em] text-[var(--kova-muted)] mt-0.5 whitespace-nowrap">
               BY XENO
             </span>
           </div>
@@ -87,7 +99,7 @@ export function Sidebar({
           onClick={onToggleTheme}
           aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
           data-testid="theme-toggle"
-          className="w-8 h-8 flex items-center justify-center border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] text-[var(--kova-text)] hover:border-[#ff5a1f] transition cursor-pointer"
+          className="w-8 h-8 rounded-lg flex items-center justify-center border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] text-[var(--kova-text)] hover:border-[#ff5a1f] transition cursor-pointer"
           title={theme === 'dark' ? 'Switch to Braun Light Chassis' : 'Switch to Obsidian Dark Chassis'}
         >
           {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
@@ -95,12 +107,12 @@ export function Sidebar({
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-6" aria-label="Primary Vault Navigation">
-        <div className="space-y-1">
-          <div className="px-2.5 pb-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--kova-muted)]">
-            Library
+      <nav className="flex-1 overflow-y-auto px-3 py-3.5 space-y-5" aria-label="Primary Navigation">
+        <div className="space-y-0.5">
+          <div className="px-2.5 pb-1 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--kova-muted)]">
+            Studio
           </div>
-          {PRIMARY_ITEMS.map((item) => {
+          {STUDIO_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeNav === item.id;
             return (
@@ -109,18 +121,101 @@ export function Sidebar({
                 type="button"
                 data-testid={`nav-${item.id}`}
                 onClick={() => onSelectNav(item.id)}
-                className={`w-full flex items-center justify-between px-2.5 py-2 text-sm transition cursor-pointer border-l-2 ${
+                className={`relative w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[13px] transition cursor-pointer ${
                   active
-                    ? 'border-[#ff5a1f] bg-[var(--kova-surface-alt)] text-[var(--kova-text)] font-medium'
-                    : 'border-transparent text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface-alt)]/50'
+                    ? 'text-[var(--kova-text)] font-medium'
+                    : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface-alt)]/50'
                 }`}
               >
-                <span className="flex items-center gap-2.5">
+                {active && (
+                  <motion.span
+                    layoutId="desktop-nav-active"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-lg bg-[var(--kova-surface-alt)]"
+                  />
+                )}
+                <span className="relative z-10 flex items-center gap-2.5">
+                  <Icon className={`w-4 h-4 ${active ? 'text-[#ff5a1f]' : ''}`} />
+                  <span>{item.label}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Your Synced Playlists Quick-Jump */}
+        {playlists.length > 0 && (
+          <div className="space-y-1">
+            <div className="px-2.5 pb-1 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--kova-muted)]">
+              Your Library
+            </div>
+            <div className="space-y-0.5">
+              {playlists.slice(0, 6).map((pl) => {
+                const isSelected = activeNav === 'playlists' && activePlaylistId === pl.id;
+                return (
+                  <button
+                    key={pl.id}
+                    type="button"
+                    data-testid={`sidebar-playlist-${pl.isDefaultSet ? 'default' : pl.id}`}
+                    onClick={() => onSelectPlaylist(pl.id)}
+                    className={`w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 text-left transition cursor-pointer ${
+                      isSelected
+                        ? 'bg-[var(--kova-surface-alt)] text-[var(--kova-text)]'
+                        : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface-alt)]/50'
+                    }`}
+                  >
+                    <div className="relative w-8 h-8 rounded-md overflow-hidden border border-[var(--kova-line)] shrink-0 bg-[var(--kova-bg)]">
+                      <AlbumArt
+                        src={pl.coverUrl || '/covers/solstice-drift.jpg'}
+                        alt={pl.name}
+                        sizes="32px"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-medium truncate text-[var(--kova-text)]">{pl.name}</div>
+                      <div className="font-mono text-[10px] text-[var(--kova-muted)] truncate tabular-nums">
+                        {pl.trackIds.length} songs {pl.isDefaultSet ? '· Synced' : ''}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        <div className="space-y-0.5">
+          <div className="px-2.5 pb-1 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--kova-muted)]">
+            Vault & Bridge
+          </div>
+          {LIBRARY_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = activeNav === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                data-testid={`nav-${item.id}`}
+                onClick={() => onSelectNav(item.id)}
+                className={`relative w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[13px] transition cursor-pointer ${
+                  active
+                    ? 'text-[var(--kova-text)] font-medium'
+                    : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface-alt)]/50'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="desktop-nav-active"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-lg bg-[var(--kova-surface-alt)]"
+                  />
+                )}
+                <span className="relative z-10 flex items-center gap-2.5">
                   <Icon className={`w-4 h-4 ${active ? 'text-[#ff5a1f]' : ''}`} />
                   <span>{item.label}</span>
                 </span>
                 {item.id === 'songs' && (
-                  <span className="font-mono text-[10px] tabular-nums text-[var(--kova-muted)]">
+                  <span className="relative z-10 font-mono text-[10px] tabular-nums text-[var(--kova-muted)]">
                     {totalTracks}
                   </span>
                 )}
@@ -129,84 +224,50 @@ export function Sidebar({
           })}
         </div>
 
-        <div className="space-y-1">
-          <div className="px-2.5 pb-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--kova-muted)]">
-            Hardware & Bridge
-          </div>
-          {SYSTEM_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeNav === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                data-testid={`nav-${item.id}`}
-                onClick={() => onSelectNav(item.id)}
-                className={`w-full flex items-center justify-between px-2.5 py-2 text-sm transition cursor-pointer border-l-2 ${
-                  active
-                    ? 'border-[#ff5a1f] bg-[var(--kova-surface-alt)] text-[var(--kova-text)] font-medium'
-                    : 'border-transparent text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface-alt)]/50'
-                }`}
-              >
-                <span className="flex items-center gap-2.5">
-                  <Icon className={`w-4 h-4 ${active ? 'text-[#ff5a1f]' : ''}`} />
-                  <span>{item.label}</span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
         {canInstallPwa && (
-          <div className="px-2">
+          <div className="px-1">
             <button
               type="button"
               onClick={onInstallPwa}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 border border-[#ff5a1f] text-[var(--kova-signal-text)] font-mono text-[11px] uppercase tracking-[0.12em] hover:bg-[#ff5a1f] hover:text-[#050505] transition cursor-pointer"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-[#ff5a1f] text-[var(--kova-signal-text)] font-mono text-[11px] uppercase tracking-[0.1em] hover:bg-[#ff5a1f] hover:text-[#050505] transition cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
-              Install Desktop PWA
+              Install Desktop App
             </button>
           </div>
         )}
       </nav>
 
-      {/* Recessed Storage Meter & Vault Attribution */}
-      <div className="p-4 border-t border-[var(--kova-line)] bg-[var(--kova-surface-alt)]/60 space-y-3">
-        <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--kova-muted)]">
+      {/* Recessed Storage Meter */}
+      <div className="p-3.5 border-t border-[var(--kova-line)] bg-[var(--kova-surface-alt)]/45 space-y-2.5 shrink-0">
+        <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--kova-muted)]">
           <span className="flex items-center gap-1.5">
             <HardDrive className="w-3 h-3 text-[#ff5a1f]" />
-            Vault Storage
+            Offline Vault
           </span>
           <span className="tabular-nums text-[var(--kova-text)]">{formatBytes(usedBytes)}</span>
         </div>
 
-        {/* 24-segment LED meter */}
-        <div className="grid grid-cols-12 gap-0.5" aria-label="Vault storage segments">
+        <div className="grid grid-cols-12 gap-0.5" aria-label="Vault storage meter">
           {Array.from({ length: 24 }, (_, idx) => {
             const lit = idx < Math.max(2, activeSegments);
             return (
               <span
                 key={idx}
-                className={`h-2 transition-colors ${
+                className={`h-1.5 rounded-[1px] transition-colors ${
                   lit ? 'bg-[#ff5a1f] kova-llseg' : 'bg-[var(--kova-line)]'
                 }`}
-                style={lit ? { animationDelay: `${idx * 60}ms` } : undefined}
+                style={lit ? { animationDelay: `${idx * 55}ms` } : undefined}
               />
             );
           })}
         </div>
 
         <div className="flex items-center justify-between font-mono text-[10px] text-[var(--kova-muted)] tabular-nums">
-          <span>{offlineCount} Offline Cached</span>
-          <span>{formatBytes(quotaBytes)} Cap</span>
-        </div>
-
-        <div className="pt-2 border-t border-[var(--kova-line)] flex items-center justify-between font-mono text-[10px] text-[var(--kova-muted)]">
-          <span className="truncate max-w-[130px]">
-            {cloudUserName ? `SYNC · ${cloudUserName}` : 'LOCAL VAULT'}
+          <span>{offlineCount} Offline Ready</span>
+          <span className="truncate max-w-[110px]">
+            {cloudUserName ? cloudUserName : `${formatBytes(quotaBytes)} Cap`}
           </span>
-          <span className="text-[var(--kova-signal-text)] uppercase">XENO</span>
         </div>
       </div>
     </aside>
