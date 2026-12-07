@@ -8,22 +8,28 @@ interface ChordVoice {
   filterHz: number;
 }
 
-interface YTPlayerInstance {
-  loadVideoById: (opts: { videoId: string; startSeconds?: number } | string) => void;
-  cueVideoById: (opts: { videoId: string; startSeconds?: number } | string) => void;
+export interface YTPlayerInstance {
+  loadVideoById: (opts: { videoId: string; startSeconds?: number; suggestedQuality?: string } | string) => void;
+  cueVideoById: (opts: { videoId: string; startSeconds?: number; suggestedQuality?: string } | string) => void;
   playVideo: () => void;
   pauseVideo: () => void;
   stopVideo: () => void;
+  mute: () => void;
+  unMute: () => void;
   seekTo: (seconds: number, allowSeekAhead: boolean) => void;
   setVolume: (vol: number) => void;
   setPlaybackRate: (rate: number) => void;
+  setPlaybackQuality?: (quality: string) => void;
+  setPlaybackQualityRange?: (min: string, max: string) => void;
+  getPlaybackQuality?: () => string;
+  getAvailableQualityLevels?: () => string[];
   getCurrentTime: () => number;
   getDuration: () => number;
   getPlayerState: () => number;
   destroy: () => void;
 }
 
-interface YTNamespace {
+export interface YTNamespace {
   Player: new (
     element: HTMLElement | string,
     config: {
@@ -75,13 +81,13 @@ export const HEADPHONE_PROFILE_EQ: Record<HeadphoneProfile, EqBands> = {
 
 let ytApiPromise: Promise<YTNamespace | null> | null = null;
 
-function loadYouTubeIframeApi(): Promise<YTNamespace | null> {
+export function loadYouTubeIframeApi(): Promise<YTNamespace | null> {
   if (typeof window === 'undefined') return Promise.resolve(null);
   if (window.YT && window.YT.Player) return Promise.resolve(window.YT);
   if (ytApiPromise) return ytApiPromise;
 
   ytApiPromise = new Promise((resolve) => {
-    const timeout = setTimeout(() => resolve(window.YT?.Player ? window.YT : null), 7000);
+    const timeout = setTimeout(() => resolve(window.YT?.Player ? window.YT : null), 6500);
     const prevReady = window.onYouTubeIframeAPIReady;
     window.onYouTubeIframeAPIReady = () => {
       clearTimeout(timeout);
@@ -125,9 +131,13 @@ export class KovaAudioEngine {
   private ytInitPromise: Promise<YTPlayerInstance | null> | null = null;
   private ytCandidates: string[] = [];
   private ytCandidateIdx = 0;
+  private ytActiveVideoId: string | null = null;
   private ytAutoPlayPending = false;
   private ytDurationSec = 0;
+  private ytWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingSeekSec: number | null = null;
   private loadSeq = 0;
+  private disposed = false;
 
   private synthTimer: ReturnType<typeof setInterval> | null = null;
   private synthStep = 0;
@@ -151,9 +161,15 @@ export class KovaAudioEngine {
   private onEndedCallback: (() => void) | null = null;
   private onPlayStateCallback: ((playing: boolean) => void) | null = null;
   private onDurationCallback: ((durationSec: number) => void) | null = null;
+  private onActiveVideoIdCallback: ((videoId: string | null) => void) | null = null;
+
+  public warmup(): void {
+    if (typeof window === 'undefined' || this.disposed) return;
+    void this.ensureYouTubePlayer();
+  }
 
   private ensureContext(): AudioContext | null {
-    if (typeof window === 'undefined') return null;
+    if (typeof window === 'undefined' || this.disposed) return null;
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -202,24 +218,76 @@ export class KovaAudioEngine {
       this.applyQualityMode();
       this.applySpatialAudio();
     }
-    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {});
     return this.ctx;
   }
 
+  private clearYtWatchdog() {
+    if (this.ytWatchdogTimer) {
+      clearTimeout(this.ytWatchdogTimer);
+      this.ytWatchdogTimer = null;
+    }
+  }
+
+  private armYtWatchdog(seq: number) {
+    this.clearYtWatchdog();
+    this.ytWatchdogTimer = setTimeout(() => {
+      if (this.disposed || seq !== this.loadSeq || this.playbackMode !== 'youtube_full' || !this.isPlaying) {
+        return;
+      }
+      try {
+        const st = this.ytPlayer?.getPlayerState();
+        const t = this.ytPlayer?.getCurrentTime() || 0;
+        // If already playing and advancing, all good
+        if (st === 1 && t > 0.1) return;
+        // If stuck in UNSTARTED (-1), CUED (5), or endless BUFFERING (3) at 0s -> try next candidate or fallback stream
+        this.advanceYouTubeCandidateOrFallback(seq);
+      } catch {
+        this.advanceYouTubeCandidateOrFallback(seq);
+      }
+    }, 4800);
+  }
+
+  private advanceYouTubeCandidateOrFallback(seq: number) {
+    if (this.disposed || seq !== this.loadSeq || this.playbackMode !== 'youtube_full') return;
+    this.clearYtWatchdog();
+    this.ytCandidateIdx += 1;
+    if (this.ytCandidateIdx < this.ytCandidates.length && this.ytPlayer && this.ytReady) {
+      const nextId = this.ytCandidates[this.ytCandidateIdx];
+      this.ytActiveVideoId = nextId;
+      this.onActiveVideoIdCallback?.(nextId);
+      try {
+        if (this.ytAutoPlayPending || this.isPlaying) {
+          this.ytPlayer.loadVideoById({ videoId: nextId, startSeconds: this.pendingSeekSec || 0 });
+          this.armYtWatchdog(seq);
+        } else {
+          this.ytPlayer.cueVideoById({ videoId: nextId, startSeconds: 0 });
+        }
+        return;
+      } catch {
+        /* fallback below */
+      }
+    }
+    // All YouTube candidates failed or stalled -> seamlessly play real audio stream via proxy
+    void this.fallbackToHtmlAudioStream(this.isPlaying || this.ytAutoPlayPending, seq);
+  }
+
   private async ensureYouTubePlayer(): Promise<YTPlayerInstance | null> {
-    if (typeof window === 'undefined') return null;
+    if (typeof window === 'undefined' || this.disposed) return null;
     if (this.ytPlayer && this.ytReady) return this.ytPlayer;
     if (this.ytInitPromise) return this.ytInitPromise;
 
     this.ytInitPromise = (async () => {
       const YT = await loadYouTubeIframeApi();
-      if (!YT || !YT.Player) return null;
+      if (!YT || !YT.Player || this.disposed) {
+        this.ytInitPromise = null;
+        return null;
+      }
 
       if (!this.ytHostEl) {
         const host = document.createElement('div');
         host.id = 'kova-yt-full-audio-host';
         host.setAttribute('aria-hidden', 'true');
-        // Active 200x200 offscreen layer (never display:none so browsers & YouTube never throttle full-song playback)
         host.style.cssText =
           'position:fixed;bottom:0;right:0;width:200px;height:200px;opacity:0.001;pointer-events:none;z-index:-10;overflow:hidden;';
         const inner = document.createElement('div');
@@ -232,10 +300,18 @@ export class KovaAudioEngine {
       return await new Promise<YTPlayerInstance | null>((resolve) => {
         const target = this.ytHostEl?.firstElementChild as HTMLElement | null;
         if (!target) {
+          this.ytInitPromise = null;
           resolve(null);
           return;
         }
-        const safety = setTimeout(() => resolve(this.ytPlayer), 6500);
+        const safety = setTimeout(() => {
+          if (!this.ytReady) {
+            this.ytInitPromise = null;
+            resolve(null);
+          } else {
+            resolve(this.ytPlayer);
+          }
+        }, 6000);
         try {
           const player = new YT.Player(target, {
             height: '200',
@@ -254,6 +330,15 @@ export class KovaAudioEngine {
             events: {
               onReady: (ev) => {
                 clearTimeout(safety);
+                if (this.disposed) {
+                  try {
+                    ev.target.destroy();
+                  } catch {
+                    /* ignore */
+                  }
+                  resolve(null);
+                  return;
+                }
                 this.ytPlayer = ev.target;
                 this.ytReady = true;
                 try {
@@ -264,11 +349,22 @@ export class KovaAudioEngine {
                 resolve(ev.target);
               },
               onStateChange: (ev) => {
-                if (this.playbackMode !== 'youtube_full') return;
+                if (this.disposed || this.playbackMode !== 'youtube_full') return;
                 // 0 = ENDED, 1 = PLAYING, 2 = PAUSED
                 if (ev.data === 1) {
+                  this.clearYtWatchdog();
+                  this.ytAutoPlayPending = false;
                   this.isPlaying = true;
                   this.onPlayStateCallback?.(true);
+                  if (this.pendingSeekSec !== null && this.pendingSeekSec > 0) {
+                    const targetSec = this.pendingSeekSec;
+                    this.pendingSeekSec = null;
+                    try {
+                      ev.target.seekTo(targetSec, true);
+                    } catch {
+                      /* ignore */
+                    }
+                  }
                   try {
                     const dur = ev.target.getDuration();
                     if (Number.isFinite(dur) && dur > 30) {
@@ -279,39 +375,27 @@ export class KovaAudioEngine {
                     /* ignore */
                   }
                 } else if (ev.data === 2) {
+                  // Ignore spurious pause during initial load before playback actually starts
+                  if (this.ytAutoPlayPending) return;
                   this.isPlaying = false;
                   this.onPlayStateCallback?.(false);
                 } else if (ev.data === 0) {
+                  this.clearYtWatchdog();
                   this.isPlaying = false;
                   this.onPlayStateCallback?.(false);
                   this.onEndedCallback?.();
                 }
               },
               onError: () => {
-                if (this.playbackMode !== 'youtube_full') return;
-                // Automatically advance to the next embeddable full-song YouTube candidate
-                this.ytCandidateIdx += 1;
-                if (this.ytCandidateIdx < this.ytCandidates.length && this.ytPlayer) {
-                  const nextId = this.ytCandidates[this.ytCandidateIdx];
-                  try {
-                    if (this.ytAutoPlayPending || this.isPlaying) {
-                      this.ytPlayer.loadVideoById({ videoId: nextId, startSeconds: 0 });
-                    } else {
-                      this.ytPlayer.cueVideoById({ videoId: nextId, startSeconds: 0 });
-                    }
-                    return;
-                  } catch {
-                    /* fallback below */
-                  }
-                }
-                // Only if all YouTube candidates fail, fall back cleanly to cached/preview audio
-                void this.fallbackToHtmlAudioStream(this.isPlaying || this.ytAutoPlayPending);
+                if (this.disposed || this.playbackMode !== 'youtube_full') return;
+                this.advanceYouTubeCandidateOrFallback(this.loadSeq);
               },
             },
           });
           this.ytPlayer = player;
         } catch {
           clearTimeout(safety);
+          this.ytInitPromise = null;
           resolve(null);
         }
       });
@@ -332,6 +416,18 @@ export class KovaAudioEngine {
     this.onDurationCallback = cb;
   }
 
+  public setOnActiveVideoId(cb: (videoId: string | null) => void) {
+    this.onActiveVideoIdCallback = cb;
+  }
+
+  public getActiveVideoId(): string | null {
+    return this.ytActiveVideoId;
+  }
+
+  public getCurrentTrackId(): string | null {
+    return this.currentTrack?.id || null;
+  }
+
   public getPlaybackMode(): ActivePlaybackMode {
     return this.playbackMode;
   }
@@ -346,21 +442,39 @@ export class KovaAudioEngine {
       }
       if (this.ytDurationSec > 15) return this.ytDurationSec;
     }
-    if (this.playbackMode === 'webaudio_stream' && this.htmlAudio && Number.isFinite(this.htmlAudio.duration) && this.htmlAudio.duration > 1) {
+    if (
+      this.playbackMode === 'webaudio_stream' &&
+      this.htmlAudio &&
+      Number.isFinite(this.htmlAudio.duration) &&
+      this.htmlAudio.duration > 1
+    ) {
       return Math.round(this.htmlAudio.duration);
+    }
+    if (
+      this.playbackMode === 'direct_stream' &&
+      this.fallbackAudio &&
+      Number.isFinite(this.fallbackAudio.duration) &&
+      this.fallbackAudio.duration > 1
+    ) {
+      return Math.round(this.fallbackAudio.duration);
     }
     return this.currentTrack?.durationSec || 0;
   }
 
   public async loadTrack(track: Track, autoPlay: boolean): Promise<void> {
+    if (this.disposed) return;
     const seq = ++this.loadSeq;
-    this.stopInternal(false);
+    this.clearYtWatchdog();
+    this.pauseMediaOnly();
     this.currentTrack = track;
     this.currentTimeSec = 0;
+    this.pendingSeekSec = null;
     this.ytDurationSec = track.durationSec;
     this.ytCandidates = [];
     this.ytCandidateIdx = 0;
+    this.ytActiveVideoId = null;
     this.ytAutoPlayPending = autoPlay;
+    this.isPlaying = autoPlay;
 
     if (this.activeObjectUrl && !track.localObjectUrl) {
       URL.revokeObjectURL(this.activeObjectUrl);
@@ -369,69 +483,98 @@ export class KovaAudioEngine {
 
     // 1. Uploaded Local Lossless File -> Direct Web Audio (100% full length + 5-band DSP EQ)
     if (track.localObjectUrl && typeof window !== 'undefined') {
-      await this.loadHtmlAudioUrl(track.localObjectUrl, autoPlay);
+      this.onActiveVideoIdCallback?.(null);
+      await this.loadHtmlAudioUrl(track.localObjectUrl, autoPlay, seq);
       return;
     }
 
     // 2. Offline Mode -> Use IndexedDB cached audio if user is offline
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       const cachedBlob = await getOfflineAudioBlob(track.id);
-      if (seq !== this.loadSeq) return;
+      if (seq !== this.loadSeq || this.disposed) return;
       if (cachedBlob && cachedBlob.size > 1000) {
         this.activeObjectUrl = URL.createObjectURL(cachedBlob);
-        await this.loadHtmlAudioUrl(this.activeObjectUrl, autoPlay);
+        this.onActiveVideoIdCallback?.(null);
+        await this.loadHtmlAudioUrl(this.activeObjectUrl, autoPlay, seq);
         return;
       }
     }
 
-    // 3. Online Tracks (Spotify XenoSong / Discover / Search / YouTube) -> Full-Length YouTube Official Audio Engine!
+    // 3. Online Tracks -> Full-Length YouTube Music Video/Audio Engine (prioritizing Music Video IDs so audio + cover video stay 100% lip-synced!)
     if (typeof window !== 'undefined') {
       let candidates: string[] = [];
-      if (track.youtubeAudioIds && track.youtubeAudioIds.length > 0) {
-        candidates = [...track.youtubeAudioIds];
+      if (track.youtubeVideoIds && track.youtubeVideoIds.length > 0) {
+        candidates.push(...track.youtubeVideoIds);
       } else if (track.youtubeVideoId) {
-        candidates = [track.youtubeVideoId];
+        candidates.push(track.youtubeVideoId);
       }
-
-      if (candidates.length === 0) {
-        try {
-          const res = await fetch(
-            `/api/full-audio?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}`,
-          );
-          if (res.ok) {
-            const data = (await res.json()) as { videoIds?: string[]; durationSec?: number | null };
-            if (Array.isArray(data.videoIds) && data.videoIds.length > 0) {
-              candidates = data.videoIds;
-              track.youtubeAudioIds = data.videoIds;
-              if (!track.youtubeVideoId) track.youtubeVideoId = data.videoIds[0];
-            }
-            if (data.durationSec && data.durationSec > 30) {
-              this.ytDurationSec = data.durationSec;
-              this.onDurationCallback?.(data.durationSec);
-            }
-          }
-        } catch {
-          /* fallback below */
+      if (track.youtubeAudioIds && track.youtubeAudioIds.length > 0) {
+        for (const id of track.youtubeAudioIds) {
+          if (!candidates.includes(id)) candidates.push(id);
         }
       }
 
-      if (seq !== this.loadSeq) return;
+      if (candidates.length === 0) {
+        // Resolve video + full audio candidates in parallel for fastest possible start
+        const [videoRes, audioRes] = await Promise.all([
+          fetch(`/api/video?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}`)
+            .then((r) => (r.ok ? (r.json() as Promise<{ youtubeVideoIds?: string[]; youtubeVideoId?: string | null; videoStreamUrl?: string | null }>) : null))
+            .catch(() => null),
+          fetch(`/api/full-audio?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}`)
+            .then((r) => (r.ok ? (r.json() as Promise<{ videoIds?: string[]; durationSec?: number | null }>) : null))
+            .catch(() => null),
+        ]);
+
+        if (seq !== this.loadSeq || this.disposed) return;
+
+        const seen = new Set<string>();
+        const pushUnique = (id?: string | null) => {
+          if (id && !seen.has(id)) {
+            seen.add(id);
+            candidates.push(id);
+          }
+        };
+
+        if (videoRes?.youtubeVideoIds) videoRes.youtubeVideoIds.forEach(pushUnique);
+        pushUnique(videoRes?.youtubeVideoId);
+        if (audioRes?.videoIds) audioRes.videoIds.forEach(pushUnique);
+
+        if (candidates.length > 0) {
+          track.youtubeVideoIds = videoRes?.youtubeVideoIds?.length ? videoRes.youtubeVideoIds : candidates;
+          track.youtubeVideoId = candidates[0];
+          track.youtubeAudioIds = audioRes?.videoIds?.length ? audioRes.videoIds : candidates;
+        }
+        if (videoRes?.videoStreamUrl && !track.videoStreamUrl) {
+          track.videoStreamUrl = videoRes.videoStreamUrl;
+        }
+        if (audioRes?.durationSec && audioRes.durationSec > 30) {
+          this.ytDurationSec = audioRes.durationSec;
+          this.onDurationCallback?.(audioRes.durationSec);
+        }
+      }
+
+      if (seq !== this.loadSeq || this.disposed) return;
 
       if (candidates.length > 0) {
         const player = await this.ensureYouTubePlayer();
-        if (seq !== this.loadSeq) return;
-        if (player) {
+        if (seq !== this.loadSeq || this.disposed) return;
+        if (player && this.ytReady) {
           this.playbackMode = 'youtube_full';
           this.ytCandidates = candidates;
           this.ytCandidateIdx = 0;
+          this.ytActiveVideoId = candidates[0];
+          this.onActiveVideoIdCallback?.(candidates[0]);
           try {
+            player.unMute();
             player.setVolume(Math.round(this.effectiveGain() * 100));
             player.setPlaybackRate(this.playbackRate);
-            if (autoPlay) {
+            if (autoPlay && this.ytAutoPlayPending) {
               this.isPlaying = true;
-              player.loadVideoById({ videoId: candidates[0], startSeconds: 0 });
+              player.loadVideoById({ videoId: candidates[0], startSeconds: this.pendingSeekSec || 0 });
               this.startProgressTick();
+              this.armYtWatchdog(seq);
             } else {
+              this.isPlaying = false;
               player.cueVideoById({ videoId: candidates[0], startSeconds: 0 });
             }
             return;
@@ -442,16 +585,26 @@ export class KovaAudioEngine {
       }
     }
 
-    if (seq !== this.loadSeq) return;
-    await this.fallbackToHtmlAudioStream(autoPlay);
+    if (seq !== this.loadSeq || this.disposed) return;
+    await this.fallbackToHtmlAudioStream(autoPlay, seq);
   }
 
-  private async fallbackToHtmlAudioStream(autoPlay: boolean): Promise<void> {
-    if (!this.currentTrack || typeof window === 'undefined') return;
+  private async fallbackToHtmlAudioStream(autoPlay: boolean, seq: number): Promise<void> {
+    if (!this.currentTrack || typeof window === 'undefined' || seq !== this.loadSeq || this.disposed) return;
     const track = this.currentTrack;
+
+    // Make sure YouTube stops cleanly before switching to HTML audio
+    if (this.ytPlayer && this.ytReady) {
+      try {
+        this.ytPlayer.pauseVideo();
+      } catch {
+        /* ignore */
+      }
+    }
 
     let playableUrl: string | null = null;
     const cachedBlob = await getOfflineAudioBlob(track.id);
+    if (seq !== this.loadSeq || this.disposed) return;
     if (cachedBlob && cachedBlob.size > 1000) {
       this.activeObjectUrl = URL.createObjectURL(cachedBlob);
       playableUrl = this.activeObjectUrl;
@@ -464,6 +617,7 @@ export class KovaAudioEngine {
           `/api/audio-resolve?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}`,
         );
         const resolved = (await res.json()) as { streamUrl?: string | null };
+        if (seq !== this.loadSeq || this.disposed) return;
         if (resolved.streamUrl) {
           remoteStreamUrl = resolved.streamUrl;
           track.streamUrl = resolved.streamUrl;
@@ -478,22 +632,34 @@ export class KovaAudioEngine {
     }
 
     if (playableUrl) {
-      await this.loadHtmlAudioUrl(playableUrl, autoPlay);
-    } else if (autoPlay) {
+      await this.loadHtmlAudioUrl(playableUrl, autoPlay, seq);
+    } else if (autoPlay && seq === this.loadSeq) {
       this.playbackMode = 'synth';
       await this.play();
     }
   }
 
-  private async loadHtmlAudioUrl(url: string, autoPlay: boolean): Promise<void> {
+  private async loadHtmlAudioUrl(url: string, autoPlay: boolean, seq: number): Promise<void> {
+    if (seq !== this.loadSeq || this.disposed) return;
     this.ensureContext();
     if (!this.htmlAudio) {
       this.htmlAudio = new Audio();
       this.htmlAudio.crossOrigin = 'anonymous';
       this.htmlAudio.onended = () => {
+        if (this.playbackMode !== 'webaudio_stream') return;
         this.isPlaying = false;
         this.onPlayStateCallback?.(false);
         this.onEndedCallback?.();
+      };
+      this.htmlAudio.onloadedmetadata = () => {
+        if (
+          this.playbackMode === 'webaudio_stream' &&
+          this.htmlAudio &&
+          Number.isFinite(this.htmlAudio.duration) &&
+          this.htmlAudio.duration > 1
+        ) {
+          this.onDurationCallback?.(Math.round(this.htmlAudio.duration));
+        }
       };
     }
     if (!this.mediaSource && this.ctx && this.eqNodes[0]) {
@@ -505,21 +671,28 @@ export class KovaAudioEngine {
       }
     }
     this.htmlAudio.src = url;
-    this.htmlAudio.currentTime = 0;
+    this.htmlAudio.currentTime = this.pendingSeekSec || 0;
+    this.pendingSeekSec = null;
     this.htmlAudio.playbackRate = this.playbackRate;
     this.playbackMode = 'webaudio_stream';
-    if (autoPlay) await this.play();
+    if (autoPlay && seq === this.loadSeq) {
+      await this.play();
+    }
   }
 
   public async play(): Promise<void> {
-    if (!this.currentTrack) return;
+    if (!this.currentTrack || this.disposed) return;
+    const seq = this.loadSeq;
     this.isPlaying = true;
+    this.ytAutoPlayPending = true;
 
     if (this.playbackMode === 'youtube_full' && this.ytPlayer && this.ytReady) {
       try {
+        this.ytPlayer.unMute();
         this.ytPlayer.setVolume(Math.round(this.effectiveGain() * 100));
         this.ytPlayer.playVideo();
         this.startProgressTick();
+        this.armYtWatchdog(seq);
         return;
       } catch {
         /* fallback */
@@ -527,7 +700,7 @@ export class KovaAudioEngine {
     }
 
     const ctx = this.ensureContext();
-    const rampSec = this.crossfadeSec > 0 ? Math.min(1.1, this.crossfadeSec * 0.2) : 0.03;
+    const rampSec = this.crossfadeSec > 0 ? Math.min(0.8, this.crossfadeSec * 0.15) : 0.03;
     if (this.masterGain && ctx) {
       this.masterGain.gain.cancelScheduledValues(ctx.currentTime);
       this.masterGain.gain.setValueAtTime(Math.max(0.01, this.masterGain.gain.value * 0.25), ctx.currentTime);
@@ -538,12 +711,19 @@ export class KovaAudioEngine {
       try {
         this.htmlAudio.playbackRate = this.playbackRate;
         await this.htmlAudio.play();
-      } catch {
+        if (seq !== this.loadSeq) return;
+        this.onPlayStateCallback?.(true);
+      } catch (err: unknown) {
+        // Never fall back to synth when user switched tracks rapidly (AbortError)
+        const errName = err instanceof Error ? err.name : '';
+        if (errName === 'AbortError' || seq !== this.loadSeq) return;
+
         if (this.currentTrack.streamUrl && typeof window !== 'undefined') {
           try {
             if (!this.fallbackAudio) {
               this.fallbackAudio = new Audio();
               this.fallbackAudio.onended = () => {
+                if (this.playbackMode !== 'direct_stream') return;
                 this.isPlaying = false;
                 this.onPlayStateCallback?.(false);
                 this.onEndedCallback?.();
@@ -553,8 +733,12 @@ export class KovaAudioEngine {
             this.fallbackAudio.volume = this.effectiveGain();
             this.fallbackAudio.playbackRate = this.playbackRate;
             await this.fallbackAudio.play();
+            if (seq !== this.loadSeq) return;
             this.playbackMode = 'direct_stream';
-          } catch {
+            this.onPlayStateCallback?.(true);
+          } catch (fallbackErr: unknown) {
+            const fbName = fallbackErr instanceof Error ? fallbackErr.name : '';
+            if (fbName === 'AbortError' || seq !== this.loadSeq) return;
             this.playbackMode = 'synth';
           }
         } else {
@@ -564,18 +748,24 @@ export class KovaAudioEngine {
     } else if (this.playbackMode === 'direct_stream' && this.fallbackAudio) {
       try {
         await this.fallbackAudio.play();
-      } catch {
+        if (seq !== this.loadSeq) return;
+        this.onPlayStateCallback?.(true);
+      } catch (err: unknown) {
+        const errName = err instanceof Error ? err.name : '';
+        if (errName === 'AbortError' || seq !== this.loadSeq) return;
         this.playbackMode = 'synth';
       }
     }
 
-    if (this.playbackMode === 'synth' && ctx) {
+    if (this.playbackMode === 'synth' && ctx && seq === this.loadSeq) {
       this.startProceduralPlayback(this.currentTrack.synthPreset);
+      this.onPlayStateCallback?.(true);
     }
     this.startProgressTick();
   }
 
-  public pause(): void {
+  private pauseMediaOnly(): void {
+    this.clearYtWatchdog();
     this.isPlaying = false;
     this.ytAutoPlayPending = false;
     if (this.ytPlayer && this.ytReady) {
@@ -591,17 +781,28 @@ export class KovaAudioEngine {
     this.stopProgressTick();
   }
 
+  public pause(): void {
+    // Increment loadSeq so any in-flight async fetch in loadTrack will NOT auto-start after user paused!
+    this.loadSeq += 1;
+    this.pauseMediaOnly();
+  }
+
   public seek(seconds: number): void {
     if (!this.currentTrack) return;
     const maxDur = Math.max(1, this.getDuration() || this.currentTrack.durationSec);
     const clamped = Math.max(0, Math.min(maxDur, seconds));
     this.currentTimeSec = clamped;
 
-    if (this.playbackMode === 'youtube_full' && this.ytPlayer && this.ytReady) {
-      try {
-        this.ytPlayer.seekTo(clamped, true);
-      } catch {
-        /* ignore */
+    if (this.playbackMode === 'youtube_full') {
+      if (this.ytPlayer && this.ytReady) {
+        try {
+          this.ytPlayer.seekTo(clamped, true);
+          this.pendingSeekSec = null;
+        } catch {
+          this.pendingSeekSec = clamped;
+        }
+      } else {
+        this.pendingSeekSec = clamped;
       }
       return;
     }
@@ -614,6 +815,8 @@ export class KovaAudioEngine {
           : null;
     if (activeEl && Number.isFinite(activeEl.duration) && activeEl.duration > 0) {
       activeEl.currentTime = Math.min(clamped, Math.max(0, activeEl.duration - 0.25));
+    } else {
+      this.pendingSeekSec = clamped;
     }
   }
 
@@ -735,7 +938,11 @@ export class KovaAudioEngine {
   }
 
   public dispose(): void {
-    this.stopInternal(true);
+    this.disposed = true;
+    this.loadSeq += 1;
+    this.pauseMediaOnly();
+    this.currentTrack = null;
+    this.currentTimeSec = 0;
     if (this.ytPlayer) {
       try {
         this.ytPlayer.destroy();
@@ -754,7 +961,7 @@ export class KovaAudioEngine {
       this.activeObjectUrl = null;
     }
     if (this.ctx) {
-      void this.ctx.close();
+      void this.ctx.close().catch(() => {});
       this.ctx = null;
     }
   }
@@ -895,14 +1102,6 @@ export class KovaAudioEngine {
     if (this.tickTimer) {
       clearInterval(this.tickTimer);
       this.tickTimer = null;
-    }
-  }
-
-  private stopInternal(resetTrack: boolean) {
-    this.pause();
-    if (resetTrack) {
-      this.currentTrack = null;
-      this.currentTimeSec = 0;
     }
   }
 }

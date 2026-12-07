@@ -6,7 +6,6 @@ import {
   Disc3,
   Mic2,
   ListMusic,
-  Film,
   Heart,
   Headphones,
   Play,
@@ -21,9 +20,11 @@ import type {
   QualityMode,
   RightDockTab,
   Track,
+  VideoQuality,
 } from '@/lib/types';
 import { formatCodecBadge, formatTime } from '@/lib/audio-utils';
 import { AlbumArt } from './AlbumArt';
+import { AutoVideoCover } from './AutoVideoCover';
 
 interface RightStudioDockProps {
   open: boolean;
@@ -32,6 +33,13 @@ interface RightStudioDockProps {
   onClose: () => void;
   track: Track | null;
   isPlaying: boolean;
+  currentTime: number;
+  activeVideoId: string | null;
+  candidateVideoIds: string[];
+  videoStreamUrl: string | null;
+  resolvingVideo: boolean;
+  videoQuality: VideoQuality;
+  onChangeVideoQuality: (q: VideoQuality) => void;
   qualityMode: QualityMode;
   spatialAudio: boolean;
   headphoneProfile: HeadphoneProfile;
@@ -43,7 +51,6 @@ interface RightStudioDockProps {
   onToggleLike: (id: string) => void;
   onToggleOffline: (track: Track) => void;
   onToggleSpatialAudio: () => void;
-  onWatchVideo: (track: Track) => void;
   onSeek: (sec: number) => void;
   onSelectTrack: (track: Track) => void;
   onOpenFullLyrics: () => void;
@@ -63,6 +70,13 @@ export function RightStudioDock({
   onClose,
   track,
   isPlaying,
+  currentTime,
+  activeVideoId,
+  candidateVideoIds,
+  videoStreamUrl,
+  resolvingVideo,
+  videoQuality,
+  onChangeVideoQuality,
   qualityMode,
   spatialAudio,
   headphoneProfile,
@@ -74,7 +88,6 @@ export function RightStudioDock({
   onToggleLike,
   onToggleOffline,
   onToggleSpatialAudio,
-  onWatchVideo,
   onSeek,
   onSelectTrack,
   onOpenFullLyrics,
@@ -144,25 +157,27 @@ export function RightStudioDock({
           <>
             {track ? (
               <>
-                {/* Large Square Cover Artwork with smooth playing scale */}
+                {/* Automatic YouTube Music Video replacing Cover Artwork with built-in Quality Settings */}
                 <motion.div
-                  animate={{ scale: isPlaying ? 1 : 0.96 }}
+                  animate={{ scale: isPlaying ? 1 : 0.97 }}
                   transition={{ type: 'spring', stiffness: 260, damping: 24 }}
-                  className="relative w-full aspect-square rounded-2xl overflow-hidden border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] shadow-xl"
+                  className="w-full"
                 >
-                  <AlbumArt src={track.coverUrl} alt={`${track.album} artwork`} sizes="288px" />
+                  <AutoVideoCover
+                    track={track}
+                    activeVideoId={activeVideoId}
+                    candidateVideoIds={candidateVideoIds}
+                    videoStreamUrl={videoStreamUrl}
+                    resolvingVideo={resolvingVideo}
+                    isPlaying={isPlaying}
+                    currentTime={currentTime}
+                    videoQuality={videoQuality}
+                    onChangeVideoQuality={onChangeVideoQuality}
+                    sizes="288px"
+                    testIdPrefix="dock-video"
+                    className="w-full aspect-square rounded-2xl border border-[var(--kova-line)] shadow-xl"
+                  />
                 </motion.div>
-
-                {/* Switch to Official Music Video Button */}
-                <button
-                  type="button"
-                  data-testid="dock-switch-to-video"
-                  onClick={() => onWatchVideo(track)}
-                  className="w-full h-9 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[#ff5a1f] text-xs font-medium text-[var(--kova-text)] inline-flex items-center justify-center gap-2 transition active:scale-[0.98] cursor-pointer"
-                >
-                  <Film className="w-3.5 h-3.5 text-[#ff5a1f]" />
-                  Switch to Official Music Video
-                </button>
 
                 {/* Track Title + Actions */}
                 <div className="flex items-start justify-between gap-2">

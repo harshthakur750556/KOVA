@@ -18,6 +18,7 @@ export type SynthPreset = 'solstice' | 'chrome' | 'velvet' | 'mineral' | 'meridi
 export type ExternalPlaylistProvider = 'spotify' | 'youtube' | 'apple_music' | 'tidal' | 'soundcloud' | 'm3u';
 export type SleepTimerMode = 'off' | '15' | '30' | '45' | '60' | 'track_end';
 export type HeadphoneProfile = 'flat' | 'planar' | 'open_back' | 'iem' | 'club_bass' | 'vocal';
+export type VideoQuality = 'auto' | 'hd1080' | 'hd720' | 'large' | 'medium' | 'small' | 'off';
 
 export interface LyricLine {
   timeSec: number;
@@ -40,6 +41,7 @@ export interface Track {
   source: TrackSource;
   streamUrl?: string;
   youtubeVideoId?: string;
+  youtubeVideoIds?: string[];
   youtubeAudioIds?: string[];
   videoStreamUrl?: string;
   videoThumbnailUrl?: string;

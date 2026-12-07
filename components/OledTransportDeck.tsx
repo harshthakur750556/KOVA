@@ -16,7 +16,6 @@ import {
   Mic2,
   PictureInPicture2,
   MoonStar,
-  Film,
   PanelRight,
 } from 'lucide-react';
 import type { QualityMode, Track } from '@/lib/types';
@@ -53,7 +52,6 @@ interface OledTransportDeckProps {
   onToggleLyrics: () => void;
   onToggleWidget: () => void;
   onToggleDock: () => void;
-  onWatchVideo: (track: Track) => void;
   onToggleLike: (id: string) => void;
   onOpenMobileSheet: () => void;
 }
@@ -88,7 +86,6 @@ export function OledTransportDeck({
   onToggleLyrics,
   onToggleWidget,
   onToggleDock,
-  onWatchVideo,
   onToggleLike,
   onOpenMobileSheet,
 }: OledTransportDeckProps) {
@@ -264,21 +261,8 @@ export function OledTransportDeck({
           </div>
         </div>
 
-        {/* Right: Video + Quality + Lyrics + Widget + Studio + Volume + Dock */}
-        <div className="flex items-center gap-1.5 sm:gap-2 lg:w-[360px] justify-end">
-          {track && (
-            <button
-              type="button"
-              data-testid="transport-video-btn"
-              onClick={() => onWatchVideo(track)}
-              aria-label="Watch official music video"
-              title="Switch to Official Music Video"
-              className="hidden sm:inline-flex h-8 px-2.5 rounded-lg border border-[#282830] bg-[#121218] text-[#eeede6] hover:border-[#ff5a1f] font-mono text-[10px] items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
-            >
-              <Film className="w-3.5 h-3.5 text-[#ff5a1f]" />
-              <span className="hidden md:inline">Video</span>
-            </button>
-          )}
+        {/* Right: Quality + Lyrics + Widget + Studio + Volume + Dock */}
+        <div className="flex items-center gap-1.5 sm:gap-2 lg:w-[320px] justify-end">
 
           <button
             type="button"

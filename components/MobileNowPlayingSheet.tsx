@@ -15,13 +15,13 @@ import {
   CheckCircle2,
   SlidersHorizontal,
   Mic2,
-  Film,
   Disc3,
   Loader2,
 } from 'lucide-react';
-import type { LyricLine, QualityMode, Track } from '@/lib/types';
+import type { LyricLine, QualityMode, Track, VideoQuality } from '@/lib/types';
 import { formatCodecBadge, formatTime } from '@/lib/audio-utils';
 import { AlbumArt } from './AlbumArt';
+import { AutoVideoCover } from './AutoVideoCover';
 
 interface MobileNowPlayingSheetProps {
   open: boolean;
@@ -29,6 +29,12 @@ interface MobileNowPlayingSheetProps {
   isPlaying: boolean;
   currentTime: number;
   durationSec: number;
+  activeVideoId: string | null;
+  candidateVideoIds: string[];
+  videoStreamUrl: string | null;
+  resolvingVideo: boolean;
+  videoQuality: VideoQuality;
+  onChangeVideoQuality: (q: VideoQuality) => void;
   shuffle: boolean;
   repeat: 'off' | 'all' | 'one';
   qualityMode: QualityMode;
@@ -46,7 +52,6 @@ interface MobileNowPlayingSheetProps {
   onToggleQuality: () => void;
   onToggleLike: (id: string) => void;
   onToggleOffline: (track: Track) => void;
-  onWatchVideo: (track: Track) => void;
   onOpenEq: () => void;
   onOpenLyricsEditor: () => void;
 }
@@ -57,6 +62,12 @@ export function MobileNowPlayingSheet({
   isPlaying,
   currentTime,
   durationSec,
+  activeVideoId,
+  candidateVideoIds,
+  videoStreamUrl,
+  resolvingVideo,
+  videoQuality,
+  onChangeVideoQuality,
   shuffle,
   repeat,
   qualityMode,
@@ -74,7 +85,6 @@ export function MobileNowPlayingSheet({
   onToggleQuality,
   onToggleLike,
   onToggleOffline,
-  onWatchVideo,
   onOpenEq,
   onOpenLyricsEditor,
 }: MobileNowPlayingSheetProps) {
@@ -123,39 +133,28 @@ export function MobileNowPlayingSheet({
                 <ChevronDown className="w-5 h-5" />
               </button>
 
-              {/* Mode Switcher: Song | Lyrics | Video */}
+              {/* Mode Switcher: Now Playing (Auto Video Cover) | Lyrics */}
               <div className="flex items-center gap-1 p-1 rounded-2xl bg-white/8 border border-white/10 backdrop-blur-md">
                 <button
                   type="button"
                   onClick={() => setMode('song')}
-                  className={`h-8 px-3 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 transition cursor-pointer ${
+                  className={`h-8 px-3.5 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 transition cursor-pointer ${
                     mode === 'song' ? 'bg-[#ff5a1f] text-[#050505]' : 'text-[#c9c7bf]'
                   }`}
                 >
                   <Disc3 className="w-3.5 h-3.5" />
-                  Song
+                  Now Playing
                 </button>
                 <button
                   type="button"
                   data-testid="mobile-sheet-lyrics-tab"
                   onClick={() => setMode('lyrics')}
-                  className={`h-8 px-3 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 transition cursor-pointer ${
+                  className={`h-8 px-3.5 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 transition cursor-pointer ${
                     mode === 'lyrics' ? 'bg-[#ff5a1f] text-[#050505]' : 'text-[#c9c7bf]'
                   }`}
                 >
                   <Mic2 className="w-3.5 h-3.5" />
                   Lyrics
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onWatchVideo(track);
-                  }}
-                  className="h-8 px-3 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 text-[#c9c7bf] hover:text-white transition cursor-pointer"
-                >
-                  <Film className="w-3.5 h-3.5 text-[#ff5a1f]" />
-                  Video
                 </button>
               </div>
 
@@ -173,17 +172,31 @@ export function MobileNowPlayingSheet({
             </div>
           </div>
 
-          {/* Middle Stage: Song Artwork OR Full-Screen Synced Lyrics */}
+          {/* Middle Stage: Automatic Video Cover OR Full-Screen Synced Lyrics */}
           <div className="relative z-10 flex-1 min-h-0 px-6 flex flex-col justify-center">
             {mode === 'song' ? (
               <div className="flex flex-col items-center justify-center gap-5 max-w-md w-full mx-auto">
-                {/* Elevated Square Cover with Playing Spring Scale */}
+                {/* Automatic YouTube Music Video replacing Cover Art with inline Quality Selector */}
                 <motion.div
-                  animate={{ scale: isPlaying ? 1 : 0.91 }}
+                  animate={{ scale: isPlaying ? 1 : 0.93 }}
                   transition={{ type: 'spring', stiffness: 260, damping: 24 }}
-                  className="relative w-full max-w-[300px] aspect-square rounded-3xl overflow-hidden border border-white/15 shadow-[0_24px_60px_rgba(0,0,0,0.65)] bg-[#141418]"
+                  className="w-full max-w-[300px]"
                 >
-                  <AlbumArt src={track.coverUrl} alt={`${track.album} artwork`} sizes="300px" priority />
+                  <AutoVideoCover
+                    track={track}
+                    activeVideoId={activeVideoId}
+                    candidateVideoIds={candidateVideoIds}
+                    videoStreamUrl={videoStreamUrl}
+                    resolvingVideo={resolvingVideo}
+                    isPlaying={isPlaying}
+                    currentTime={currentTime}
+                    videoQuality={videoQuality}
+                    onChangeVideoQuality={onChangeVideoQuality}
+                    sizes="300px"
+                    priority
+                    testIdPrefix="mobile-sheet-video"
+                    className="w-full aspect-square rounded-3xl border border-white/15 shadow-[0_24px_60px_rgba(0,0,0,0.65)]"
+                  />
                 </motion.div>
 
                 {/* Track Info + Like */}
@@ -207,7 +220,7 @@ export function MobileNowPlayingSheet({
                   </button>
                 </div>
 
-                {/* Live Synced Lyric Teaser Pill (switches straight to Lyrics tab) */}
+                {/* Live Synced Lyric Teaser */}
                 <button
                   type="button"
                   onClick={() => setMode('lyrics')}
@@ -313,7 +326,6 @@ export function MobileNowPlayingSheet({
 
           {/* Bottom Docked Full-Song Transport Controls (Thumb Zone) */}
           <div className="relative z-10 px-6 pt-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] max-w-md w-full mx-auto space-y-4 shrink-0">
-            {/* Full-Song Scrubber */}
             <div className="space-y-1.5">
               <input
                 type="range"
@@ -330,7 +342,6 @@ export function MobileNowPlayingSheet({
               </div>
             </div>
 
-            {/* Primary Transport Row */}
             <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
@@ -381,7 +392,6 @@ export function MobileNowPlayingSheet({
               </button>
             </div>
 
-            {/* Bottom Utility Row */}
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"

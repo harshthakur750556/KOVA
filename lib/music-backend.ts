@@ -48,11 +48,13 @@ interface SpotifyEmbedEntity {
 
 export interface VideoResolution {
   youtubeVideoId: string | null;
+  youtubeVideoIds: string[];
   youtubeEmbedUrl: string | null;
   youtubeWatchUrl: string | null;
   videoStreamUrl: string | null;
   videoThumbnailUrl: string | null;
   artworkUrl: string | null;
+  provider: 'youtube_music' | 'itunes_mv' | 'none';
 }
 
 const CODEC_POOL: Array<{ codec: AudioCodec; bitDepth: number; sampleRateKhz: number; bitrateKbps: number }> = [
@@ -223,8 +225,12 @@ interface PathfinderPlaylistResponse {
 
 const SPOTIFY_PATHFINDER_HASH = 'b39f62e9b566aa849b1780927de1450f47e02c54abf1e66e513f96e849591e41';
 
-// In-memory cache so repeated playlist & video lookups stay ultra-fast
-const playlistCache = new Map<string, { expiresAt: number; data: { playlist: Playlist; tracks: Track[] } }>();
+// In-memory Stale-While-Revalidate cache + in-flight dedup so XenoSong loads instantaneously
+const playlistCache = new Map<
+  string,
+  { freshUntil: number; staleUntil: number; data: { playlist: Playlist; tracks: Track[] } }
+>();
+const inFlightPlaylistFetches = new Map<string, Promise<{ playlist: Playlist; tracks: Track[] } | null>>();
 const videoCache = new Map<string, { expiresAt: number; data: VideoResolution }>();
 const streamCache = new Map<string, { expiresAt: number; url: string | null }>();
 const fullAudioCache = new Map<string, { expiresAt: number; videoIds: string[]; durationSec: number | null }>();
@@ -243,7 +249,7 @@ async function fetchPathfinderPlaylistPage(
   limit = 100,
 ): Promise<PathfinderPlaylistResponse | null> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 7000);
+  const timer = setTimeout(() => controller.abort(), 4200);
   try {
     const url =
       `https://api-partner.spotify.com/pathfinder/v1/query?operationName=fetchPlaylist` +
@@ -299,14 +305,46 @@ export async function fetchSpotifyPublicPlaylist(
   if (!playlistId) return null;
 
   const cacheKey = `${playlistId}:${options?.codec || 'FLAC'}:${options?.isDefaultSet ? '1' : '0'}`;
+  const nowMs = Date.now();
   const cached = playlistCache.get(cacheKey);
-  if (!options?.bypassCache && cached && cached.expiresAt > Date.now()) {
-    return cached.data;
+
+  if (!options?.bypassCache && cached) {
+    if (cached.freshUntil > nowMs) {
+      return cached.data;
+    }
+    if (cached.staleUntil > nowMs) {
+      // Stale-While-Revalidate: return cached playlist in <1ms and refresh silently in background
+      if (!inFlightPlaylistFetches.has(cacheKey)) {
+        const bg = fetchSpotifyPublicPlaylistUncached(playlistId, cacheKey, options).finally(() => {
+          inFlightPlaylistFetches.delete(cacheKey);
+        });
+        inFlightPlaylistFetches.set(cacheKey, bg);
+      }
+      return cached.data;
+    }
   }
 
+  // Deduplicate concurrent cold fetches so /api/catalog and /api/playlists/live-default share 1 upstream call
+  const existingInFlight = inFlightPlaylistFetches.get(cacheKey);
+  if (existingInFlight && !options?.bypassCache) {
+    return existingInFlight;
+  }
+
+  const fetchPromise = fetchSpotifyPublicPlaylistUncached(playlistId, cacheKey, options).finally(() => {
+    inFlightPlaylistFetches.delete(cacheKey);
+  });
+  inFlightPlaylistFetches.set(cacheKey, fetchPromise);
+  return fetchPromise;
+}
+
+async function fetchSpotifyPublicPlaylistUncached(
+  playlistId: string,
+  cacheKey: string,
+  options?: { codec?: AudioCodec; isDefaultSet?: boolean; enrichTopArtwork?: number; bypassCache?: boolean },
+): Promise<{ playlist: Playlist; tracks: Track[] } | null> {
   const html = await fetchTextWithTimeout(
     `https://open.spotify.com/embed/playlist/${playlistId}`,
-    6500,
+    4500,
     Boolean(options?.bypassCache),
   );
   if (!html) return null;
@@ -347,9 +385,12 @@ export async function fetchSpotifyPublicPlaylist(
   const now = new Date().toISOString();
   let tracks: Track[] = [];
 
-  // Primary Path: Paginated Spotify Pathfinder GraphQL API (retrieves ALL 176+ / 1000+ songs with 640x640 individual covers!)
+  // Primary Path: Speculative parallel Pathfinder fetch (pages 0 + 100 simultaneously cuts latency in half!)
   if (anonymousToken) {
-    const firstPage = await fetchPathfinderPlaylistPage(playlistId, anonymousToken, 0, 100);
+    const [firstPage, secondPage] = await Promise.all([
+      fetchPathfinderPlaylistPage(playlistId, anonymousToken, 0, 100),
+      fetchPathfinderPlaylistPage(playlistId, anonymousToken, 100, 100),
+    ]);
     const pv2 = firstPage?.data?.playlistV2;
     if (pv2?.content?.items && pv2.content.items.length > 0) {
       if (pv2.name) playlistName = cleanSpaces(pv2.name);
@@ -360,10 +401,15 @@ export async function fetchSpotifyPublicPlaylist(
       const totalCount = Math.min(pv2.content.totalCount || pv2.content.items.length, 1500);
       const allItems: PathfinderPlaylistItem[] = [...pv2.content.items];
 
-      // Fetch all remaining pages in parallel (e.g. offset 100..200, 200..300, etc.)
-      if (totalCount > 100) {
+      const secondItems = secondPage?.data?.playlistV2?.content?.items;
+      if (secondItems && secondItems.length > 0) {
+        allItems.push(...secondItems);
+      }
+
+      // Fetch any pages beyond 200 in parallel
+      if (totalCount > 200) {
         const offsets: number[] = [];
-        for (let off = 100; off < totalCount; off += 100) offsets.push(off);
+        for (let off = 200; off < totalCount; off += 100) offsets.push(off);
         const remainingPages = await Promise.all(
           offsets.map((off) => fetchPathfinderPlaylistPage(playlistId, anonymousToken!, off, 100)),
         );
@@ -502,12 +548,21 @@ export async function fetchSpotifyPublicPlaylist(
   };
 
   const result = { playlist, tracks };
-  playlistCache.set(cacheKey, { expiresAt: Date.now() + 1000 * 60 * 2, data: result });
+  playlistCache.set(cacheKey, {
+    freshUntil: Date.now() + 1000 * 60 * 15,
+    staleUntil: Date.now() + 1000 * 60 * 60 * 24,
+    data: result,
+  });
   return result;
 }
 
 export async function resolveOfficialMusicVideo(title: string, artist: string): Promise<VideoResolution> {
-  const cleanTitle = cleanSpaces(title);
+  const cleanTitle =
+    cleanSpaces(
+      title
+        .replace(/\((?:feat\.?|ft\.?|with|from|remastered|deluxe)[^)]*\)/gi, '')
+        .replace(/\[[^\]]*\]/g, ''),
+    ) || cleanSpaces(title);
   const primaryArtist = cleanSpaces(artist.split(',')[0] || artist);
   const cacheKey = `${primaryArtist.toLowerCase()}::${cleanTitle.toLowerCase()}`;
   const cached = videoCache.get(cacheKey);
@@ -515,38 +570,53 @@ export async function resolveOfficialMusicVideo(title: string, artist: string): 
     return cached.data;
   }
 
-  const ytQuery = `${primaryArtist} ${cleanTitle} official music video`;
+  // Since Spotify public API does not provide song videos, resolve directly from YouTube Music / Official Music Video
+  const ytMusicQuery = `${primaryArtist} ${cleanTitle} official music video`;
+  const ytFallbackQuery = `${primaryArtist} ${cleanTitle} official video`;
   const itunesQuery = `${primaryArtist} ${cleanTitle}`;
 
-  const [ytHtml, itunesMv, itunesSong] = await Promise.all([
+  const [ytMusicHtml, ytFallbackHtml, itunesMv] = await Promise.all([
     fetchTextWithTimeout(
-      `https://www.youtube.com/results?search_query=${encodeURIComponent(ytQuery)}`,
-      4500,
+      `https://www.youtube.com/results?search_query=${encodeURIComponent(ytMusicQuery)}`,
+      3800,
     ),
-    fetchJsonWithTimeout<{ results?: ItunesTrackRaw[] }>(
-      `https://itunes.apple.com/search?term=${encodeURIComponent(itunesQuery)}&entity=musicVideo&limit=1`,
+    fetchTextWithTimeout(
+      `https://www.youtube.com/results?search_query=${encodeURIComponent(ytFallbackQuery)}`,
       3500,
     ),
     fetchJsonWithTimeout<{ results?: ItunesTrackRaw[] }>(
-      `https://itunes.apple.com/search?term=${encodeURIComponent(itunesQuery)}&entity=song&limit=1`,
-      3000,
+      `https://itunes.apple.com/search?term=${encodeURIComponent(itunesQuery)}&entity=musicVideo&limit=1`,
+      2600,
     ),
   ]);
 
-  let youtubeVideoId: string | null = null;
-  if (ytHtml) {
-    const idMatch = ytHtml.match(/"videoId":"([a-zA-Z0-9_-]{11})"/);
-    if (idMatch) youtubeVideoId = idMatch[1];
-  }
+  const seen = new Set<string>();
+  const youtubeVideoIds: string[] = [];
 
+  const collectIds = (html: string | null, limit: number) => {
+    if (!html) return;
+    let added = 0;
+    const regex = /"videoId":"([a-zA-Z0-9_-]{11})"/g;
+    let m: RegExpExecArray | null;
+    while ((m = regex.exec(html)) !== null && added < limit) {
+      const id = m[1];
+      if (!seen.has(id)) {
+        seen.add(id);
+        youtubeVideoIds.push(id);
+        added++;
+      }
+    }
+  };
+
+  collectIds(ytMusicHtml, 4);
+  collectIds(ytFallbackHtml, 3);
+
+  const youtubeVideoId = youtubeVideoIds[0] || null;
   const mvHit = itunesMv?.results?.[0];
-  const songHit = itunesSong?.results?.[0];
   const videoStreamUrl = mvHit?.previewUrl || null;
-  const artworkUrl = songHit?.artworkUrl100
-    ? songHit.artworkUrl100.replace(/100x100bb/i, '600x600bb')
-    : mvHit?.artworkUrl100
-      ? mvHit.artworkUrl100.replace(/100x100bb/i, '600x600bb')
-      : null;
+  const artworkUrl = mvHit?.artworkUrl100
+    ? mvHit.artworkUrl100.replace(/100x100bb/i, '600x600bb')
+    : null;
 
   const videoThumbnailUrl = youtubeVideoId
     ? `https://i.ytimg.com/vi/${youtubeVideoId}/hqdefault.jpg`
@@ -554,16 +624,18 @@ export async function resolveOfficialMusicVideo(title: string, artist: string): 
 
   const data: VideoResolution = {
     youtubeVideoId,
+    youtubeVideoIds: youtubeVideoIds.slice(0, 6),
     youtubeEmbedUrl: youtubeVideoId
-      ? `https://www.youtube-nocookie.com/embed/${youtubeVideoId}?autoplay=1&rel=0&modestbranding=1`
+      ? `https://www.youtube-nocookie.com/embed/${youtubeVideoId}?autoplay=1&mute=1&controls=0&rel=0&modestbranding=1&playsinline=1`
       : null,
     youtubeWatchUrl: youtubeVideoId ? `https://www.youtube.com/watch?v=${youtubeVideoId}` : null,
     videoStreamUrl,
     videoThumbnailUrl,
     artworkUrl,
+    provider: youtubeVideoId ? 'youtube_music' : videoStreamUrl ? 'itunes_mv' : 'none',
   };
 
-  videoCache.set(cacheKey, { expiresAt: Date.now() + 1000 * 60 * 30, data });
+  videoCache.set(cacheKey, { expiresAt: Date.now() + 1000 * 60 * 60, data });
   return data;
 }
 

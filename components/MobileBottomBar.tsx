@@ -34,7 +34,7 @@ const MOBILE_TABS: Array<{
   matchGroup?: NavSection[];
 }> = [
   { id: 'home', label: 'Home', icon: Home },
-  { id: 'playlists', label: 'XenoSong', icon: ListMusic },
+  { id: 'playlists', label: 'Playlists', icon: ListMusic },
   { id: 'discover', label: 'Discover', icon: Compass },
   { id: 'insights', label: 'Insights', icon: BarChart3 },
   {

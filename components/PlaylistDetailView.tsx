@@ -8,18 +8,22 @@ import {
   Download,
   CheckCircle2,
   RefreshCw,
-  Film,
   Search,
-  Plus,
-  Trash2,
-  Heart,
   Clock,
   ExternalLink,
   Loader2,
-  Sparkles,
+  ArrowLeft,
+  ArrowUpDown,
+  X,
 } from 'lucide-react';
 import type { Playlist, QualityMode, Track } from '@/lib/types';
-import { formatCodecBadge, formatTime, formatTotalDuration } from '@/lib/audio-utils';
+import { formatTime, formatTotalDuration } from '@/lib/audio-utils';
+import {
+  filterAndSortPlaylistTracks,
+  formatShortDate,
+  type PlaylistFilterOption,
+  type PlaylistSortOption,
+} from '@/lib/playlist-filters';
 import { AlbumArt } from './AlbumArt';
 
 interface PlaylistDetailViewProps {
@@ -32,17 +36,31 @@ interface PlaylistDetailViewProps {
   syncingLive: boolean;
   syncMessage: string | null;
   batchDownload: { active: boolean; done: number; total: number } | null;
-  onPlayTrack: (track: Track) => void;
+  onBackToPlaylists: () => void;
+  onPlayTrack: (track: Track, queue: Track[]) => void;
   onPlayAll: (tracks: Track[]) => void;
   onToggleSmartShuffle: () => void;
   onDownloadAllOffline: (tracks: Track[]) => void;
-  onToggleOfflineTrack: (track: Track) => void;
-  onToggleLike: (trackId: string) => void;
-  onWatchVideo: (track: Track) => void;
   onSyncWithSpotify: () => void;
-  onAddTrackToPlaylist: (track: Track, playlistId: string) => void;
-  onRemoveTrackFromPlaylist: (trackId: string, playlistId: string) => void;
 }
+
+const FILTER_TABS: Array<{ id: PlaylistFilterOption; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'liked', label: 'Liked' },
+  { id: 'offline', label: 'Offline' },
+  { id: 'hires', label: 'Hi-Res' },
+];
+
+const SORT_OPTIONS: Array<{ value: PlaylistSortOption; label: string }> = [
+  { value: 'default', label: 'Playlist Order' },
+  { value: 'title_asc', label: 'Name (A–Z)' },
+  { value: 'title_desc', label: 'Name (Z–A)' },
+  { value: 'artist_asc', label: 'Artist (A–Z)' },
+  { value: 'date_desc', label: 'Date Added (Newest)' },
+  { value: 'date_asc', label: 'Date Added (Oldest)' },
+  { value: 'duration_asc', label: 'Duration (Shortest)' },
+  { value: 'duration_desc', label: 'Duration (Longest)' },
+];
 
 export function PlaylistDetailView({
   playlist,
@@ -50,25 +68,19 @@ export function PlaylistDetailView({
   currentTrackId,
   isPlaying,
   smartShuffle,
-  qualityMode,
   syncingLive,
   syncMessage,
   batchDownload,
+  onBackToPlaylists,
   onPlayTrack,
   onPlayAll,
   onToggleSmartShuffle,
   onDownloadAllOffline,
-  onToggleOfflineTrack,
-  onToggleLike,
-  onWatchVideo,
   onSyncWithSpotify,
-  onAddTrackToPlaylist,
-  onRemoveTrackFromPlaylist,
 }: PlaylistDetailViewProps) {
-  const [filterText, setFilterText] = useState('');
-  const [addSearch, setAddSearch] = useState('');
-  const [addResults, setAddResults] = useState<Track[]>([]);
-  const [searchingAdd, setSearchingAdd] = useState(false);
+  const [playlistSearch, setPlaylistSearch] = useState('');
+  const [activeFilter, setActiveFilter] = useState<PlaylistFilterOption>('all');
+  const [sortBy, setSortBy] = useState<PlaylistSortOption>('default');
 
   const totalSec = useMemo(() => tracks.reduce((s, t) => s + t.durationSec, 0), [tracks]);
   const offlineCount = useMemo(() => tracks.filter((t) => t.offlineCached).length, [tracks]);
@@ -76,59 +88,54 @@ export function PlaylistDetailView({
   const coverUrl = playlist.coverUrl || tracks[0]?.coverUrl || '/covers/solstice-drift.jpg';
   const isPlaylistPlaying = isPlaying && tracks.some((t) => t.id === currentTrackId);
 
-  const filteredTracks = useMemo(() => {
-    const q = filterText.trim().toLowerCase();
-    if (!q) return tracks;
-    return tracks.filter(
-      (t) =>
-        t.title.toLowerCase().includes(q) ||
-        t.artist.toLowerCase().includes(q) ||
-        t.album.toLowerCase().includes(q),
-    );
-  }, [tracks, filterText]);
+  const visibleTracks = useMemo(
+    () =>
+      filterAndSortPlaylistTracks(tracks, {
+        query: playlistSearch,
+        filter: activeFilter,
+        sort: sortBy,
+      }),
+    [tracks, playlistSearch, activeFilter, sortBy],
+  );
 
-  async function runAddSearch(e: React.FormEvent) {
-    e.preventDefault();
-    const q = addSearch.trim();
-    if (!q) return;
-    setSearchingAdd(true);
-    try {
-      const res = await fetch(`/api/search?q=${encodeURIComponent(q)}&limit=8`);
-      const data = (await res.json()) as { tracks?: Track[] };
-      setAddResults(data.tracks || []);
-    } catch {
-      setAddResults([]);
-    } finally {
-      setSearchingAdd(false);
-    }
-  }
+  const hasActiveCriteria = Boolean(playlistSearch.trim()) || activeFilter !== 'all' || sortBy !== 'default';
 
   return (
     <div className="space-y-5 sm:space-y-6" data-testid="playlist-detail-view">
-      {/* Spotify-Style Playlist Cover Hero Banner */}
+      {/* Back to Playlists Hub */}
+      <div>
+        <button
+          type="button"
+          data-testid="back-to-playlists-btn"
+          onClick={onBackToPlaylists}
+          className="inline-flex items-center gap-2 text-xs font-medium text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition cursor-pointer py-1"
+        >
+          <ArrowLeft className="w-4 h-4 text-[#ff5a1f]" />
+          <span>All Playlists</span>
+        </button>
+      </div>
+
+      {/* Playlist Cover Hero Banner */}
       <section className="relative rounded-2xl overflow-hidden border border-[var(--kova-line)] bg-[var(--kova-surface)]">
-        {/* Ambient artwork backdrop */}
         <div className="absolute inset-0 pointer-events-none overflow-hidden opacity-25 dark:opacity-35">
           <div className="relative w-full h-full scale-125 blur-3xl">
             <AlbumArt src={coverUrl} alt="" sizes="100vw" className="object-cover" />
           </div>
-          <div className="absolute inset-0 bg-gradient-to-t from-[var(--kova-surface)] via-[var(--kova-surface)]/70 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[var(--kova-surface)] via-[var(--kova-surface)]/75 to-transparent" />
         </div>
 
-        <div className="relative z-10 p-5 sm:p-8 flex flex-col md:flex-row items-center md:items-end text-center md:text-left gap-5 sm:gap-6">
-          {/* Exact Square Cover Artwork */}
-          <div className="relative w-44 h-44 sm:w-52 sm:h-52 shrink-0 rounded-2xl overflow-hidden border border-white/15 shadow-2xl bg-[var(--kova-surface-alt)]">
-            <AlbumArt src={coverUrl} alt={`${playlist.name} playlist cover`} sizes="208px" priority />
+        <div className="relative z-10 p-5 sm:p-7 flex flex-col md:flex-row items-center md:items-end text-center md:text-left gap-5 sm:gap-6">
+          <div className="relative w-40 h-40 sm:w-48 sm:h-48 shrink-0 rounded-2xl overflow-hidden border border-white/15 shadow-2xl bg-[var(--kova-surface-alt)]">
+            <AlbumArt src={coverUrl} alt={`${playlist.name} playlist cover`} sizes="192px" priority />
           </div>
 
-          {/* Playlist Metadata */}
           <div className="min-w-0 flex-1 space-y-2">
             <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--kova-signal-text)]">
-              <span>{playlist.isDefaultSet ? 'DEFAULT SYNCED PLAYLIST' : 'PLAYLIST'}</span>
+              <span>{playlist.isDefaultSet ? 'Synced Spotify Playlist' : 'Playlist'}</span>
               {playlist.autoSync && (
                 <>
                   <span className="text-[var(--kova-muted)]">·</span>
-                  <span className="text-[var(--kova-muted)]">AUTO-SYNC</span>
+                  <span className="text-[var(--kova-muted)]">Auto-Sync</span>
                 </>
               )}
             </div>
@@ -136,12 +143,6 @@ export function PlaylistDetailView({
             <h1 className="font-shoulders text-4xl sm:text-6xl uppercase tracking-tight text-[var(--kova-text)] leading-[0.95] truncate">
               {playlist.name}
             </h1>
-
-            {playlist.description && (
-              <p className="text-xs sm:text-sm text-[var(--kova-muted)] max-w-2xl line-clamp-2 mx-auto md:mx-0">
-                {playlist.description}
-              </p>
-            )}
 
             <div className="flex flex-wrap items-center justify-center md:justify-start gap-x-2.5 gap-y-1 pt-1 font-mono text-xs text-[var(--kova-muted)] tabular-nums">
               <span className="text-[var(--kova-text)] font-medium">Harsh Thakur</span>
@@ -157,15 +158,15 @@ export function PlaylistDetailView({
           </div>
         </div>
 
-        {/* Action Control Bar */}
-        <div className="relative z-10 px-4 sm:px-8 py-3.5 sm:py-4 border-t border-[var(--kova-line)] bg-[var(--kova-surface)]/85 backdrop-blur-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2 overflow-x-auto pb-0.5 sm:pb-0 no-scrollbar">
+        {/* Playlist-Level Action Bar */}
+        <div className="relative z-10 px-4 sm:px-7 py-3.5 border-t border-[var(--kova-line)] bg-[var(--kova-surface)]/90 backdrop-blur-md flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
             <button
               type="button"
               data-testid="playlist-play-all"
-              onClick={() => onPlayAll(tracks)}
+              onClick={() => onPlayAll(visibleTracks.length > 0 ? visibleTracks : tracks)}
               disabled={tracks.length === 0}
-              className="w-12 h-12 rounded-full bg-[#ff5a1f] text-[#050505] hover:brightness-110 active:scale-95 transition flex items-center justify-center shadow-lg shrink-0 cursor-pointer disabled:opacity-40"
+              className="w-11 h-11 rounded-full bg-[#ff5a1f] text-[#050505] hover:brightness-110 active:scale-95 transition flex items-center justify-center shadow-lg shrink-0 cursor-pointer disabled:opacity-40"
               aria-label={`Play ${playlist.name}`}
             >
               {isPlaylistPlaying ? (
@@ -244,28 +245,15 @@ export function PlaylistDetailView({
               </a>
             )}
           </div>
-
-          {/* In-Playlist Filter */}
-          <div className="relative w-full sm:w-56">
-            <Search className="w-3.5 h-3.5 text-[var(--kova-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={filterText}
-              onChange={(e) => setFilterText(e.target.value)}
-              placeholder={`Filter ${tracks.length} songs...`}
-              aria-label="Filter playlist songs"
-              className="w-full h-10 pl-8 pr-3 rounded-xl bg-[var(--kova-bg)] border border-[var(--kova-line)] focus:border-[#ff5a1f] outline-none text-xs text-[var(--kova-text)] placeholder:text-[var(--kova-muted)]"
-            />
-          </div>
         </div>
 
         {/* Batch Download Progress Bar or Sync Message */}
         {(batchDownload?.active || syncMessage) && (
-          <div className="relative z-10 px-6 sm:px-8 py-2.5 border-t border-[var(--kova-line)] bg-[var(--kova-bg)]/80 space-y-1.5">
+          <div className="relative z-10 px-5 sm:px-7 py-2.5 border-t border-[var(--kova-line)] bg-[var(--kova-bg)]/80 space-y-1.5">
             {batchDownload?.active && (
               <div className="space-y-1">
                 <div className="flex items-center justify-between font-mono text-[10px] text-[var(--kova-signal-text)] tabular-nums">
-                  <span>INSTALLING AUDIO STREAMS TO INDEXEDDB OFFLINE VAULT</span>
+                  <span>CACHING TRACKS TO OFFLINE VAULT</span>
                   <span>
                     {batchDownload.done} / {batchDownload.total}
                   </span>
@@ -279,234 +267,220 @@ export function PlaylistDetailView({
               </div>
             )}
             {syncMessage && (
-              <div
-                data-testid="live-sync-status"
-                className="font-mono text-[11px] text-[var(--kova-signal-text)] flex items-center gap-2"
-              >
-                <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                <span>{syncMessage}</span>
+              <div data-testid="live-sync-status" className="font-mono text-[11px] text-[var(--kova-signal-text)]">
+                {syncMessage}
               </div>
             )}
           </div>
         )}
       </section>
 
-      {/* Tracklist Table */}
-      <section className="rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface)] overflow-hidden">
-        <div className="grid grid-cols-[36px_1fr_auto] md:grid-cols-[40px_1.5fr_1fr_92px_72px_88px] items-center gap-3 px-4 py-2.5 border-b border-[var(--kova-line)] font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--kova-muted)]">
-          <span className="text-center">#</span>
-          <span>Title</span>
-          <span className="hidden md:block">Album / Spec</span>
-          <span className="hidden md:block text-center">Video</span>
-          <span className="hidden md:flex justify-end">
-            <Clock className="w-3.5 h-3.5" />
-          </span>
-          <span className="text-right">Actions</span>
+      {/* In-Playlist Search + Filter + Sort Toolbar */}
+      <section
+        aria-label="Search, filter, and sort playlist"
+        className="flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+      >
+        {/* Strictly In-Playlist Search Bar */}
+        <div className="relative flex-1 max-w-md">
+          <Search className="w-4 h-4 text-[var(--kova-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            data-testid="playlist-search-input"
+            value={playlistSearch}
+            onChange={(e) => setPlaylistSearch(e.target.value)}
+            placeholder={`Search songs in ${playlist.name}...`}
+            aria-label={`Search songs in ${playlist.name}`}
+            className="w-full h-10 pl-10 pr-9 rounded-xl bg-[var(--kova-surface)] border border-[var(--kova-line)] focus:border-[#ff5a1f] outline-none text-sm text-[var(--kova-text)] placeholder:text-[var(--kova-muted)] transition"
+          />
+          {playlistSearch && (
+            <button
+              type="button"
+              onClick={() => setPlaylistSearch('')}
+              aria-label="Clear playlist search"
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] absolute right-1.5 top-1/2 -translate-y-1/2 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
-        <div className="divide-y divide-[var(--kova-line)]/70">
-          {filteredTracks.map((track, idx) => {
-            const active = track.id === currentTrackId;
-            return (
-              <div
-                key={track.id}
-                className={`grid grid-cols-[36px_1fr_auto] md:grid-cols-[40px_1.5fr_1fr_92px_72px_88px] items-center gap-3 px-4 py-2.5 transition group ${
-                  active ? 'bg-[var(--kova-surface-alt)]' : 'hover:bg-[var(--kova-surface-alt)]/55'
-                }`}
-              >
-                {/* Track Index / Play button */}
+        {/* Filter Segmented Control + Sort Dropdown */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div
+            role="group"
+            aria-label="Filter playlist tracks"
+            className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--kova-surface)] border border-[var(--kova-line)]"
+          >
+            {FILTER_TABS.map((tab) => {
+              const active = activeFilter === tab.id;
+              return (
                 <button
+                  key={tab.id}
                   type="button"
-                  onClick={() => onPlayTrack(track)}
-                  aria-label={`Play ${track.title}`}
-                  className="w-8 h-8 flex items-center justify-center font-mono text-xs tabular-nums text-[var(--kova-muted)] group-hover:text-[#ff5a1f] cursor-pointer"
+                  data-testid={`playlist-filter-${tab.id}`}
+                  onClick={() => setActiveFilter(tab.id)}
+                  className={`h-8 px-3 rounded-lg text-xs font-medium transition cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'bg-[#ff5a1f] text-[#050505] font-semibold'
+                      : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
+                  }`}
                 >
-                  {active && isPlaying ? (
-                    <Pause className="w-3.5 h-3.5 text-[#ff5a1f] fill-current" />
-                  ) : (
-                    <span className={active ? 'text-[#ff5a1f] font-semibold' : ''}>{idx + 1}</span>
-                  )}
+                  {tab.label}
                 </button>
+              );
+            })}
+          </div>
 
-                {/* Cover + Title + Artist */}
-                <div className="flex items-center gap-3 min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => onPlayTrack(track)}
-                    className="relative w-10 h-10 rounded-md overflow-hidden border border-[var(--kova-line)] shrink-0 bg-[var(--kova-surface-alt)] cursor-pointer"
-                    aria-label={`Play ${track.title} by ${track.artist}`}
-                  >
-                    <AlbumArt src={track.coverUrl} alt={track.album} sizes="40px" />
-                  </button>
-                  <div className="min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => onPlayTrack(track)}
-                      className={`block text-sm font-medium truncate text-left hover:text-[#ff5a1f] transition cursor-pointer max-w-full ${
-                        active ? 'text-[var(--kova-signal-text)]' : 'text-[var(--kova-text)]'
-                      }`}
-                    >
-                      {track.title}
-                    </button>
-                    <div className="text-xs text-[var(--kova-muted)] truncate flex items-center gap-1.5">
-                      <span className="truncate">{track.artist}</span>
-                      {track.offlineCached && (
-                        <CheckCircle2 className="w-3 h-3 text-[#ff5a1f] shrink-0" aria-label="Offline cached" />
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Album + Codec Spec */}
-                <div className="hidden md:block min-w-0">
-                  <div className="text-xs text-[var(--kova-muted)] truncate">{track.album}</div>
-                  <div className="font-mono text-[10px] text-[var(--kova-muted)]/80 tabular-nums">
-                    {formatCodecBadge(track, qualityMode)}
-                  </div>
-                </div>
-
-                {/* Official Music Video Button */}
-                <div className="hidden md:flex justify-center">
-                  <button
-                    type="button"
-                    data-testid={`watch-video-${idx}`}
-                    onClick={() => onWatchVideo(track)}
-                    aria-label={`Watch music video for ${track.title}`}
-                    className="px-2.5 py-1 rounded-md border border-[var(--kova-line)] bg-[var(--kova-bg)] hover:border-[#ff5a1f] hover:text-[var(--kova-signal-text)] font-mono text-[10px] text-[var(--kova-muted)] inline-flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
-                  >
-                    <Film className="w-3 h-3 text-[#ff5a1f]" />
-                    Video
-                  </button>
-                </div>
-
-                {/* Duration */}
-                <div className="hidden md:block text-right font-mono text-xs tabular-nums text-[var(--kova-muted)]">
-                  {formatTime(track.durationSec)}
-                </div>
-
-                {/* Row Actions: Mobile Video, Like, Offline Download, Remove */}
-                <div className="flex items-center justify-end gap-1">
-                  <button
-                    type="button"
-                    onClick={() => onWatchVideo(track)}
-                    aria-label={`Watch music video for ${track.title}`}
-                    className="md:hidden w-7 h-7 rounded-md flex items-center justify-center text-[var(--kova-muted)] hover:text-[#ff5a1f] cursor-pointer"
-                  >
-                    <Film className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onToggleLike(track.id)}
-                    aria-label={`Like ${track.title}`}
-                    className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--kova-muted)] hover:text-[#ff5a1f] cursor-pointer"
-                  >
-                    <Heart className={`w-3.5 h-3.5 ${track.liked ? 'fill-[#ff5a1f] text-[#ff5a1f]' : ''}`} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onToggleOfflineTrack(track)}
-                    aria-label={track.offlineCached ? `Remove ${track.title} offline copy` : `Download ${track.title} offline`}
-                    title={track.offlineCached ? 'Saved Offline in Vault' : 'Download to Offline Vault'}
-                    className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer ${
-                      track.offlineCached ? 'text-[#ff5a1f]' : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
-                    }`}
-                  >
-                    {track.offlineCached ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onRemoveTrackFromPlaylist(track.id, playlist.id)}
-                    aria-label={`Remove ${track.title} from ${playlist.name}`}
-                    title="Remove from playlist"
-                    className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--kova-muted)] hover:text-red-500 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+          <div className="relative inline-flex items-center">
+            <ArrowUpDown className="w-3.5 h-3.5 text-[var(--kova-muted)] absolute left-3 pointer-events-none" />
+            <select
+              data-testid="playlist-sort-select"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as PlaylistSortOption)}
+              aria-label="Sort playlist songs"
+              className="h-10 pl-8 pr-8 rounded-xl bg-[var(--kova-surface)] border border-[var(--kova-line)] focus:border-[#ff5a1f] outline-none text-xs font-medium text-[var(--kova-text)] cursor-pointer appearance-none"
+            >
+              {SORT_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </section>
 
-      {/* Inline Add Songs to Default Playlist Section */}
-      <section className="rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base font-semibold text-[var(--kova-text)]">
-              Add Music to {playlist.name}
-            </h2>
-            <p className="text-xs text-[var(--kova-muted)]">
-              Songs added here are automatically installed into your default playlist and cached for offline playback.
-            </p>
-          </div>
+      {/* Active filter summary line */}
+      {hasActiveCriteria && (
+        <div className="flex items-center justify-between text-xs text-[var(--kova-muted)] px-1">
+          <span className="font-mono tabular-nums">
+            Showing {visibleTracks.length} of {tracks.length} songs in {playlist.name}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setPlaylistSearch('');
+              setActiveFilter('all');
+              setSortBy('default');
+            }}
+            className="text-[var(--kova-signal-text)] hover:underline font-medium cursor-pointer"
+          >
+            Reset filters
+          </button>
+        </div>
+      )}
+
+      {/* Clean, Minimalist Studio List Rows (NO inline like/download/delete/video clutter) */}
+      <section className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] overflow-hidden">
+        {/* Column Header */}
+        <div className="grid grid-cols-[28px_1fr_48px] md:grid-cols-[36px_1.6fr_1fr_110px_56px] items-center gap-3 sm:gap-4 px-4 sm:px-5 py-3 border-b border-[var(--kova-line)] font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--kova-muted)]">
+          <span className="text-center">#</span>
+          <span>Song</span>
+          <span className="hidden md:block">Album</span>
+          <span className="hidden md:block">Date Added</span>
+          <span className="flex justify-end">
+            <Clock className="w-3.5 h-3.5" />
+          </span>
         </div>
 
-        <form onSubmit={runAddSearch} className="flex gap-2">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-[var(--kova-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              data-testid="playlist-add-search-input"
-              value={addSearch}
-              onChange={(e) => setAddSearch(e.target.value)}
-              placeholder="Search any song or artist to install into XenoSong..."
-              className="w-full h-10 pl-9 pr-3 rounded-lg bg-[var(--kova-bg)] border border-[var(--kova-line)] focus:border-[#ff5a1f] outline-none text-sm text-[var(--kova-text)] placeholder:text-[var(--kova-muted)]"
-            />
+        {visibleTracks.length === 0 ? (
+          <div className="py-14 px-6 text-center space-y-2.5">
+            <div className="text-sm font-medium text-[var(--kova-text)]">
+              No matching songs in {playlist.name}
+            </div>
+            <p className="text-xs text-[var(--kova-muted)]">
+              Try a different keyword or reset the active filter.
+            </p>
+            {hasActiveCriteria && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPlaylistSearch('');
+                  setActiveFilter('all');
+                  setSortBy('default');
+                }}
+                className="mt-1 h-9 px-4 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[#ff5a1f] text-xs font-medium text-[var(--kova-text)] cursor-pointer"
+              >
+                Show All {tracks.length} Songs
+              </button>
+            )}
           </div>
-          <button
-            type="submit"
-            disabled={searchingAdd || !addSearch.trim()}
-            className="h-10 px-4 rounded-lg bg-[#ff5a1f] text-[#050505] font-mono text-xs font-semibold uppercase tracking-[0.1em] hover:brightness-110 transition cursor-pointer disabled:opacity-40 whitespace-nowrap"
-          >
-            {searchingAdd ? 'Searching...' : 'Find Songs'}
-          </button>
-        </form>
-
-        {addResults.length > 0 && (
-          <div className="divide-y divide-[var(--kova-line)] border border-[var(--kova-line)] rounded-lg overflow-hidden">
-            {addResults.map((candidate) => {
-              const alreadyIn = playlist.trackIds.includes(candidate.id);
+        ) : (
+          <div className="divide-y divide-[var(--kova-line)]/55" data-testid="playlist-track-list">
+            {visibleTracks.map((track, idx) => {
+              const active = track.id === currentTrackId;
               return (
-                <div
-                  key={candidate.id}
-                  className="px-3.5 py-2.5 flex items-center justify-between gap-3 bg-[var(--kova-bg)]/50 hover:bg-[var(--kova-surface-alt)] transition"
+                <button
+                  key={track.id}
+                  type="button"
+                  data-testid={`playlist-row-${idx}`}
+                  onClick={() => onPlayTrack(track, visibleTracks)}
+                  aria-label={`${active && isPlaying ? 'Pause' : 'Play'} ${track.title} by ${track.artist}`}
+                  className={`w-full text-left grid grid-cols-[28px_1fr_48px] md:grid-cols-[36px_1.6fr_1fr_110px_56px] items-center gap-3 sm:gap-4 px-4 sm:px-5 py-3 transition-colors group cursor-pointer ${
+                    active
+                      ? 'bg-[var(--kova-surface-alt)]'
+                      : 'hover:bg-[var(--kova-surface-alt)]/60 active:bg-[var(--kova-surface-alt)]'
+                  }`}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="relative w-10 h-10 rounded-md overflow-hidden border border-[var(--kova-line)] shrink-0">
-                      <AlbumArt src={candidate.coverUrl} alt={candidate.album} sizes="40px" />
+                  {/* Track Index / Active Indicator */}
+                  <div className="flex items-center justify-center font-mono text-xs tabular-nums">
+                    {active && isPlaying ? (
+                      <span className="inline-flex items-end gap-[2px] h-3.5" aria-hidden="true">
+                        <span className="w-[2.5px] bg-[#ff5a1f] rounded-full animate-[bounce_0.75s_infinite]" style={{ height: '65%' }} />
+                        <span className="w-[2.5px] bg-[#ff5a1f] rounded-full animate-[bounce_0.55s_infinite_0.15s]" style={{ height: '100%' }} />
+                        <span className="w-[2.5px] bg-[#ff5a1f] rounded-full animate-[bounce_0.68s_infinite_0.3s]" style={{ height: '48%' }} />
+                      </span>
+                    ) : (
+                      <>
+                        <span className={`group-hover:hidden ${active ? 'text-[#ff5a1f] font-semibold' : 'text-[var(--kova-muted)]'}`}>
+                          {idx + 1}
+                        </span>
+                        <Play className="w-3.5 h-3.5 text-[#ff5a1f] fill-current hidden group-hover:block" />
+                      </>
+                    )}
+                  </div>
+
+                  {/* Cover + Title + Artist */}
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div
+                      className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-xl overflow-hidden shrink-0 bg-[var(--kova-surface-alt)] border transition ${
+                        active ? 'border-[#ff5a1f]/70 shadow-md shadow-[#ff5a1f]/15' : 'border-[var(--kova-line)]'
+                      }`}
+                    >
+                      <AlbumArt src={track.coverUrl} alt={track.album} sizes="48px" />
                     </div>
-                    <div className="min-w-0">
-                      <div className="text-sm font-medium text-[var(--kova-text)] truncate">{candidate.title}</div>
-                      <div className="text-xs text-[var(--kova-muted)] truncate">
-                        {candidate.artist} · {candidate.album}
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div
+                        className={`text-sm font-medium truncate leading-snug transition-colors ${
+                          active ? 'text-[var(--kova-signal-text)]' : 'text-[var(--kova-text)] group-hover:text-[#ff5a1f]'
+                        }`}
+                      >
+                        {track.title}
+                      </div>
+                      <div className="text-xs text-[var(--kova-muted)] truncate flex items-center gap-1.5">
+                        <span className="truncate">{track.artist}</span>
+                        {track.explicit && (
+                          <span className="font-mono text-[9px] text-[var(--kova-muted)]/80 shrink-0">· E</span>
+                        )}
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => onWatchVideo(candidate)}
-                      className="h-8 px-2.5 rounded-lg border border-[var(--kova-line)] text-xs text-[var(--kova-muted)] hover:text-[var(--kova-text)] inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Film className="w-3.5 h-3.5 text-[#ff5a1f]" />
-                      Video
-                    </button>
-                    <button
-                      type="button"
-                      disabled={alreadyIn}
-                      onClick={() => onAddTrackToPlaylist(candidate, playlist.id)}
-                      className={`h-8 px-3 rounded-lg font-mono text-[11px] font-semibold uppercase inline-flex items-center gap-1 transition cursor-pointer ${
-                        alreadyIn
-                          ? 'border border-[var(--kova-line)] text-[var(--kova-muted)] opacity-60 cursor-default'
-                          : 'bg-[#ff5a1f] text-[#050505] hover:brightness-110'
-                      }`}
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      {alreadyIn ? 'Installed' : 'Install'}
-                    </button>
+
+                  {/* Album (Desktop) */}
+                  <div className="hidden md:block text-xs text-[var(--kova-muted)] truncate">
+                    {track.album}
                   </div>
-                </div>
+
+                  {/* Date Added (Desktop) */}
+                  <div className="hidden md:block font-mono text-[11px] text-[var(--kova-muted)] tabular-nums whitespace-nowrap">
+                    {formatShortDate(track.addedAt)}
+                  </div>
+
+                  {/* Duration */}
+                  <div className="text-right font-mono text-xs tabular-nums text-[var(--kova-muted)]">
+                    {formatTime(track.durationSec)}
+                  </div>
+                </button>
               );
             })}
           </div>
