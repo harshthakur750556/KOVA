@@ -1,5 +1,22 @@
 import { pickCoverForSeed } from './audio-utils';
-import type { AudioCodec, Playlist, Track } from './types';
+import { buildYearArtistRankings } from './discover-rankings';
+import { isFullLengthByteSize, isFullLengthDuration } from './sources-config';
+import {
+  extractStructuredYouTubeVideos,
+  scoreTrackMatch,
+  selectVerifiedYouTubeCandidates,
+} from './track-matcher';
+import type {
+  ArtistPageData,
+  ArtistProfile,
+  AudioCodec,
+  AudioSourceId,
+  DiscoverGenreTab,
+  LiveAlbumCard,
+  Playlist,
+  RankedArtistEntry,
+  Track,
+} from './types';
 
 export const DEFAULT_SPOTIFY_PLAYLIST_ID = '6YVn50ZF1VGzCdFD6T98eJ';
 export const DEFAULT_SPOTIFY_PLAYLIST_URL = `https://open.spotify.com/playlist/${DEFAULT_SPOTIFY_PLAYLIST_ID}`;
@@ -233,7 +250,23 @@ const playlistCache = new Map<
 const inFlightPlaylistFetches = new Map<string, Promise<{ playlist: Playlist; tracks: Track[] } | null>>();
 const videoCache = new Map<string, { expiresAt: number; data: VideoResolution }>();
 const streamCache = new Map<string, { expiresAt: number; url: string | null }>();
-const fullAudioCache = new Map<string, { expiresAt: number; videoIds: string[]; durationSec: number | null }>();
+interface FullAudioResolution {
+  directAudioUrl: string | null;
+  directAudioCandidates: Array<{ url: string; sourceId: string; sourceLabel: string; durationSec: number | null }>;
+  sourceId: string | null;
+  sourceLabel: string | null;
+  videoIds: string[];
+  durationSec: number | null;
+}
+
+const fullAudioCache = new Map<string, { expiresAt: number } & FullAudioResolution>();
+const discoverFeedCache = new Map<
+  string,
+  {
+    expiresAt: number;
+    data: { tracks: Track[]; artists: ArtistProfile[]; albums: LiveAlbumCard[]; hasMore: boolean };
+  }
+>();
 
 export function extractSpotifyPlaylistId(urlOrId: string): string | null {
   const trimmed = urlOrId.trim();
@@ -283,18 +316,45 @@ export async function resolveTrackStreamUrl(title: string, artist: string): Prom
 
   const [dz, it] = await Promise.all([
     fetchJsonWithTimeout<{ data?: DeezerTrackRaw[] }>(
-      `https://api.deezer.com/search?q=${encodeURIComponent(`${cleanTitle} ${primaryArtist}`)}&limit=1`,
+      `https://api.deezer.com/search?q=${encodeURIComponent(`${cleanTitle} ${primaryArtist}`)}&limit=5`,
       3000,
     ),
     fetchJsonWithTimeout<{ results?: ItunesTrackRaw[] }>(
-      `https://itunes.apple.com/search?term=${encodeURIComponent(`${cleanTitle} ${primaryArtist}`)}&media=music&entity=song&limit=1`,
+      `https://itunes.apple.com/search?term=${encodeURIComponent(`${cleanTitle} ${primaryArtist}`)}&media=music&entity=song&limit=5`,
       3000,
     ),
   ]);
 
-  const url = dz?.data?.[0]?.preview || it?.results?.[0]?.previewUrl || null;
-  streamCache.set(key, { expiresAt: Date.now() + 1000 * 60 * 30, url });
-  return url;
+  let bestUrl: string | null = null;
+  let bestScore = -Infinity;
+
+  for (const item of dz?.data || []) {
+    if (!item.preview || !item.title) continue;
+    const match = scoreTrackMatch(
+      { title: cleanTitle, artist: primaryArtist },
+      { title: item.title, channelOrArtist: item.artist?.name || '', durationSec: item.duration },
+    );
+    if (match.accepted && match.score > bestScore) {
+      bestScore = match.score;
+      bestUrl = item.preview;
+    }
+  }
+
+  for (const item of it?.results || []) {
+    if (!item.previewUrl || !item.trackName) continue;
+    const durSec = item.trackTimeMillis ? Math.round(item.trackTimeMillis / 1000) : null;
+    const match = scoreTrackMatch(
+      { title: cleanTitle, artist: primaryArtist },
+      { title: item.trackName, channelOrArtist: item.artistName || '', durationSec: durSec },
+    );
+    if (match.accepted && match.score > bestScore) {
+      bestScore = match.score;
+      bestUrl = item.previewUrl;
+    }
+  }
+
+  streamCache.set(key, { expiresAt: Date.now() + 1000 * 60 * 30, url: bestUrl });
+  return bestUrl;
 }
 
 export async function fetchSpotifyPublicPlaylist(
@@ -556,7 +616,11 @@ async function fetchSpotifyPublicPlaylistUncached(
   return result;
 }
 
-export async function resolveOfficialMusicVideo(title: string, artist: string): Promise<VideoResolution> {
+export async function resolveOfficialMusicVideo(
+  title: string,
+  artist: string,
+  expectedDurationSec?: number,
+): Promise<VideoResolution> {
   const cleanTitle =
     cleanSpaces(
       title
@@ -564,7 +628,7 @@ export async function resolveOfficialMusicVideo(title: string, artist: string): 
         .replace(/\[[^\]]*\]/g, ''),
     ) || cleanSpaces(title);
   const primaryArtist = cleanSpaces(artist.split(',')[0] || artist);
-  const cacheKey = `${primaryArtist.toLowerCase()}::${cleanTitle.toLowerCase()}`;
+  const cacheKey = `${primaryArtist.toLowerCase()}::${cleanTitle.toLowerCase()}::${expectedDurationSec || 0}`;
   const cached = videoCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     return cached.data;
@@ -572,7 +636,7 @@ export async function resolveOfficialMusicVideo(title: string, artist: string): 
 
   // Since Spotify public API does not provide song videos, resolve directly from YouTube Music / Official Music Video
   const ytMusicQuery = `${primaryArtist} ${cleanTitle} official music video`;
-  const ytFallbackQuery = `${primaryArtist} ${cleanTitle} official video`;
+  const ytFallbackQuery = `${primaryArtist} ${cleanTitle} official audio`;
   const itunesQuery = `${primaryArtist} ${cleanTitle}`;
 
   const [ytMusicHtml, ytFallbackHtml, itunesMv] = await Promise.all([
@@ -585,34 +649,29 @@ export async function resolveOfficialMusicVideo(title: string, artist: string): 
       3500,
     ),
     fetchJsonWithTimeout<{ results?: ItunesTrackRaw[] }>(
-      `https://itunes.apple.com/search?term=${encodeURIComponent(itunesQuery)}&entity=musicVideo&limit=1`,
+      `https://itunes.apple.com/search?term=${encodeURIComponent(itunesQuery)}&entity=musicVideo&limit=3`,
       2600,
     ),
   ]);
 
-  const seen = new Set<string>();
-  const youtubeVideoIds: string[] = [];
-
-  const collectIds = (html: string | null, limit: number) => {
-    if (!html) return;
-    let added = 0;
-    const regex = /"videoId":"([a-zA-Z0-9_-]{11})"/g;
-    let m: RegExpExecArray | null;
-    while ((m = regex.exec(html)) !== null && added < limit) {
-      const id = m[1];
-      if (!seen.has(id)) {
-        seen.add(id);
-        youtubeVideoIds.push(id);
-        added++;
-      }
-    }
-  };
-
-  collectIds(ytMusicHtml, 4);
-  collectIds(ytFallbackHtml, 3);
+  const rawCandidates = [
+    ...extractStructuredYouTubeVideos(ytMusicHtml || '', 12),
+    ...extractStructuredYouTubeVideos(ytFallbackHtml || '', 10),
+  ];
+  const verified = selectVerifiedYouTubeCandidates(
+    { title: cleanTitle, artist: primaryArtist, durationSec: expectedDurationSec },
+    rawCandidates,
+    6,
+  );
+  const youtubeVideoIds = verified.map((v) => v.videoId);
 
   const youtubeVideoId = youtubeVideoIds[0] || null;
-  const mvHit = itunesMv?.results?.[0];
+  const mvHit = (itunesMv?.results || []).find((m) =>
+    scoreTrackMatch(
+      { title: cleanTitle, artist: primaryArtist },
+      { title: m.trackName || '', channelOrArtist: m.artistName || '' },
+    ).accepted,
+  );
   const videoStreamUrl = mvHit?.previewUrl || null;
   const artworkUrl = mvHit?.artworkUrl100
     ? mvHit.artworkUrl100.replace(/100x100bb/i, '600x600bb')
@@ -624,9 +683,9 @@ export async function resolveOfficialMusicVideo(title: string, artist: string): 
 
   const data: VideoResolution = {
     youtubeVideoId,
-    youtubeVideoIds: youtubeVideoIds.slice(0, 6),
+    youtubeVideoIds,
     youtubeEmbedUrl: youtubeVideoId
-      ? `https://www.youtube-nocookie.com/embed/${youtubeVideoId}?autoplay=1&mute=1&controls=0&rel=0&modestbranding=1&playsinline=1`
+      ? `https://www.youtube-nocookie.com/embed/${youtubeVideoId}?autoplay=1&mute=1&controls=0&cc_load_policy=0&rel=0&modestbranding=1&playsinline=1`
       : null,
     youtubeWatchUrl: youtubeVideoId ? `https://www.youtube.com/watch?v=${youtubeVideoId}` : null,
     videoStreamUrl,
@@ -639,73 +698,482 @@ export async function resolveOfficialMusicVideo(title: string, artist: string): 
   return data;
 }
 
-function parseYouTubeDurationText(text: string): number | null {
-  const parts = text.split(':').map((n) => Number(n));
-  if (parts.some((n) => Number.isNaN(n))) return null;
-  if (parts.length === 2) return parts[0] * 60 + parts[1];
-  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+interface JioSaavnDownloadEntry {
+  quality?: string;
+  link?: string;
+  url?: string;
+}
+
+interface JioSaavnSongRaw {
+  id?: string;
+  name?: string;
+  title?: string;
+  duration?: number | string;
+  primaryArtists?: string;
+  artists?: { primary?: Array<{ name?: string }> };
+  downloadUrl?: JioSaavnDownloadEntry[];
+}
+
+function decodeHtmlEntitiesBasic(input: string): string {
+  return (input || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>');
+}
+
+interface VerifiedDirectCandidate {
+  url: string;
+  sourceId: string;
+  sourceLabel: string;
+  durationSec: number | null;
+}
+
+const PREVIEW_ONLY_URL_PATTERNS = [
+  'p.scdn.co/mp3-preview',
+  'cdnt-preview.dzcdn.net',
+  'audio-ssl.itunes.apple.com',
+];
+
+export function isKnownPreviewClipUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  const lower = url.toLowerCase();
+  return PREVIEW_ONLY_URL_PATTERNS.some((pat) => lower.includes(pat));
+}
+
+/**
+ * Probes a direct audio stream URL with a tiny byte-range GET (with HEAD fallback) to verify:
+ * 1) Never a known 30s preview host (Spotify/Deezer/iTunes preview clips)
+ * 2) The stream responds 200/206 with an audio/mp4/mpeg/webm/ogg/octet-stream content-type
+ * 3) Total byte length is large enough to be a FULL song (>= 650 KB), rejecting 30s preview clips.
+ */
+async function verifyFullAudioStreamUrl(url: string): Promise<boolean> {
+  if (!url || !url.startsWith('https://') || isKnownPreviewClipUrl(url)) return false;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4200);
+  try {
+    let res = await fetch(url, {
+      method: 'GET',
+      signal: controller.signal,
+      redirect: 'follow',
+      headers: {
+        Range: 'bytes=0-1023',
+        'User-Agent': 'Mozilla/5.0 KOVA-Verifier/2.1',
+      },
+    });
+    if (!res.ok && res.status !== 206) {
+      res = await fetch(url, {
+        method: 'HEAD',
+        signal: controller.signal,
+        redirect: 'follow',
+        headers: { 'User-Agent': 'Mozilla/5.0 KOVA-Verifier/2.1' },
+      });
+    }
+    clearTimeout(timer);
+    if (!res.ok && res.status !== 206) return false;
+    if (isKnownPreviewClipUrl(res.url)) return false;
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (
+      ct &&
+      !ct.includes('audio/') &&
+      !ct.includes('video/mp4') &&
+      !ct.includes('video/webm') &&
+      !ct.includes('application/octet-stream')
+    ) {
+      return false;
+    }
+
+    // Parse total size from Content-Range ("bytes 0-1023/4812904") or Content-Length
+    let totalBytes: number | null = null;
+    const cr = res.headers.get('content-range');
+    if (cr) {
+      const m = cr.match(/\/(\d+)$/);
+      if (m) totalBytes = Number(m[1]);
+    }
+    if (totalBytes === null) {
+      const cl = res.headers.get('content-length');
+      if (cl && res.status === 200) totalBytes = Number(cl);
+    }
+    if (!isFullLengthByteSize(totalBytes)) {
+      return false;
+    }
+    return true;
+  } catch {
+    clearTimeout(timer);
+    return false;
+  }
+}
+
+export async function resolveDirectFullAudioStream(
+  title: string,
+  artist: string,
+  expectedDurationSec?: number,
+  broad = false,
+): Promise<{ directAudioUrl: string | null; durationSec: number | null }> {
+  const cleanTitle =
+    cleanSpaces(
+      title
+        .replace(/\((?:feat\.?|ft\.?|with|from|official|remastered|deluxe)[^)]*\)/gi, '')
+        .replace(/\[[^\]]*\]/g, ''),
+    ) || cleanSpaces(title);
+  const primaryArtist = cleanSpaces(artist.split(',')[0] || artist);
+  const query = cleanSpaces(`${cleanTitle} ${primaryArtist}`);
+  if (!query) return { directAudioUrl: null, durationSec: null };
+
+  const endpoints = [
+    `https://jiosaavn-api-privatecvc2.vercel.app/search/songs?query=${encodeURIComponent(query)}&limit=10`,
+  ];
+  if (broad && cleanTitle.length >= 3 && cleanTitle.toLowerCase() !== query.toLowerCase()) {
+    endpoints.push(
+      `https://jiosaavn-api-privatecvc2.vercel.app/search/songs?query=${encodeURIComponent(cleanTitle)}&limit=10`,
+    );
+  }
+
+  const responses = await Promise.all(
+    endpoints.map((ep) =>
+      fetchJsonWithTimeout<{ data?: { results?: JioSaavnSongRaw[] } }>(ep, 4500),
+    ),
+  );
+
+  const results: JioSaavnSongRaw[] = [];
+  for (const r of responses) {
+    if (Array.isArray(r?.data?.results)) results.push(...r.data.results);
+  }
+  if (results.length === 0) {
+    return { directAudioUrl: null, durationSec: null };
+  }
+
+  const ranked: Array<{ score: number; url: string; durationSec: number }> = [];
+  const seenUrls = new Set<string>();
+  const minScore = broad ? 55 : 60;
+
+  for (const item of results) {
+    const rawName = decodeHtmlEntitiesBasic(item.name || item.title || '');
+    const rawArtists =
+      Array.isArray(item.artists?.primary) && item.artists.primary.length > 0
+        ? item.artists.primary.map((a) => decodeHtmlEntitiesBasic(a.name || '')).filter(Boolean).join(', ')
+        : decodeHtmlEntitiesBasic(item.primaryArtists || '');
+    const dur = Number(item.duration);
+    const durationSec = Number.isFinite(dur) ? Math.round(dur) : null;
+    if (!rawName || !isFullLengthDuration(durationSec, expectedDurationSec)) continue;
+
+    const match = scoreTrackMatch(
+      { title: cleanTitle, artist: primaryArtist, durationSec: expectedDurationSec },
+      { title: rawName, channelOrArtist: rawArtists, durationSec: durationSec!, isLive: false },
+    );
+    if (!match.accepted || match.score < minScore) continue;
+
+    const downloads = Array.isArray(item.downloadUrl) ? item.downloadUrl : [];
+    const pickBitrateUrl =
+      downloads.find((d) => /320/.test(d.quality || '') && (d.link || d.url)) ||
+      downloads.find((d) => /160/.test(d.quality || '') && (d.link || d.url)) ||
+      downloads.find((d) => /96/.test(d.quality || '') && (d.link || d.url)) ||
+      downloads[downloads.length - 1];
+    const chosenUrl = (pickBitrateUrl?.link || pickBitrateUrl?.url || '').replace(/^http:\/\//i, 'https://');
+    if (!chosenUrl.startsWith('https://') || seenUrls.has(chosenUrl)) continue;
+    seenUrls.add(chosenUrl);
+    ranked.push({ score: match.score, url: chosenUrl, durationSec: durationSec! });
+  }
+
+  ranked.sort((a, b) => b.score - a.score);
+  for (const cand of ranked.slice(0, 3)) {
+    const verified = await verifyFullAudioStreamUrl(cand.url);
+    if (verified) {
+      return { directAudioUrl: cand.url, durationSec: cand.durationSec };
+    }
+  }
+
+  return { directAudioUrl: null, durationSec: null };
+}
+
+interface AudiusTrackRaw {
+  id?: string;
+  title?: string;
+  duration?: number;
+  is_streamable?: boolean;
+  user?: { name?: string; handle?: string };
+}
+
+async function resolveAudiusFullAudio(
+  cleanTitle: string,
+  primaryArtist: string,
+  expectedDurationSec?: number,
+  broad = false,
+): Promise<VerifiedDirectCandidate | null> {
+  const query = cleanSpaces(`${cleanTitle} ${primaryArtist}`);
+  if (!query) return null;
+  const data = await fetchJsonWithTimeout<{ data?: AudiusTrackRaw[] }>(
+    `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=KOVA`,
+    3600,
+  );
+  const items = Array.isArray(data?.data) ? data.data : [];
+  if (items.length === 0) return null;
+
+  const ranked: Array<{ score: number; id: string; durationSec: number }> = [];
+  const minScore = broad ? 56 : 62;
+  for (const item of items.slice(0, 12)) {
+    if (!item.id || !item.title || item.is_streamable === false) continue;
+    const dur = Number(item.duration);
+    if (!isFullLengthDuration(dur, expectedDurationSec)) continue;
+    const match = scoreTrackMatch(
+      { title: cleanTitle, artist: primaryArtist, durationSec: expectedDurationSec },
+      { title: item.title, channelOrArtist: item.user?.name || item.user?.handle || '', durationSec: dur, isLive: false },
+    );
+    if (!match.accepted || match.score < minScore) continue;
+    ranked.push({ score: match.score, id: item.id, durationSec: Math.round(dur) });
+  }
+
+  ranked.sort((a, b) => b.score - a.score);
+  for (const cand of ranked.slice(0, 2)) {
+    const streamUrl = `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(cand.id)}/stream?app_name=KOVA`;
+    const verified = await verifyFullAudioStreamUrl(streamUrl);
+    if (verified) {
+      return {
+        url: streamUrl,
+        sourceId: 'audius',
+        sourceLabel: 'Audius 320K Full',
+        durationSec: cand.durationSec,
+      };
+    }
+  }
   return null;
+}
+
+interface PipedSearchItemRaw {
+  url?: string;
+  title?: string;
+  uploaderName?: string;
+  duration?: number;
+  isShort?: boolean;
+}
+
+interface PipedStreamResponseRaw {
+  duration?: number;
+  audioStreams?: Array<{ url?: string; bitrate?: number; mimeType?: string }>;
+}
+
+async function resolvePipedFullAudio(
+  cleanTitle: string,
+  primaryArtist: string,
+  expectedDurationSec?: number,
+): Promise<VerifiedDirectCandidate | null> {
+  const query = cleanSpaces(`${primaryArtist} ${cleanTitle} official audio`);
+  if (!query) return null;
+  const instances = ['https://api.piped.private.coffee'];
+
+  for (const host of instances) {
+    const search = await fetchJsonWithTimeout<{ items?: PipedSearchItemRaw[] }>(
+      `${host}/search?q=${encodeURIComponent(query)}&filter=music_songs`,
+      2200,
+    );
+    const items = Array.isArray(search?.items) ? search.items : [];
+    let bestId: string | null = null;
+    let bestScore = -Infinity;
+    let bestDur: number | null = null;
+
+    for (const item of items.slice(0, 8)) {
+      if (item.isShort || !item.url || !item.title) continue;
+      const m = item.url.match(/v=([a-zA-Z0-9_-]{11})/);
+      if (!m) continue;
+      const dur = Number(item.duration);
+      if (!isFullLengthDuration(dur, expectedDurationSec)) continue;
+      const match = scoreTrackMatch(
+        { title: cleanTitle, artist: primaryArtist, durationSec: expectedDurationSec },
+        { title: item.title, channelOrArtist: item.uploaderName || '', durationSec: dur, isLive: false },
+      );
+      if (!match.accepted || match.score < 58) continue;
+      if (match.score > bestScore) {
+        bestScore = match.score;
+        bestId = m[1];
+        bestDur = Math.round(dur);
+      }
+    }
+
+    if (!bestId) continue;
+    const streamRes = await fetchJsonWithTimeout<PipedStreamResponseRaw>(`${host}/streams/${bestId}`, 2200);
+    const audioStreams = (streamRes?.audioStreams || [])
+      .filter((s) => Boolean(s.url && s.url.startsWith('https://')))
+      .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+
+    const preferred =
+      audioStreams.find((s) => /audio\/mp4/i.test(s.mimeType || '')) || audioStreams[0];
+    if (preferred?.url) {
+      const ok = await verifyFullAudioStreamUrl(preferred.url);
+      if (ok) {
+        return {
+          url: preferred.url,
+          sourceId: 'piped',
+          sourceLabel: 'Piped Direct Full Audio',
+          durationSec: streamRes?.duration && streamRes.duration >= 65 ? Math.round(streamRes.duration) : bestDur,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+async function resolveCustomAddonFullAudio(
+  addonUrl: string,
+  cleanTitle: string,
+  primaryArtist: string,
+  expectedDurationSec?: number,
+): Promise<VerifiedDirectCandidate | null> {
+  const sep = addonUrl.includes('?') ? '&' : '?';
+  const reqUrl = `${addonUrl}${sep}title=${encodeURIComponent(cleanTitle)}&artist=${encodeURIComponent(primaryArtist)}&duration=${expectedDurationSec || 0}`;
+  const res = await fetchJsonWithTimeout<{
+    url?: string;
+    streamUrl?: string;
+    directAudioUrl?: string;
+    durationSec?: number;
+    duration?: number;
+  }>(reqUrl, 3000);
+  const candidateUrl = (res?.directAudioUrl || res?.streamUrl || res?.url || '').trim();
+  if (!candidateUrl.startsWith('https://')) return null;
+  const dur = Number(res?.durationSec ?? res?.duration ?? 0);
+  if (dur > 0 && !isFullLengthDuration(dur, expectedDurationSec)) return null;
+  const verified = await verifyFullAudioStreamUrl(candidateUrl);
+  if (!verified) return null;
+  let label = 'Custom Addon';
+  try {
+    label = new URL(addonUrl).hostname.replace(/^www\./, '');
+  } catch {
+    /* ignore */
+  }
+  return {
+    url: candidateUrl,
+    sourceId: `addon:${label}`,
+    sourceLabel: `Addon · ${label}`,
+    durationSec: dur >= 65 ? Math.round(dur) : expectedDurationSec ?? null,
+  };
 }
 
 export async function resolveFullAudioCandidates(
   title: string,
   artist: string,
-): Promise<{ videoIds: string[]; durationSec: number | null }> {
-  const cleanTitle = cleanSpaces(
-    title
-      .replace(/\((?:feat\.?|ft\.?|with|from|official|remastered|deluxe)[^)]*\)/gi, '')
-      .replace(/\[[^\]]*\]/g, ''),
-  ) || cleanSpaces(title);
+  expectedDurationSec?: number,
+  options?: { sourceOrder?: AudioSourceId[]; addonUrls?: string[]; broad?: boolean },
+): Promise<FullAudioResolution> {
+  const cleanTitle =
+    cleanSpaces(
+      title
+        .replace(/\((?:feat\.?|ft\.?|with|from|official|remastered|deluxe)[^)]*\)/gi, '')
+        .replace(/\[[^\]]*\]/g, ''),
+    ) || cleanSpaces(title);
   const primaryArtist = cleanSpaces(artist.split(',')[0] || artist);
-  const cacheKey = `${primaryArtist.toLowerCase()}::${cleanTitle.toLowerCase()}`;
+  const broad = Boolean(options?.broad);
+
+  const sourceOrder: AudioSourceId[] =
+    options?.sourceOrder && options.sourceOrder.length > 0
+      ? options.sourceOrder
+      : ['jiosaavn', 'audius', 'piped', 'youtube_music'];
+  const addonUrls = (options?.addonUrls || []).slice(0, 4);
+  const orderKey = `${sourceOrder.join(',')}::${addonUrls.join(',')}::${broad ? 'broad' : 'strict'}`;
+  const cacheKey = `${primaryArtist.toLowerCase()}::${cleanTitle.toLowerCase()}::${expectedDurationSec || 0}::${orderKey}`;
   const cached = fullAudioCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
-    return { videoIds: cached.videoIds, durationSec: cached.durationSec };
+    return {
+      directAudioUrl: cached.directAudioUrl,
+      directAudioCandidates: cached.directAudioCandidates,
+      sourceId: cached.sourceId,
+      sourceLabel: cached.sourceLabel,
+      videoIds: cached.videoIds,
+      durationSec: cached.durationSec,
+    };
   }
 
-  // Query both "official audio" (usually studio master / Topic channel) and "lyrics" (nearly always embeddable!)
-  const [audioHtml, lyricsHtml] = await Promise.all([
+  // Run enabled direct full-song sources AND strict full-length YouTube Music master search in parallel!
+  const wantJio = sourceOrder.includes('jiosaavn');
+  const wantAudius = sourceOrder.includes('audius');
+  const wantPiped = sourceOrder.includes('piped');
+
+  const ytQueryA = broad
+    ? `${primaryArtist} ${cleanTitle} song`
+    : `${primaryArtist} ${cleanTitle} official audio`;
+  const ytQueryB = broad
+    ? `${cleanTitle} ${primaryArtist} full`
+    : `${primaryArtist} ${cleanTitle} lyrics full song`;
+
+  const [jioRes, audiusRes, pipedRes, addonResults, audioHtml, lyricsHtml] = await Promise.all([
+    wantJio
+      ? resolveDirectFullAudioStream(cleanTitle, primaryArtist, expectedDurationSec, broad)
+      : Promise.resolve({ directAudioUrl: null, durationSec: null }),
+    wantAudius
+      ? resolveAudiusFullAudio(cleanTitle, primaryArtist, expectedDurationSec, broad)
+      : Promise.resolve(null),
+    wantPiped ? resolvePipedFullAudio(cleanTitle, primaryArtist, expectedDurationSec) : Promise.resolve(null),
+    addonUrls.length > 0
+      ? Promise.all(addonUrls.map((u) => resolveCustomAddonFullAudio(u, cleanTitle, primaryArtist, expectedDurationSec)))
+      : Promise.resolve([]),
     fetchTextWithTimeout(
-      `https://www.youtube.com/results?search_query=${encodeURIComponent(`${primaryArtist} ${cleanTitle} official audio`)}`,
-      4800,
+      `https://www.youtube.com/results?search_query=${encodeURIComponent(ytQueryA)}&hl=en&gl=US`,
+      3800,
     ),
     fetchTextWithTimeout(
-      `https://www.youtube.com/results?search_query=${encodeURIComponent(`${primaryArtist} ${cleanTitle} lyrics audio`)}`,
-      4500,
+      `https://www.youtube.com/results?search_query=${encodeURIComponent(ytQueryB)}&hl=en&gl=US`,
+      3600,
     ),
   ]);
 
-  const seen = new Set<string>();
-  const videoIds: string[] = [];
-  let durationSec: number | null = null;
+  // Assemble verified direct candidates strictly in the user's prioritized source order!
+  const directBySource = new Map<AudioSourceId, VerifiedDirectCandidate>();
+  if (jioRes.directAudioUrl) {
+    directBySource.set('jiosaavn', {
+      url: jioRes.directAudioUrl,
+      sourceId: 'jiosaavn',
+      sourceLabel: 'JioSaavn 320K AAC',
+      durationSec: jioRes.durationSec,
+    });
+  }
+  if (audiusRes) directBySource.set('audius', audiusRes);
+  if (pipedRes) directBySource.set('piped', pipedRes);
 
-  const extractFromHtml = (html: string | null, limit: number) => {
-    if (!html) return;
-    let added = 0;
-    const regex = /"videoId":"([a-zA-Z0-9_-]{11})"/g;
-    let m: RegExpExecArray | null;
-    while ((m = regex.exec(html)) !== null && added < limit) {
-      const id = m[1];
-      if (!seen.has(id)) {
-        seen.add(id);
-        videoIds.push(id);
-        added++;
-      }
-    }
-    if (!durationSec) {
-      const durMatch = html.match(/"lengthText":\{"accessibility":\{[^}]+\},"simpleText":"(\d{1,2}:\d{2}(?::\d{2})?)"\}/);
-      if (durMatch) {
-        const parsed = parseYouTubeDurationText(durMatch[1]);
-        if (parsed && parsed >= 60 && parsed <= 900) durationSec = parsed;
-      }
-    }
+  const orderedDirectCandidates: VerifiedDirectCandidate[] = [];
+  for (const id of sourceOrder) {
+    const hit = directBySource.get(id);
+    if (hit) orderedDirectCandidates.push(hit);
+  }
+  for (const addonHit of addonResults) {
+    if (addonHit) orderedDirectCandidates.push(addonHit);
+  }
+
+  // Strictly deduplicate by videoId & filter YouTube Music candidates so ONLY verified full-length songs (>=65s) pass
+  const seenYtIds = new Set<string>();
+  const rawCandidates = [
+    ...extractStructuredYouTubeVideos(audioHtml || '', 14),
+    ...extractStructuredYouTubeVideos(lyricsHtml || '', 12),
+  ].filter((c) => {
+    if (seenYtIds.has(c.videoId)) return false;
+    seenYtIds.add(c.videoId);
+    return c.durationSec !== null && isFullLengthDuration(c.durationSec, expectedDurationSec);
+  });
+
+  const verifiedYt = selectVerifiedYouTubeCandidates(
+    { title: cleanTitle, artist: primaryArtist, durationSec: expectedDurationSec },
+    rawCandidates,
+    6,
+  );
+
+  const videoIds = Array.from(new Set(verifiedYt.map((v) => v.videoId)));
+  const topDirect = orderedDirectCandidates[0] || null;
+  const matchedDur =
+    topDirect?.durationSec ??
+    verifiedYt.find((v) => isFullLengthDuration(v.durationSec, expectedDurationSec))?.durationSec ??
+    null;
+
+  const result: FullAudioResolution = {
+    directAudioUrl: topDirect?.url || null,
+    directAudioCandidates: orderedDirectCandidates,
+    sourceId: topDirect?.sourceId || (videoIds.length > 0 ? 'youtube_music' : null),
+    sourceLabel: topDirect?.sourceLabel || (videoIds.length > 0 ? 'YouTube Music Full' : null),
+    videoIds,
+    durationSec: matchedDur,
   };
 
-  extractFromHtml(audioHtml, 3);
-  extractFromHtml(lyricsHtml, 3);
-
-  const result = { videoIds: videoIds.slice(0, 6), durationSec };
-  fullAudioCache.set(cacheKey, { expiresAt: Date.now() + 1000 * 60 * 60, ...result });
+  // Only cache verified full-length hits; never cache transient empty misses for 45 minutes!
+  if (orderedDirectCandidates.length > 0 || videoIds.length > 0) {
+    fullAudioCache.set(cacheKey, { expiresAt: Date.now() + 1000 * 60 * 45, ...result });
+  }
   return result;
 }
 
@@ -812,3 +1280,1191 @@ export async function fetchLiveCatalogFeed(category = 'all'): Promise<{
     tracks: merged,
   };
 }
+
+// ============================================================================
+// KEYLESS MULTI-SERVICE SCRAPER (Spotify Releases -> YouTube Music -> Deezer -> Apple/iTunes)
+// Zero API keys required · Instant Stale-While-Revalidate cache · Full Artists & Albums
+// ============================================================================
+
+const SPOTIFY_NEW_RELEASES_PLAYLIST = '37i9dQZF1DX4JAvHpjipBk'; // New Music Friday
+const SPOTIFY_TOP_GLOBAL_PLAYLIST = '37i9dQZEVXbMDoHDwVN2tF';   // Top 50 Global
+
+export interface HomeMusicHub {
+  latestReleases: Track[];
+  trending: Track[];
+  topArtists: ArtistProfile[];
+  featuredAlbums: LiveAlbumCard[];
+  sources: string[];
+}
+
+interface HomeHubCacheEntry {
+  freshUntil: number;
+  staleUntil: number;
+  data: HomeMusicHub;
+}
+
+let homeHubCache: HomeHubCacheEntry | null = null;
+let homeHubInFlight: Promise<HomeMusicHub> | null = null;
+
+interface DeezerChartArtistRaw {
+  id: number;
+  name?: string;
+  picture_xl?: string;
+  picture_big?: string;
+  picture_medium?: string;
+  link?: string;
+  nb_fan?: number;
+}
+
+interface DeezerChartAlbumRaw {
+  id: number;
+  title?: string;
+  cover_xl?: string;
+  cover_big?: string;
+  cover_medium?: string;
+  link?: string;
+  nb_tracks?: number;
+  release_date?: string;
+  artist?: { name?: string };
+}
+
+interface ItunesAlbumRaw {
+  collectionId?: number;
+  collectionName?: string;
+  artistName?: string;
+  artworkUrl100?: string;
+  trackCount?: number;
+  releaseDate?: string;
+  collectionViewUrl?: string;
+  primaryGenreName?: string;
+}
+
+async function fetchSpotifyPathfinderPlaylistRealTracks(playlistId: string, limit = 14): Promise<Track[]> {
+  try {
+    const raw = await fetchSpotifyPublicPlaylist(playlistId, { enrichTopArtwork: 0 });
+    if (!raw?.tracks?.length) return [];
+    const plNameLow = (raw.playlist?.name || '').trim().toLowerCase();
+    return raw.tracks
+      .filter(
+        (t) =>
+          hasRealRemoteImage(t.coverUrl) &&
+          !isProxyAlbumName(t.album) &&
+          (!plNameLow || t.album.trim().toLowerCase() !== plNameLow),
+      )
+      .slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
+async function scrapeYouTubeMusicTracks(query: string, limit = 10): Promise<Track[]> {
+  try {
+    const html = await fetchTextWithTimeout(
+      `https://www.youtube.com/results?search_query=${encodeURIComponent(`${query} official audio`)}`,
+      3600,
+    );
+    if (!html) return [];
+    const structured = extractStructuredYouTubeVideos(html, Math.max(limit * 2, 16)).filter(
+      (v) => !v.isLive && (v.durationSec === null || (v.durationSec >= 60 && v.durationSec <= 720)),
+    );
+    const tracks: Track[] = [];
+    for (const item of structured) {
+      if (tracks.length >= limit) break;
+      const rawTitle = cleanSpaces(item.title);
+      const rawOwner = cleanSpaces(item.channel.replace(/ - Topic$/i, '').replace(/VEVO$/i, ''));
+      let artist = rawOwner || 'YouTube Music';
+      let title = rawTitle;
+      const dashIdx = rawTitle.indexOf(' - ');
+      if (dashIdx > 1 && dashIdx < 50) {
+        artist = cleanSpaces(rawTitle.slice(0, dashIdx));
+        title = cleanSpaces(rawTitle.slice(dashIdx + 3).replace(/\((?:official|audio|video|lyrics)[^)]*\)/gi, ''));
+      }
+      const durationSec = item.durationSec && item.durationSec >= 60 ? item.durationSec : 205;
+      const seed = `ytm:${item.videoId}:${title}`;
+      const hash = deterministicHash(seed);
+      const spec = CODEC_POOL[hash % CODEC_POOL.length];
+      const fallback = pickCoverForSeed(seed);
+      tracks.push({
+        id: `ytm-${item.videoId}`,
+        title: title || rawTitle,
+        artist,
+        album: 'YouTube Music',
+        year: new Date().getFullYear(),
+        durationSec,
+        codec: spec.codec,
+        bitDepth: spec.bitDepth,
+        sampleRateKhz: spec.sampleRateKhz,
+        bitrateKbps: spec.bitrateKbps,
+        fileSizeBytes: Math.round(((spec.bitrateKbps * 1000) / 8) * durationSec),
+        coverUrl: `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`,
+        source: 'youtube',
+        youtubeVideoId: item.videoId,
+        youtubeVideoIds: [item.videoId],
+        youtubeAudioIds: [item.videoId],
+        genre: 'YouTube Music',
+        bpm: 92 + (hash % 42),
+        externalUrl: `https://music.youtube.com/watch?v=${item.videoId}`,
+        synthPreset: fallback.preset,
+        liked: false,
+        offlineCached: false,
+        addedAt: new Date().toISOString(),
+      });
+    }
+    return tracks;
+  } catch {
+    return [];
+  }
+}
+
+interface AppleRssEntryRaw {
+  id?: string;
+  name?: string;
+  artistName?: string;
+  artworkUrl100?: string;
+  releaseDate?: string;
+  url?: string;
+  genres?: Array<{ name?: string }>;
+}
+
+interface DeezerGenreRaw {
+  id: number;
+  name?: string;
+  picture_medium?: string;
+  picture_big?: string;
+}
+
+interface DeezerArtistFullRaw {
+  id: number;
+  name?: string;
+  link?: string;
+  picture_xl?: string;
+  picture_big?: string;
+  picture_medium?: string;
+  nb_album?: number;
+  nb_fan?: number;
+}
+
+interface DeezerAlbumFullRaw {
+  id: number;
+  title?: string;
+  cover_xl?: string;
+  cover_big?: string;
+  cover_medium?: string;
+  release_date?: string;
+  record_type?: string;
+  nb_tracks?: number;
+  link?: string;
+  artist?: { id?: number; name?: string };
+}
+
+function hasRealRemoteImage(url?: string): boolean {
+  return Boolean(url && /^https?:\/\//i.test(url) && !url.startsWith('/covers/'));
+}
+
+function isProxyAlbumName(album: string): boolean {
+  const low = (album || '').trim().toLowerCase();
+  return (
+    !low ||
+    low === 'single' ||
+    low === 'new releases' ||
+    low === 'new music friday' ||
+    low === 'spotify global' ||
+    low === 'spotify playlist' ||
+    low === "today's top hits" ||
+    low === 'youtube music' ||
+    low.includes('new hits 202') ||
+    low.includes('tiktok playlist') ||
+    low.includes('best hits 202')
+  );
+}
+
+/**
+ * Fetches real, official current releases from Apple Music RSS Top Songs
+ * and batch-enriches every track with its authentic album title, preview stream,
+ * duration, and high-res artwork via iTunes Lookup (zero proxy albums!).
+ */
+async function fetchAppleRssLatestTracks(limit = 16): Promise<Track[]> {
+  const rss = await fetchJsonWithTimeout<{ feed?: { results?: AppleRssEntryRaw[] } }>(
+    `https://rss.marketingtools.apple.com/api/v2/us/music/most-played/${Math.min(25, limit + 4)}/songs.json`,
+    4200,
+  );
+  const results = rss?.feed?.results || [];
+  if (results.length === 0) return [];
+
+  const ids = results.map((r) => r.id).filter((id): id is string => Boolean(id)).slice(0, 20);
+  if (ids.length === 0) return [];
+
+  const lookup = await fetchJsonWithTimeout<{ results?: ItunesTrackRaw[] }>(
+    `https://itunes.apple.com/lookup?id=${encodeURIComponent(ids.join(','))}`,
+    4500,
+  );
+  const rawTracks = (lookup?.results || []).filter(
+    (t) => Boolean(t.trackId && t.trackName && t.artistName && t.artworkUrl100 && t.collectionName),
+  );
+
+  const out: Track[] = [];
+  for (const raw of rawTracks) {
+    const album = cleanSpaces(raw.collectionName || '');
+    if (isProxyAlbumName(album)) continue;
+    const mapped = normalizeItunesTrack(raw, raw.primaryGenreName || 'Latest Release');
+    if (!mapped || !hasRealRemoteImage(mapped.coverUrl)) continue;
+    out.push(mapped);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+async function fetchAppleRssTopAlbums(limit = 14): Promise<LiveAlbumCard[]> {
+  const rss = await fetchJsonWithTimeout<{ feed?: { results?: AppleRssEntryRaw[] } }>(
+    `https://rss.marketingtools.apple.com/api/v2/us/music/most-played/${Math.min(24, limit + 4)}/albums.json`,
+    4200,
+  );
+  const results = rss?.feed?.results || [];
+  return results
+    .filter((al) => Boolean(al.id && al.name && al.artistName && al.artworkUrl100))
+    .slice(0, limit)
+    .map((al) => ({
+      id: `alb-it-${al.id}`,
+      title: cleanSpaces(al.name || ''),
+      artist: cleanSpaces(al.artistName || ''),
+      year: al.releaseDate ? Number(al.releaseDate.slice(0, 4)) || new Date().getFullYear() : new Date().getFullYear(),
+      releaseDate: al.releaseDate || undefined,
+      coverUrl: (al.artworkUrl100 || '').replace(/100x100bb/i, '600x600bb'),
+      trackCount: 12,
+      source: 'itunes' as const,
+      externalUrl: al.url || undefined,
+    }))
+    .filter((al) => hasRealRemoteImage(al.coverUrl));
+}
+
+/**
+ * Scrapes Deezer Editorial New Releases (real albums released this week)
+ * and resolves the real lead track of each new album with authentic album metadata.
+ */
+async function fetchDeezerEditorialNewReleaseTracks(limit = 10): Promise<Track[]> {
+  const editorial = await fetchJsonWithTimeout<{ data?: DeezerAlbumFullRaw[] }>(
+    `https://api.deezer.com/editorial/0/releases?limit=${Math.min(14, limit + 2)}`,
+    4000,
+  );
+  const albums = (editorial?.data || []).filter((a) => Boolean(a.id && a.title && a.artist?.name));
+  if (albums.length === 0) return [];
+
+  const resolved = await Promise.all(
+    albums.slice(0, Math.min(8, limit)).map(async (al) => {
+      const trRes = await fetchJsonWithTimeout<{ data?: DeezerTrackRaw[] }>(
+        `https://api.deezer.com/album/${al.id}/tracks?limit=2`,
+        3200,
+      );
+      const first = trRes?.data?.[0];
+      if (!first?.title) return null;
+      const cover = al.cover_xl || al.cover_big || al.cover_medium || '';
+      if (!hasRealRemoteImage(cover)) return null;
+      return normalizeDeezerTrack(
+        {
+          ...first,
+          artist: first.artist?.name ? first.artist : { name: al.artist?.name },
+          album: {
+            title: al.title,
+            cover_xl: al.cover_xl,
+            cover_big: al.cover_big,
+            cover_medium: al.cover_medium,
+          },
+        },
+        'New Release',
+      );
+    }),
+  );
+
+  return resolved.filter((t): t is Track => Boolean(t && !isProxyAlbumName(t.album)));
+}
+
+async function fetchDeezerTopArtists(limit = 14): Promise<ArtistProfile[]> {
+  const data = await fetchJsonWithTimeout<{ data?: DeezerChartArtistRaw[] }>(
+    `https://api.deezer.com/chart/0/artists?limit=${Math.min(24, limit)}`,
+    4000,
+  );
+  if (!data?.data) return [];
+  return data.data
+    .filter((a) => Boolean(a?.name && hasRealRemoteImage(a.picture_xl || a.picture_big || a.picture_medium)))
+    .map((a) => ({
+      id: `art-dz-${a.id}`,
+      name: cleanSpaces(a.name || ''),
+      imageUrl: a.picture_xl || a.picture_big || a.picture_medium || '',
+      genre: 'Global Chart',
+      fansCount: a.nb_fan || undefined,
+      monthlyLabel: a.nb_fan ? `${(a.nb_fan / 1_000_000).toFixed(1)}M fans` : 'Top Artist',
+      source: 'deezer' as const,
+      externalUrl: a.link || undefined,
+    }));
+}
+
+async function fetchDeezerTopAlbums(limit = 14): Promise<LiveAlbumCard[]> {
+  const data = await fetchJsonWithTimeout<{ data?: DeezerChartAlbumRaw[] }>(
+    `https://api.deezer.com/chart/0/albums?limit=${Math.min(24, limit)}`,
+    4000,
+  );
+  if (!data?.data) return [];
+  return data.data
+    .filter((al) => Boolean(al?.title && al?.artist?.name && hasRealRemoteImage(al.cover_xl || al.cover_big || al.cover_medium)))
+    .map((al) => ({
+      id: `alb-dz-${al.id}`,
+      title: cleanSpaces(al.title || ''),
+      artist: cleanSpaces(al.artist?.name || ''),
+      year: al.release_date ? Number(al.release_date.slice(0, 4)) || new Date().getFullYear() : new Date().getFullYear(),
+      releaseDate: al.release_date || undefined,
+      coverUrl: al.cover_xl || al.cover_big || al.cover_medium || '',
+      trackCount: al.nb_tracks || 12,
+      source: 'deezer' as const,
+      externalUrl: al.link || undefined,
+    }));
+}
+
+async function searchItunesAlbums(query: string, limit = 10): Promise<LiveAlbumCard[]> {
+  const data = await fetchJsonWithTimeout<{ results?: ItunesAlbumRaw[] }>(
+    `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&entity=album&limit=${Math.min(20, limit)}`,
+    4000,
+  );
+  if (!data?.results) return [];
+  return data.results
+    .filter((al) => Boolean(al.collectionId && al.collectionName && al.artistName && al.artworkUrl100))
+    .map((al) => ({
+      id: `alb-it-${al.collectionId}`,
+      title: cleanSpaces(al.collectionName || ''),
+      artist: cleanSpaces(al.artistName || ''),
+      year: al.releaseDate ? Number(al.releaseDate.slice(0, 4)) || new Date().getFullYear() : new Date().getFullYear(),
+      releaseDate: al.releaseDate || undefined,
+      coverUrl: (al.artworkUrl100 || '').replace(/100x100bb/i, '600x600bb'),
+      trackCount: al.trackCount || 10,
+      source: 'itunes' as const,
+      externalUrl: al.collectionViewUrl || undefined,
+    }))
+    .filter((al) => hasRealRemoteImage(al.coverUrl));
+}
+
+function dedupeTracks(list: Track[], limit: number): Track[] {
+  const seen = new Set<string>();
+  const out: Track[] = [];
+  for (const t of list) {
+    if (!t || !t.title || !t.artist || !hasRealRemoteImage(t.coverUrl)) continue;
+    const key = `${t.artist.toLowerCase()}::${t.title.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(t);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+// (fetchSpotifyPathfinderPlaylistRealTracks defined above)
+
+async function buildFreshHomeHub(): Promise<HomeMusicHub> {
+  const [
+    spLatestReal,
+    spTrendingReal,
+    appleLatest,
+    dzNewReleases,
+    dzTrending,
+    dzArtists,
+    dzAlbums,
+    appleAlbums,
+  ] = await Promise.all([
+    fetchSpotifyPathfinderPlaylistRealTracks(SPOTIFY_NEW_RELEASES_PLAYLIST, 14),
+    fetchSpotifyPathfinderPlaylistRealTracks(SPOTIFY_TOP_GLOBAL_PLAYLIST, 14),
+    fetchAppleRssLatestTracks(16),
+    fetchDeezerEditorialNewReleaseTracks(10),
+    fetchDeezerGlobalCharts(18),
+    fetchDeezerTopArtists(14),
+    fetchDeezerTopAlbums(14),
+    fetchAppleRssTopAlbums(14),
+  ]);
+
+  let latestReleases = dedupeTracks([...spLatestReal, ...dzNewReleases, ...appleLatest], 14);
+  let trending = dedupeTracks([...spTrendingReal, ...dzTrending, ...appleLatest], 14);
+
+  // Automatic YouTube Music fallback only if primary scrapers are unreachable
+  if (latestReleases.length < 4) {
+    const ytmLatest = await scrapeYouTubeMusicTracks('official new music release', 10);
+    latestReleases = dedupeTracks([...latestReleases, ...ytmLatest], 14);
+  }
+  if (trending.length < 4) {
+    const ytmTrend = await scrapeYouTubeMusicTracks('global top trending music', 10);
+    trending = dedupeTracks([...trending, ...ytmTrend], 14);
+  }
+
+  // Real Top Artists (zero proxy images)
+  const topArtists: ArtistProfile[] = [];
+  const seenArtists = new Set<string>();
+  for (const art of dzArtists) {
+    const k = art.name.toLowerCase();
+    if (seenArtists.has(k) || !hasRealRemoteImage(art.imageUrl)) continue;
+    seenArtists.add(k);
+    topArtists.push(art);
+    if (topArtists.length >= 14) break;
+  }
+  if (topArtists.length < 8) {
+    for (const t of [...trending, ...latestReleases]) {
+      const primary = cleanSpaces(t.artist.split(',')[0] || t.artist);
+      const k = primary.toLowerCase();
+      if (!primary || seenArtists.has(k) || !hasRealRemoteImage(t.coverUrl)) continue;
+      seenArtists.add(k);
+      topArtists.push({
+        id: `art-der-${deterministicHash(k)}`,
+        name: primary,
+        imageUrl: t.coverUrl,
+        genre: t.genre || 'Featured Artist',
+        monthlyLabel: 'Trending',
+        source: t.source === 'youtube' ? 'youtube_music' : 'spotify',
+      });
+      if (topArtists.length >= 12) break;
+    }
+  }
+
+  // Real Featured Albums (zero proxy covers)
+  const featuredAlbums: LiveAlbumCard[] = [];
+  const seenAlbums = new Set<string>();
+  for (const al of [...appleAlbums, ...dzAlbums]) {
+    if (!hasRealRemoteImage(al.coverUrl) || isProxyAlbumName(al.title)) continue;
+    const k = `${al.artist.toLowerCase()}::${al.title.toLowerCase()}`;
+    if (seenAlbums.has(k)) continue;
+    seenAlbums.add(k);
+    featuredAlbums.push(al);
+    if (featuredAlbums.length >= 14) break;
+  }
+
+  const sources: string[] = [];
+  if (spLatestReal.length > 0 || spTrendingReal.length > 0) sources.push('Spotify');
+  if (appleLatest.length > 0 || appleAlbums.length > 0) sources.push('Apple Music');
+  if (dzTrending.length > 0 || dzNewReleases.length > 0 || dzArtists.length > 0) sources.push('Deezer Charts');
+  if (sources.length === 0) sources.push('YouTube Music');
+
+  const data: HomeMusicHub = {
+    latestReleases,
+    trending,
+    topArtists,
+    featuredAlbums,
+    sources,
+  };
+  const now = Date.now();
+  homeHubCache = {
+    freshUntil: now + 1000 * 60 * 10,
+    staleUntil: now + 1000 * 60 * 60 * 4,
+    data,
+  };
+  return data;
+}
+
+export async function fetchHomeMusicHub(forceRefresh = false): Promise<HomeMusicHub> {
+  const now = Date.now();
+  if (!forceRefresh && homeHubCache && homeHubCache.freshUntil > now) {
+    return homeHubCache.data;
+  }
+  if (!forceRefresh && homeHubCache && homeHubCache.staleUntil > now) {
+    if (!homeHubInFlight) {
+      homeHubInFlight = buildFreshHomeHub().finally(() => {
+        homeHubInFlight = null;
+      });
+    }
+    return homeHubCache.data;
+  }
+  if (homeHubInFlight && !forceRefresh) return homeHubInFlight;
+  homeHubInFlight = buildFreshHomeHub().finally(() => {
+    homeHubInFlight = null;
+  });
+  return homeHubInFlight;
+}
+
+// ---------------------------------------------------------------------------
+// UNLIMITED LIVE DISCOVER (Dynamic Live Genres + Pagination + Custom Vibe)
+// ---------------------------------------------------------------------------
+let cachedGenres: { expiresAt: number; genres: DiscoverGenreTab[] } | null = null;
+
+export async function fetchLiveDiscoverGenres(): Promise<DiscoverGenreTab[]> {
+  const now = Date.now();
+  if (cachedGenres && cachedGenres.expiresAt > now) {
+    return cachedGenres.genres;
+  }
+  const res = await fetchJsonWithTimeout<{ data?: DeezerGenreRaw[] }>(
+    'https://api.deezer.com/genre',
+    4000,
+  );
+  const raw = res?.data || [];
+  const tabs: DiscoverGenreTab[] = [{ id: '0', label: 'Global Top' }];
+  const seen = new Set<string>(['global top', 'all']);
+
+  for (const g of raw) {
+    const label = cleanSpaces(g.name || '');
+    if (!label || g.id === 0 || seen.has(label.toLowerCase())) continue;
+    seen.add(label.toLowerCase());
+    tabs.push({
+      id: String(g.id),
+      label,
+      pictureUrl: g.picture_big || g.picture_medium || undefined,
+    });
+    if (tabs.length >= 22) break;
+  }
+
+  cachedGenres = { expiresAt: now + 1000 * 60 * 60 * 2, genres: tabs };
+  return tabs;
+}
+
+export async function fetchDiscoverFeed(params: {
+  genreId?: string;
+  genreLabel?: string;
+  vibeQuery?: string;
+  offset?: number;
+  limit?: number;
+}): Promise<{
+  tracks: Track[];
+  artists: ArtistProfile[];
+  albums: LiveAlbumCard[];
+  hasMore: boolean;
+}> {
+  const { genreId = '0', genreLabel = 'Global Top', vibeQuery = '', offset = 0, limit = 24 } = params;
+  const cleanVibe = vibeQuery.trim();
+  const feedKey = `${genreId}::${genreLabel.toLowerCase()}::${cleanVibe.toLowerCase()}::${offset}::${limit}`;
+  const cachedFeed = discoverFeedCache.get(feedKey);
+  if (cachedFeed && cachedFeed.expiresAt > Date.now()) {
+    return cachedFeed.data;
+  }
+
+  // Mode 1: Unlimited custom vibe / sub-genre / era / language search
+  if (cleanVibe) {
+    const [dzTracksRes, itTracks, dzArtistsRes, itAlbums] = await Promise.all([
+      fetchJsonWithTimeout<{ data?: DeezerTrackRaw[]; total?: number }>(
+        `https://api.deezer.com/search/track?q=${encodeURIComponent(cleanVibe)}&index=${offset}&limit=${limit}`,
+        2800,
+      ),
+      offset === 0 ? searchItunesBackend(cleanVibe, 16, cleanVibe) : Promise.resolve([]),
+      offset === 0
+        ? fetchJsonWithTimeout<{ data?: DeezerChartArtistRaw[] }>(
+            `https://api.deezer.com/search/artist?q=${encodeURIComponent(cleanVibe)}&limit=10`,
+            2600,
+          )
+        : Promise.resolve(null),
+      offset === 0 ? searchItunesAlbums(cleanVibe, 10) : Promise.resolve([]),
+    ]);
+
+    const dzMapped = (dzTracksRes?.data || [])
+      .filter((t) => Boolean(t.id && t.title && hasRealRemoteImage(t.album?.cover_big || t.album?.cover_medium)))
+      .map((t) => normalizeDeezerTrack(t, cleanVibe))
+      .filter((t): t is Track => Boolean(t));
+
+    const tracks = dedupeTracks([...dzMapped, ...itTracks], limit);
+    const artists: ArtistProfile[] = (dzArtistsRes?.data || [])
+      .filter((a) => Boolean(a.name && hasRealRemoteImage(a.picture_big || a.picture_medium)))
+      .map((a) => ({
+        id: `art-dz-${a.id}`,
+        name: cleanSpaces(a.name || ''),
+        imageUrl: a.picture_xl || a.picture_big || a.picture_medium || '',
+        genre: cleanVibe,
+        fansCount: a.nb_fan || undefined,
+        monthlyLabel: a.nb_fan ? `${(a.nb_fan / 1_000_000).toFixed(1)}M fans` : undefined,
+        source: 'deezer' as const,
+        externalUrl: a.link || undefined,
+      }));
+
+    const out = {
+      tracks,
+      artists: artists.slice(0, 12),
+      albums: itAlbums.slice(0, 10),
+      hasMore: (dzTracksRes?.data?.length || 0) >= Math.min(8, limit),
+    };
+    if (out.tracks.length > 0) {
+      discoverFeedCache.set(feedKey, { expiresAt: Date.now() + 1000 * 60 * 10, data: out });
+    }
+    return out;
+  }
+
+  // Mode 2: Dynamic live genre chart + paginated genre tracks, artists, and albums (with fast iTunes fallback)
+  const numericGenre = /^\d+$/.test(genreId) ? genreId : '0';
+  const [chartTracksRes, chartArtistsRes, chartAlbumsRes, extraSearchRes] = await Promise.all([
+    fetchJsonWithTimeout<{ data?: DeezerTrackRaw[] }>(
+      `https://api.deezer.com/chart/${numericGenre}/tracks?index=${offset}&limit=${limit}`,
+      2800,
+    ),
+    offset === 0
+      ? fetchJsonWithTimeout<{ data?: DeezerChartArtistRaw[] }>(
+          `https://api.deezer.com/chart/${numericGenre}/artists?limit=12`,
+          2600,
+        )
+      : Promise.resolve(null),
+    offset === 0
+      ? fetchJsonWithTimeout<{ data?: DeezerChartAlbumRaw[] }>(
+          `https://api.deezer.com/chart/${numericGenre}/albums?limit=12`,
+          2600,
+        )
+      : Promise.resolve(null),
+    offset > 0
+      ? fetchJsonWithTimeout<{ data?: DeezerTrackRaw[] }>(
+          `https://api.deezer.com/search/track?q=${encodeURIComponent(numericGenre === '0' ? 'top hits' : genreLabel)}&index=${offset}&limit=${limit}`,
+          2800,
+        )
+      : Promise.resolve(null),
+  ]);
+
+  const rawTracks = [...(chartTracksRes?.data || []), ...(extraSearchRes?.data || [])];
+  let tracks = dedupeTracks(
+    rawTracks
+      .filter((t) => Boolean(t.id && t.title && hasRealRemoteImage(t.album?.cover_big || t.album?.cover_medium)))
+      .map((t) => normalizeDeezerTrack(t, genreLabel))
+      .filter((t): t is Track => Boolean(t)),
+    limit,
+  );
+
+  // Fast iTunes fallback if Deezer chart is empty or thin on deeper offsets
+  if (tracks.length < 8) {
+    const queryTerms = ['top hits', 'billboard global', 'pop hits', 'hip hop hits', 'indie anthems', 'electronic hits'];
+    const queryTerm =
+      numericGenre === '0'
+        ? queryTerms[Math.floor(offset / Math.max(1, limit)) % queryTerms.length]
+        : genreLabel;
+    const itFallback = await searchItunesBackend(queryTerm, Math.min(24, limit), genreLabel);
+    tracks = dedupeTracks([...tracks, ...itFallback], limit);
+  }
+
+  const artists: ArtistProfile[] = (chartArtistsRes?.data || [])
+    .filter((a) => Boolean(a.name && hasRealRemoteImage(a.picture_big || a.picture_medium)))
+    .map((a) => ({
+      id: `art-dz-${a.id}`,
+      name: cleanSpaces(a.name || ''),
+      imageUrl: a.picture_xl || a.picture_big || a.picture_medium || '',
+      genre: genreLabel,
+      fansCount: a.nb_fan || undefined,
+      monthlyLabel: a.nb_fan ? `${(a.nb_fan / 1_000_000).toFixed(1)}M fans` : undefined,
+      source: 'deezer' as const,
+      externalUrl: a.link || undefined,
+    }));
+
+  const albums: LiveAlbumCard[] = (chartAlbumsRes?.data || [])
+    .filter((al) => Boolean(al.title && al.artist?.name && hasRealRemoteImage(al.cover_big || al.cover_medium)))
+    .map((al) => ({
+      id: `alb-dz-${al.id}`,
+      title: cleanSpaces(al.title || ''),
+      artist: cleanSpaces(al.artist?.name || ''),
+      year: al.release_date ? Number(al.release_date.slice(0, 4)) || new Date().getFullYear() : new Date().getFullYear(),
+      releaseDate: al.release_date || undefined,
+      coverUrl: al.cover_xl || al.cover_big || al.cover_medium || '',
+      trackCount: al.nb_tracks || 12,
+      source: 'deezer' as const,
+      externalUrl: al.link || undefined,
+    }));
+
+  const out = {
+    tracks,
+    artists: artists.slice(0, 12),
+    albums: albums.slice(0, 10),
+    hasMore: tracks.length >= 6 && offset < 300,
+  };
+  if (out.tracks.length > 0) {
+    discoverFeedCache.set(feedKey, { expiresAt: Date.now() + 1000 * 60 * 10, data: out });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// DEDICATED SYNCED INDIVIDUAL ARTIST PAGE (Latest Releases + Top Trending + Albums + Related)
+// ---------------------------------------------------------------------------
+const artistPageCache = new Map<string, { expiresAt: number; data: ArtistPageData }>();
+
+export async function fetchArtistPageData(params: {
+  name: string;
+  artistId?: string;
+}): Promise<ArtistPageData> {
+  const cleanName = cleanSpaces(params.name || '');
+  const cacheKey = cleanName.toLowerCase();
+  const cached = artistPageCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+
+  // 1. Resolve Deezer artist ID (either from passed art-dz-XXX or live search)
+  let dzArtistId: string | null = null;
+  if (params.artistId) {
+    const m = params.artistId.match(/(\d{2,})$/);
+    if (m && (params.artistId.startsWith('art-dz-') || params.artistId.startsWith('art-srch-') || /^\d+$/.test(params.artistId))) {
+      dzArtistId = m[1];
+    }
+  }
+
+  let dzArtistInfo: DeezerArtistFullRaw | null = null;
+  if (dzArtistId) {
+    dzArtistInfo = await fetchJsonWithTimeout<DeezerArtistFullRaw>(
+      `https://api.deezer.com/artist/${dzArtistId}`,
+      3600,
+    );
+  }
+  if (!dzArtistInfo?.id && cleanName) {
+    const searchRes = await fetchJsonWithTimeout<{ data?: DeezerArtistFullRaw[] }>(
+      `https://api.deezer.com/search/artist?q=${encodeURIComponent(cleanName)}&limit=5`,
+      3800,
+    );
+    const exact = (searchRes?.data || []).find(
+      (a) => cleanSpaces(a.name || '').toLowerCase() === cleanName.toLowerCase(),
+    );
+    dzArtistInfo = exact || searchRes?.data?.[0] || null;
+    if (dzArtistInfo?.id) dzArtistId = String(dzArtistInfo.id);
+  }
+
+  const resolvedName = cleanSpaces(dzArtistInfo?.name || cleanName || 'Artist');
+
+  // 2. Parallel fan-out: Top Tracks, Discography Albums, Related Artists, and iTunes Latest Songs
+  const [dzTopRes, dzAlbumsRes, dzRelatedRes, itunesArtistSongs, itunesArtistAlbums] = await Promise.all([
+    dzArtistId
+      ? fetchJsonWithTimeout<{ data?: DeezerTrackRaw[] }>(
+          `https://api.deezer.com/artist/${dzArtistId}/top?limit=20`,
+          4200,
+        )
+      : Promise.resolve(null),
+    dzArtistId
+      ? fetchJsonWithTimeout<{ data?: DeezerAlbumFullRaw[] }>(
+          `https://api.deezer.com/artist/${dzArtistId}/albums?limit=24`,
+          4200,
+        )
+      : Promise.resolve(null),
+    dzArtistId
+      ? fetchJsonWithTimeout<{ data?: DeezerArtistFullRaw[] }>(
+          `https://api.deezer.com/artist/${dzArtistId}/related?limit=12`,
+          4000,
+        )
+      : Promise.resolve(null),
+    fetchJsonWithTimeout<{ results?: ItunesTrackRaw[] }>(
+      `https://itunes.apple.com/search?term=${encodeURIComponent(resolvedName)}&media=music&entity=song&attribute=artistTerm&limit=25`,
+      4200,
+    ),
+    searchItunesAlbums(resolvedName, 12),
+  ]);
+
+  const topTracksRaw = (dzTopRes?.data || [])
+    .filter((t) => Boolean(t.id && t.title && hasRealRemoteImage(t.album?.cover_big || t.album?.cover_medium)))
+    .map((t) => normalizeDeezerTrack(t, 'Top Trending'))
+    .filter((t): t is Track => Boolean(t));
+
+  // Sort iTunes artist songs by newest releaseDate descending for authentic Latest Releases
+  const normArtistLower = resolvedName.toLowerCase();
+  const itunesSorted = (itunesArtistSongs?.results || [])
+    .filter((t) => {
+      if (!t.trackId || !t.trackName || !t.artistName || !t.artworkUrl100) return false;
+      const aLow = t.artistName.toLowerCase();
+      return aLow.includes(normArtistLower) || normArtistLower.includes(aLow);
+    })
+    .sort((a, b) => (b.releaseDate || '').localeCompare(a.releaseDate || ''))
+    .map((t) => normalizeItunesTrack(t, t.primaryGenreName || 'Latest Release'))
+    .filter((t): t is Track => Boolean(t));
+
+  const topTracks = dedupeTracks([...topTracksRaw, ...itunesSorted], 16);
+  const latestReleases = dedupeTracks([...itunesSorted, ...topTracksRaw], 12);
+
+  // Merge & sort Albums newest-first
+  const albumMap = new Map<string, LiveAlbumCard>();
+  for (const al of dzAlbumsRes?.data || []) {
+    const cover = al.cover_xl || al.cover_big || al.cover_medium || '';
+    if (!al.title || !hasRealRemoteImage(cover)) continue;
+    const key = cleanSpaces(al.title).toLowerCase();
+    if (albumMap.has(key)) continue;
+    albumMap.set(key, {
+      id: `alb-dz-${al.id}`,
+      title: cleanSpaces(al.title),
+      artist: resolvedName,
+      year: al.release_date ? Number(al.release_date.slice(0, 4)) || new Date().getFullYear() : new Date().getFullYear(),
+      releaseDate: al.release_date || undefined,
+      recordType: al.record_type || 'album',
+      coverUrl: cover,
+      trackCount: al.nb_tracks || 10,
+      source: 'deezer',
+      externalUrl: al.link || undefined,
+    });
+  }
+  for (const al of itunesArtistAlbums) {
+    if (!al.artist.toLowerCase().includes(normArtistLower)) continue;
+    const key = al.title.toLowerCase();
+    if (!albumMap.has(key)) albumMap.set(key, al);
+  }
+  const albums = Array.from(albumMap.values())
+    .sort((a, b) => (b.releaseDate || String(b.year)).localeCompare(a.releaseDate || String(a.year)))
+    .slice(0, 16);
+
+  const relatedArtists: ArtistProfile[] = (dzRelatedRes?.data || [])
+    .filter((a) => Boolean(a.name && hasRealRemoteImage(a.picture_big || a.picture_medium)))
+    .slice(0, 10)
+    .map((a) => ({
+      id: `art-dz-${a.id}`,
+      name: cleanSpaces(a.name || ''),
+      imageUrl: a.picture_xl || a.picture_big || a.picture_medium || '',
+      genre: 'Related Artist',
+      fansCount: a.nb_fan || undefined,
+      monthlyLabel: a.nb_fan ? `${(a.nb_fan / 1_000_000).toFixed(1)}M fans` : undefined,
+      source: 'deezer',
+      externalUrl: a.link || undefined,
+    }));
+
+  const artistImage =
+    dzArtistInfo?.picture_xl ||
+    dzArtistInfo?.picture_big ||
+    dzArtistInfo?.picture_medium ||
+    topTracks[0]?.coverUrl ||
+    latestReleases[0]?.coverUrl ||
+    '';
+
+  const artist: ArtistProfile = {
+    id: dzArtistId ? `art-dz-${dzArtistId}` : `art-live-${deterministicHash(cacheKey)}`,
+    name: resolvedName,
+    imageUrl: artistImage,
+    genre: latestReleases[0]?.genre || topTracks[0]?.genre || 'Artist',
+    fansCount: dzArtistInfo?.nb_fan || undefined,
+    albumCount: dzArtistInfo?.nb_album || albums.length,
+    monthlyLabel: dzArtistInfo?.nb_fan
+      ? `${(dzArtistInfo.nb_fan / 1_000_000).toFixed(1)}M fans`
+      : `${albums.length} releases`,
+    source: 'deezer',
+    externalUrl: dzArtistInfo?.link || undefined,
+  };
+
+  const sources: string[] = [];
+  if (dzTopRes?.data?.length) sources.push('Deezer Artist Graph');
+  if (itunesSorted.length > 0) sources.push('Apple / iTunes Releases');
+  if (sources.length === 0) sources.push('Global Live Catalog');
+
+  const pageData: ArtistPageData = {
+    artist,
+    latestReleases,
+    topTracks,
+    albums,
+    relatedArtists,
+    sources,
+    syncedAt: new Date().toISOString(),
+  };
+
+  artistPageCache.set(cacheKey, {
+    expiresAt: Date.now() + 1000 * 60 * 15,
+    data: pageData,
+  });
+  return pageData;
+}
+
+// ---------------------------------------------------------------------------
+// LIVE ALBUM TRACKLIST RESOLVER (Clicking any Album plays its real songs)
+// ---------------------------------------------------------------------------
+export async function fetchAlbumTracksLive(params: {
+  albumId: string;
+  title?: string;
+  artist?: string;
+  coverUrl?: string;
+}): Promise<Track[]> {
+  const { albumId, title = '', artist = '', coverUrl = '' } = params;
+
+  if (albumId.startsWith('alb-dz-')) {
+    const id = albumId.replace(/^alb-dz-/, '');
+    const res = await fetchJsonWithTimeout<{ data?: DeezerTrackRaw[] }>(
+      `https://api.deezer.com/album/${encodeURIComponent(id)}/tracks?limit=40`,
+      4200,
+    );
+    const mapped = (res?.data || [])
+      .filter((t) => Boolean(t.id && t.title))
+      .map((t) =>
+        normalizeDeezerTrack(
+          {
+            ...t,
+            artist: t.artist?.name ? t.artist : { name: artist || 'Artist' },
+            album: {
+              title: title || t.album?.title || 'Album',
+              cover_xl: coverUrl || t.album?.cover_xl,
+              cover_big: coverUrl || t.album?.cover_big,
+              cover_medium: coverUrl || t.album?.cover_medium,
+            },
+          },
+          'Album',
+        ),
+      )
+      .filter((t): t is Track => Boolean(t));
+    if (mapped.length > 0) return mapped;
+  }
+
+  if (albumId.startsWith('alb-it-')) {
+    const id = albumId.replace(/^alb-it-/, '');
+    const res = await fetchJsonWithTimeout<{ results?: Array<ItunesTrackRaw & { wrapperType?: string }> }>(
+      `https://itunes.apple.com/lookup?id=${encodeURIComponent(id)}&entity=song&limit=40`,
+      4200,
+    );
+    const mapped = (res?.results || [])
+      .filter((item) => item.wrapperType === 'track' && item.trackId && item.trackName)
+      .map((item) => normalizeItunesTrack(item, item.primaryGenreName || 'Album'))
+      .filter((t): t is Track => Boolean(t));
+    if (mapped.length > 0) return mapped;
+  }
+
+  // Fallback by searching exact artist + album title
+  const q = cleanSpaces(`${artist} ${title}`);
+  if (!q) return [];
+  const [it, dz] = await Promise.all([
+    searchItunesBackend(q, 16, 'Album'),
+    searchDeezerBackend(q, 14, 'Album'),
+  ]);
+  return dedupeTracks([...it, ...dz], 18);
+}
+
+// ---------------------------------------------------------------------------
+// SPOTIFY-STYLE RECOMMENDATION CANDIDATE POOL (Related Artists + Taste Genres)
+// ---------------------------------------------------------------------------
+export async function fetchRecommendationCandidates(params: {
+  topArtists: string[];
+  topGenres: string[];
+}): Promise<{ candidates: Track[]; relatedArtistNames: string[] }> {
+  const seedArtists = params.topArtists.slice(0, 4);
+  const seedGenres = params.topGenres.slice(0, 2);
+
+  const candidates: Track[] = [];
+  const relatedArtistNames = new Set<string>();
+
+  await Promise.all([
+    // 1. For each top seed artist: fetch their top tracks + collaborative related artists + related artists' top tracks!
+    ...seedArtists.map(async (artistName) => {
+      const search = await fetchJsonWithTimeout<{ data?: DeezerArtistFullRaw[] }>(
+        `https://api.deezer.com/search/artist?q=${encodeURIComponent(artistName)}&limit=1`,
+        3200,
+      );
+      const art = search?.data?.[0];
+      if (!art?.id) return;
+
+      const [ownTop, related] = await Promise.all([
+        fetchJsonWithTimeout<{ data?: DeezerTrackRaw[] }>(
+          `https://api.deezer.com/artist/${art.id}/top?limit=12`,
+          3400,
+        ),
+        fetchJsonWithTimeout<{ data?: DeezerArtistFullRaw[] }>(
+          `https://api.deezer.com/artist/${art.id}/related?limit=4`,
+          3400,
+        ),
+      ]);
+
+      for (const t of ownTop?.data || []) {
+        if (hasRealRemoteImage(t.album?.cover_big || t.album?.cover_medium)) {
+          const mapped = normalizeDeezerTrack(t, seedGenres[0] || 'Recommended');
+          if (mapped) candidates.push(mapped);
+        }
+      }
+
+      const relList = (related?.data || []).slice(0, 3);
+      await Promise.all(
+        relList.map(async (relArt) => {
+          if (relArt.name) relatedArtistNames.add(cleanSpaces(relArt.name));
+          const relTop = await fetchJsonWithTimeout<{ data?: DeezerTrackRaw[] }>(
+            `https://api.deezer.com/artist/${relArt.id}/top?limit=6`,
+            3000,
+          );
+          for (const t of relTop?.data || []) {
+            if (hasRealRemoteImage(t.album?.cover_big || t.album?.cover_medium)) {
+              const mapped = normalizeDeezerTrack(t, seedGenres[0] || 'Similar Artist');
+              if (mapped) candidates.push(mapped);
+            }
+          }
+        }),
+      );
+    }),
+
+    // 2. Genre-matched live tracks
+    ...seedGenres.map(async (genre) => {
+      const res = await fetchJsonWithTimeout<{ data?: DeezerTrackRaw[] }>(
+        `https://api.deezer.com/search/track?q=${encodeURIComponent(genre)}&limit=14`,
+        3400,
+      );
+      for (const t of res?.data || []) {
+        if (hasRealRemoteImage(t.album?.cover_big || t.album?.cover_medium)) {
+          const mapped = normalizeDeezerTrack(t, genre);
+          if (mapped) candidates.push(mapped);
+        }
+      }
+    }),
+  ]);
+
+  // 3. Global chart supplement only if seed pool is tiny
+  if (candidates.length < 15) {
+    const charts = await fetchDeezerGlobalCharts(18);
+    candidates.push(...charts);
+  }
+
+  return {
+    candidates,
+    relatedArtistNames: Array.from(relatedArtistNames),
+  };
+}
+
+export async function searchFullMusicEcosystem(
+  query: string,
+  limit = 20,
+): Promise<{
+  tracks: Track[];
+  artists: ArtistProfile[];
+  albums: LiveAlbumCard[];
+}> {
+  const q = query.trim();
+  if (!q) return { tracks: [], artists: [], albums: [] };
+
+  const [itunesTracks, deezerTracks, deezerArtistsRes, itunesAlbums] = await Promise.all([
+    searchItunesBackend(q, Math.ceil(limit * 0.7)),
+    searchDeezerBackend(q, Math.ceil(limit * 0.6)),
+    fetchJsonWithTimeout<{ data?: DeezerChartArtistRaw[] }>(
+      `https://api.deezer.com/search/artist?q=${encodeURIComponent(q)}&limit=8`,
+      3600,
+    ),
+    searchItunesAlbums(q, 8),
+  ]);
+
+  let tracks = dedupeTracks([...itunesTracks, ...deezerTracks], limit);
+  if (tracks.length < 5) {
+    const ytm = await scrapeYouTubeMusicTracks(q, 10);
+    tracks = dedupeTracks([...tracks, ...ytm], limit);
+  }
+
+  const artists: ArtistProfile[] = [];
+  const seenArt = new Set<string>();
+  for (const a of deezerArtistsRes?.data || []) {
+    const img = a.picture_xl || a.picture_big || a.picture_medium || '';
+    if (!a.name || !hasRealRemoteImage(img)) continue;
+    const k = a.name.toLowerCase();
+    if (seenArt.has(k)) continue;
+    seenArt.add(k);
+    artists.push({
+      id: `art-dz-${a.id}`,
+      name: cleanSpaces(a.name),
+      imageUrl: img,
+      genre: 'Artist',
+      fansCount: a.nb_fan || undefined,
+      monthlyLabel: a.nb_fan ? `${(a.nb_fan / 1_000_000).toFixed(1)}M fans` : undefined,
+      source: 'deezer',
+      externalUrl: a.link || undefined,
+    });
+  }
+  if (artists.length === 0) {
+    for (const t of tracks.slice(0, 6)) {
+      const primary = cleanSpaces(t.artist.split(',')[0] || t.artist);
+      const k = primary.toLowerCase();
+      if (!primary || seenArt.has(k) || !hasRealRemoteImage(t.coverUrl)) continue;
+      seenArt.add(k);
+      artists.push({
+        id: `art-srch-der-${deterministicHash(k)}`,
+        name: primary,
+        imageUrl: t.coverUrl,
+        genre: t.genre || 'Artist',
+        source: t.source === 'youtube' ? 'youtube_music' : 'spotify',
+      });
+    }
+  }
+
+  return {
+    tracks,
+    artists: artists.slice(0, 8),
+    albums: itunesAlbums.slice(0, 8),
+  };
+}
+
+let discoverRankingsCache: {
+  freshUntil: number;
+  staleUntil: number;
+  data: RankedArtistEntry[];
+} | null = null;
+let discoverRankingsInFlight: Promise<RankedArtistEntry[]> | null = null;
+
+async function buildDiscoverTopArtistsRanking(limit = 10): Promise<RankedArtistEntry[]> {
+  const currentYear = new Date().getFullYear();
+  const [dzArtists, spGlobalTracks, dzGlobalTracks] = await Promise.all([
+    fetchDeezerTopArtists(16),
+    fetchSpotifyPathfinderPlaylistRealTracks(SPOTIFY_TOP_GLOBAL_PLAYLIST, 28),
+    fetchDeezerGlobalCharts(24),
+  ]);
+
+  const artistMap = new Map<string, ArtistProfile>();
+  for (const a of dzArtists) {
+    const key = a.name.trim().toLowerCase();
+    if (key && !artistMap.has(key)) artistMap.set(key, a);
+  }
+
+  for (const t of [...spGlobalTracks, ...dzGlobalTracks]) {
+    if (artistMap.size >= limit + 6) break;
+    const primary = cleanSpaces((t.artist || '').split(',')[0] || t.artist || '');
+    const key = primary.toLowerCase();
+    if (!primary || artistMap.has(key) || !hasRealRemoteImage(t.coverUrl)) continue;
+    artistMap.set(key, {
+      id: `art-live-${deterministicHash(key)}`,
+      name: primary,
+      imageUrl: t.coverUrl,
+      genre: t.genre || 'Global Chart',
+      monthlyLabel: 'World Chart',
+      source: t.source === 'youtube' ? 'youtube_music' : 'spotify',
+    });
+  }
+
+  const candidates = Array.from(artistMap.values()).slice(0, Math.min(limit + 2, 12));
+  const topSongsByArtistKey: Record<string, Track[]> = {};
+
+  await Promise.all(
+    candidates.map(async (artist) => {
+      const key = artist.name.trim().toLowerCase();
+      let songs: Track[] = [];
+
+      if (artist.id.startsWith('art-dz-')) {
+        const dzId = artist.id.replace(/^art-dz-/, '');
+        const topRes = await fetchJsonWithTimeout<{ data?: DeezerTrackRaw[] }>(
+          `https://api.deezer.com/artist/${encodeURIComponent(dzId)}/top?limit=6`,
+          2600,
+        );
+        songs = (topRes?.data || [])
+          .filter((t) => Boolean(t.id && t.title && hasRealRemoteImage(t.album?.cover_big || t.album?.cover_medium)))
+          .map((t) => normalizeDeezerTrack(t, 'Global Top'))
+          .filter((t): t is Track => Boolean(t));
+      }
+
+      if (songs.length < 3) {
+        const itSongs = await searchItunesBackend(artist.name, 6, 'Global Top');
+        songs = dedupeTracks([...songs, ...itSongs], 5);
+      }
+
+      if (songs.length > 0) {
+        topSongsByArtistKey[key] = songs.slice(0, 5);
+      }
+    }),
+  );
+
+  const sourceLabel =
+    spGlobalTracks.length > 0 ? 'Spotify Global · Deezer World Charts' : 'Deezer · Apple Global Charts';
+
+  const rankings = buildYearArtistRankings({
+    year: currentYear,
+    artists: candidates,
+    topSongsByArtistKey,
+    sourceLabel,
+    limit,
+  });
+
+  if (rankings.length > 0) {
+    const now = Date.now();
+    discoverRankingsCache = {
+      freshUntil: now + 1000 * 60 * 15,
+      staleUntil: now + 1000 * 60 * 60 * 4,
+      data: rankings,
+    };
+  }
+  return rankings;
+}
+
+export async function fetchDiscoverTopArtistsRanking(limit = 10, forceRefresh = false): Promise<RankedArtistEntry[]> {
+  const now = Date.now();
+  if (!forceRefresh && discoverRankingsCache && discoverRankingsCache.freshUntil > now) {
+    return discoverRankingsCache.data.slice(0, limit);
+  }
+  if (!forceRefresh && discoverRankingsCache && discoverRankingsCache.staleUntil > now) {
+    if (!discoverRankingsInFlight) {
+      discoverRankingsInFlight = buildDiscoverTopArtistsRanking(limit).finally(() => {
+        discoverRankingsInFlight = null;
+      });
+    }
+    return discoverRankingsCache.data.slice(0, limit);
+  }
+  if (discoverRankingsInFlight && !forceRefresh) return discoverRankingsInFlight;
+  discoverRankingsInFlight = buildDiscoverTopArtistsRanking(limit).finally(() => {
+    discoverRankingsInFlight = null;
+  });
+  return discoverRankingsInFlight;
+}
+
+
+

@@ -2,6 +2,50 @@ export type AudioCodec = 'FLAC' | 'ALAC' | 'WAV' | 'AIFF' | 'DSD64' | 'DSD128' |
 export type TrackSource = 'backend' | 'vault' | 'local' | 'spotify' | 'youtube' | 'external';
 export type QualityMode = 'original' | 'lossless_16' | 'high_320' | 'data_saver';
 export type ThemeMode = 'dark' | 'light';
+export type MoodThemeId =
+  | 'studio'
+  | 'chill'
+  | 'focus'
+  | 'energetic'
+  | 'melancholy'
+  | 'euphoria';
+export type SeasonId = 'winter' | 'spring' | 'summer' | 'autumn';
+export type SeasonMode = 'auto' | SeasonId | 'none';
+export type AudioSourceId = 'jiosaavn' | 'audius' | 'piped' | 'youtube_music';
+
+export interface AudioAddonServer {
+  id: string;
+  name: string;
+  url: string;
+  enabled: boolean;
+}
+
+export interface AudioSourceConfig {
+  id: AudioSourceId;
+  name: string;
+  subtitle: string;
+  badge: string;
+  enabled: boolean;
+  alwaysOn?: boolean;
+  warning?: string;
+}
+
+export interface AudioSourcesState {
+  sources: AudioSourceConfig[];
+  addons: AudioAddonServer[];
+}
+
+export interface PersistedPlaybackState {
+  track: Track;
+  currentTime: number;
+  durationSec: number;
+  queue: Track[];
+  queueSource: QueueSourceInfo;
+  shuffle: boolean;
+  repeat: 'off' | 'all' | 'one';
+  volume: number;
+  savedAt: string;
+}
 export type NavSection =
   | 'home'
   | 'discover'
@@ -9,10 +53,12 @@ export type NavSection =
   | 'albums'
   | 'songs'
   | 'playlists'
-  | 'upload'
+  | 'artist'
   | 'harvest'
   | 'sync'
-  | 'platforms';
+  | 'platforms'
+  | 'settings'
+  | 'creator';
 export type RightDockTab = 'now_playing' | 'lyrics' | 'queue';
 export type SynthPreset = 'solstice' | 'chrome' | 'velvet' | 'mineral' | 'meridian' | 'tape';
 export type ExternalPlaylistProvider = 'spotify' | 'youtube' | 'apple_music' | 'tidal' | 'soundcloud' | 'm3u';
@@ -40,6 +86,7 @@ export interface Track {
   coverUrl: string;
   source: TrackSource;
   streamUrl?: string;
+  directFullAudioUrl?: string;
   youtubeVideoId?: string;
   youtubeVideoIds?: string[];
   youtubeAudioIds?: string[];
@@ -55,6 +102,56 @@ export interface Track {
   localObjectUrl?: string;
   addedAt: string;
   lrcText?: string;
+  matchVersion?: number;
+}
+
+export interface ArtistProfile {
+  id: string;
+  name: string;
+  imageUrl: string;
+  genre: string;
+  monthlyLabel?: string;
+  fansCount?: number;
+  albumCount?: number;
+  source: 'spotify' | 'youtube_music' | 'deezer' | 'itunes';
+  externalUrl?: string;
+  topTracks?: Track[];
+}
+
+export interface LiveAlbumCard {
+  id: string;
+  title: string;
+  artist: string;
+  year: number;
+  coverUrl: string;
+  trackCount: number;
+  releaseDate?: string;
+  recordType?: string;
+  source: 'spotify' | 'youtube_music' | 'deezer' | 'itunes';
+  externalUrl?: string;
+  tracks?: Track[];
+}
+
+export interface ArtistPageData {
+  artist: ArtistProfile;
+  latestReleases: Track[];
+  topTracks: Track[];
+  albums: LiveAlbumCard[];
+  relatedArtists: ArtistProfile[];
+  sources: string[];
+  syncedAt: string;
+}
+
+export interface DiscoverGenreTab {
+  id: string;
+  label: string;
+  pictureUrl?: string;
+}
+
+export interface QueueSourceInfo {
+  type: 'playlist' | 'album' | 'artist' | 'endless_mix' | 'general' | 'autoplay';
+  playlistId?: string;
+  label: string;
 }
 
 export interface Playlist {
@@ -69,6 +166,7 @@ export interface Playlist {
   externalUrl?: string;
   autoSync?: boolean;
   lastSyncedAt?: string;
+  aiPrompt?: string;
   isDefaultSet?: boolean;
 }
 
@@ -117,4 +215,34 @@ export interface ListeningEvent {
   qualityMode: QualityMode;
   durationListenedSec: number;
   playedAt: string;
+}
+
+export type ReleaseTargetId = 'android_apk' | 'ios_ipa' | 'windows_exe';
+
+export interface RankedArtistEntry {
+  rank: number;
+  year: number;
+  artist: ArtistProfile;
+  topSongs: Track[];
+  sourceLabel: string;
+}
+
+export interface GitHubReleaseTarget {
+  id: ReleaseTargetId;
+  platform: string;
+  format: string;
+  fileName: string;
+  downloadUrl: string;
+  sizeBytes: number | null;
+  downloadCount: number;
+  available: boolean;
+  notes: string;
+}
+
+export interface GitHubReleaseInfo {
+  tagName: string;
+  releaseName: string;
+  publishedAt: string | null;
+  liveFromGitHub: boolean;
+  targets: GitHubReleaseTarget[];
 }

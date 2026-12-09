@@ -8,14 +8,17 @@
 
 /* Braun Matte Light Hardware Chassis */
 :root {
-  --kova-bg: #f3f3ef;
+  --kova-bg: #f4f3ef;
   --kova-surface: #ffffff;
-  --kova-surface-alt: #eae9e3;
-  --kova-line: #dcdbd4;
-  --kova-text: #141416;
-  --kova-muted: #585753;
-  --kova-signal: #ff5a1f;
-  --kova-signal-text: #b53a08;
+  --kova-surface-alt: #ebeae4;
+  --kova-line: #d6d4cc;
+  --kova-text: #141418;
+  --kova-muted: #4d4c47;
+  --kova-signal: #e04810;
+  --kova-signal-text: #a83407;
+  --kova-on-signal: #ffffff;
+  --kova-glow-a: rgba(224, 72, 16, 0.16);
+  --kova-glow-b: rgba(251, 191, 36, 0.24);
   --kova-disp: #0b0b0f;
 }
 
@@ -24,11 +27,14 @@
   --kova-bg: #08080b;
   --kova-surface: #111116;
   --kova-surface-alt: #1a1a22;
-  --kova-line: #25252f;
-  --kova-text: #f2f1eb;
-  --kova-muted: #93918b;
+  --kova-line: #282834;
+  --kova-text: #f4f3ee;
+  --kova-muted: #a2a09a;
   --kova-signal: #ff5a1f;
-  --kova-signal-text: #ff7a49;
+  --kova-signal-text: #ff8152;
+  --kova-on-signal: #050505;
+  --kova-glow-a: rgba(255, 90, 31, 0.22);
+  --kova-glow-b: rgba(99, 102, 241, 0.14);
   --kova-disp: #09090d;
 }
 
@@ -39,6 +45,7 @@
     color: var(--kova-text);
     font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
     overflow-x: hidden;
+    transition: background-color 240ms ease, color 200ms ease;
   }
 
   * {
@@ -148,6 +155,88 @@
   }
 }
 
+/* Seasonal Compositor Animations (transform & opacity only) */
+@keyframes kova-snow-fall {
+  0% {
+    transform: translate3d(0, -8vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.85;
+  }
+  50% {
+    transform: translate3d(22px, 50vh, 0) rotate(180deg);
+    opacity: 0.8;
+  }
+  90% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translate3d(-14px, 108vh, 0) rotate(360deg);
+    opacity: 0;
+  }
+}
+
+@keyframes kova-ice-shimmer {
+  0%,
+  100% {
+    opacity: 0.42;
+    transform: scale(1) rotate(0deg);
+  }
+  50% {
+    opacity: 0.82;
+    transform: scale(1.06) rotate(12deg);
+  }
+}
+
+@keyframes kova-petal-fall {
+  0% {
+    transform: translate3d(0, -8vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.8;
+  }
+  50% {
+    transform: translate3d(38px, 48vh, 0) rotate(145deg);
+    opacity: 0.75;
+  }
+  100% {
+    transform: translate3d(-16px, 106vh, 0) rotate(320deg);
+    opacity: 0;
+  }
+}
+
+@keyframes kova-firefly-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(0.85);
+    opacity: 0.2;
+  }
+  50% {
+    transform: translate3d(18px, -28px, 0) scale(1.25);
+    opacity: 0.85;
+  }
+}
+
+@keyframes kova-leaf-fall {
+  0% {
+    transform: translate3d(0, -8vh, 0) rotate(-18deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.85;
+  }
+  50% {
+    transform: translate3d(-32px, 50vh, 0) rotate(120deg);
+    opacity: 0.8;
+  }
+  100% {
+    transform: translate3d(26px, 106vh, 0) rotate(290deg);
+    opacity: 0;
+  }
+}
+
 .kova-rv-focus {
   animation: rv-focus 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -180,6 +269,26 @@
   animation: os-sweep 5.4s ease-in-out infinite;
 }
 
+.kova-snow-flake {
+  animation: kova-snow-fall linear infinite;
+}
+
+.kova-ice-crystal {
+  animation: kova-ice-shimmer 6.5s ease-in-out infinite;
+}
+
+.kova-petal {
+  animation: kova-petal-fall linear infinite;
+}
+
+.kova-firefly {
+  animation: kova-firefly-float ease-in-out infinite;
+}
+
+.kova-leaf {
+  animation: kova-leaf-fall linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .kova-rv-focus,
   .kova-rv-rule,
@@ -187,7 +296,12 @@
   .kova-llseg,
   .kova-os-pop,
   .kova-os-rise,
-  .kova-os-sweep {
+  .kova-os-sweep,
+  .kova-snow-flake,
+  .kova-ice-crystal,
+  .kova-petal,
+  .kova-firefly,
+  .kova-leaf {
     animation: none !important;
   }
 }

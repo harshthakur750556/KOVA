@@ -31,6 +31,7 @@ export function AlbumArt({ src, alt, sizes, priority = false, className = 'objec
       fill
       sizes={sizes}
       priority={priority}
+      loading={priority ? undefined : 'lazy'}
       referrerPolicy="no-referrer"
       onError={() => setFailedSrc(src)}
       className={className}

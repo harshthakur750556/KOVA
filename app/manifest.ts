@@ -1,9 +1,9 @@
 import type { MetadataRoute } from 'next';
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'KOVA — Lossless Audio Vault',
+    name: 'KOVA — Studio Music Player',
     short_name: 'KOVA',
-    description: 'High-resolution lossless music player by xeno with offline playback, cloud sync, and zero-latency Spotify & YouTube Music integration.',
+    description: 'Cross-platform music studio by xeno with offline playback, cloud sync, and live Spotify & YouTube Music scraping.',
     start_url: '/',
     display: 'standalone',
     orientation: 'portrait-primary',

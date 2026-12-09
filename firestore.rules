@@ -105,6 +105,27 @@ service cloud.firestore {
       }
     }
 
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidFeedback(data, feedbackId) {
+      return data.keys().hasAll(['id', 'rating', 'category', 'message', 'senderAlias', 'createdAt'])
+        && data.keys().hasOnly(['id', 'rating', 'category', 'message', 'senderAlias', 'createdAt', 'ownerUid'])
+        && data.id == feedbackId
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && data.category in ['Experience', 'Playback', 'Design', 'Bug Report', 'Feature Idea']
+        && isValidString(data.message, 3, 1500)
+        && isValidString(data.senderAlias, 1, 64)
+        && isValidString(data.createdAt, 10, 40)
+        && (!('ownerUid' in data) || (isSignedIn() && data.ownerUid == request.auth.uid));
+    }
+
+    match /feedback/{feedbackId} {
+      allow read, update, delete: if false;
+      allow create: if isValidId(feedbackId) && isValidFeedback(request.resource.data, feedbackId);
+    }
+
     match /{document=**} { allow read, write: if false; }
   }
 }

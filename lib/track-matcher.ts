@@ -1,0 +1,401 @@
+export interface YouTubeSearchCandidate {
+  videoId: string;
+  title: string;
+  channel: string;
+  durationSec: number | null;
+  isLive: boolean;
+}
+
+export interface TrackMatchResult {
+  score: number;
+  accepted: boolean;
+  reason: string;
+}
+
+const NOISE_VERSION_WORDS = [
+  'karaoke',
+  'instrumental',
+  'nightcore',
+  'slowed',
+  'reverb',
+  '8d audio',
+  'cover by',
+  'piano cover',
+  'guitar cover',
+  'violin cover',
+  'drum cover',
+  'tribute to',
+  'reaction',
+  'tutorial',
+  'teaser',
+  'trailer',
+  'parody',
+  'mashup',
+  '1 hour',
+  '10 hours',
+  'sped up',
+  'ringtone',
+  '30 second',
+  '30 sec',
+  '15 second',
+  '15 sec',
+  'snippet',
+  'preview',
+  'loop',
+  'dashcam',
+  'amv',
+  'gmv',
+  'tiktok',
+  'shorts',
+  'whatsapp',
+  'status',
+  'fan made',
+  'fanmade',
+  'edit audio',
+];
+
+const STOP_WORDS = new Set([
+  'the',
+  'a',
+  'an',
+  'and',
+  'or',
+  'of',
+  'in',
+  'on',
+  'at',
+  'to',
+  'for',
+  'with',
+  'official',
+  'video',
+  'music',
+  'audio',
+  'lyric',
+  'lyrics',
+  'hd',
+  'hq',
+  'mv',
+  'visualizer',
+  'explicit',
+  'feat',
+  'ft',
+  'prod',
+  'by',
+  'topic',
+  'vevo',
+]);
+
+export function normalizeTrackMatchText(input: string): string {
+  return (input || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\((?:feat\.?|ft\.?|with|official[^)]*|audio|video|lyrics?|hd|4k|remaster(?:ed)?|deluxe|explicit)[^)]*\)/gi, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/feat\.?\s+.*$/gi, ' ')
+    .replace(/ft\.?\s+.*$/gi, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function tokenizeMeaningful(input: string): string[] {
+  const norm = normalizeTrackMatchText(input);
+  if (!norm) return [];
+  const rawTokens = norm.split(' ').filter(Boolean);
+  const filtered = rawTokens.filter((tok) => tok.length > 0 && !STOP_WORDS.has(tok));
+  return filtered.length > 0 ? filtered : rawTokens;
+}
+
+export function parseDurationLabel(text: string): number | null {
+  const clean = (text || '').trim();
+  if (!/^\d{1,2}:\d{2}(?::\d{2})?$/.test(clean)) return null;
+  const parts = clean.split(':').map((n) => Number(n));
+  if (parts.some((n) => !Number.isFinite(n))) return null;
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return null;
+}
+
+function readRunsText(node: unknown): string {
+  if (!node || typeof node !== 'object') return '';
+  const obj = node as { simpleText?: unknown; runs?: Array<{ text?: unknown }> };
+  if (typeof obj.simpleText === 'string') return obj.simpleText.trim();
+  if (Array.isArray(obj.runs)) {
+    return obj.runs
+      .map((r) => (typeof r?.text === 'string' ? r.text : ''))
+      .join('')
+      .trim();
+  }
+  return '';
+}
+
+function extractBalancedJsonAfter(html: string, markers: string[]): string | null {
+  for (const marker of markers) {
+    const idx = html.indexOf(marker);
+    if (idx === -1) continue;
+    const braceStart = html.indexOf('{', idx + marker.length);
+    if (braceStart === -1) continue;
+
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    const maxEnd = Math.min(html.length, braceStart + 2_500_000);
+
+    for (let i = braceStart; i < maxEnd; i++) {
+      const ch = html[i];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === '\\') {
+          escaped = true;
+        } else if (ch === '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (ch === '"') {
+        inString = true;
+      } else if (ch === '{') {
+        depth += 1;
+      } else if (ch === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          return html.slice(braceStart, i + 1);
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function collectVideoRenderers(node: unknown, out: YouTubeSearchCandidate[], seen: Set<string>, limit: number): void {
+  if (!node || typeof node !== 'object' || out.length >= limit) return;
+
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      if (out.length >= limit) break;
+      collectVideoRenderers(item, out, seen, limit);
+    }
+    return;
+  }
+
+  const record = node as Record<string, unknown>;
+  // Skip sponsored/ad/reel slots completely
+  if ('adSlotRenderer' in record || 'promotedSparklesWebRenderer' in record || 'reelShelfRenderer' in record) {
+    return;
+  }
+
+  const vr = record.videoRenderer as Record<string, unknown> | undefined;
+  if (vr && typeof vr === 'object' && typeof vr.videoId === 'string') {
+    const videoId = vr.videoId.trim();
+    if (/^[a-zA-Z0-9_-]{11}$/.test(videoId) && !seen.has(videoId)) {
+      seen.add(videoId);
+      const title = readRunsText(vr.title);
+      const channel = readRunsText(vr.ownerText) || readRunsText(vr.longBylineText) || '';
+      const durText = readRunsText(vr.lengthText);
+      const badges = Array.isArray(vr.badges) ? JSON.stringify(vr.badges).toLowerCase() : '';
+      const isLive = !durText || badges.includes('"live"') || /live\s*now/i.test(durText);
+      if (title) {
+        out.push({
+          videoId,
+          title,
+          channel,
+          durationSec: parseDurationLabel(durText),
+          isLive,
+        });
+      }
+    }
+    return;
+  }
+
+  for (const val of Object.values(record)) {
+    if (out.length >= limit) break;
+    if (val && typeof val === 'object') {
+      collectVideoRenderers(val, out, seen, limit);
+    }
+  }
+}
+
+/**
+ * Extracts structured YouTube search results from ytInitialData JSON,
+ * strictly ignoring sponsored ads, shorts reels, and unverified sidebar IDs.
+ */
+export function extractStructuredYouTubeVideos(html: string, limit = 16): YouTubeSearchCandidate[] {
+  if (!html) return [];
+  const candidates: YouTubeSearchCandidate[] = [];
+  const seen = new Set<string>();
+
+  const jsonSlice = extractBalancedJsonAfter(html, [
+    'var ytInitialData =',
+    'window["ytInitialData"] =',
+    'ytInitialData =',
+  ]);
+
+  if (jsonSlice) {
+    try {
+      const parsed = JSON.parse(jsonSlice) as unknown;
+      collectVideoRenderers(parsed, candidates, seen, limit);
+      if (candidates.length > 0) return candidates;
+    } catch {
+      /* fallback regex per videoRenderer object */
+    }
+  }
+
+  // Fallback structured per-renderer match when JSON slice isn't cleanly delimited
+  const blockRx =
+    /"videoRenderer":\{"videoId":"([a-zA-Z0-9_-]{11})"[\s\S]{0,900}?"title":\{"runs":\[\{"text":"([^"]{1,180})"\}\][\s\S]{0,1200}?"(?:ownerText|longBylineText)":\{"runs":\[\{"text":"([^"]{1,120})"/g;
+  let m: RegExpExecArray | null;
+  while ((m = blockRx.exec(html)) !== null && candidates.length < limit) {
+    const videoId = m[1];
+    if (seen.has(videoId)) continue;
+    seen.add(videoId);
+    const title = m[2].replace(/\\u0026/g, '&').replace(/\\"/g, '"').trim();
+    const channel = m[3].replace(/\\u0026/g, '&').replace(/\\"/g, '"').trim();
+    candidates.push({
+      videoId,
+      title,
+      channel,
+      durationSec: null,
+      isLive: false,
+    });
+  }
+
+  return candidates;
+}
+
+/**
+ * Verifies whether a candidate audio/video item genuinely matches the requested track
+ * so UI metadata and playing audio never mismatch, and short fragments never hijack full songs.
+ */
+export function scoreTrackMatch(
+  target: { title: string; artist: string; durationSec?: number },
+  candidate: { title: string; channelOrArtist: string; durationSec?: number | null; isLive?: boolean },
+): TrackMatchResult {
+  if (candidate.isLive) {
+    return { score: -100, accepted: false, reason: 'live stream' };
+  }
+
+  // Strictly reject 15s-59s upload snippets / fan edits when we know the duration
+  if (typeof candidate.durationSec === 'number' && candidate.durationSec > 0 && candidate.durationSec < 60) {
+    return { score: -80, accepted: false, reason: 'short clip fragment (<60s)' };
+  }
+
+  const targetTitleNorm = normalizeTrackMatchText(target.title);
+  const candTitleNorm = normalizeTrackMatchText(candidate.title);
+  const primaryArtistRaw = (target.artist || '').split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0] || target.artist;
+  const targetArtistNorm = normalizeTrackMatchText(primaryArtistRaw);
+  const candArtistNorm = normalizeTrackMatchText(
+    (candidate.channelOrArtist || '').replace(/ - Topic$/i, '').replace(/VEVO$/i, ''),
+  );
+  const combinedCandNorm = `${candTitleNorm} ${candArtistNorm}`.trim();
+
+  if (!targetTitleNorm || !candTitleNorm) {
+    return { score: 0, accepted: false, reason: 'missing title' };
+  }
+
+  // Reject mismatching derivative/unofficial versions unless the target title itself asks for them
+  const rawCandLower = `${candidate.title} ${candidate.channelOrArtist}`.toLowerCase();
+  const rawTargetLower = `${target.title} ${target.artist}`.toLowerCase();
+  for (const noise of NOISE_VERSION_WORDS) {
+    if (rawCandLower.includes(noise) && !rawTargetLower.includes(noise)) {
+      return { score: -50, accepted: false, reason: `rejected ${noise}` };
+    }
+  }
+  if (
+    (rawCandLower.includes('remix') && !rawTargetLower.includes('remix')) ||
+    (rawCandLower.includes('acoustic') && !rawTargetLower.includes('acoustic')) ||
+    (rawCandLower.includes('live') && !rawTargetLower.includes('live'))
+  ) {
+    return { score: -25, accepted: false, reason: 'variant mismatch' };
+  }
+
+  const targetTitleTokens = tokenizeMeaningful(target.title);
+  const candCombinedTokens = new Set(`${candTitleNorm} ${candArtistNorm}`.split(' ').filter(Boolean));
+  const candTitleTokens = new Set(candTitleNorm.split(' ').filter(Boolean));
+
+  // Title overlap
+  let titleHits = 0;
+  for (const tok of targetTitleTokens) {
+    if (candTitleTokens.has(tok) || candCombinedTokens.has(tok)) titleHits += 1;
+  }
+  const titleCoverage = targetTitleTokens.length > 0 ? titleHits / targetTitleTokens.length : 0;
+  const exactTitlePhrase = candTitleNorm.includes(targetTitleNorm) || targetTitleNorm.includes(candTitleNorm);
+
+  // Artist overlap
+  const targetArtistTokens = tokenizeMeaningful(primaryArtistRaw);
+  let artistHits = 0;
+  for (const tok of targetArtistTokens) {
+    if (candCombinedTokens.has(tok)) artistHits += 1;
+  }
+  const artistCoverage = targetArtistTokens.length > 0 ? artistHits / targetArtistTokens.length : 0;
+  const artistMatched =
+    !targetArtistNorm ||
+    targetArtistNorm === 'spotify artist' ||
+    combinedCandNorm.includes(targetArtistNorm) ||
+    artistCoverage >= 0.5;
+
+  // Duration alignment & full-song integrity check
+  let durationDeltaPenalty = 0;
+  if (
+    typeof target.durationSec === 'number' &&
+    target.durationSec >= 90 &&
+    typeof candidate.durationSec === 'number' &&
+    candidate.durationSec > 0
+  ) {
+    const minExpected = Math.max(60, Math.round(target.durationSec * 0.62));
+    if (candidate.durationSec < minExpected) {
+      return { score: -60, accepted: false, reason: 'truncated fragment' };
+    }
+    const diff = Math.abs(candidate.durationSec - target.durationSec);
+    if (candidate.durationSec > 900 || diff > 95) {
+      return { score: -30, accepted: false, reason: 'duration mismatch' };
+    }
+    if (diff <= 10) durationDeltaPenalty = -15;
+    else if (diff > 45) durationDeltaPenalty = 22;
+  }
+
+  let score = titleCoverage * 65 + artistCoverage * 30 - durationDeltaPenalty;
+  if (exactTitlePhrase) score += 20;
+  if (/topic$/i.test(candidate.channelOrArtist || '') || /official audio/i.test(candidate.title || '')) {
+    score += 14;
+  } else if (/vevo$/i.test(candidate.channelOrArtist || '') || /official music video/i.test(candidate.title || '')) {
+    score += 10;
+  } else if (/lyrics?/i.test(candidate.title || '')) {
+    score += 6;
+  }
+
+  const minTitleRequired = targetTitleTokens.length <= 2 ? 1.0 : 0.65;
+  const accepted =
+    (exactTitlePhrase || titleCoverage >= minTitleRequired) &&
+    artistMatched &&
+    score >= 55;
+
+  return {
+    score: Math.round(score),
+    accepted,
+    reason: accepted ? 'verified match' : `low confidence (${score})`,
+  };
+}
+
+export function selectVerifiedYouTubeCandidates(
+  target: { title: string; artist: string; durationSec?: number },
+  rawCandidates: YouTubeSearchCandidate[],
+  limit = 5,
+): YouTubeSearchCandidate[] {
+  const scored = rawCandidates
+    .map((cand) => ({
+      cand,
+      res: scoreTrackMatch(target, {
+        title: cand.title,
+        channelOrArtist: cand.channel,
+        durationSec: cand.durationSec,
+        isLive: cand.isLive,
+      }),
+    }))
+    .filter((item) => item.res.accepted)
+    .sort((a, b) => b.res.score - a.res.score);
+
+  return scored.slice(0, limit).map((s) => s.cand);
+}

@@ -1,17 +1,17 @@
 import type { Metadata, Viewport } from 'next';
-import { Doto, Big_Shoulders, DM_Sans, JetBrains_Mono } from 'next/font/google';
+import { Silkscreen, Oswald, DM_Sans, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 
-const doto = Doto({
+const doto = Silkscreen({
   subsets: ['latin'],
-  weight: ['500', '700'],
+  weight: ['400', '700'],
   variable: '--font-doto',
   display: 'swap',
 });
 
-const bigShoulders = Big_Shoulders({
+const bigShoulders = Oswald({
   subsets: ['latin'],
-  weight: ['600', '700', '800'],
+  weight: ['500', '600', '700'],
   variable: '--font-shoulders',
   display: 'swap',
 });
@@ -31,9 +31,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'KOVA — Lossless Music Vault',
+  title: 'KOVA — Studio Music Player by xeno',
   description:
-    'Cross-platform high-resolution lossless music player by xeno with offline IndexedDB caching, Firestore cloud sync, and zero-latency Spotify & YouTube Music harvest.',
+    'Cross-platform music studio by xeno with direct Spotify & YouTube Music scraping, automatic cover videos, synced lyrics, offline caching, and cloud sync.',
   manifest: '/manifest.webmanifest',
   appleWebApp: {
     capable: true,
@@ -48,16 +48,16 @@ export const metadata: Metadata = {
     apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
   },
   openGraph: {
-    title: 'KOVA — Lossless Music Vault',
+    title: 'KOVA — Studio Music Player by xeno',
     description:
-      'Cross-platform high-resolution lossless music player by xeno with offline playback, cloud synchronization, and zero-latency streaming bridge.',
+      'Cross-platform music player by xeno with offline playback, cloud synchronization, and direct streaming discovery.',
     type: 'website',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'KOVA — Lossless Music Vault',
+    title: 'KOVA — Studio Music Player by xeno',
     description:
-      'Cross-platform high-resolution lossless music player by xeno.',
+      'Cross-platform music studio by xeno.',
   },
 };
 

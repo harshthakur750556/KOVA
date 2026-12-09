@@ -1,19 +1,20 @@
 'use client';
 
 import React from 'react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Home,
   ListMusic,
   Compass,
   BarChart3,
-  HardDrive,
+  Settings,
   Play,
   Pause,
   Heart,
 } from 'lucide-react';
 import type { NavSection, Track } from '@/lib/types';
 import { AlbumArt } from './AlbumArt';
+import { SquareWaveBackdrop } from './SquareWaveBackdrop';
 
 interface MobileBottomBarProps {
   activeNav: NavSection;
@@ -22,6 +23,9 @@ interface MobileBottomBarProps {
   isPlaying: boolean;
   currentTime: number;
   durationSec: number;
+  spectrum?: number[];
+  getSpectrum?: (cols: number) => number[];
+  activeLyric?: string;
   onTogglePlay: () => void;
   onToggleLike: (id: string) => void;
   onOpenNowPlaying: () => void;
@@ -33,15 +37,20 @@ const MOBILE_TABS: Array<{
   icon: React.ComponentType<{ className?: string }>;
   matchGroup?: NavSection[];
 }> = [
-  { id: 'home', label: 'Home', icon: Home },
-  { id: 'playlists', label: 'Playlists', icon: ListMusic },
+  { id: 'home', label: 'Home', icon: Home, matchGroup: ['home', 'artist'] },
+  {
+    id: 'playlists',
+    label: 'Playlists',
+    icon: ListMusic,
+    matchGroup: ['playlists', 'albums', 'songs'],
+  },
   { id: 'discover', label: 'Discover', icon: Compass },
   { id: 'insights', label: 'Insights', icon: BarChart3 },
   {
-    id: 'songs',
-    label: 'Vault',
-    icon: HardDrive,
-    matchGroup: ['songs', 'albums', 'upload', 'harvest', 'sync', 'platforms'],
+    id: 'settings',
+    label: 'Settings',
+    icon: Settings,
+    matchGroup: ['settings', 'harvest', 'sync', 'platforms', 'creator'],
   },
 ];
 
@@ -52,6 +61,9 @@ export function MobileBottomBar({
   isPlaying,
   currentTime,
   durationSec,
+  spectrum = [],
+  getSpectrum,
+  activeLyric = '',
   onTogglePlay,
   onToggleLike,
   onOpenNowPlaying,
@@ -61,33 +73,63 @@ export function MobileBottomBar({
 
   return (
     <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 pointer-events-none">
-      {/* Subtle bottom fade gradient behind floating mini-player */}
-      <div className="bg-gradient-to-t from-[var(--kova-bg)] via-[var(--kova-bg)]/90 to-transparent pt-2">
-        {/* Floating Glass Mini-Player Pill */}
+      <div className="bg-gradient-to-t from-[var(--kova-bg)] via-[var(--kova-bg)]/85 to-transparent pt-2">
+        {/* Floating Glass Mini-Player with Small-Square Wave Backdrop + Live Lyric Strip */}
         {track && (
           <motion.div
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ type: 'spring', stiffness: 360, damping: 28 }}
             data-testid="mobile-mini-player"
-            className="pointer-events-auto mx-2.5 mb-2 rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-disp)]/95 backdrop-blur-xl text-[#eeede6] shadow-2xl overflow-hidden"
+            className="relative pointer-events-auto mx-2.5 mb-2 rounded-2xl border border-black/[0.1] dark:border-white/[0.14] bg-white dark:bg-[#0b0b12] text-[var(--kova-text)] shadow-[0_14px_34px_rgba(0,0,0,0.16),inset_0_1px_0_rgba(255,255,255,0.55)] dark:shadow-[0_18px_40px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.09)] overflow-hidden"
           >
-            <div className="flex items-center gap-2.5 px-2.5 py-2">
+            <SquareWaveBackdrop
+              spectrum={spectrum}
+              getSpectrum={getSpectrum}
+              isPlaying={isPlaying}
+              cols={28}
+              rows={5}
+              className="absolute inset-0 px-2.5 py-1 opacity-85"
+            />
+
+            <div className="relative z-10 flex items-center gap-2.5 px-2.5 py-2">
               <button
                 type="button"
                 onClick={onOpenNowPlaying}
                 className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
                 aria-label="Open full-screen now playing sheet"
               >
-                <div className="relative w-10 h-10 rounded-xl overflow-hidden border border-white/10 shrink-0 bg-[#141418]">
+                <div className="relative w-10 h-10 rounded-xl overflow-hidden border border-black/[0.08] dark:border-white/[0.14] shrink-0 bg-[var(--kova-surface-alt)]">
                   <AlbumArt src={track.coverUrl} alt={track.album} sizes="40px" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-[13px] font-medium text-[#eeede6] truncate leading-tight">
+                  <div className="text-[13px] font-medium text-[var(--kova-text)] truncate leading-tight">
                     {track.title}
                   </div>
-                  <div className="text-[11px] text-[#9b9990] truncate mt-0.5 leading-tight">
-                    {track.artist}
+                  <div className="text-[11px] text-[var(--kova-muted)] truncate mt-0.5 leading-tight h-4 overflow-hidden">
+                    <AnimatePresence mode="wait" initial={false}>
+                      {activeLyric && isPlaying ? (
+                        <motion.span
+                          key={activeLyric}
+                          initial={{ opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -6 }}
+                          transition={{ duration: 0.2 }}
+                          className="block truncate text-[var(--kova-signal-text)] font-medium"
+                        >
+                          ♪ {activeLyric}
+                        </motion.span>
+                      ) : (
+                        <motion.span
+                          key={track.artist}
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          className="block truncate"
+                        >
+                          {track.artist}
+                        </motion.span>
+                      )}
+                    </AnimatePresence>
                   </div>
                 </div>
               </button>
@@ -96,9 +138,13 @@ export function MobileBottomBar({
                 type="button"
                 onClick={() => onToggleLike(track.id)}
                 aria-label={track.liked ? 'Remove from favorites' : 'Add to favorites'}
-                className="w-10 h-10 rounded-xl flex items-center justify-center text-[#9b9990] active:scale-90 transition cursor-pointer shrink-0"
+                className="w-10 h-10 rounded-xl flex items-center justify-center text-[var(--kova-muted)] active:scale-90 transition cursor-pointer shrink-0"
               >
-                <Heart className={`w-4 h-4 ${track.liked ? 'fill-[#ff5a1f] text-[#ff5a1f]' : ''}`} />
+                <Heart
+                  className={`w-4 h-4 ${
+                    track.liked ? 'fill-[var(--kova-signal)] text-[var(--kova-signal)]' : ''
+                  }`}
+                />
               </button>
 
               <button
@@ -106,7 +152,7 @@ export function MobileBottomBar({
                 data-testid="mobile-mini-play-btn"
                 onClick={onTogglePlay}
                 aria-label={isPlaying ? 'Pause playback' : 'Play track'}
-                className="w-10 h-10 rounded-xl bg-[#ff5a1f] text-[#050505] flex items-center justify-center active:scale-90 transition cursor-pointer shrink-0"
+                className="w-10 h-10 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_6px_16px_rgba(0,0,0,0.22)] flex items-center justify-center active:scale-90 transition cursor-pointer shrink-0"
               >
                 {isPlaying ? (
                   <Pause className="w-4 h-4 fill-current" />
@@ -116,21 +162,20 @@ export function MobileBottomBar({
               </button>
             </div>
 
-            {/* Thin Real-Time Progress Bar */}
-            <div className="h-[2.5px] w-full bg-white/10">
+            <div className="relative z-10 h-[2.5px] w-full bg-black/[0.08] dark:bg-white/[0.1]">
               <div
-                className="h-full bg-[#ff5a1f] transition-[width] duration-200"
+                className="h-full bg-[var(--kova-signal)] transition-[width] duration-200"
                 style={{ width: `${progressPct}%` }}
               />
             </div>
           </motion.div>
         )}
 
-        {/* Native 5-Tab Bottom Navigation Bar (Thumb Zone) */}
+        {/* Native 5-Tab Bottom Navigation Bar: Home, Playlists, Discover, Insights, Settings */}
         <nav
           data-testid="mobile-bottom-nav"
           aria-label="Mobile Navigation"
-          className="pointer-events-auto border-t border-[var(--kova-line)] bg-[var(--kova-surface)]/95 backdrop-blur-xl px-1.5 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))]"
+          className="pointer-events-auto border-t border-black/[0.08] dark:border-white/[0.12] bg-white dark:bg-[#0b0b12] px-1.5 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))]"
         >
           <div className="grid grid-cols-5 items-center">
             {MOBILE_TABS.map((tab) => {
@@ -143,14 +188,14 @@ export function MobileBottomBar({
                   data-testid={`mobile-tab-${tab.id}`}
                   onClick={() => onSelectNav(tab.id)}
                   className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors cursor-pointer ${
-                    active ? 'text-[#ff5a1f]' : 'text-[var(--kova-muted)]'
+                    active ? 'text-[var(--kova-signal)]' : 'text-[var(--kova-muted)]'
                   }`}
                 >
                   {active && (
                     <motion.span
                       layoutId="mobile-tab-indicator"
                       transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                      className="absolute inset-x-2 top-0.5 h-[2px] rounded-full bg-[#ff5a1f]"
+                      className="absolute inset-x-2 top-0.5 h-[2px] rounded-full bg-[var(--kova-signal)]"
                     />
                   )}
                   <Icon className="w-[20px] h-[20px]" />

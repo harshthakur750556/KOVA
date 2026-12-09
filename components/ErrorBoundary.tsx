@@ -35,7 +35,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
             <button
               type="button"
               onClick={() => this.setState({ hasError: false, message: '' })}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-mono uppercase tracking-[0.12em] bg-[#ff5a1f] text-[#050505] font-semibold hover:brightness-110 transition cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-mono uppercase tracking-[0.12em] bg-[var(--kova-signal)] text-[#050505] font-semibold hover:brightness-110 transition cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               Reset Deck

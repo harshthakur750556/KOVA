@@ -73,16 +73,16 @@ export function InsightsPanel({
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           {cloudUserEmail ? (
-            <div className="h-9 px-3.5 rounded-xl border border-[#ff5a1f]/40 bg-[#ff5a1f]/10 font-mono text-[11px] text-[var(--kova-signal-text)] inline-flex items-center gap-2">
+            <div className="h-9 px-3.5 rounded-xl border border-[var(--kova-signal)]/40 bg-[var(--kova-signal)]/10 font-mono text-[11px] text-[var(--kova-signal-text)] inline-flex items-center gap-2">
               <Cloud className="w-3.5 h-3.5" />
-              <span className="truncate max-w-[190px]">Firestore Synced · {cloudUserEmail}</span>
+              <span className="truncate max-w-[190px]">Firestore Synced · xeno</span>
             </div>
           ) : (
             <button
               type="button"
               data-testid="insights-signin-firestore"
               onClick={onSignInCloud}
-              className="h-10 px-4 rounded-xl bg-[#ff5a1f] text-[#050505] font-mono text-[11px] font-semibold uppercase tracking-[0.08em] inline-flex items-center gap-2 hover:brightness-110 active:scale-[0.98] transition cursor-pointer"
+              className="h-10 px-4 rounded-xl bg-[var(--kova-signal)] text-[#050505] font-mono text-[11px] font-semibold uppercase tracking-[0.08em] inline-flex items-center gap-2 hover:brightness-110 active:scale-[0.98] transition cursor-pointer"
             >
               <CloudOff className="w-3.5 h-3.5" />
               Sign In to Sync Firestore
@@ -122,7 +122,7 @@ export function InsightsPanel({
             accent: false,
           },
           {
-            label: 'Hi-Res Lossless Share',
+            label: 'Studio Master Share',
             value: `${insights.hiResPercent}%`,
             sub: `Active tier: ${qualityMode.replace('_', ' ')}`,
             accent: true,
@@ -162,7 +162,7 @@ export function InsightsPanel({
         <section className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="font-mono text-xs uppercase tracking-[0.14em] text-[var(--kova-muted)] flex items-center gap-2">
-              <Music2 className="w-3.5 h-3.5 text-[#ff5a1f]" />
+              <Music2 className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
               Top Played Songs
             </h2>
             <span className="font-mono text-[10px] text-[var(--kova-muted)] tabular-nums">
@@ -190,7 +190,7 @@ export function InsightsPanel({
                     <AlbumArt src={item.coverUrl || '/covers/solstice-drift.jpg'} alt={item.title} sizes="40px" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="text-sm font-medium text-[var(--kova-text)] truncate group-hover:text-[#ff5a1f] transition">
+                    <div className="text-sm font-medium text-[var(--kova-text)] truncate group-hover:text-[var(--kova-signal)] transition">
                       {item.title}
                     </div>
                     <div className="text-xs text-[var(--kova-muted)] truncate">{item.artist}</div>
@@ -213,11 +213,11 @@ export function InsightsPanel({
         <section className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="font-mono text-xs uppercase tracking-[0.14em] text-[var(--kova-muted)] flex items-center gap-2">
-              <Disc3 className="w-3.5 h-3.5 text-[#ff5a1f]" />
+              <Disc3 className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
               Top Played Artists
             </h2>
             <span className="font-mono text-[10px] text-[var(--kova-muted)] flex items-center gap-1">
-              <Headphones className="w-3 h-3 text-[#ff5a1f]" />
+              <Headphones className="w-3 h-3 text-[var(--kova-signal)]" />
               {cloudUserEmail ? 'FIRESTORE LIVE' : 'SESSION LIVE'}
             </span>
           </div>
@@ -246,7 +246,7 @@ export function InsightsPanel({
                         initial={{ width: 0 }}
                         animate={{ width: `${widthPct}%` }}
                         transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-                        className="h-full bg-[#ff5a1f] rounded-full"
+                        className="h-full bg-[var(--kova-signal)] rounded-full"
                       />
                     </div>
                   </div>
@@ -261,7 +261,7 @@ export function InsightsPanel({
       <section className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-5 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="font-mono text-xs uppercase tracking-[0.14em] text-[var(--kova-muted)] flex items-center gap-2">
-            <Clock className="w-3.5 h-3.5 text-[#ff5a1f]" />
+            <Clock className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
             Recent Listening History
           </h2>
           <span className="font-mono text-[10px] text-[var(--kova-muted)] tabular-nums">
@@ -286,7 +286,7 @@ export function InsightsPanel({
                     <AlbumArt src={ev.coverUrl || '/covers/solstice-drift.jpg'} alt={ev.title} sizes="36px" />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-sm font-medium text-[var(--kova-text)] truncate group-hover:text-[#ff5a1f] transition">
+                    <div className="text-sm font-medium text-[var(--kova-text)] truncate group-hover:text-[var(--kova-signal)] transition">
                       {ev.title}
                     </div>
                     <div className="text-xs text-[var(--kova-muted)] truncate">
@@ -300,7 +300,7 @@ export function InsightsPanel({
                     type="button"
                     onClick={() => onPlayTrackById(ev.trackId)}
                     aria-label={`Play ${ev.title}`}
-                    className="w-8 h-8 rounded-lg border border-[var(--kova-line)] hover:border-[#ff5a1f] hover:text-[#ff5a1f] flex items-center justify-center transition cursor-pointer"
+                    className="w-8 h-8 rounded-lg border border-[var(--kova-line)] hover:border-[var(--kova-signal)] hover:text-[var(--kova-signal)] flex items-center justify-center transition cursor-pointer"
                   >
                     <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
                   </button>

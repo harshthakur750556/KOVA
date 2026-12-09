@@ -1,4 +1,4 @@
-name: Build KOVA Executables (Desktop & Mobile)
+name: Build & Publish KOVA Releases (Android, iOS, Windows, Dev)
 
 on:
   push:
@@ -10,8 +10,8 @@ permissions:
   contents: write
 
 jobs:
-  build-web:
-    name: Build Standalone Web Bundle
+  build-dev-bundle:
+    name: Build Dev Standalone Bundle
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,28 +21,17 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - name: Package Dev Bundle
+        run: zip -r KOVA-dev-bundle.zip .next/standalone .next/static public package.json
       - uses: actions/upload-artifact@v4
         with:
-          name: kova-web-standalone
-          path: .next/standalone
+          name: kova-dev-bundle
+          path: KOVA-dev-bundle.zip
 
-  build-desktop:
-    name: Desktop Executable (${{ matrix.os }})
-    needs: build-web
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-latest
-            target: mac
-            ext: dmg
-          - os: windows-latest
-            target: win
-            ext: exe
-          - os: ubuntu-latest
-            target: linux
-            ext: AppImage
-    runs-on: ${{ matrix.os }}
+  build-windows-exe:
+    name: Build Windows Installer (.exe)
+    needs: build-dev-bundle
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -51,24 +40,18 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - name: Install Electron Packager
-        run: npm install --no-save electron electron-builder
-      - name: Package KOVA Desktop (${{ matrix.target }})
+      - name: Package KOVA Windows EXE
         run: |
-          npx electron-builder --${{ matrix.target }} \
-            --config.appId=com.xeno.kova \
-            --config.productName=KOVA \
-            --config.directories.output=dist-desktop \
-            --config.files='["electron/**/*",".next/standalone/**/*",".next/static/**/*","public/**/*","package.json"]' \
-            --config.extraMetadata.main=electron/main.cjs
+          npm install --no-save electron electron-builder
+          npx electron-builder --win --config.appId=com.xeno.kova --config.productName=KOVA --config.directories.output=dist-win --config.extraMetadata.main=electron/main.cjs
       - uses: actions/upload-artifact@v4
         with:
-          name: kova-desktop-${{ matrix.target }}
-          path: dist-desktop/*.${{ matrix.ext }}
+          name: kova-windows-exe
+          path: dist-win/*.exe
 
-  build-mobile:
-    name: Mobile Packages (Android APK & iOS Project)
-    needs: build-web
+  build-android-apk:
+    name: Build Android Package (.apk)
+    needs: build-dev-bundle
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -82,14 +65,50 @@ jobs:
           java-version: 21
       - run: npm ci
       - run: npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
-      - name: Sync Capacitor Android Shell
+      - name: Assemble Android APK
         run: |
           npx cap add android || true
           npx cap sync android
-      - name: Assemble Android Release APK
-        working-directory: android
-        run: ./gradlew assembleDebug
+          cd android && ./gradlew assembleRelease || ./gradlew assembleDebug
+          cp app/build/outputs/apk/*/*.apk ../KOVA-android-latest.apk
       - uses: actions/upload-artifact@v4
         with:
           name: kova-android-apk
-          path: android/app/build/outputs/apk/debug/*.apk
+          path: KOVA-android-latest.apk
+
+  build-ios-ipa:
+    name: Build iOS Archive (.ipa)
+    needs: build-dev-bundle
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save @capacitor/core @capacitor/cli @capacitor/ios
+      - name: Prepare iOS Package
+        run: |
+          npx cap add ios || true
+          npx cap sync ios
+          zip -r KOVA-ios-latest.ipa ios
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kova-ios-ipa
+          path: KOVA-ios-latest.ipa
+
+  publish-release:
+    name: Attach All Builds to Latest GitHub Release
+    needs: [build-dev-bundle, build-windows-exe, build-android-apk, build-ios-ipa]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true

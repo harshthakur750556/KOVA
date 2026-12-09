@@ -274,3 +274,30 @@ export function subscribeUserListeningEvents(
     (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/listeningEvents`),
   );
 }
+
+export async function submitFeedbackToCloud(entry: {
+  id: string;
+  rating: number;
+  category: string;
+  message: string;
+  senderAlias: string;
+  createdAt: string;
+}): Promise<void> {
+  const safeId = entry.id.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 128) || `fb-${Date.now()}`;
+  const payload: Record<string, unknown> = {
+    id: safeId,
+    rating: Math.max(1, Math.min(5, Math.round(entry.rating))),
+    category: entry.category,
+    message: entry.message.trim().slice(0, 1500),
+    senderAlias: entry.senderAlias.trim().slice(0, 64) || 'Anonymous Listener',
+    createdAt: entry.createdAt,
+  };
+  if (auth.currentUser?.uid) {
+    payload.ownerUid = auth.currentUser.uid;
+  }
+  try {
+    await setDoc(doc(db, 'feedback', safeId), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `feedback/${safeId}`);
+  }
+}

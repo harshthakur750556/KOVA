@@ -1,6 +1,6 @@
 {
   "name": "KOVA",
-  "description": "Cross-platform high-resolution lossless audio vault and music player by xeno with offline playback, cloud library sync, and Spotify & YouTube Music integration.",
+  "description": "Cross-platform music player by xeno with offline playback, cloud library sync, and live Spotify & YouTube Music discovery.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

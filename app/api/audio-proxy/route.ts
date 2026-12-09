@@ -1,21 +1,57 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-const ALLOWED_AUDIO_HOSTS = [
+const ALLOWED_EXACT_HOSTS = new Set([
   'p.scdn.co',
   'audio-ssl.itunes.apple.com',
   'video-ssl.itunes.apple.com',
-];
+  'discoveryprovider.audius.co',
+  'api.audius.co',
+]);
 
-function isAllowedMediaHost(hostname: string): boolean {
+function isPrivateOrLocalHost(hostname: string): boolean {
   const h = hostname.toLowerCase();
-  if (ALLOWED_AUDIO_HOSTS.includes(h)) return true;
-  if (h.endsWith('.dzcdn.net')) return true;
+  if (
+    h === 'localhost' ||
+    h === '127.0.0.1' ||
+    h === '0.0.0.0' ||
+    h === '::1' ||
+    h.endsWith('.local') ||
+    h.endsWith('.internal') ||
+    h.startsWith('10.') ||
+    h.startsWith('192.168.') ||
+    h.startsWith('169.254.') ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
+    h.startsWith('fc') ||
+    h.startsWith('fd')
+  ) {
+    return true;
+  }
   return false;
 }
 
-export async function GET(req: NextRequest) {
+function isAllowedMediaHost(hostname: string): boolean {
+  const h = hostname.toLowerCase();
+  if (isPrivateOrLocalHost(h)) return false;
+  if (ALLOWED_EXACT_HOSTS.has(h)) return true;
+  if (h.endsWith('.dzcdn.net')) return true;
+  if (h === 'saavncdn.com' || h.endsWith('.saavncdn.com') || h.endsWith('.saavncdn.net')) return true;
+  if (
+    h.endsWith('.audius.co') ||
+    h.endsWith('.audius.org') ||
+    h.includes('creatornode') ||
+    h.endsWith('.r2.cloudflarestorage.com') ||
+    h.endsWith('.cloudflarestorage.com')
+  ) {
+    return true;
+  }
+  if (h.endsWith('.googlevideo.com')) return true;
+  if (h.includes('piped') || h.includes('invidious')) return true;
+  return false;
+}
+
+async function handleProxyRequest(req: NextRequest, method: 'GET' | 'HEAD') {
   const rawUrl = (req.nextUrl.searchParams.get('url') || '').trim();
-  if (!rawUrl || rawUrl.length > 1200) {
+  if (!rawUrl || rawUrl.length > 2000) {
     return NextResponse.json({ error: 'Missing media url.' }, { status: 400 });
   }
 
@@ -31,32 +67,76 @@ export async function GET(req: NextRequest) {
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12000);
+  const timer = setTimeout(() => controller.abort(), 25000);
   try {
+    const reqHeaders: Record<string, string> = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 KOVA-Audio-Engine/2.1',
+      Accept: '*/*',
+    };
+    const rangeHeader = req.headers.get('range');
+    if (rangeHeader) {
+      reqHeaders.Range = rangeHeader;
+    }
+
     const upstream = await fetch(parsed.toString(), {
+      method,
       signal: controller.signal,
-      headers: {
-        'User-Agent': 'KOVA-Audio-Engine/1.0',
-      },
+      headers: reqHeaders,
+      redirect: 'follow',
     });
-    if (!upstream.ok) {
+    clearTimeout(timer);
+
+    if (!upstream.ok && upstream.status !== 206) {
       return NextResponse.json({ error: 'Upstream stream unavailable.' }, { status: 502 });
     }
 
-    const contentType = upstream.headers.get('content-type') || 'audio/mpeg';
-    const body = await upstream.arrayBuffer();
+    // Re-check final redirect target against SSRF
+    try {
+      const finalUrl = new URL(upstream.url || parsed.toString());
+      if (finalUrl.protocol !== 'https:' || isPrivateOrLocalHost(finalUrl.hostname)) {
+        return NextResponse.json({ error: 'Disallowed redirect host.' }, { status: 403 });
+      }
+    } catch {
+      /* ignore */
+    }
 
-    return new NextResponse(body, {
-      status: 200,
-      headers: {
-        'Content-Type': contentType,
-        'Cache-Control': 'public, max-age=3600',
-        'Access-Control-Allow-Origin': '*',
-      },
+    const headers = new Headers();
+    headers.set('Content-Type', upstream.headers.get('content-type') || 'audio/mp4');
+    headers.set('Accept-Ranges', upstream.headers.get('accept-ranges') || 'bytes');
+    headers.set('Cache-Control', 'public, max-age=3600');
+    headers.set('Access-Control-Allow-Origin', '*');
+    headers.set('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges, Content-Type');
+
+    const contentRange = upstream.headers.get('content-range');
+    if (contentRange) headers.set('Content-Range', contentRange);
+    const contentLength = upstream.headers.get('content-length');
+    if (contentLength) headers.set('Content-Length', contentLength);
+
+    return new NextResponse(method === 'HEAD' ? null : upstream.body, {
+      status: upstream.status === 206 ? 206 : 200,
+      headers,
     });
   } catch {
-    return NextResponse.json({ error: 'Failed to proxy media stream.' }, { status: 502 });
-  } finally {
     clearTimeout(timer);
+    return NextResponse.json({ error: 'Failed to proxy media stream.' }, { status: 502 });
   }
+}
+
+export async function GET(req: NextRequest) {
+  return handleProxyRequest(req, 'GET');
+}
+
+export async function HEAD(req: NextRequest) {
+  return handleProxyRequest(req, 'HEAD');
+}
+
+export async function OPTIONS() {
+  return new NextResponse(null, {
+    status: 204,
+    headers: {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+      'Access-Control-Allow-Headers': 'Range, Content-Type',
+    },
+  });
 }

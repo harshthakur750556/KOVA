@@ -62,7 +62,7 @@ export function FloatingWidget({
           exit={{ opacity: 0, scale: 0.94, y: 16 }}
           transition={{ duration: 0.2 }}
           data-testid="kova-widget"
-          className="fixed bottom-24 right-4 sm:right-6 z-40 w-[308px] border border-[#2f2f2f] bg-[#080808]/95 backdrop-blur-md text-[#eeede6] shadow-2xl select-none"
+          className="fixed bottom-24 right-4 sm:right-6 z-40 w-[308px] border border-[#2f2f2f] bg-[#080808]/96 text-[#eeede6] shadow-2xl select-none"
           aria-label="KOVA Floating Hardware Mini-Player Widget"
         >
           {/* Drag Handle Bar */}
@@ -77,7 +77,7 @@ export function FloatingWidget({
                 onClick={onPopOutDocumentPip}
                 title="Pop out always-on-top OS Mini-Player (Document PiP)"
                 aria-label="Pop out always-on-top OS widget"
-                className="w-6 h-6 flex items-center justify-center text-[#8a8880] hover:text-[#ff5a1f] cursor-pointer"
+                className="w-6 h-6 flex items-center justify-center text-[#8a8880] hover:text-[var(--kova-signal)] cursor-pointer"
               >
                 <ExternalLink className="w-3 h-3" />
               </button>
@@ -134,7 +134,7 @@ export function FloatingWidget({
                   type="button"
                   onClick={onTogglePlay}
                   aria-label="Widget play pause"
-                  className="w-8 h-8 flex items-center justify-center bg-[#ff5a1f] text-[#050505] cursor-pointer"
+                  className="w-8 h-8 flex items-center justify-center bg-[var(--kova-signal)] text-[#050505] cursor-pointer"
                 >
                   {isPlaying ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
                 </button>
@@ -156,7 +156,7 @@ export function FloatingWidget({
                   {spectrum.slice(0, 12).map((lvl, idx) => (
                     <span
                       key={idx}
-                      className="flex-1 bg-[#ff5a1f] transition-[height] duration-75"
+                      className="flex-1 bg-[var(--kova-signal)] transition-[height] duration-75"
                       style={{ height: `${Math.max(14, Math.round(lvl * 100))}%`, opacity: isPlaying ? 0.95 : 0.35 }}
                     />
                   ))}
@@ -166,9 +166,9 @@ export function FloatingWidget({
                 <button
                   type="button"
                   onClick={onOpenLyrics}
-                  className="w-full text-left px-2.5 py-1.5 border border-[#222222] bg-[#0e0e0e] hover:border-[#ff5a1f] transition flex items-center gap-2 cursor-pointer"
+                  className="w-full text-left px-2.5 py-1.5 border border-[#222222] bg-[#0e0e0e] hover:border-[var(--kova-signal)] transition flex items-center gap-2 cursor-pointer"
                 >
-                  <Mic2 className="w-3 h-3 text-[#ff5a1f] shrink-0" />
+                  <Mic2 className="w-3 h-3 text-[var(--kova-signal)] shrink-0" />
                   <span className="font-mono text-[10px] text-[#c9c7bf] truncate">
                     {activeLyric || 'Open synchronized lyrics preview...'}
                   </span>

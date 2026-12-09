@@ -1,6 +1,7 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
+  devIndicators: false,
   reactStrictMode: true,
   eslint: {
     ignoreDuringBuilds: true,
@@ -15,12 +16,13 @@ const nextConfig: NextConfig = {
       { protocol: 'https', hostname: '**.dzcdn.net', port: '', pathname: '/**' },
       { protocol: 'https', hostname: '**.scdn.co', port: '', pathname: '/**' },
       { protocol: 'https', hostname: '**.spotifycdn.com', port: '', pathname: '/**' },
-      { protocol: 'https', hostname: 'i.ytimg.com', port: '', pathname: '/**' },
-      { protocol: 'https', hostname: 'lh3.googleusercontent.com', port: '', pathname: '/**' },
+      { protocol: 'https', hostname: '**.ytimg.com', port: '', pathname: '/**' },
+      { protocol: 'https', hostname: '**.googleusercontent.com', port: '', pathname: '/**' },
+      { protocol: 'https', hostname: 'avatars.githubusercontent.com', port: '', pathname: '/**' },
+      { protocol: 'https', hostname: 'github.com', port: '', pathname: '/**' },
     ],
   },
   output: 'standalone',
-  transpilePackages: ['motion'],
   webpack: (config, { dev }) => {
     if (dev && process.env.DISABLE_HMR === 'true') {
       config.watchOptions = {

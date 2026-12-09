@@ -51,7 +51,7 @@ export function LyricsDrawer({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 bg-black/65 backdrop-blur-sm z-40"
+            className="fixed inset-0 bg-black/72 z-40"
           />
           <motion.aside
             initial={{ x: '100%' }}
@@ -88,7 +88,7 @@ export function LyricsDrawer({
                   title="Edit or paste .LRC timestamps"
                   className={`w-9 h-9 rounded-xl flex items-center justify-center border transition cursor-pointer ${
                     editing
-                      ? 'border-[#ff5a1f] bg-[#ff5a1f] text-[#050505]'
+                      ? 'border-[var(--kova-signal)] bg-[var(--kova-signal)] text-[#050505]'
                       : 'border-[#262630] text-[#8a8880] hover:text-[#eeede6]'
                   }`}
                   aria-label="Edit LRC lyrics"
@@ -127,7 +127,7 @@ export function LyricsDrawer({
                   onChange={(e) => setDraftLrc(e.target.value)}
                   rows={14}
                   placeholder="[00:12.40] Paste real synced lyrics here..."
-                  className="flex-1 rounded-xl bg-[#050508] border border-[#262630] focus:border-[#ff5a1f] outline-none p-3 font-mono text-xs text-[#eeede6] resize-none"
+                  className="flex-1 rounded-xl bg-[#050508] border border-[#262630] focus:border-[var(--kova-signal)] outline-none p-3 font-mono text-xs text-[#eeede6] resize-none"
                 />
                 <div className="flex justify-end gap-2">
                   <button
@@ -143,7 +143,7 @@ export function LyricsDrawer({
                       onSaveCustomLrc(track.id, draftLrc);
                       setEditing(false);
                     }}
-                    className="px-4 py-2 rounded-xl bg-[#ff5a1f] text-[#050505] font-mono text-xs font-semibold uppercase tracking-[0.12em] inline-flex items-center gap-1.5 cursor-pointer"
+                    className="px-4 py-2 rounded-xl bg-[var(--kova-signal)] text-[#050505] font-mono text-xs font-semibold uppercase tracking-[0.12em] inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Check className="w-3.5 h-3.5" />
                     Save Synced LRC
@@ -154,7 +154,7 @@ export function LyricsDrawer({
               <div className="flex-1 overflow-y-auto px-5 py-6 space-y-1.5">
                 {loading && (
                   <div className="py-16 flex flex-col items-center justify-center gap-2.5 text-xs text-[#8a8880]">
-                    <Loader2 className="w-5 h-5 animate-spin text-[#ff5a1f]" />
+                    <Loader2 className="w-5 h-5 animate-spin text-[var(--kova-signal)]" />
                     <span>Fetching real synced lyrics from LRCLIB...</span>
                   </div>
                 )}
@@ -171,7 +171,7 @@ export function LyricsDrawer({
                           setDraftLrc('');
                           setEditing(true);
                         }}
-                        className="px-4 py-2 rounded-xl bg-[#ff5a1f] text-[#050505] font-mono text-xs font-semibold uppercase cursor-pointer"
+                        className="px-4 py-2 rounded-xl bg-[var(--kova-signal)] text-[#050505] font-mono text-xs font-semibold uppercase cursor-pointer"
                       >
                         Paste Custom .LRC
                       </button>
@@ -198,7 +198,7 @@ export function LyricsDrawer({
                       >
                         <span
                           className={`font-mono text-[10px] tabular-nums shrink-0 ${
-                            isActive ? 'text-[#ff5a1f]' : 'text-[#5a5852]'
+                            isActive ? 'text-[var(--kova-signal)]' : 'text-[#5a5852]'
                           }`}
                         >
                           {formatTime(line.timeSec)}

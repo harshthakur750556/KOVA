@@ -153,7 +153,7 @@ export function HarvestPanel({
         setPlaylistInput('');
         setPlaylistName('');
         setPlaylistStatus(
-          `Synced "${data.playlist.name}" from ${data.providerLabel} (${data.tracks.length} lossless masters cached offline).`,
+          `Synced "${data.playlist.name}" from ${data.providerLabel} (${data.tracks.length} tracks cached offline).`,
         );
       }
     } catch {
@@ -167,13 +167,13 @@ export function HarvestPanel({
     <div className="space-y-8 max-w-4xl">
       <header className="space-y-2 border-b border-[var(--kova-line)] pb-5">
         <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[var(--kova-signal-text)]">
-          Zero-Latency Stream & External Playlist Bridge
+          Keyless Music Service & Playlist Bridge
         </div>
         <h1 className="font-shoulders text-4xl sm:text-5xl uppercase tracking-tight text-[var(--kova-text)]">
-          Spotify, YouTube Music & Outside Playlist Sync
+          Spotify, YouTube Music & External Playlist Sync
         </h1>
         <p className="text-sm text-[var(--kova-muted)] max-w-2xl">
-          Connect Spotify or YouTube Music via OAuth 2.0, harvest individual tracks, or sync full outside-source playlists from Spotify, YouTube Music, Apple Music, TIDAL, SoundCloud, or raw M3U8 lists straight into your offline KOVA vault.
+          Sync full public playlists or individual tracks from Spotify, YouTube Music, Apple Music, Deezer, SoundCloud, or raw M3U8 lists straight into your KOVA library — no API keys required.
         </p>
       </header>
 
@@ -204,9 +204,9 @@ export function HarvestPanel({
               <button
                 type="button"
                 onClick={() => void connectAccount(acc.provider)}
-                className="w-full py-2 px-3 border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[#ff5a1f] font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--kova-text)] flex items-center justify-center gap-2 transition cursor-pointer"
+                className="w-full py-2 px-3 border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)] font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--kova-text)] flex items-center justify-center gap-2 transition cursor-pointer"
               >
-                <Link2 className="w-3.5 h-3.5 text-[#ff5a1f]" />
+                <Link2 className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
                 {acc.connected ? 'Refresh OAuth Link' : `Connect ${isSpotify ? 'Spotify' : 'YouTube Music'}`}
               </button>
             </div>
@@ -240,7 +240,7 @@ export function HarvestPanel({
               value={playlistInput}
               onChange={(e) => setPlaylistInput(e.target.value)}
               placeholder="Paste a Spotify / YouTube / Apple Music / TIDAL / SoundCloud playlist URL or multi-line M3U8 / Artist - Track list..."
-              className="w-full bg-[var(--kova-bg)] border border-[var(--kova-line)] focus:border-[#ff5a1f] outline-none px-3.5 py-2 text-xs font-mono text-[var(--kova-text)] placeholder:text-[var(--kova-muted)] resize-none"
+              className="w-full bg-[var(--kova-bg)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none px-3.5 py-2 text-xs font-mono text-[var(--kova-text)] placeholder:text-[var(--kova-muted)] resize-none"
             />
             <div className="flex flex-col gap-2">
               <input
@@ -248,13 +248,13 @@ export function HarvestPanel({
                 value={playlistName}
                 onChange={(e) => setPlaylistName(e.target.value)}
                 placeholder="Optional name..."
-                className="w-full bg-[var(--kova-bg)] border border-[var(--kova-line)] focus:border-[#ff5a1f] outline-none px-3 py-1.5 text-xs font-mono text-[var(--kova-text)]"
+                className="w-full bg-[var(--kova-bg)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none px-3 py-1.5 text-xs font-mono text-[var(--kova-text)]"
               />
               <button
                 type="submit"
                 data-testid="external-playlist-sync-btn"
                 disabled={syncingPlaylist || !playlistInput.trim()}
-                className="w-full py-2 bg-[#ff5a1f] text-[#050505] font-mono text-xs font-semibold uppercase tracking-[0.12em] hover:brightness-110 transition cursor-pointer disabled:opacity-40 inline-flex items-center justify-center gap-1.5"
+                className="w-full py-2 bg-[var(--kova-signal)] text-[#050505] font-mono text-xs font-semibold uppercase tracking-[0.12em] hover:brightness-110 transition cursor-pointer disabled:opacity-40 inline-flex items-center justify-center gap-1.5"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${syncingPlaylist ? 'animate-spin' : ''}`} />
                 {syncingPlaylist ? 'Syncing...' : 'Sync Playlist'}
@@ -272,7 +272,7 @@ export function HarvestPanel({
               key={p.label}
               type="button"
               onClick={() => void handleSyncExternalPlaylist(p.url, p.name)}
-              className="px-2.5 py-1 border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[#ff5a1f] font-mono text-[10px] text-[var(--kova-text)] transition cursor-pointer"
+              className="px-2.5 py-1 border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)] font-mono text-[10px] text-[var(--kova-text)] transition cursor-pointer"
             >
               {p.label}
             </button>
@@ -311,13 +311,13 @@ export function HarvestPanel({
             <select
               value={targetCodec}
               onChange={(e) => setTargetCodec(e.target.value as AudioCodec)}
-              aria-label="Target lossless codec"
+              aria-label="Target audio profile"
               className="bg-[#121212] border border-[#2a2a2a] px-2.5 py-1.5 text-[#ff7a49] uppercase"
             >
-              <option value="FLAC">FLAC 24/96</option>
-              <option value="ALAC">ALAC 24/96</option>
-              <option value="WAV">WAV 24/96</option>
-              <option value="DSD64">DSD64 1-Bit</option>
+              <option value="FLAC">Studio High</option>
+              <option value="ALAC">Hi-Fi Stream</option>
+              <option value="WAV">Uncompressed</option>
+              <option value="DSD64">Master Direct</option>
             </select>
           </div>
         </div>
@@ -335,16 +335,16 @@ export function HarvestPanel({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Paste Spotify/YouTube URL or enter Artist - Track..."
-            className="flex-1 bg-[#050505] border border-[#2a2a2a] focus:border-[#ff5a1f] outline-none px-3.5 py-2.5 text-sm font-mono text-[#eeede6] placeholder:text-[#66645e]"
+            className="flex-1 bg-[#050505] border border-[#2a2a2a] focus:border-[var(--kova-signal)] outline-none px-3.5 py-2.5 text-sm font-mono text-[#eeede6] placeholder:text-[#66645e]"
           />
           <button
             type="submit"
             data-testid="harvest-submit"
             disabled={loading || !query.trim()}
-            className="px-5 py-2.5 bg-[#ff5a1f] text-[#050505] font-mono text-xs font-semibold uppercase tracking-[0.14em] hover:brightness-110 transition cursor-pointer disabled:opacity-40 flex items-center justify-center gap-2 shrink-0"
+            className="px-5 py-2.5 bg-[var(--kova-signal)] text-[#050505] font-mono text-xs font-semibold uppercase tracking-[0.14em] hover:brightness-110 transition cursor-pointer disabled:opacity-40 flex items-center justify-center gap-2 shrink-0"
           >
             <Radio className="w-3.5 h-3.5" />
-            {loading ? 'Harvesting...' : 'Harvest to Vault'}
+            {loading ? 'Scraping...' : 'Add to Library'}
           </button>
         </form>
 
@@ -355,7 +355,7 @@ export function HarvestPanel({
               key={item.label}
               type="button"
               onClick={() => void handleHarvest(item.label, item.provider)}
-              className="px-2.5 py-1 border border-[#262626] bg-[#111111] hover:border-[#ff5a1f] font-mono text-[10px] text-[#c9c7bf] hover:text-[#eeede6] transition cursor-pointer"
+              className="px-2.5 py-1 border border-[#262626] bg-[#111111] hover:border-[var(--kova-signal)] font-mono text-[10px] text-[#c9c7bf] hover:text-[#eeede6] transition cursor-pointer"
             >
               {item.label}
             </button>
@@ -375,7 +375,7 @@ export function HarvestPanel({
               <button
                 type="button"
                 onClick={() => onHarvestedTrack(lastTrack, true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#ff5a1f] text-[#050505] font-semibold uppercase text-[10px] tracking-[0.12em] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1 bg-[var(--kova-signal)] text-[#050505] font-semibold uppercase text-[10px] tracking-[0.12em] cursor-pointer"
               >
                 <Play className="w-3 h-3 fill-current" />
                 Play Now

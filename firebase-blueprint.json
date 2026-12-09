@@ -37,11 +37,27 @@
         "createdAt": { "type": "string", "format": "date-time" }, "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "ownerUid", "name", "trackIds", "createdAt", "updatedAt"]
+    },
+    "FeedbackEntry": {
+      "title": "FeedbackEntry",
+      "description": "Private star rating and user feedback entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rating": { "type": "number" },
+        "category": { "type": "string", "enum": ["Experience", "Playback", "Design", "Bug Report", "Feature Idea"] },
+        "message": { "type": "string", "minLength": 3, "maxLength": 1500 },
+        "senderAlias": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "ownerUid": { "type": "string" }
+      },
+      "required": ["id", "rating", "category", "message", "senderAlias", "createdAt"]
     }
   },
   "firestore": {
     "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Private user profile and preferences." },
     "/users/{userId}/tracks/{trackId}": { "schema": { "$ref": "#/entities/Track" }, "description": "User's synced hi-res tracks." },
-    "/users/{userId}/playlists/{playlistId}": { "schema": { "$ref": "#/entities/Playlist" }, "description": "User's synced playlists." }
+    "/users/{userId}/playlists/{playlistId}": { "schema": { "$ref": "#/entities/Playlist" }, "description": "User's synced playlists." },
+    "/feedback/{feedbackId}": { "schema": { "$ref": "#/entities/FeedbackEntry" }, "description": "Write-only private feedback entries." }
   }
 }

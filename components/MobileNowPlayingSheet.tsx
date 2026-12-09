@@ -17,11 +17,12 @@ import {
   Mic2,
   Disc3,
   Loader2,
+  ListPlus,
 } from 'lucide-react';
-import type { LyricLine, QualityMode, Track, VideoQuality } from '@/lib/types';
+import type { LyricLine, QualityMode, Track } from '@/lib/types';
 import { formatCodecBadge, formatTime } from '@/lib/audio-utils';
 import { AlbumArt } from './AlbumArt';
-import { AutoVideoCover } from './AutoVideoCover';
+import { SquareWaveBackdrop } from './SquareWaveBackdrop';
 
 interface MobileNowPlayingSheetProps {
   open: boolean;
@@ -29,12 +30,9 @@ interface MobileNowPlayingSheetProps {
   isPlaying: boolean;
   currentTime: number;
   durationSec: number;
-  activeVideoId: string | null;
-  candidateVideoIds: string[];
-  videoStreamUrl: string | null;
-  resolvingVideo: boolean;
-  videoQuality: VideoQuality;
-  onChangeVideoQuality: (q: VideoQuality) => void;
+  activeSourceLabel?: string | null;
+  spectrum?: number[];
+  getSpectrum?: (cols: number) => number[];
   shuffle: boolean;
   repeat: 'off' | 'all' | 'one';
   qualityMode: QualityMode;
@@ -54,6 +52,8 @@ interface MobileNowPlayingSheetProps {
   onToggleOffline: (track: Track) => void;
   onOpenEq: () => void;
   onOpenLyricsEditor: () => void;
+  inPlaylist?: boolean;
+  onAddToPlaylist?: (track: Track) => void;
 }
 
 export function MobileNowPlayingSheet({
@@ -62,12 +62,9 @@ export function MobileNowPlayingSheet({
   isPlaying,
   currentTime,
   durationSec,
-  activeVideoId,
-  candidateVideoIds,
-  videoStreamUrl,
-  resolvingVideo,
-  videoQuality,
-  onChangeVideoQuality,
+  activeSourceLabel,
+  spectrum = [],
+  getSpectrum,
   shuffle,
   repeat,
   qualityMode,
@@ -87,6 +84,8 @@ export function MobileNowPlayingSheet({
   onToggleOffline,
   onOpenEq,
   onOpenLyricsEditor,
+  inPlaylist = true,
+  onAddToPlaylist,
 }: MobileNowPlayingSheetProps) {
   const [mode, setMode] = useState<'song' | 'lyrics'>('song');
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
@@ -112,34 +111,36 @@ export function MobileNowPlayingSheet({
           data-testid="mobile-now-playing-sheet"
           className="fixed inset-0 z-50 bg-[#08080c] text-[#eeede6] flex flex-col overflow-hidden"
         >
-          {/* Ambient Blurred Artwork Backdrop */}
-          <div className="absolute inset-0 pointer-events-none overflow-hidden">
-            <div className="relative w-full h-full scale-125 blur-3xl opacity-35">
-              <AlbumArt src={track.coverUrl} alt="" sizes="100vw" />
-            </div>
-            <div className="absolute inset-0 bg-gradient-to-b from-[#08080c]/75 via-[#08080c]/88 to-[#060609]" />
-          </div>
+          {/* Ambient Radial Vignette Backdrop */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background:
+                'radial-gradient(circle at 50% 24%, var(--kova-glow-a), transparent 56%), linear-gradient(180deg, rgba(12,12,18,0.88) 0%, #060609 100%)',
+            }}
+          />
 
           {/* Grab Handle + Top Controls */}
-          <div className="relative z-10 px-5 pt-3 pb-2 shrink-0">
+          <div className="relative z-30 px-5 pt-3 pb-2 shrink-0 bg-[#08080c]/90">
             <div className="w-10 h-1 rounded-full bg-white/25 mx-auto mb-3" />
             <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="Close now playing sheet"
-                className="w-11 h-11 rounded-2xl flex items-center justify-center bg-white/8 border border-white/10 text-[#eeede6] active:scale-95 transition cursor-pointer"
+                className="w-11 h-11 rounded-2xl flex items-center justify-center bg-white/10 border border-white/15 text-[#eeede6] active:scale-95 transition cursor-pointer"
               >
                 <ChevronDown className="w-5 h-5" />
               </button>
 
-              {/* Mode Switcher: Now Playing (Auto Video Cover) | Lyrics */}
-              <div className="flex items-center gap-1 p-1 rounded-2xl bg-white/8 border border-white/10 backdrop-blur-md">
+              {/* Mode Switcher: Now Playing (Song Cover) | Lyrics */}
+              <div className="flex items-center gap-1 p-1 rounded-2xl bg-white/10 border border-white/15">
                 <button
                   type="button"
                   onClick={() => setMode('song')}
                   className={`h-8 px-3.5 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 transition cursor-pointer ${
-                    mode === 'song' ? 'bg-[#ff5a1f] text-[#050505]' : 'text-[#c9c7bf]'
+                    mode === 'song' ? 'bg-[var(--kova-signal)] text-[#050505]' : 'text-[#c9c7bf]'
                   }`}
                 >
                   <Disc3 className="w-3.5 h-3.5" />
@@ -150,7 +151,7 @@ export function MobileNowPlayingSheet({
                   data-testid="mobile-sheet-lyrics-tab"
                   onClick={() => setMode('lyrics')}
                   className={`h-8 px-3.5 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 transition cursor-pointer ${
-                    mode === 'lyrics' ? 'bg-[#ff5a1f] text-[#050505]' : 'text-[#c9c7bf]'
+                    mode === 'lyrics' ? 'bg-[var(--kova-signal)] text-[#050505]' : 'text-[#c9c7bf]'
                   }`}
                 >
                   <Mic2 className="w-3.5 h-3.5" />
@@ -165,68 +166,86 @@ export function MobileNowPlayingSheet({
                   onOpenEq();
                 }}
                 aria-label="Open DSP Equalizer"
-                className="w-11 h-11 rounded-2xl flex items-center justify-center bg-white/8 border border-white/10 text-[#eeede6] active:scale-95 transition cursor-pointer"
+                className="w-11 h-11 rounded-2xl flex items-center justify-center bg-white/10 border border-white/15 text-[#eeede6] active:scale-95 transition cursor-pointer"
               >
                 <SlidersHorizontal className="w-4 h-4" />
               </button>
             </div>
           </div>
 
-          {/* Middle Stage: Automatic Video Cover OR Full-Screen Synced Lyrics */}
-          <div className="relative z-10 flex-1 min-h-0 px-6 flex flex-col justify-center">
+          {/* Middle Stage: Crisp High-Res Song Cover OR Full-Screen Synced Lyrics */}
+          <div className="relative z-10 flex-1 min-h-0 overflow-y-auto px-5 py-2 flex flex-col justify-center">
             {mode === 'song' ? (
-              <div className="flex flex-col items-center justify-center gap-5 max-w-md w-full mx-auto">
-                {/* Automatic YouTube Music Video replacing Cover Art with inline Quality Selector */}
+              <div className="flex flex-col items-center justify-center gap-3.5 max-w-md w-full mx-auto">
+                {/* High-Res Song Cover Artwork (Covers Only — Zero Video Players) */}
                 <motion.div
-                  animate={{ scale: isPlaying ? 1 : 0.93 }}
+                  animate={{ scale: isPlaying ? 1 : 0.94 }}
                   transition={{ type: 'spring', stiffness: 260, damping: 24 }}
-                  className="w-full max-w-[300px]"
+                  data-testid="mobile-sheet-cover-art"
+                  className="relative w-full max-w-[min(240px,30dvh)] aspect-square overflow-hidden rounded-3xl shrink-0 border border-white/15 bg-[#12121a] shadow-[0_24px_60px_rgba(0,0,0,0.65)]"
                 >
-                  <AutoVideoCover
-                    track={track}
-                    activeVideoId={activeVideoId}
-                    candidateVideoIds={candidateVideoIds}
-                    videoStreamUrl={videoStreamUrl}
-                    resolvingVideo={resolvingVideo}
-                    isPlaying={isPlaying}
-                    currentTime={currentTime}
-                    videoQuality={videoQuality}
-                    onChangeVideoQuality={onChangeVideoQuality}
-                    sizes="300px"
+                  <AlbumArt
+                    src={track.coverUrl}
+                    alt={`${track.title} by ${track.artist}`}
+                    sizes="240px"
                     priority
-                    testIdPrefix="mobile-sheet-video"
-                    className="w-full aspect-square rounded-3xl border border-white/15 shadow-[0_24px_60px_rgba(0,0,0,0.65)]"
                   />
+                  {isPlaying && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-3xl ring-1 ring-inset ring-[var(--kova-signal)]/40"
+                    />
+                  )}
                 </motion.div>
 
                 {/* Track Info + Like */}
-                <div className="w-full flex items-center justify-between gap-3 pt-1">
+                <div className="w-full flex items-center justify-between gap-3 pt-0.5">
                   <div className="min-w-0">
-                    <h2 className="text-2xl font-bold text-[#eeede6] truncate leading-tight">
+                    <h2 className="text-xl font-bold text-[#eeede6] truncate leading-tight">
                       {track.title}
                     </h2>
                     <p className="text-sm text-[#a6a49c] truncate mt-0.5">{track.artist}</p>
-                    <p className="font-mono text-[10px] text-[#ff7a49] mt-1 tabular-nums">
-                      Full Song · {formatCodecBadge(track, qualityMode)}
+                    <p className="font-mono text-[10px] text-[var(--kova-signal-text)] mt-1 tabular-nums truncate">
+                      {activeSourceLabel ? `${activeSourceLabel} · ` : 'Full Song · '}
+                      {formatCodecBadge(track, qualityMode)}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onToggleLike(track.id)}
-                    aria-label="Toggle favorite"
-                    className="w-11 h-11 rounded-2xl flex items-center justify-center bg-white/8 border border-white/10 shrink-0 active:scale-90 transition cursor-pointer"
-                  >
-                    <Heart className={`w-5 h-5 ${track.liked ? 'fill-[#ff5a1f] text-[#ff5a1f]' : 'text-[#c9c7bf]'}`} />
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {!inPlaylist && onAddToPlaylist && (
+                      <button
+                        type="button"
+                        data-testid="mobile-sheet-add-to-playlist-btn"
+                        onClick={() => onAddToPlaylist(track)}
+                        aria-label="Add song to playlist"
+                        className="h-11 px-3 rounded-2xl flex items-center justify-center gap-1.5 bg-[var(--kova-signal)] text-[#050505] font-mono text-[11px] font-semibold uppercase active:scale-95 transition cursor-pointer"
+                      >
+                        <ListPlus className="w-4 h-4" />
+                        <span>Add</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onToggleLike(track.id)}
+                      aria-label="Toggle favorite"
+                      className="w-11 h-11 rounded-2xl flex items-center justify-center bg-white/8 border border-white/10 shrink-0 active:scale-90 transition cursor-pointer"
+                    >
+                      <Heart
+                        className={`w-5 h-5 ${
+                          track.liked ? 'fill-[var(--kova-signal)] text-[var(--kova-signal)]' : 'text-[#c9c7bf]'
+                        }`}
+                      />
+                    </button>
+                  </div>
                 </div>
 
-                {/* Live Synced Lyric Teaser */}
+                {/* Synced Lyrics Preview Card */}
                 <button
                   type="button"
+                  data-testid="mobile-sheet-lyrics-teaser"
                   onClick={() => setMode('lyrics')}
-                  className="w-full text-left rounded-2xl bg-white/6 border border-white/10 backdrop-blur-md px-4 py-3 space-y-1 active:scale-[0.98] transition cursor-pointer"
+                  className="w-full text-left rounded-2xl bg-[#14141d]/90 border border-white/12 px-4 py-2.5 space-y-1 active:scale-[0.98] transition cursor-pointer"
                 >
-                  <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.14em] text-[#ff7a49]">
+                  <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--kova-signal-text)]">
                     <span className="flex items-center gap-1.5">
                       <Mic2 className="w-3 h-3" />
                       {lyricsLoading ? 'Loading Lyrics...' : lyricSourceLabel || 'Lyrics'}
@@ -235,7 +254,7 @@ export function MobileNowPlayingSheet({
                   </div>
                   {lyricsLoading ? (
                     <div className="flex items-center gap-2 text-xs text-[#a6a49c]">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#ff5a1f]" />
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--kova-signal)]" />
                       <span>Fetching real lyrics...</span>
                     </div>
                   ) : lyricLines.length > 0 ? (
@@ -279,7 +298,7 @@ export function MobileNowPlayingSheet({
                 <div className="flex-1 overflow-y-auto py-4 space-y-2">
                   {lyricsLoading ? (
                     <div className="py-16 flex flex-col items-center justify-center gap-2 text-sm text-[#9b9990]">
-                      <Loader2 className="w-6 h-6 animate-spin text-[#ff5a1f]" />
+                      <Loader2 className="w-6 h-6 animate-spin text-[var(--kova-signal)]" />
                       <span>Fetching real synced lyrics...</span>
                     </div>
                   ) : lyricLines.length === 0 ? (
@@ -324,9 +343,38 @@ export function MobileNowPlayingSheet({
             )}
           </div>
 
-          {/* Bottom Docked Full-Song Transport Controls (Thumb Zone) */}
-          <div className="relative z-10 px-6 pt-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] max-w-md w-full mx-auto space-y-4 shrink-0">
-            <div className="space-y-1.5">
+          {/* Bottom Docked Frosted-Surface Transport Controls with Small-Square Wave Backdrop */}
+          <div className="relative z-20 mx-auto w-[calc(100%-2rem)] max-w-md mb-[max(1rem,env(safe-area-inset-bottom))] rounded-3xl border border-white/15 bg-[#0e0e16]/94 shadow-[0_18px_48px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.14)] px-5 py-3.5 space-y-3 shrink-0 overflow-hidden">
+            <SquareWaveBackdrop
+              spectrum={spectrum}
+              getSpectrum={getSpectrum}
+              isPlaying={isPlaying}
+              cols={34}
+              rows={5}
+              className="absolute inset-0 px-3 py-2 opacity-80"
+            />
+
+            {currentLine && (
+              <div className="relative z-10 min-h-[30px] flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[#181823]/92 border border-white/12">
+                <Mic2 className="w-3 h-3 text-[var(--kova-signal)] shrink-0" />
+                <div className="min-w-0 flex-1 overflow-hidden">
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.div
+                      key={currentLine}
+                      initial={{ opacity: 0, y: 5 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -5 }}
+                      transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+                      className="text-xs font-medium text-white truncate leading-snug"
+                    >
+                      {currentLine}
+                    </motion.div>
+                  </AnimatePresence>
+                </div>
+              </div>
+            )}
+
+            <div className="relative z-10 space-y-1.5 pt-0.5">
               <input
                 type="range"
                 min={0}
@@ -334,21 +382,22 @@ export function MobileNowPlayingSheet({
                 value={Math.min(effectiveDuration, currentTime)}
                 onChange={(e) => onSeek(Number(e.target.value))}
                 aria-label="Seek full song timeline"
-                className="w-full accent-[#ff5a1f] cursor-pointer h-1.5"
+                style={{ accentColor: 'var(--kova-signal)' }}
+                className="w-full cursor-pointer h-1.5"
               />
-              <div className="flex justify-between font-mono text-[11px] text-[#9b9990] tabular-nums">
+              <div className="flex justify-between font-mono text-[11px] text-[#c9c7bf] tabular-nums">
                 <span>{formatTime(currentTime)}</span>
                 <span>{formatTime(effectiveDuration)}</span>
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-2">
+            <div className="relative z-10 flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={onToggleShuffle}
                 aria-label="Toggle shuffle"
                 className={`w-11 h-11 rounded-2xl flex items-center justify-center transition cursor-pointer ${
-                  shuffle ? 'text-[#ff5a1f] bg-[#ff5a1f]/15' : 'text-[#9b9990]'
+                  shuffle ? 'text-[var(--kova-signal)] bg-[var(--kova-signal)]/18' : 'text-[#c9c7bf]'
                 }`}
               >
                 <Shuffle className="w-5 h-5" />
@@ -365,7 +414,7 @@ export function MobileNowPlayingSheet({
                 type="button"
                 onClick={onTogglePlay}
                 aria-label={isPlaying ? 'Pause' : 'Play'}
-                className="w-16 h-16 rounded-full bg-[#ff5a1f] text-[#050505] flex items-center justify-center shadow-xl shadow-[#ff5a1f]/25 active:scale-95 transition cursor-pointer"
+                className="w-15 h-15 rounded-full bg-[var(--kova-signal)] text-[#050505] flex items-center justify-center shadow-xl active:scale-95 transition cursor-pointer"
               >
                 {isPlaying ? <Pause className="w-7 h-7 fill-current" /> : <Play className="w-7 h-7 fill-current ml-0.5" />}
               </button>
@@ -382,31 +431,33 @@ export function MobileNowPlayingSheet({
                 onClick={onCycleRepeat}
                 aria-label={`Repeat mode: ${repeat}`}
                 className={`relative w-11 h-11 rounded-2xl flex items-center justify-center transition cursor-pointer ${
-                  repeat !== 'off' ? 'text-[#ff5a1f] bg-[#ff5a1f]/15' : 'text-[#9b9990]'
+                  repeat !== 'off' ? 'text-[var(--kova-signal)] bg-[var(--kova-signal)]/18' : 'text-[#c9c7bf]'
                 }`}
               >
                 <Repeat className="w-5 h-5" />
                 {repeat === 'one' && (
-                  <span className="absolute top-1.5 right-1.5 font-mono text-[9px] font-bold text-[#ff5a1f]">1</span>
+                  <span className="absolute top-1.5 right-1.5 font-mono text-[9px] font-bold text-[var(--kova-signal)]">
+                    1
+                  </span>
                 )}
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="relative z-10 grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={onToggleQuality}
-                className="h-11 rounded-2xl border border-white/10 bg-white/6 font-mono text-[11px] uppercase tracking-[0.08em] text-[#eeede6] active:scale-[0.98] transition cursor-pointer"
+                className="h-10 rounded-2xl border border-white/15 bg-white/10 font-mono text-[11px] uppercase tracking-[0.08em] text-[#eeede6] active:scale-[0.98] transition cursor-pointer"
               >
                 {qualityMode === 'original' ? 'HiFi 24-Bit' : qualityMode.replace('_', ' ')}
               </button>
               <button
                 type="button"
                 onClick={() => onToggleOffline(track)}
-                className={`h-11 rounded-2xl border font-mono text-[11px] uppercase tracking-[0.08em] inline-flex items-center justify-center gap-1.5 active:scale-[0.98] transition cursor-pointer ${
+                className={`h-10 rounded-2xl border font-mono text-[11px] uppercase tracking-[0.08em] inline-flex items-center justify-center gap-1.5 active:scale-[0.98] transition cursor-pointer ${
                   track.offlineCached
-                    ? 'border-[#ff5a1f]/60 text-[#ff7a49] bg-[#ff5a1f]/15'
-                    : 'border-white/10 text-[#c9c7bf] bg-white/6'
+                    ? 'border-[var(--kova-signal)]/60 text-[var(--kova-signal-text)] bg-[var(--kova-signal)]/18'
+                    : 'border-white/15 text-[#c9c7bf] bg-white/10'
                 }`}
               >
                 {track.offlineCached ? <CheckCircle2 className="w-4 h-4" /> : <Download className="w-4 h-4" />}
