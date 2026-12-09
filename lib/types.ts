@@ -244,5 +244,8 @@ export interface GitHubReleaseInfo {
   releaseName: string;
   publishedAt: string | null;
   liveFromGitHub: boolean;
+  repoUrl?: string;
+  actionsUrl?: string;
   targets: GitHubReleaseTarget[];
 }
+

@@ -89,7 +89,6 @@ import { RightStudioDock } from './RightStudioDock';
 import { PlaylistDetailView } from './PlaylistDetailView';
 import { PlaylistsHubView } from './PlaylistsHubView';
 import { InsightsPanel } from './InsightsPanel';
-import { EqQueueDrawer } from './EqQueueDrawer';
 import { MobileNowPlayingSheet } from './MobileNowPlayingSheet';
 import { MobileBottomBar } from './MobileBottomBar';
 import { TrackCard } from './TrackCard';
@@ -120,8 +119,13 @@ import {
   buildEndlessMixTracks,
   buildPlaylistQueue,
   buildTasteQueue,
+  enqueueTrackLater,
+  getUpcomingFromContext,
   mergeUniqueTracks,
+  removeTrackFromQueue,
+  reorderQueueItem,
 } from '@/lib/queue-engine';
+import { rankSearchTracks, type SearchMode } from '@/lib/search-engine';
 import {
   addAddonServer,
   getDefaultSourcesState,
@@ -200,8 +204,9 @@ export function KovaApp() {
   const [artistPageLoading, setArtistPageLoading] = useState<boolean>(false);
   const [prevNavBeforeArtist, setPrevNavBeforeArtist] = useState<NavSection>('home');
 
-  // Global live search (Home + Header) & All Songs filter/sort
+  // Global live search (Mode-aware: All / Songs / Artists / Albums)
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchMode, setSearchMode] = useState<SearchMode>('all');
   const [searchResults, setSearchResults] = useState<Track[]>([]);
   const [searchArtists, setSearchArtists] = useState<ArtistProfile[]>([]);
   const [searchAlbums, setSearchAlbums] = useState<LiveAlbumCard[]>([]);
@@ -218,9 +223,11 @@ export function KovaApp() {
     tracks: Track[];
   } | null>(null);
 
-  // Playback, Spotify-Grade Playlist Queue & Taste-Matched Smart Autoplay
+  // Playback, Spotify-Grade Priority Queue & Taste-Matched Smart Autoplay
   const [currentTrackId, setCurrentTrackId] = useState<string | null>(null);
   const [activeQueue, setActiveQueue] = useState<Track[]>([]);
+  const [userQueue, setUserQueue] = useState<Track[]>([]);
+  const [queueScrollTick, setQueueScrollTick] = useState<number>(0);
   const [queueSource, setQueueSource] = useState<QueueSourceInfo>({
     type: 'general',
     label: 'Playback Queue',
@@ -252,7 +259,6 @@ export function KovaApp() {
   // Overlays & Docks
   const [dockOpen, setDockOpen] = useState(true);
   const [dockTab, setDockTab] = useState<RightDockTab>('now_playing');
-  const [eqOpen, setEqOpen] = useState(false);
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [widgetOpen, setWidgetOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -294,6 +300,7 @@ export function KovaApp() {
   const tracksRef = useRef<Track[]>(tracks);
   const homeHubRef = useRef<HomeHubState>(homeHub);
   const activeQueueRef = useRef<Track[]>(activeQueue);
+  const userQueueRef = useRef<Track[]>(userQueue);
   const basePlaylistQueueRef = useRef<Track[]>([]);
   const queueSourceRef = useRef<QueueSourceInfo>(queueSource);
   const autoplayQueueRef = useRef<Track[]>(autoplayQueue);
@@ -1037,7 +1044,11 @@ export function KovaApp() {
     };
   }, [syncDefaultSpotifyPlaylist]);
 
-  // Live debounced global search (Songs, Artists & Albums across Spotify / Deezer / iTunes / YouTube Music)
+  useEffect(() => {
+    userQueueRef.current = userQueue;
+  }, [userQueue]);
+
+  // Mode-aware debounced global search (Songs strictly ranks by song title; Artists by artist; Albums by album)
   useEffect(() => {
     const q = searchQuery.trim();
     if (!q) {
@@ -1049,36 +1060,56 @@ export function KovaApp() {
       });
       return;
     }
+
     let cancelled = false;
-    queueMicrotask(() => setSearchingGlobal(true));
+    // Instant local matches while live catalog responds so search feels snappy
+    const localPool = mergeUniqueTracks(tracksRef.current, [
+      ...homeHubRef.current.trending,
+      ...homeHubRef.current.latestReleases,
+    ]);
+    const instantLocal = rankSearchTracks(localPool, q, searchMode, 12);
+    queueMicrotask(() => {
+      setSearchingGlobal(true);
+      if (instantLocal.length > 0 && (searchMode === 'all' || searchMode === 'songs')) {
+        setSearchResults((prev) => (prev.length === 0 ? instantLocal : prev));
+      }
+    });
+
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}&limit=20`);
+        const res = await fetch(
+          `/api/search?q=${encodeURIComponent(q)}&limit=28&mode=${encodeURIComponent(searchMode)}`,
+        );
         const data = (await res.json()) as {
           tracks?: Track[];
           artists?: ArtistProfile[];
           albums?: LiveAlbumCard[];
         };
         if (!cancelled) {
-          setSearchResults(data.tracks || []);
+          const remoteTracks = data.tracks || [];
+          const mergedRanked = rankSearchTracks(
+            [...remoteTracks, ...instantLocal],
+            q,
+            searchMode === 'artists' ? 'all' : searchMode,
+            28,
+          );
+          setSearchResults(mergedRanked);
           setSearchArtists(data.artists || []);
           setSearchAlbums(data.albums || []);
         }
       } catch {
         if (!cancelled) {
-          setSearchResults([]);
-          setSearchArtists([]);
-          setSearchAlbums([]);
+          setSearchResults(instantLocal);
         }
       } finally {
         if (!cancelled) setSearchingGlobal(false);
       }
-    }, 280);
+    }, 200);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [searchQuery]);
+  }, [searchQuery, searchMode]);
 
   // Live Home Scraper Refresh (Zero proxy fallback)
   const refreshHomeHub = useCallback(
@@ -1843,7 +1874,7 @@ export function KovaApp() {
     (dir: 1 | -1) => {
       engineRef.current?.prepareForUserGesture();
       const list = activeQueueRef.current.length > 0 ? activeQueueRef.current : tracksRef.current;
-      if (list.length === 0) return;
+      if (list.length === 0 && userQueueRef.current.length === 0) return;
       const curIdx = list.findIndex((t) => t.id === currentTrackIdRef.current);
       if (repeatRef.current === 'one' && curIdx >= 0) {
         const current = list[curIdx];
@@ -1852,6 +1883,29 @@ export function KovaApp() {
         void engineRef.current?.loadTrack(current, true);
         return;
       }
+
+      // Spotify-style Priority Queue: play user-queued songs strictly NEXT before returning to the context list
+      if (dir === 1 && userQueueRef.current.length > 0) {
+        const [nextPriority, ...restPriority] = userQueueRef.current;
+        userQueueRef.current = restPriority;
+        setUserQueue(restPriority);
+        setTracks((prev) => (prev.some((t) => t.id === nextPriority.id) ? prev : [...prev, nextPriority]));
+        setCurrentTrackId(nextPriority.id);
+        currentTrackIdRef.current = nextPriority.id;
+        setCurrentTime(0);
+        currentTimeRef.current = 0;
+        setTrackDurationSec(nextPriority.durationSec);
+        setActiveSourceLabel(null);
+        setIsPlaying(true);
+        recordListeningEvent(nextPriority);
+        persistLastPlayback({ track: nextPriority, currentTime: 0, durationSec: nextPriority.durationSec });
+        void engineRef.current?.loadTrack(nextPriority, true);
+        if (restPriority[0]) {
+          void engineRef.current?.prefetchTrack(restPriority[0]);
+        }
+        return;
+      }
+      if (list.length === 0) return;
 
       // Non-interrupted Endless Mix: pre-fetch the next live batch whenever <= 4 songs remain ahead!
       if (
@@ -2201,8 +2255,10 @@ export function KovaApp() {
         setLyricsOpen((o) => !o);
       } else if (e.key === 'w' || e.key === 'W') {
         setWidgetOpen((o) => !o);
-      } else if (e.key === 'e' || e.key === 'E') {
-        setEqOpen((o) => !o);
+      } else if (e.key === 'q' || e.key === 'Q') {
+        setDockOpen(true);
+        setDockTab('now_playing');
+        setQueueScrollTick((n) => n + 1);
       } else if (e.key === 'm' || e.key === 'M') {
         setMuted((m) => !m);
       } else if (e.key === 'n' || e.key === 'N') {
@@ -2428,6 +2484,98 @@ export function KovaApp() {
     [activeQueue, defaultPlaylistTracks, tracks],
   );
 
+  const upcomingContextTracks = useMemo(
+    () => getUpcomingFromContext(effectiveQueue, currentTrackId, userQueue),
+    [effectiveQueue, currentTrackId, userQueue],
+  );
+
+  const handleAddToUserQueue = useCallback(
+    (track: Track) => {
+      setUserQueue((prev) => {
+        const next = enqueueTrackLater(prev, track);
+        userQueueRef.current = next;
+        return next;
+      });
+      showToast(`Added "${track.title}" to Queue`);
+    },
+    [showToast],
+  );
+
+  const handlePlayFromUserQueue = useCallback(
+    (track: Track) => {
+      setUserQueue((prev) => {
+        const next = removeTrackFromQueue(prev, track.id);
+        userQueueRef.current = next;
+        return next;
+      });
+      setTracks((prev) => (prev.some((t) => t.id === track.id) ? prev : [...prev, track]));
+      setCurrentTrackId(track.id);
+      currentTrackIdRef.current = track.id;
+      setCurrentTime(0);
+      currentTimeRef.current = 0;
+      setTrackDurationSec(track.durationSec);
+      setActiveSourceLabel(null);
+      setIsPlaying(true);
+      recordListeningEvent(track);
+      persistLastPlayback({ track, currentTime: 0, durationSec: track.durationSec });
+      void engineRef.current?.loadTrack(track, true);
+    },
+    [persistLastPlayback, recordListeningEvent],
+  );
+
+  const handleRemoveFromUserQueue = useCallback((trackId: string) => {
+    setUserQueue((prev) => {
+      const next = removeTrackFromQueue(prev, trackId);
+      userQueueRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const handleReorderUserQueue = useCallback((fromIndex: number, toIndex: number) => {
+    setUserQueue((prev) => {
+      const next = reorderQueueItem(prev, fromIndex, toIndex);
+      userQueueRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const handleClearUserQueue = useCallback(() => {
+    userQueueRef.current = [];
+    setUserQueue([]);
+    showToast('Cleared priority queue');
+  }, [showToast]);
+
+  const handleRemoveFromContextQueue = useCallback((trackId: string) => {
+    setActiveQueue((prev) => {
+      const base = prev.length > 0 ? prev : effectiveQueue;
+      const next = removeTrackFromQueue(base, trackId);
+      activeQueueRef.current = next;
+      return next;
+    });
+  }, [effectiveQueue]);
+
+  const handleReorderContextQueue = useCallback(
+    (fromUpcomingIdx: number, toUpcomingIdx: number) => {
+      setActiveQueue((prev) => {
+        const base = prev.length > 0 ? [...prev] : [...effectiveQueue];
+        const curIdx = currentTrackId ? base.findIndex((t) => t.id === currentTrackId) : -1;
+        const prefix = curIdx >= 0 ? base.slice(0, curIdx + 1) : [];
+        const rest = curIdx >= 0 ? base.slice(curIdx + 1) : base;
+        const reorderedRest = reorderQueueItem(rest, fromUpcomingIdx, toUpcomingIdx);
+        const next = [...prefix, ...reorderedRest];
+        activeQueueRef.current = next;
+        return next;
+      });
+    },
+    [currentTrackId, effectiveQueue],
+  );
+
+  const handleOpenQueue = useCallback(() => {
+    setDockOpen(true);
+    setDockTab('now_playing');
+    setQueueScrollTick((n) => n + 1);
+  }, []);
+
   const initAutoplayDoneRef = useRef(false);
   useEffect(() => {
     if (initAutoplayDoneRef.current) return;
@@ -2522,12 +2670,31 @@ export function KovaApp() {
       data-season={activeSeason ?? 'none'}
       className="relative h-dvh w-full flex flex-col bg-[var(--kova-bg)] text-[var(--kova-text)] overflow-hidden"
     >
-      {/* Seasonal Ambient Effect Overlay (Winter Snowfall + Frost Crystals / Spring Petals / Summer Fireflies / Autumn Leaves) */}
+      {/* Dynamic Frosted-Glass Ambient Album Backdrop */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+        {currentTrack?.coverUrl && (
+          <div
+            className="w-full h-full bg-cover bg-center scale-125 blur-[90px] saturate-150 opacity-20 dark:opacity-28 transition-opacity duration-700"
+            style={{ backgroundImage: `url(${currentTrack.coverUrl})` }}
+          />
+        )}
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              theme === 'dark'
+                ? 'radial-gradient(circle at 18% 12%, rgba(255, 98, 41, 0.14), transparent 45%), radial-gradient(circle at 82% 85%, rgba(56, 189, 248, 0.12), transparent 48%), linear-gradient(180deg, rgba(7,8,13,0.72), rgba(7,8,13,0.92))'
+                : 'radial-gradient(circle at 18% 12%, rgba(234, 88, 12, 0.08), transparent 45%), radial-gradient(circle at 82% 85%, rgba(56, 189, 248, 0.10), transparent 48%), linear-gradient(180deg, rgba(238,241,246,0.78), rgba(238,241,246,0.94))',
+          }}
+        />
+      </div>
+
+      {/* Subtle Automatic Seasonal Atmosphere */}
       <SeasonalViewportOverlay season={activeSeason} theme={theme} />
 
-      {/* Main 3-Pane Studio Console */}
+      {/* Main Consumer Frosted-Glass Shell */}
       <div className="relative z-10 flex-1 flex min-h-0 overflow-hidden">
-        {/* Left Navigation Rail */}
+        {/* Left Glass Navigation Rail */}
         <Sidebar
           activeNav={activeNav}
           onSelectNav={(nav) => {
@@ -2544,11 +2711,6 @@ export function KovaApp() {
           }}
           theme={theme}
           onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-          usedBytes={storageStats.usedBytes}
-          quotaBytes={storageStats.quotaBytes}
-          activeSegments={storageStats.activeSegments}
-          offlineCount={offlineCount}
-          totalTracks={tracks.length}
           cloudUserName={cloudUser ? 'xeno' : null}
           canInstallPwa={Boolean(pwaPrompt)}
           onInstallPwa={() => {
@@ -2560,9 +2722,8 @@ export function KovaApp() {
 
         {/* Center Fluid Stage */}
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
-          {/* Sleek Adaptive Header (Compact Native Mobile Bar + Full Desktop Console Bar) */}
-          <header className="h-13 lg:h-14 px-3.5 sm:px-6 border-b border-[var(--kova-line)] bg-[var(--kova-surface)]/95 flex items-center justify-between gap-2.5 shrink-0 z-20">
-            {/* Left: Mobile Brand OR Desktop Global Search (hidden inside Playlist Detail so search stays scoped) */}
+          {/* Consumer Frosted-Glass Header */}
+          <header className="h-14 px-3.5 sm:px-6 border-b border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl flex items-center justify-between gap-3 shrink-0 z-20">
             <div className="flex items-center gap-3 min-w-0 flex-1 max-w-xl">
               <button
                 type="button"
@@ -2580,22 +2741,22 @@ export function KovaApp() {
 
               {!inPlaylistDetail && (
                 <div className="hidden lg:block relative flex-1">
-                  <Search className="w-3.5 h-3.5 text-[var(--kova-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Search className="w-4 h-4 text-[var(--kova-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="search"
                     data-testid="library-search"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search any song or artist globally..."
+                    placeholder="Search songs, artists, or albums..."
                     aria-label="Search live music catalog"
-                    className="w-full h-9 pl-9 pr-8 rounded-xl bg-[var(--kova-bg)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none text-xs text-[var(--kova-text)] placeholder:text-[var(--kova-muted)] transition"
+                    className="w-full h-9.5 pl-10 pr-8 rounded-full bg-[var(--kova-glass)] border border-[var(--kova-glass-border)] focus:border-[var(--kova-signal)] focus:bg-[var(--kova-glass-strong)] outline-none text-xs text-[var(--kova-text)] placeholder:text-[var(--kova-muted)] transition"
                   />
                   {searchQuery && (
                     <button
                       type="button"
                       onClick={() => setSearchQuery('')}
                       aria-label="Clear global search"
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--kova-muted)] hover:text-[var(--kova-text)] cursor-pointer"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--kova-muted)] hover:text-[var(--kova-text)] cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -2604,18 +2765,17 @@ export function KovaApp() {
               )}
             </div>
 
-            {/* Right: Clean Mobile Icon Controls + Desktop Console Actions */}
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
               {!inPlaylistDetail && (
                 <button
                   type="button"
                   data-testid="mobile-search-toggle"
                   onClick={() => setMobileSearchOpen((o) => !o)}
                   aria-label="Toggle search"
-                  className={`lg:hidden w-10 h-10 rounded-xl flex items-center justify-center border transition cursor-pointer ${
+                  className={`lg:hidden w-10 h-10 rounded-full flex items-center justify-center border transition cursor-pointer ${
                     mobileSearchOpen || searchQuery
                       ? 'border-[var(--kova-signal)] bg-[var(--kova-signal)]/15 text-[var(--kova-signal)]'
-                      : 'border-[var(--kova-line)] bg-[var(--kova-surface-alt)] text-[var(--kova-text)]'
+                      : 'border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-[var(--kova-text)]'
                   }`}
                 >
                   {mobileSearchOpen ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
@@ -2624,37 +2784,20 @@ export function KovaApp() {
 
               <button
                 type="button"
-                data-snow-ledge="button"
                 onClick={() => void syncDefaultSpotifyPlaylist(false)}
                 disabled={syncingLive}
-                title="Sync live with Spotify XenoSong playlist"
-                className="hidden sm:inline-flex h-8 px-2.5 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)] font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--kova-text)] items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                title="Refresh XenoSong playlist"
+                className="hidden sm:inline-flex h-8.5 px-3.5 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] text-xs font-medium text-[var(--kova-text)] items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
               >
-                <RefreshCw className={`w-3 h-3 text-[var(--kova-signal)] ${syncingLive ? 'animate-spin' : ''}`} />
-                Sync XenoSong
-              </button>
-
-              <button
-                type="button"
-                data-snow-ledge="button"
-                onClick={() => setWidgetOpen((o) => !o)}
-                title="Floating Mini-Widget (W)"
-                aria-label="Toggle floating widget"
-                className={`hidden md:inline-flex h-8 px-2.5 rounded-xl border font-mono text-[10px] uppercase items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
-                  widgetOpen
-                    ? 'border-[var(--kova-signal)] bg-[var(--kova-signal)] text-[var(--kova-on-signal)] font-semibold'
-                    : 'border-[var(--kova-line)] bg-[var(--kova-surface-alt)] text-[var(--kova-text)] hover:border-[var(--kova-signal)]'
-                }`}
-              >
-                <PictureInPicture2 className="w-3 h-3" />
-                Widget
+                <RefreshCw className={`w-3.5 h-3.5 text-[var(--kova-signal)] ${syncingLive ? 'animate-spin' : ''}`} />
+                Sync
               </button>
 
               <button
                 type="button"
                 onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
                 aria-label="Toggle theme"
-                className="lg:hidden w-10 h-10 rounded-xl flex items-center justify-center border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] text-[var(--kova-text)] cursor-pointer"
+                className="lg:hidden w-10 h-10 rounded-full flex items-center justify-center border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-[var(--kova-text)] cursor-pointer"
               >
                 {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
@@ -2662,10 +2805,9 @@ export function KovaApp() {
               <button
                 type="button"
                 data-testid="topbar-cloud-btn"
-                data-snow-ledge="button"
                 onClick={() => setActiveNav('sync')}
                 aria-label={cloudUser ? 'Cloud Synced' : 'Cloud Sync'}
-                className="h-10 lg:h-8 px-3 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] border border-black/15 dark:border-white/25 shadow-[0_4px_16px_var(--kova-glow-a)] font-mono text-[10px] font-semibold uppercase tracking-[0.08em] hover:brightness-110 active:scale-95 transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5"
+                className="h-9 lg:h-8.5 px-3.5 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_6px_18px_var(--kova-glow-a)] text-xs font-semibold hover:brightness-105 active:scale-95 transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5"
               >
                 <Cloud className="w-3.5 h-3.5 shrink-0" />
                 <span className="hidden sm:inline">{cloudUser ? 'Cloud Synced' : 'Cloud Sync'}</span>
@@ -2754,6 +2896,8 @@ export function KovaApp() {
               <SearchStudioView
                 query={searchQuery}
                 onChangeQuery={setSearchQuery}
+                mode={searchMode}
+                onModeChange={setSearchMode}
                 loading={searchingGlobal}
                 tracks={searchResults}
                 artists={searchArtists}
@@ -2762,6 +2906,7 @@ export function KovaApp() {
                 isPlaying={isPlaying}
                 playlistTrackIdSet={playlistTrackIdSet}
                 onPlayTrack={(t, q) => void playTrack(t, q)}
+                onAddToQueue={handleAddToUserQueue}
                 onOpenAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
                 onSelectArtist={(artist) => void openArtistPage(artist)}
                 onSelectAlbum={(album) => void handlePlayLiveAlbum(album)}
@@ -2809,8 +2954,6 @@ export function KovaApp() {
                   spectrum={spectrum}
                   getSpectrum={getSpectrum}
                   currentTrack={currentTrack}
-                  sources={homeHub.sources}
-                  totalTracks={tracks.length}
                   onQuickPlay={() => {
                     if (currentTrack) {
                       void handleTogglePlay();
@@ -2909,6 +3052,7 @@ export function KovaApp() {
                                   )
                                 }
                                 onAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
+                                onAddToQueue={handleAddToUserQueue}
                               />
                             ))}
                         </div>
@@ -2953,6 +3097,7 @@ export function KovaApp() {
                                   )
                                 }
                                 onAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
+                                onAddToQueue={handleAddToUserQueue}
                               />
                             ))}
                         </div>
@@ -3171,6 +3316,7 @@ export function KovaApp() {
                                 })
                               }
                               onAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
+                              onAddToQueue={handleAddToUserQueue}
                             />
                           ))}
                         </div>
@@ -3464,6 +3610,7 @@ export function KovaApp() {
                               })
                             }
                             onAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
+                            onAddToQueue={handleAddToUserQueue}
                           />
                         ))}
                       </div>
@@ -3811,7 +3958,6 @@ export function KovaApp() {
                   setActiveNav(nav);
                   if (nav === 'playlists') setActivePlaylistId(null);
                 }}
-                onOpenAudioStudio={() => setEqOpen(true)}
                 onOpenShortcuts={() => setShortcutsOpen(true)}
                 onPersistFeedback={submitFeedbackToCloud}
               />
@@ -3865,69 +4011,62 @@ export function KovaApp() {
           </main>
         </div>
 
-        {/* Persistent Right Now Playing & Studio Dock (Desktop 3-Tab: Now with Song Cover Art, Lyrics, Queue) */}
+        {/* Persistent Frosted-Glass Right Now Playing Panel + Scroll-Up Spotify Queue Directly Below */}
         <RightStudioDock
           open={dockOpen}
-          activeTab={dockTab}
-          onSelectTab={setDockTab}
           onClose={() => setDockOpen(false)}
+          tab={dockTab}
+          onTabChange={setDockTab}
           track={currentTrack}
           isPlaying={isPlaying}
-          activeSourceLabel={activeSourceLabel}
-          qualityMode={qualityMode}
-          spatialAudio={spatialAudio}
-          headphoneProfile={headphoneProfile}
-          lyricLines={lyricLines}
-          activeLyricIndex={activeLyricIndex}
+          currentTime={currentTime}
+          lyrics={lyricLines}
           lyricsLoading={lyricsLoading}
-          lyricSourceLabel={lyricSourceLabel}
-          queue={effectiveQueue}
-          queueSourceLabel={queueSource.label}
-          autoplayQueue={autoplayQueue}
-          autoplayReasons={autoplayReasons}
-          autoplayEnabled={autoplayEnabled}
-          autoplayLoading={autoplayLoading}
-          onToggleAutoplay={() => setAutoplayEnabled((v) => !v)}
-          onSelectAutoplayTrack={(t) =>
-            void playTrack(t, autoplayQueue, { type: 'autoplay', label: 'Smart Autoplay · Matched to Taste' })
-          }
-          inPlaylist={isCurrentTrackInPlaylist}
-          onAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
-          onToggleLike={handleToggleLike}
-          onToggleOffline={(t) => void handleToggleOffline(t)}
-          onToggleSpatialAudio={() => setSpatialAudio((s) => !s)}
+          lyricsSource={lyricSourceLabel}
           onSeek={(sec) => {
             engineRef.current?.seek(sec);
             setCurrentTime(sec);
           }}
+          userQueue={userQueue}
+          upcomingContextTracks={upcomingContextTracks}
+          queueSource={queueSource}
+          smartAutoplayEnabled={autoplayEnabled}
+          smartAutoplayTracks={autoplayQueue}
+          smartAutoplayReasons={autoplayReasons}
+          onToggleSmartAutoplay={() => setAutoplayEnabled((v) => !v)}
           onSelectTrack={(t) => void playTrack(t, effectiveQueue)}
-          onOpenFullLyrics={() => setLyricsOpen(true)}
-          onOpenAudioStudio={() => setEqOpen(true)}
+          onPlayFromUserQueue={handlePlayFromUserQueue}
+          onRemoveFromUserQueue={handleRemoveFromUserQueue}
+          onReorderUserQueue={handleReorderUserQueue}
+          onClearUserQueue={handleClearUserQueue}
+          onRemoveFromContextQueue={handleRemoveFromContextQueue}
+          onReorderContextQueue={handleReorderContextQueue}
+          onAddToUserQueue={handleAddToUserQueue}
+          onToggleLike={handleToggleLike}
+          onDownloadOffline={(t) => void handleToggleOffline(t)}
+          onOpenPlaylistPicker={(t) => setAddToPlaylistTrack(t)}
+          onOpenArtist={(name) => void openArtistPage({ name } as ArtistProfile)}
+          queueScrollTick={queueScrollTick}
+          streamSourceLabel={activeSourceLabel}
         />
       </div>
 
-      {/* Desktop Bottom Docked OLED Transport Deck */}
+      {/* Consumer Frosted-Glass Floating Transport Bar */}
       <OledTransportDeck
         track={currentTrack}
         isPlaying={isPlaying}
         currentTime={currentTime}
-        durationSec={trackDurationSec || currentTrack?.durationSec || 0}
+        duration={trackDurationSec || currentTrack?.durationSec || 0}
         volume={volume}
         muted={muted}
         shuffle={shuffle}
         repeat={repeat}
-        qualityMode={qualityMode}
-        spectrum={spectrum}
-        getSpectrum={getSpectrum}
-        eqOpen={eqOpen}
         lyricsOpen={lyricsOpen}
-        widgetOpen={widgetOpen}
         dockOpen={dockOpen}
-        activeLyric={activeLyricText}
-        nextLyric={nextLyricText}
-        sleepRemainingSec={sleepRemainingSec}
-        inPlaylist={isCurrentTrackInPlaylist}
-        onAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
+        widgetOpen={widgetOpen}
+        queueCount={userQueue.length + upcomingContextTracks.length}
+        lyrics={lyricLines}
+        getAudioBands={getSpectrum}
         onTogglePlay={() => void handleTogglePlay()}
         onPrev={() => stepTrack(-1)}
         onNext={() => stepTrack(1)}
@@ -3945,18 +4084,16 @@ export function KovaApp() {
         onCycleRepeat={() =>
           setRepeat((r) => (r === 'off' ? 'all' : r === 'all' ? 'one' : 'off'))
         }
-        onToggleQuality={() =>
-          setQualityMode((q) => QUALITY_CYCLE[(QUALITY_CYCLE.indexOf(q) + 1) % QUALITY_CYCLE.length])
-        }
-        onToggleEq={() => setEqOpen((o) => !o)}
-        onToggleLyrics={() => setLyricsOpen((o) => !o)}
-        onToggleWidget={() => setWidgetOpen((o) => !o)}
-        onToggleDock={() => setDockOpen((o) => !o)}
         onToggleLike={handleToggleLike}
-        onOpenMobileSheet={() => setMobileSheetOpen(true)}
+        onToggleLyrics={() => setLyricsOpen((o) => !o)}
+        onToggleDock={() => setDockOpen((o) => !o)}
+        onOpenQueue={handleOpenQueue}
+        onToggleWidget={() => setWidgetOpen((o) => !o)}
+        onOpenPlaylistPicker={(t) => setAddToPlaylistTrack(t)}
+        onOpenArtist={(name) => void openArtistPage({ name } as ArtistProfile)}
       />
 
-      {/* Native Mobile Floating Glass Mini-Player + 5-Tab Thumb-Zone Navigation (Home, Playlists, Discover, Insights, Settings) */}
+      {/* Native Mobile Floating Glass Mini-Player + 5-Tab Navigation */}
       <MobileBottomBar
         activeNav={activeNav}
         onSelectNav={(nav) => {
@@ -3969,57 +4106,13 @@ export function KovaApp() {
         isPlaying={isPlaying}
         currentTime={currentTime}
         durationSec={trackDurationSec || currentTrack?.durationSec || 0}
-        spectrum={spectrum}
-        getSpectrum={getSpectrum}
         activeLyric={activeLyricText}
         onTogglePlay={() => void handleTogglePlay()}
         onToggleLike={handleToggleLike}
         onOpenNowPlaying={() => setMobileSheetOpen(true)}
       />
 
-      {/* Overlays & Drawers */}
-      <EqQueueDrawer
-        open={eqOpen}
-        onClose={() => setEqOpen(false)}
-        qualityMode={qualityMode}
-        onSelectQualityMode={setQualityMode}
-        spatialAudio={spatialAudio}
-        onToggleSpatialAudio={() => setSpatialAudio((s) => !s)}
-        headphoneProfile={headphoneProfile}
-        onSelectHeadphoneProfile={handleSelectHeadphoneProfile}
-        crossfadeSec={crossfadeSec}
-        onChangeCrossfadeSec={setCrossfadeSec}
-        autoMix={autoMix}
-        onToggleAutoMix={() => setAutoMix((a) => !a)}
-        eqEnabled={eqEnabled}
-        eqBands={eqBands}
-        onToggleEqEnabled={() => setEqEnabled((e) => !e)}
-        onChangeEqBand={(band, db) => setEqBands((prev) => ({ ...prev, [band]: db }))}
-        onApplyPreset={(bands) => setEqBands(bands)}
-        backgroundRunning={backgroundRunning}
-        onToggleBackgroundRunning={() => setBackgroundRunning((b) => !b)}
-        sleepTimerMode={sleepTimerMode}
-        sleepRemainingSec={sleepRemainingSec}
-        onSelectSleepTimer={handleSelectSleepTimer}
-        playbackRate={playbackRate}
-        onChangePlaybackRate={setPlaybackRate}
-        loudnessNorm={loudnessNorm}
-        onToggleLoudnessNorm={() => setLoudnessNorm((l) => !l)}
-        onOpenShortcuts={() => setShortcutsOpen(true)}
-        queue={effectiveQueue}
-        queueSourceLabel={queueSource.label}
-        autoplayQueue={autoplayQueue}
-        autoplayReasons={autoplayReasons}
-        autoplayEnabled={autoplayEnabled}
-        autoplayLoading={autoplayLoading}
-        onToggleAutoplay={() => setAutoplayEnabled((v) => !v)}
-        onSelectAutoplayTrack={(t) =>
-          void playTrack(t, autoplayQueue, { type: 'autoplay', label: 'Smart Autoplay · Matched to Taste' })
-        }
-        currentTrackId={currentTrack?.id || null}
-        onSelectTrack={(t) => void playTrack(t, effectiveQueue)}
-      />
-
+      {/* Overlays & Drawers (Platinum Audio Studio Removed) */}
       <LyricsDrawer
         open={lyricsOpen}
         onClose={() => setLyricsOpen(false)}
@@ -4054,21 +4147,23 @@ export function KovaApp() {
 
       <MobileNowPlayingSheet
         open={mobileSheetOpen}
+        onClose={() => setMobileSheetOpen(false)}
         track={currentTrack}
         isPlaying={isPlaying}
         currentTime={currentTime}
-        durationSec={trackDurationSec || currentTrack?.durationSec || 0}
-        activeSourceLabel={activeSourceLabel}
-        spectrum={spectrum}
-        getSpectrum={getSpectrum}
+        duration={trackDurationSec || currentTrack?.durationSec || 0}
         shuffle={shuffle}
         repeat={repeat}
-        qualityMode={qualityMode}
-        lyricLines={lyricLines}
-        activeLyricIndex={activeLyricIndex}
+        lyrics={lyricLines}
         lyricsLoading={lyricsLoading}
-        lyricSourceLabel={lyricSourceLabel}
-        onClose={() => setMobileSheetOpen(false)}
+        lyricsSource={lyricSourceLabel}
+        userQueue={userQueue}
+        upcomingContextTracks={upcomingContextTracks}
+        queueSource={queueSource}
+        smartAutoplayEnabled={autoplayEnabled}
+        smartAutoplayTracks={autoplayQueue}
+        smartAutoplayReasons={autoplayReasons}
+        onToggleSmartAutoplay={() => setAutoplayEnabled((v) => !v)}
         onTogglePlay={() => void handleTogglePlay()}
         onPrev={() => stepTrack(-1)}
         onNext={() => stepTrack(1)}
@@ -4080,15 +4175,19 @@ export function KovaApp() {
         onCycleRepeat={() =>
           setRepeat((r) => (r === 'off' ? 'all' : r === 'all' ? 'one' : 'off'))
         }
-        onToggleQuality={() =>
-          setQualityMode((q) => QUALITY_CYCLE[(QUALITY_CYCLE.indexOf(q) + 1) % QUALITY_CYCLE.length])
-        }
         onToggleLike={handleToggleLike}
-        onToggleOffline={(t) => void handleToggleOffline(t)}
-        onOpenEq={() => setEqOpen(true)}
-        onOpenLyricsEditor={() => setLyricsOpen(true)}
-        inPlaylist={isCurrentTrackInPlaylist}
-        onAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
+        onDownloadOffline={(t) => void handleToggleOffline(t)}
+        onOpenPlaylistPicker={(t) => setAddToPlaylistTrack(t)}
+        onSelectTrack={(t) => void playTrack(t, effectiveQueue)}
+        onPlayFromUserQueue={handlePlayFromUserQueue}
+        onRemoveFromUserQueue={handleRemoveFromUserQueue}
+        onReorderUserQueue={handleReorderUserQueue}
+        onClearUserQueue={handleClearUserQueue}
+        onRemoveFromContextQueue={handleRemoveFromContextQueue}
+        onReorderContextQueue={handleReorderContextQueue}
+        onAddToUserQueue={handleAddToUserQueue}
+        onOpenArtist={(name) => void openArtistPage({ name } as ArtistProfile)}
+        streamSourceLabel={activeSourceLabel}
       />
 
       <AddToPlaylistModal

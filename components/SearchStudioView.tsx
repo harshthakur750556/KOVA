@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import {
   Search,
   X,
   Play,
   Pause,
   ListPlus,
+  ListEnd,
   Loader2,
   Disc3,
   UserRound,
@@ -14,14 +15,15 @@ import {
   Check,
 } from 'lucide-react';
 import type { ArtistProfile, LiveAlbumCard, Track } from '@/lib/types';
+import type { SearchMode } from '@/lib/search-engine';
 import { formatTime } from '@/lib/audio-utils';
 import { AlbumArt } from './AlbumArt';
-
-type SearchTab = 'all' | 'songs' | 'artists' | 'albums';
 
 interface SearchStudioViewProps {
   query: string;
   onChangeQuery: (q: string) => void;
+  mode: SearchMode;
+  onModeChange: (mode: SearchMode) => void;
   loading: boolean;
   tracks: Track[];
   artists: ArtistProfile[];
@@ -30,25 +32,28 @@ interface SearchStudioViewProps {
   isPlaying: boolean;
   playlistTrackIdSet: Set<string>;
   onPlayTrack: (track: Track, queue: Track[]) => void;
+  onAddToQueue: (track: Track) => void;
   onOpenAddToPlaylist: (track: Track) => void;
   onSelectArtist: (artist: ArtistProfile) => void;
   onSelectAlbum: (album: LiveAlbumCard) => void;
 }
 
 const QUICK_SEARCH_SUGGESTIONS = [
+  'Blinding Lights',
+  'Starboy',
+  'Die With A Smile',
   'The Weeknd',
   'Daft Punk',
-  'Tame Impala',
-  'SZA',
-  'Arctic Monkeys',
-  'Fred again',
   'Billie Eilish',
-  'Frank Ocean',
+  'SZA',
+  'Tame Impala',
 ];
 
 export function SearchStudioView({
   query,
   onChangeQuery,
+  mode,
+  onModeChange,
   loading,
   tracks,
   artists,
@@ -57,17 +62,17 @@ export function SearchStudioView({
   isPlaying,
   playlistTrackIdSet,
   onPlayTrack,
+  onAddToQueue,
   onOpenAddToPlaylist,
   onSelectArtist,
   onSelectAlbum,
 }: SearchStudioViewProps) {
-  const [tab, setTab] = useState<SearchTab>('all');
   const topTrack = tracks[0] || null;
 
   return (
     <div className="space-y-6 max-w-6xl" data-testid="search-results-view">
-      {/* Clean Studio Search Command Header */}
-      <div className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-4 sm:p-5 space-y-4">
+      {/* Frosted Glass Search Header */}
+      <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-2xl p-4 sm:p-5 space-y-4 shadow-[0_12px_36px_rgba(0,0,0,0.12)]">
         <div className="relative flex items-center">
           <Search className="w-5 h-5 text-[var(--kova-signal)] absolute left-4 pointer-events-none" />
           <input
@@ -75,18 +80,26 @@ export function SearchStudioView({
             data-testid="studio-search-input"
             value={query}
             onChange={(e) => onChangeQuery(e.target.value)}
-            placeholder="Search any song, artist, or album across Spotify & YouTube Music..."
+            placeholder={
+              mode === 'songs'
+                ? 'Search songs by title (e.g. Blinding Lights, Closer, Starboy)...'
+                : mode === 'artists'
+                  ? 'Search artists by name...'
+                  : mode === 'albums'
+                    ? 'Search albums by title...'
+                    : 'Search songs, artists, or albums...'
+            }
             aria-label="Search songs, artists, and albums"
-            className="w-full h-12 pl-12 pr-24 rounded-2xl bg-[var(--kova-bg)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none text-sm sm:text-base text-[var(--kova-text)] placeholder:text-[var(--kova-muted)] transition"
+            className="w-full h-12 pl-12 pr-24 rounded-2xl bg-[var(--kova-glass-strong)] border border-[var(--kova-glass-border)] focus:border-[var(--kova-signal)] outline-none text-sm sm:text-base text-[var(--kova-text)] placeholder:text-[var(--kova-muted)] transition"
           />
           {loading ? (
-            <Loader2 className="w-4 h-4 text-[var(--kova-signal)] animate-spin absolute right-14 pointer-events-none" />
+            <Loader2 className="w-4 h-4 text-[var(--kova-signal)] animate-spin absolute right-16 pointer-events-none" />
           ) : null}
           {query && (
             <button
               type="button"
               onClick={() => onChangeQuery('')}
-              className="absolute right-3 h-8 px-3 rounded-xl bg-[var(--kova-surface-alt)] hover:text-[var(--kova-signal)] font-mono text-[10px] uppercase text-[var(--kova-muted)] inline-flex items-center gap-1 cursor-pointer"
+              className="absolute right-3 h-8 px-3 rounded-xl bg-[var(--kova-glass)] border border-[var(--kova-glass-border)] hover:text-[var(--kova-signal)] text-xs font-medium text-[var(--kova-muted)] inline-flex items-center gap-1 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
               Clear
@@ -94,24 +107,31 @@ export function SearchStudioView({
           )}
         </div>
 
-        {/* Category Filter Tabs */}
+        {/* Mode-Aware Filter Tabs */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--kova-bg)] border border-[var(--kova-line)]">
+          <div
+            className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--kova-glass-strong)] border border-[var(--kova-glass-border)]"
+            role="tablist"
+            aria-label="Search filter"
+          >
             {(
               [
-                ['all', 'All Results'],
-                ['songs', `Songs (${tracks.length})`],
-                ['artists', `Artists (${artists.length})`],
-                ['albums', `Albums (${albums.length})`],
-              ] as Array<[SearchTab, string]>
+                ['all', 'All'],
+                ['songs', `Songs${tracks.length ? ` (${tracks.length})` : ''}`],
+                ['artists', `Artists${artists.length ? ` (${artists.length})` : ''}`],
+                ['albums', `Albums${albums.length ? ` (${albums.length})` : ''}`],
+              ] as Array<[SearchMode, string]>
             ).map(([id, label]) => (
               <button
                 key={id}
                 type="button"
-                onClick={() => setTab(id)}
-                className={`h-8 px-3 rounded-lg font-mono text-[11px] transition cursor-pointer whitespace-nowrap ${
-                  tab === id
-                    ? 'bg-[var(--kova-signal)] text-[#050505] font-semibold'
+                role="tab"
+                aria-selected={mode === id}
+                data-testid={`search-mode-${id}`}
+                onClick={() => onModeChange(id)}
+                className={`h-8 px-3.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                  mode === id
+                    ? 'bg-[var(--kova-signal)] text-[#050505] shadow-xs'
                     : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
                 }`}
               >
@@ -120,23 +140,25 @@ export function SearchStudioView({
             ))}
           </div>
 
-          <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--kova-muted)]">
-            Live Scraper · Spotify · YouTube Music · Global Mirror
-          </div>
+          {mode === 'songs' && query.trim() && (
+            <span className="text-xs text-[var(--kova-muted)]">
+              Ranked strictly by song title match
+            </span>
+          )}
         </div>
       </div>
 
       {/* Empty Query / No Match States */}
       {!query.trim() ? (
-        <div className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-6 space-y-4">
-          <h2 className="text-sm font-semibold text-[var(--kova-text)]">Quick Searches</h2>
+        <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-xl p-6 space-y-4">
+          <h2 className="text-sm font-semibold text-[var(--kova-text)]">Popular Searches</h2>
           <div className="flex flex-wrap gap-2">
             {QUICK_SEARCH_SUGGESTIONS.map((term) => (
               <button
                 key={term}
                 type="button"
                 onClick={() => onChangeQuery(term)}
-                className="h-9 px-4 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)] text-xs font-medium text-[var(--kova-text)] transition cursor-pointer"
+                className="h-9 px-4 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)] text-xs font-medium text-[var(--kova-text)] transition cursor-pointer"
               >
                 {term}
               </button>
@@ -144,34 +166,40 @@ export function SearchStudioView({
           </div>
         </div>
       ) : tracks.length === 0 && artists.length === 0 && albums.length === 0 && !loading ? (
-        <div className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-12 text-center space-y-2">
+        <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-xl p-12 text-center space-y-2">
           <Music2 className="w-8 h-8 text-[var(--kova-signal)] mx-auto opacity-80" />
           <div className="text-base font-semibold text-[var(--kova-text)]">
             No matches found for &ldquo;{query.trim()}&rdquo;
           </div>
           <p className="text-xs text-[var(--kova-muted)]">
-            Try searching another artist name, track title, or album release.
+            Try another song title, artist name, or album.
           </p>
         </div>
       ) : (
         <div className="space-y-8">
-          {/* Top Result + Top Songs Split Layout (when viewing All) */}
-          {(tab === 'all' || tab === 'songs') && tracks.length > 0 && (
-            <section className={tab === 'all' && topTrack ? 'grid lg:grid-cols-[340px_1fr] gap-5 items-start' : 'space-y-3'}>
-              {tab === 'all' && topTrack && (
+          {/* Songs & Top Result */}
+          {(mode === 'all' || mode === 'songs') && tracks.length > 0 && (
+            <section
+              className={
+                mode === 'all' && topTrack
+                  ? 'grid lg:grid-cols-[330px_1fr] gap-5 items-start'
+                  : 'space-y-3'
+              }
+            >
+              {mode === 'all' && topTrack && (
                 <div className="space-y-3">
                   <h2 className="text-base font-semibold text-[var(--kova-text)]">Top Result</h2>
-                  <div className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-5 space-y-4">
+                  <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-xl p-5 space-y-4">
                     <div className="flex items-center gap-4">
-                      <div className="relative w-20 h-20 rounded-2xl overflow-hidden border border-[var(--kova-line)] shrink-0 bg-[var(--kova-surface-alt)]">
+                      <div className="relative w-20 h-20 rounded-2xl overflow-hidden border border-[var(--kova-glass-border)] shrink-0 shadow-md">
                         <AlbumArt src={topTrack.coverUrl} alt={topTrack.album} sizes="80px" />
                       </div>
                       <div className="min-w-0">
-                        <div className="text-lg font-semibold text-[var(--kova-text)] line-clamp-2 leading-snug">
+                        <div className="text-lg font-bold text-[var(--kova-text)] line-clamp-2 leading-snug">
                           {topTrack.title}
                         </div>
                         <div className="text-xs text-[var(--kova-muted)] truncate mt-1">
-                          {topTrack.artist} · {topTrack.album}
+                          {topTrack.artist}
                         </div>
                       </div>
                     </div>
@@ -180,7 +208,7 @@ export function SearchStudioView({
                       <button
                         type="button"
                         onClick={() => onPlayTrack(topTrack, tracks)}
-                        className="flex-1 h-10 px-4 rounded-xl bg-[var(--kova-signal)] text-[#050505] font-mono text-xs font-semibold uppercase tracking-[0.08em] inline-flex items-center justify-center gap-2 hover:brightness-110 transition cursor-pointer"
+                        className="flex-1 h-10 px-4 rounded-full bg-[var(--kova-signal)] text-[#050505] text-xs font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 transition cursor-pointer"
                       >
                         {currentTrackId === topTrack.id && isPlaying ? (
                           <>
@@ -195,15 +223,26 @@ export function SearchStudioView({
                         )}
                       </button>
 
+                      <button
+                        type="button"
+                        onClick={() => onAddToQueue(topTrack)}
+                        title="Add to Queue"
+                        aria-label={`Add ${topTrack.title} to queue`}
+                        className="h-10 w-10 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)] flex items-center justify-center text-[var(--kova-text)] transition cursor-pointer"
+                      >
+                        <ListEnd className="w-4 h-4" />
+                      </button>
+
                       {!playlistTrackIdSet.has(topTrack.id) && (
                         <button
                           type="button"
                           data-testid="search-top-add-playlist"
                           onClick={() => onOpenAddToPlaylist(topTrack)}
-                          className="h-10 px-3.5 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)] text-xs font-medium text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                          title="Add to Playlist"
+                          aria-label={`Add ${topTrack.title} to playlist`}
+                          className="h-10 w-10 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)] flex items-center justify-center text-[var(--kova-text)] transition cursor-pointer"
                         >
                           <ListPlus className="w-4 h-4 text-[var(--kova-signal)]" />
-                          Playlist
                         </button>
                       )}
                     </div>
@@ -214,22 +253,23 @@ export function SearchStudioView({
               <div className="space-y-3 min-w-0">
                 <div className="flex items-center justify-between">
                   <h2 className="text-base font-semibold text-[var(--kova-text)]">Songs</h2>
-                  <span className="font-mono text-[11px] text-[var(--kova-muted)] tabular-nums">
-                    {tracks.length} matches
+                  <span className="text-xs text-[var(--kova-muted)] tabular-nums">
+                    {tracks.length} {tracks.length === 1 ? 'song' : 'songs'}
                   </span>
                 </div>
 
-                <div className="space-y-1.5">
-                  {(tab === 'all' ? tracks.slice(0, 8) : tracks).map((track) => {
+                <div className="space-y-1.5" data-testid="search-songs-list">
+                  {(mode === 'all' ? tracks.slice(0, 10) : tracks).map((track) => {
                     const active = track.id === currentTrackId;
                     const inPlaylist = playlistTrackIdSet.has(track.id);
                     return (
                       <div
                         key={track.id}
-                        className={`rounded-2xl border transition flex items-center justify-between gap-3 px-3.5 py-2.5 ${
+                        data-testid="search-song-row"
+                        className={`rounded-2xl border backdrop-blur-xl transition flex items-center justify-between gap-3 px-3.5 py-2.5 ${
                           active
-                            ? 'border-[var(--kova-signal)]/50 bg-[var(--kova-signal)]/[0.07]'
-                            : 'border-[var(--kova-line)]/70 bg-[var(--kova-surface)] hover:bg-[var(--kova-surface-alt)]/75'
+                            ? 'border-[var(--kova-signal)]/55 bg-[var(--kova-signal)]/10'
+                            : 'border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)]'
                         }`}
                       >
                         <button
@@ -237,12 +277,12 @@ export function SearchStudioView({
                           onClick={() => onPlayTrack(track, tracks)}
                           className="flex items-center gap-3.5 min-w-0 flex-1 text-left cursor-pointer"
                         >
-                          <div className="relative w-12 h-12 rounded-xl overflow-hidden border border-[var(--kova-line)]/80 shrink-0 bg-[var(--kova-surface-alt)]">
+                          <div className="relative w-12 h-12 rounded-xl overflow-hidden border border-[var(--kova-glass-border)] shrink-0">
                             <AlbumArt src={track.coverUrl} alt={track.album} sizes="48px" />
                           </div>
                           <div className="min-w-0">
                             <div
-                              className={`text-sm font-medium truncate ${
+                              className={`text-sm font-semibold truncate ${
                                 active ? 'text-[var(--kova-signal)]' : 'text-[var(--kova-text)]'
                               }`}
                             >
@@ -254,13 +294,24 @@ export function SearchStudioView({
                           </div>
                         </button>
 
-                        <div className="flex items-center gap-3 shrink-0">
-                          <span className="hidden sm:inline font-mono text-xs text-[var(--kova-muted)] tabular-nums">
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="hidden sm:inline text-xs font-mono text-[var(--kova-muted)] tabular-nums pr-1">
                             {formatTime(track.durationSec)}
                           </span>
 
+                          <button
+                            type="button"
+                            onClick={() => onAddToQueue(track)}
+                            aria-label={`Add ${track.title} to queue`}
+                            title="Add to Queue"
+                            data-testid="search-add-queue-btn"
+                            className="h-9 w-9 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)] hover:text-[var(--kova-signal)] text-[var(--kova-muted)] flex items-center justify-center transition cursor-pointer"
+                          >
+                            <ListEnd className="w-4 h-4" />
+                          </button>
+
                           {inPlaylist ? (
-                            <span className="h-9 px-3 rounded-xl border border-[var(--kova-line)] font-mono text-[10px] uppercase text-[var(--kova-muted)] inline-flex items-center gap-1">
+                            <span className="h-9 px-3 rounded-xl border border-[var(--kova-glass-border)] text-xs font-medium text-[var(--kova-muted)] inline-flex items-center gap-1">
                               <Check className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
                               Saved
                             </span>
@@ -269,10 +320,10 @@ export function SearchStudioView({
                               type="button"
                               onClick={() => onOpenAddToPlaylist(track)}
                               aria-label={`Add ${track.title} to playlist`}
-                              className="h-9 px-3 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)] text-xs font-medium text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                              className="h-9 px-3 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)] text-xs font-medium text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
                             >
                               <ListPlus className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
-                              <span className="hidden sm:inline">Add to Playlist</span>
+                              <span className="hidden sm:inline">Playlist</span>
                             </button>
                           )}
                         </div>
@@ -285,7 +336,7 @@ export function SearchStudioView({
           )}
 
           {/* Artists Results */}
-          {(tab === 'all' || tab === 'artists') && artists.length > 0 && (
+          {(mode === 'all' || mode === 'artists') && artists.length > 0 && (
             <section className="space-y-3">
               <div className="flex items-center gap-2">
                 <UserRound className="w-4 h-4 text-[var(--kova-signal)]" />
@@ -297,9 +348,9 @@ export function SearchStudioView({
                     key={artist.id}
                     type="button"
                     onClick={() => onSelectArtist(artist)}
-                    className="group rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:bg-[var(--kova-surface-alt)] p-3.5 text-center transition cursor-pointer space-y-2.5"
+                    className="group rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] backdrop-blur-xl p-3.5 text-center transition cursor-pointer space-y-2.5"
                   >
-                    <div className="relative w-24 h-24 mx-auto rounded-full overflow-hidden border border-[var(--kova-line)] bg-[var(--kova-surface-alt)]">
+                    <div className="relative w-24 h-24 mx-auto rounded-full overflow-hidden border border-[var(--kova-glass-border)]">
                       <AlbumArt
                         src={artist.imageUrl}
                         alt={artist.name}
@@ -308,7 +359,7 @@ export function SearchStudioView({
                       />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-sm font-medium text-[var(--kova-text)] truncate">{artist.name}</div>
+                      <div className="text-sm font-semibold text-[var(--kova-text)] truncate">{artist.name}</div>
                       <div className="text-[11px] text-[var(--kova-muted)] truncate">
                         {artist.monthlyLabel || artist.genre}
                       </div>
@@ -320,7 +371,7 @@ export function SearchStudioView({
           )}
 
           {/* Albums Results */}
-          {(tab === 'all' || tab === 'albums') && albums.length > 0 && (
+          {(mode === 'all' || mode === 'albums') && albums.length > 0 && (
             <section className="space-y-3">
               <div className="flex items-center gap-2">
                 <Disc3 className="w-4 h-4 text-[var(--kova-signal)]" />
@@ -332,9 +383,9 @@ export function SearchStudioView({
                     key={album.id}
                     type="button"
                     onClick={() => onSelectAlbum(album)}
-                    className="group rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:bg-[var(--kova-surface-alt)] p-3 text-left transition cursor-pointer space-y-2.5"
+                    className="group rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] backdrop-blur-xl p-3 text-left transition cursor-pointer space-y-2.5"
                   >
-                    <div className="relative aspect-square w-full rounded-xl overflow-hidden border border-[var(--kova-line)] bg-[var(--kova-surface-alt)]">
+                    <div className="relative aspect-square w-full rounded-xl overflow-hidden border border-[var(--kova-glass-border)]">
                       <AlbumArt
                         src={album.coverUrl}
                         alt={album.title}
@@ -343,7 +394,7 @@ export function SearchStudioView({
                       />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-sm font-medium text-[var(--kova-text)] truncate">{album.title}</div>
+                      <div className="text-sm font-semibold text-[var(--kova-text)] truncate">{album.title}</div>
                       <div className="text-xs text-[var(--kova-muted)] truncate">
                         {album.artist} · {album.year}
                       </div>

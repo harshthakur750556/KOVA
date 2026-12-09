@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { existsSync, statSync } from 'node:fs';
+import path from 'node:path';
 import type { GitHubReleaseInfo, GitHubReleaseTarget } from '@/lib/types';
 
 const DEFAULT_REPO = process.env.GITHUB_RELEASE_REPO || 'harshthakur750556/KOVA';
@@ -15,6 +17,7 @@ interface RawGitHubRelease {
   tag_name?: string;
   name?: string;
   published_at?: string;
+  html_url?: string;
   assets?: RawGitHubAsset[];
 }
 
@@ -24,41 +27,60 @@ function sanitizeHandle(raw: string): string {
   return DEFAULT_CREATOR_HANDLE;
 }
 
-function buildFallbackTargets(repo: string): GitHubReleaseTarget[] {
-  const base = `https://github.com/${repo}/releases/latest/download`;
+function checkLocalPublicBinary(fileName: string): { exists: boolean; sizeBytes: number | null; url: string } {
+  try {
+    const abs = path.join(process.cwd(), 'public', 'releases', fileName);
+    if (existsSync(abs)) {
+      const stat = statSync(abs);
+      if (stat.isFile() && stat.size > 0) {
+        return { exists: true, sizeBytes: stat.size, url: `/releases/${fileName}` };
+      }
+    }
+  } catch {
+    /* ignore fs errors */
+  }
+  return { exists: false, sizeBytes: null, url: '' };
+}
+
+function buildBaseTargets(repo: string): GitHubReleaseTarget[] {
+  const actionsUrl = `https://github.com/${repo}/actions/workflows/build-executables.yml`;
+  const localApk = checkLocalPublicBinary('KOVA-android-latest.apk');
+  const localExe = checkLocalPublicBinary('KOVA-Setup-latest.exe');
+  const localIpa = checkLocalPublicBinary('KOVA-ios-latest.ipa');
+
   return [
+    {
+      id: 'windows_exe',
+      platform: 'Windows',
+      format: 'EXE',
+      fileName: 'KOVA-Setup-latest.exe',
+      downloadUrl: localExe.exists ? localExe.url : actionsUrl,
+      sizeBytes: localExe.sizeBytes,
+      downloadCount: 0,
+      available: localExe.exists,
+      notes: 'Windows 11 / 10 Desktop Installer (x64 · Tray & Media Keys)',
+    },
     {
       id: 'android_apk',
       platform: 'Android',
       format: 'APK',
       fileName: 'KOVA-android-latest.apk',
-      downloadUrl: `${base}/KOVA-android-latest.apk`,
-      sizeBytes: null,
+      downloadUrl: localApk.exists ? localApk.url : actionsUrl,
+      sizeBytes: localApk.sizeBytes,
       downloadCount: 0,
-      available: true,
-      notes: 'Direct Android installer · Arm64 & Universal',
+      available: localApk.exists,
+      notes: 'Direct Android Installer · Signed Universal APK',
     },
     {
       id: 'ios_ipa',
       platform: 'iOS',
       format: 'IPA',
       fileName: 'KOVA-ios-latest.ipa',
-      downloadUrl: `${base}/KOVA-ios-latest.ipa`,
-      sizeBytes: null,
+      downloadUrl: localIpa.exists ? localIpa.url : actionsUrl,
+      sizeBytes: localIpa.sizeBytes,
       downloadCount: 0,
-      available: true,
-      notes: 'iOS Sideload / AltStore / TestFlight package',
-    },
-    {
-      id: 'windows_exe',
-      platform: 'Windows',
-      format: 'EXE',
-      fileName: 'KOVA-Setup-latest.exe',
-      downloadUrl: `${base}/KOVA-Setup-latest.exe`,
-      sizeBytes: null,
-      downloadCount: 0,
-      available: true,
-      notes: 'Windows 11 / 10 Desktop Installer (x64)',
+      available: localIpa.exists,
+      notes: 'iOS Package · Sideload / AltStore / TestFlight',
     },
   ];
 }
@@ -67,22 +89,19 @@ function mapAssetsToTargets(repo: string, assets: RawGitHubAsset[]): GitHubRelea
   const findAsset = (rx: RegExp) => assets.find((a) => rx.test(a.name));
   const apk = findAsset(/\.apk$/i);
   const ipa = findAsset(/\.ipa$/i);
-  const exe = findAsset(/\.exe$/i);
+  const exe = findAsset(/\.(exe|msi)$/i);
 
-  const fallback = buildFallbackTargets(repo);
+  const baseTargets = buildBaseTargets(repo);
   const lookup: Record<GitHubReleaseTarget['id'], RawGitHubAsset | undefined> = {
+    windows_exe: exe,
     android_apk: apk,
     ios_ipa: ipa,
-    windows_exe: exe,
   };
 
-  return fallback.map((baseTarget) => {
+  return baseTargets.map((baseTarget) => {
     const matched = lookup[baseTarget.id];
     if (!matched) {
-      return {
-        ...baseTarget,
-        available: false,
-      };
+      return baseTarget;
     }
     return {
       ...baseTarget,
@@ -103,11 +122,11 @@ async function fetchGitHubReleaseObject(repo: string): Promise<RawGitHubRelease 
 
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4500);
+    const timer = setTimeout(() => controller.abort(), 3200);
     const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
       signal: controller.signal,
       headers,
-      next: { revalidate: 180 },
+      next: { revalidate: 120 },
     });
     clearTimeout(timer);
     if (res.ok) {
@@ -119,16 +138,22 @@ async function fetchGitHubReleaseObject(repo: string): Promise<RawGitHubRelease 
 
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4500);
-    const res = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=1`, {
+    const timer = setTimeout(() => controller.abort(), 3200);
+    const res = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=5`, {
       signal: controller.signal,
       headers,
-      next: { revalidate: 180 },
+      next: { revalidate: 120 },
     });
     clearTimeout(timer);
     if (res.ok) {
       const list = (await res.json()) as RawGitHubRelease[];
-      if (Array.isArray(list) && list.length > 0) return list[0];
+      if (Array.isArray(list) && list.length > 0) {
+        // Prefer the newest release that actually has binary assets (.exe / .apk / .ipa)
+        const withBinaries = list.find((r) =>
+          (r.assets || []).some((a) => /\.(exe|msi|apk|ipa)$/i.test(a.name)),
+        );
+        return withBinaries || list[0];
+      }
     }
   } catch {
     /* ignore */
@@ -143,7 +168,7 @@ export async function GET(req: NextRequest) {
     const handle = sanitizeHandle(req.nextUrl.searchParams.get('user') || DEFAULT_CREATOR_HANDLE);
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4500);
+      const timer = setTimeout(() => controller.abort(), 3500);
       const res = await fetch(`https://api.github.com/users/${encodeURIComponent(handle)}`, {
         signal: controller.signal,
         headers: {
@@ -178,7 +203,7 @@ export async function GET(req: NextRequest) {
         });
       }
     } catch {
-      // fall through to proxied avatar URL
+      // fall through
     }
     return NextResponse.json({
       ok: true,
@@ -193,24 +218,33 @@ export async function GET(req: NextRequest) {
   }
 
   const repo = DEFAULT_REPO;
+  const repoUrl = `https://github.com/${repo}`;
+  const actionsUrl = `${repoUrl}/actions/workflows/build-executables.yml`;
   const data = await fetchGitHubReleaseObject(repo);
+
   if (data) {
+    const targets = mapAssetsToTargets(repo, data.assets || []);
     const info: GitHubReleaseInfo = {
       tagName: data.tag_name || 'latest',
       releaseName: data.name || `KOVA ${data.tag_name || 'Latest Release'}`,
       publishedAt: data.published_at || null,
       liveFromGitHub: true,
-      targets: mapAssetsToTargets(repo, data.assets || []),
+      repoUrl,
+      actionsUrl,
+      targets,
     };
     return NextResponse.json({ ok: true, release: info });
   }
 
+  const fallbackTargets = buildBaseTargets(repo);
   const fallbackInfo: GitHubReleaseInfo = {
-    tagName: 'latest',
-    releaseName: 'KOVA Official Builds',
+    tagName: 'v1.0.0',
+    releaseName: 'KOVA Official Installers',
     publishedAt: null,
     liveFromGitHub: false,
-    targets: buildFallbackTargets(repo),
+    repoUrl,
+    actionsUrl,
+    targets: fallbackTargets,
   };
 
   return NextResponse.json({ ok: true, release: fallbackInfo });

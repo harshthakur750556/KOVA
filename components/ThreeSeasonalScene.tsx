@@ -317,9 +317,9 @@ export function ThreeSeasonalScene({ season, theme = 'dark' }: ThreeSeasonalScen
 
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     const isSoftwareGl = probeSoftwareWebGL();
-    // Identical scene content and counts on both hardware and software WebGL
-    const primaryCount = 42;
-    const secondaryCount = 16;
+    // Subtle, gentle seasonal particle density for smooth performance and clean readability
+    const primaryCount = 14;
+    const secondaryCount = 5;
 
     let renderer: THREE.WebGLRenderer;
     try {
@@ -469,7 +469,7 @@ export function ThreeSeasonalScene({ season, theme = 'dark' }: ThreeSeasonalScen
           metalness: 0.26,
           envMapIntensity: 1.45,
           transparent: true,
-          opacity: isLight ? 0.78 : 0.84,
+          opacity: isLight ? 0.56 : 0.64,
         });
         primaryMesh = new THREE.InstancedMesh(flakeGeo, flakeMat, primaryCount);
         seasonDisposables.push(flakeGeo, flakeMat);
@@ -480,18 +480,18 @@ export function ThreeSeasonalScene({ season, theme = 'dark' }: ThreeSeasonalScen
         }
         if (primaryMesh.instanceColor) primaryMesh.instanceColor.needsUpdate = true;
         particleGroup.add(primaryMesh);
-        primaryStates = initStates(primaryCount, false, 0.42, 0.82);
+        primaryStates = initStates(primaryCount, false, 0.3, 0.56);
 
         const crystalGeo = createHexIceCrystalGeometry();
         const crystalMat = new THREE.MeshStandardMaterial({
           color: isLight ? 0x0284c7 : 0xbae6fd,
           emissive: 0x0284c7,
-          emissiveIntensity: isLight ? 0.2 : 0.32,
+          emissiveIntensity: isLight ? 0.16 : 0.24,
           roughness: 0.08,
           metalness: 0.38,
-          envMapIntensity: 1.65,
+          envMapIntensity: 1.4,
           transparent: true,
-          opacity: isLight ? 0.64 : 0.72,
+          opacity: isLight ? 0.45 : 0.52,
         });
         secondaryMesh = new THREE.InstancedMesh(crystalGeo, crystalMat, secondaryCount);
         seasonDisposables.push(crystalGeo, crystalMat);
@@ -501,7 +501,7 @@ export function ThreeSeasonalScene({ season, theme = 'dark' }: ThreeSeasonalScen
         }
         if (secondaryMesh.instanceColor) secondaryMesh.instanceColor.needsUpdate = true;
         particleGroup.add(secondaryMesh);
-        secondaryStates = initStates(secondaryCount, false, 0.48, 0.92);
+        secondaryStates = initStates(secondaryCount, false, 0.34, 0.62);
       } else if (activeSeason === 'spring') {
         const petalGeo = createCurvedPetalGeometry();
         const petalMat = new THREE.MeshStandardMaterial({

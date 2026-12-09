@@ -160,3 +160,77 @@ export function buildTasteQueue(params: {
     reasons,
   };
 }
+
+/**
+ * Adds a track to the TOP of the user's priority queue ("Play Next"),
+ * removing any duplicate copy already in the priority queue.
+ */
+export function enqueueTrackNext(userQueue: Track[], track: Track): Track[] {
+  const key = getTrackDedupeKey(track);
+  const filtered = userQueue.filter(
+    (item) => item.id !== track.id && getTrackDedupeKey(item) !== key,
+  );
+  return [track, ...filtered];
+}
+
+/**
+ * Appends a track to the END of the user's priority queue ("Add to Queue"),
+ * deduplicating cleanly without disturbing earlier priority items.
+ */
+export function enqueueTrackLater(userQueue: Track[], track: Track): Track[] {
+  const key = getTrackDedupeKey(track);
+  const exists = userQueue.some(
+    (item) => item.id === track.id || getTrackDedupeKey(item) === key,
+  );
+  if (exists) return userQueue;
+  return [...userQueue, track];
+}
+
+/**
+ * Removes a track by ID from a queue list without mutating the original array.
+ */
+export function removeTrackFromQueue(queue: Track[], trackId: string): Track[] {
+  return queue.filter((t) => t.id !== trackId);
+}
+
+/**
+ * Reorders an item within a queue list from `fromIndex` to `toIndex`.
+ */
+export function reorderQueueItem<T>(items: T[], fromIndex: number, toIndex: number): T[] {
+  if (
+    fromIndex === toIndex ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= items.length ||
+    toIndex >= items.length
+  ) {
+    return items;
+  }
+  const next = [...items];
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved);
+  return next;
+}
+
+/**
+ * Returns the upcoming tracks from the active playback queue strictly AFTER `currentTrackId`,
+ * excluding duplicates already sitting in the user's priority queue.
+ */
+export function getUpcomingFromContext(
+  activeQueue: Track[],
+  currentTrackId: string | null,
+  userQueue: Track[],
+): Track[] {
+  if (activeQueue.length === 0) return [];
+  const idx = currentTrackId ? activeQueue.findIndex((t) => t.id === currentTrackId) : -1;
+  const upcoming = idx >= 0 ? activeQueue.slice(idx + 1) : activeQueue;
+  const priorityIds = new Set(userQueue.map((t) => t.id));
+  const priorityKeys = new Set(userQueue.map((t) => getTrackDedupeKey(t)));
+  return upcoming.filter(
+    (t) =>
+      t.id !== currentTrackId &&
+      !priorityIds.has(t.id) &&
+      !priorityKeys.has(getTrackDedupeKey(t)),
+  );
+}
+

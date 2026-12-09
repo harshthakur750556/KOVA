@@ -7,10 +7,10 @@ import {
   MonitorSmartphone,
   Cloud,
   Radio,
-  SlidersHorizontal,
   Keyboard,
   ArrowUpRight,
   HardDrive,
+  Headphones,
 } from 'lucide-react';
 import type {
   AudioSourceId,
@@ -41,7 +41,6 @@ interface SettingsHubViewProps {
   usedBytes: number;
   githubHandle: string;
   onNavigate: (nav: NavSection) => void;
-  onOpenAudioStudio: () => void;
   onOpenShortcuts: () => void;
   onPersistFeedback?: (entry: {
     id: string;
@@ -70,22 +69,21 @@ export function SettingsHubView({
   usedBytes,
   githubHandle,
   onNavigate,
-  onOpenAudioStudio,
   onOpenShortcuts,
   onPersistFeedback,
 }: SettingsHubViewProps) {
   return (
     <div className="space-y-7 max-w-6xl" data-testid="settings-hub-view">
       {/* Settings Header */}
-      <header className="space-y-1.5 border-b border-[var(--kova-line)] pb-5">
-        <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--kova-signal-text)]">
-          Sources · Playback · Appearance · Apps · Services · Feedback
+      <header className="space-y-1.5 border-b border-[var(--kova-glass-border)] pb-5">
+        <div className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--kova-signal-text)]">
+          Preferences & Sources
         </div>
         <h1 className="font-shoulders text-4xl sm:text-5xl uppercase tracking-tight text-[var(--kova-text)] leading-none">
           Settings
         </h1>
         <p className="text-xs sm:text-sm text-[var(--kova-muted)]">
-          Manage full-track audio sources, background running, appearance, native installers, and feedback. Seasonal atmosphere adapts automatically.
+          Manage full-track audio sources, background playback, appearance, native apps, and feedback.
         </p>
       </header>
 
@@ -99,31 +97,26 @@ export function SettingsHubView({
         onRemoveAddon={onRemoveAddon}
       />
 
-      {/* Subsection Cards Grid (Clean tactile cards, zero Dev/Repo links) */}
+      {/* Frosted Glass Settings Grid */}
       <section className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {/* Card 1: Playback & Background Running */}
-        <div className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-5 flex flex-col justify-between gap-4">
+        <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-xl p-5 flex flex-col justify-between gap-4">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-2xl bg-[var(--kova-surface-alt)] border border-[var(--kova-line)] flex items-center justify-center">
-                <SlidersHorizontal className="w-5 h-5 text-[var(--kova-signal)]" />
+              <div className="w-10 h-10 rounded-2xl bg-[var(--kova-glass-strong)] border border-[var(--kova-glass-border)] flex items-center justify-center">
+                <Headphones className="w-5 h-5 text-[var(--kova-signal)]" />
               </div>
-              <button
-                type="button"
-                onClick={onOpenAudioStudio}
-                className="font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--kova-signal-text)] hover:underline cursor-pointer"
-              >
-                Open Audio Studio
-              </button>
+              <span className="text-[11px] font-medium text-[var(--kova-signal-text)]">
+                {backgroundRunning ? 'Background On' : 'Standard'}
+              </span>
             </div>
             <h2 className="text-base font-semibold text-[var(--kova-text)]">Playback & Background</h2>
 
-            {/* Web Background Running Toggle Switch */}
-            <div className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-bg)]/80 px-3 py-2.5 flex items-center justify-between gap-3">
+            <div className="rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] px-3 py-2.5 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-[var(--kova-text)]">Background Running</div>
                 <div className="text-[11px] text-[var(--kova-muted)] leading-snug">
-                  Keep playing in background tabs & hold last song on reload
+                  Keep playing in background tabs & resume last song on reload
                 </div>
               </div>
               <button
@@ -146,20 +139,14 @@ export function SettingsHubView({
                 />
               </button>
             </div>
-
-            <p className="text-[11px] text-[var(--kova-muted)] leading-relaxed">
-              Full-length verified audio streams with crisp song cover art and synced lyrics — zero distracting video overlays.
-            </p>
           </div>
 
-          <div className="flex items-center justify-between pt-2 border-t border-[var(--kova-line)]/70">
-            <span className="font-mono text-[10px] uppercase text-[var(--kova-muted)]">
-              Media Session: <span className="text-[var(--kova-signal-text)]">{backgroundRunning ? 'Active' : 'Standard'}</span>
-            </span>
+          <div className="flex items-center justify-between pt-2 border-t border-[var(--kova-glass-border)]">
+            <span className="text-[11px] text-[var(--kova-muted)]">Media Session Controls</span>
             <button
               type="button"
               onClick={onOpenShortcuts}
-              className="inline-flex items-center gap-1 font-mono text-[10px] uppercase text-[var(--kova-muted)] hover:text-[var(--kova-signal)] cursor-pointer"
+              className="inline-flex items-center gap-1 text-xs font-medium text-[var(--kova-text)] hover:text-[var(--kova-signal)] cursor-pointer"
             >
               <Keyboard className="w-3.5 h-3.5" />
               Hotkeys
@@ -168,23 +155,23 @@ export function SettingsHubView({
         </div>
 
         {/* Card 2: Appearance & Theme */}
-        <div className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-5 flex flex-col justify-between gap-4">
+        <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-xl p-5 flex flex-col justify-between gap-4">
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-2xl bg-[var(--kova-surface-alt)] border border-[var(--kova-line)] flex items-center justify-center">
+              <div className="w-10 h-10 rounded-2xl bg-[var(--kova-glass-strong)] border border-[var(--kova-glass-border)] flex items-center justify-center">
                 {theme === 'dark' ? (
                   <Moon className="w-5 h-5 text-[var(--kova-signal)]" />
                 ) : (
                   <Sun className="w-5 h-5 text-[var(--kova-signal)]" />
                 )}
               </div>
-              <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--kova-muted)]">
-                {theme === 'dark' ? 'Obsidian Dark' : 'Braun Light'}
+              <span className="text-[11px] font-medium text-[var(--kova-muted)]">
+                {theme === 'dark' ? 'Obsidian Glass' : 'Porcelain Glass'}
               </span>
             </div>
             <h2 className="text-base font-semibold text-[var(--kova-text)]">Appearance</h2>
             <p className="text-xs text-[var(--kova-muted)] leading-relaxed">
-              Every hero element, wave visualizer, card, and drawer adapts seamlessly between dark and light studios, with automatic seasonal mood accents.
+              Frosted glass surfaces adapt smoothly between Dark and Light modes with automatic seasonal ambiance.
             </p>
           </div>
 
@@ -192,7 +179,7 @@ export function SettingsHubView({
             type="button"
             data-testid="settings-theme-toggle"
             onClick={onToggleTheme}
-            className="w-full h-10 rounded-xl bg-[var(--kova-surface-alt)] border border-[var(--kova-line)] hover:border-[var(--kova-signal)] font-mono text-xs uppercase tracking-[0.08em] text-[var(--kova-text)] inline-flex items-center justify-center gap-2 transition cursor-pointer"
+            className="w-full h-10 rounded-xl bg-[var(--kova-glass-strong)] border border-[var(--kova-glass-border)] hover:border-[var(--kova-signal)] text-xs font-semibold text-[var(--kova-text)] inline-flex items-center justify-center gap-2 transition cursor-pointer"
           >
             {theme === 'dark' ? <Sun className="w-3.5 h-3.5 text-[var(--kova-signal)]" /> : <Moon className="w-3.5 h-3.5 text-[var(--kova-signal)]" />}
             Switch to {theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
@@ -204,46 +191,46 @@ export function SettingsHubView({
           type="button"
           data-testid="settings-card-apps"
           onClick={() => onNavigate('platforms')}
-          className="group rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)] p-5 text-left transition cursor-pointer flex flex-col justify-between gap-4"
+          className="group rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)]/60 backdrop-blur-xl p-5 text-left transition cursor-pointer flex flex-col justify-between gap-4"
         >
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-2xl bg-[var(--kova-signal)]/12 border border-[var(--kova-signal)]/30 flex items-center justify-center">
+              <div className="w-10 h-10 rounded-2xl bg-[var(--kova-signal)]/14 border border-[var(--kova-signal)]/30 flex items-center justify-center">
                 <MonitorSmartphone className="w-5 h-5 text-[var(--kova-signal)]" />
               </div>
               <ArrowUpRight className="w-4 h-4 text-[var(--kova-muted)] group-hover:text-[var(--kova-signal)] transition" />
             </div>
             <h2 className="text-base font-semibold text-[var(--kova-text)]">Apps & Downloads</h2>
             <p className="text-xs text-[var(--kova-muted)] leading-relaxed">
-              Download native Android APK, iOS, and Windows EXE installers directly from the latest KOVA release.
+              Get Windows EXE, Android APK, iOS packages, or install the KOVA Web App directly.
             </p>
           </div>
-          <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--kova-signal-text)]">
-            APK · iOS · EXE
+          <div className="text-xs font-semibold text-[var(--kova-signal-text)]">
+            Windows EXE · Android APK · PWA
           </div>
         </button>
 
-        {/* Card 4: Music Services & Scraper Sync */}
+        {/* Card 4: Import Playlists */}
         <button
           type="button"
           data-testid="settings-card-services"
           onClick={() => onNavigate('harvest')}
-          className="group rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)] p-5 text-left transition cursor-pointer flex flex-col justify-between gap-4"
+          className="group rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)]/60 backdrop-blur-xl p-5 text-left transition cursor-pointer flex flex-col justify-between gap-4"
         >
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-2xl bg-[var(--kova-surface-alt)] border border-[var(--kova-line)] flex items-center justify-center">
+              <div className="w-10 h-10 rounded-2xl bg-[var(--kova-glass-strong)] border border-[var(--kova-glass-border)] flex items-center justify-center">
                 <Radio className="w-5 h-5 text-[var(--kova-signal)]" />
               </div>
               <ArrowUpRight className="w-4 h-4 text-[var(--kova-muted)] group-hover:text-[var(--kova-signal)] transition" />
             </div>
-            <h2 className="text-base font-semibold text-[var(--kova-text)]">Music Services & Sync</h2>
+            <h2 className="text-base font-semibold text-[var(--kova-text)]">Import Playlists</h2>
             <p className="text-xs text-[var(--kova-muted)] leading-relaxed">
-              Import and scrape playlists directly from Spotify, YouTube Music, Apple Music, or SoundCloud links.
+              Import playlists from Spotify, YouTube Music, Apple Music, or SoundCloud links.
             </p>
           </div>
-          <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--kova-muted)]">
-            Keyless Multi-Service Scraper
+          <div className="text-xs font-medium text-[var(--kova-muted)]">
+            Multi-Service Sync
           </div>
         </button>
 
@@ -252,50 +239,49 @@ export function SettingsHubView({
           type="button"
           data-testid="settings-card-cloud"
           onClick={() => onNavigate('sync')}
-          className="group rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)] p-5 text-left transition cursor-pointer flex flex-col justify-between gap-4"
+          className="group rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)]/60 backdrop-blur-xl p-5 text-left transition cursor-pointer flex flex-col justify-between gap-4"
         >
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-2xl bg-[var(--kova-surface-alt)] border border-[var(--kova-line)] flex items-center justify-center">
+              <div className="w-10 h-10 rounded-2xl bg-[var(--kova-glass-strong)] border border-[var(--kova-glass-border)] flex items-center justify-center">
                 <Cloud className="w-5 h-5 text-[var(--kova-signal)]" />
               </div>
               <ArrowUpRight className="w-4 h-4 text-[var(--kova-muted)] group-hover:text-[var(--kova-signal)] transition" />
             </div>
             <h2 className="text-base font-semibold text-[var(--kova-text)]">Cloud Sync</h2>
             <p className="text-xs text-[var(--kova-muted)] leading-relaxed">
-              Keep playlists, listening insights, and playback preferences synced across devices via Firestore.
+              Keep playlists, listening history, and preferences synced across devices.
             </p>
           </div>
-          <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--kova-signal-text)]">
-            {cloudUserName ? `Linked · ${cloudUserName}` : 'Ready to Connect'}
+          <div className="text-xs font-semibold text-[var(--kova-signal-text)]">
+            {cloudUserName ? `Connected · ${cloudUserName}` : 'Ready to Connect'}
           </div>
         </button>
 
-        {/* Card 6: Offline Cache & Audio Engine */}
-        <div className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-5 flex flex-col justify-between gap-4">
+        {/* Card 6: Offline Storage */}
+        <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-xl p-5 flex flex-col justify-between gap-4">
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-2xl bg-[var(--kova-surface-alt)] border border-[var(--kova-line)] flex items-center justify-center">
+              <div className="w-10 h-10 rounded-2xl bg-[var(--kova-glass-strong)] border border-[var(--kova-glass-border)] flex items-center justify-center">
                 <HardDrive className="w-5 h-5 text-[var(--kova-signal)]" />
               </div>
-              <span className="font-mono text-[11px] tabular-nums text-[var(--kova-muted)]">
+              <span className="text-xs font-mono tabular-nums text-[var(--kova-muted)]">
                 {formatBytes(usedBytes)}
               </span>
             </div>
-            <h2 className="text-base font-semibold text-[var(--kova-text)]">Offline Cache & Engine</h2>
-            <p className="text-xs text-[var(--kova-muted)] tabular-nums">
-              {offlineCount} of {totalTracks} synced songs cached locally for zero-latency playback.
+            <h2 className="text-base font-semibold text-[var(--kova-text)]">Offline Library</h2>
+            <p className="text-xs text-[var(--kova-muted)] tabular-nums leading-relaxed">
+              {offlineCount} of {totalTracks} songs saved locally for instant offline playback.
             </p>
           </div>
-
-          <button
-            type="button"
-            onClick={onOpenAudioStudio}
-            className="w-full h-10 px-3 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)] font-mono text-xs uppercase text-[var(--kova-text)] inline-flex items-center justify-center gap-2 transition cursor-pointer"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
-            Configure Audio Engine
-          </button>
+          <div className="h-1.5 rounded-full bg-[var(--kova-glass-border)] overflow-hidden">
+            <div
+              className="h-full bg-[var(--kova-signal)] rounded-full transition-all"
+              style={{
+                width: `${totalTracks > 0 ? Math.min(100, Math.round((offlineCount / totalTracks) * 100)) : 0}%`,
+              }}
+            />
+          </div>
         </div>
       </section>
 

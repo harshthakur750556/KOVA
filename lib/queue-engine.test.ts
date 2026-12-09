@@ -133,4 +133,34 @@ describe('queue-engine', () => {
       ['tr-1', 'tr-2', 'ex-3', 'fb-4'],
     );
   });
+
+  it('supports Spotify-style priority queue actions: Play Next, Add to Queue, Reorder, Remove, and Context Filtering', async () => {
+    const mod = await import('./queue-engine');
+    const a = makeTrack('a', 'Alpha', 'Artist 1');
+    const b = makeTrack('b', 'Beta', 'Artist 2');
+    const c = makeTrack('c', 'Gamma', 'Artist 3');
+    const d = makeTrack('d', 'Delta', 'Artist 4');
+
+    let userQueue: Track[] = [];
+    userQueue = mod.enqueueTrackLater(userQueue, b);
+    userQueue = mod.enqueueTrackLater(userQueue, c);
+    assert.deepEqual(userQueue.map((t) => t.id), ['b', 'c']);
+
+    // Play Next puts 'd' strictly at the top of priority queue
+    userQueue = mod.enqueueTrackNext(userQueue, d);
+    assert.deepEqual(userQueue.map((t) => t.id), ['d', 'b', 'c']);
+
+    // Reorder index 2 ('c') to index 0
+    userQueue = mod.reorderQueueItem(userQueue, 2, 0);
+    assert.deepEqual(userQueue.map((t) => t.id), ['c', 'd', 'b']);
+
+    // Remove 'd'
+    userQueue = mod.removeTrackFromQueue(userQueue, 'd');
+    assert.deepEqual(userQueue.map((t) => t.id), ['c', 'b']);
+
+    // Upcoming from context excludes current track 'a' AND priority items 'b'/'c'
+    const upcoming = mod.getUpcomingFromContext([a, b, c, d], 'a', userQueue);
+    assert.deepEqual(upcoming.map((t) => t.id), ['d']);
+  });
 });
+

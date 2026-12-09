@@ -1,36 +1,28 @@
-name: Build & Publish KOVA Releases (Android, iOS, Windows, Dev)
+name: Build & Publish KOVA Releases (Windows EXE, Android APK, iOS IPA)
 
 on:
   push:
     tags:
       - 'v*'
+  release:
+    types: [created, published]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag to publish assets to (e.g. v1.0.0)'
+        required: false
+        default: 'v1.0.0'
+      app_url:
+        description: 'Live deployed KOVA web URL embedded in desktop & mobile wrappers'
+        required: false
+        default: 'https://kova.vercel.app'
 
 permissions:
   contents: write
 
 jobs:
-  build-dev-bundle:
-    name: Build Dev Standalone Bundle
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run build
-      - name: Package Dev Bundle
-        run: zip -r KOVA-dev-bundle.zip .next/standalone .next/static public package.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: kova-dev-bundle
-          path: KOVA-dev-bundle.zip
-
   build-windows-exe:
     name: Build Windows Installer (.exe)
-    needs: build-dev-bundle
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -38,20 +30,34 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: npm run build
-      - name: Package KOVA Windows EXE
+      - name: Install dependencies
+        run: npm ci
+      - name: Package Windows NSIS Installer & Portable EXE
+        shell: pwsh
         run: |
           npm install --no-save electron electron-builder
-          npx electron-builder --win --config.appId=com.xeno.kova --config.productName=KOVA --config.directories.output=dist-win --config.extraMetadata.main=electron/main.cjs
+          npx electron-builder --win nsis portable `
+            --x64 `
+            --config.appId=com.xeno.kova `
+            --config.productName=KOVA `
+            --config.directories.output=dist-win `
+            --config.extraMetadata.main=electron/main.cjs `
+            --config.files='["electron/**/*","public/pwa-192x192.png","public/pwa-512x512.png","package.json"]' `
+            --config.nsis.oneClick=false `
+            --config.nsis.allowToChangeInstallationDirectory=true `
+            --config.nsis.artifactName='KOVA-Setup-latest.exe' `
+            --config.portable.artifactName='KOVA-Portable-latest.exe'
+          Get-ChildItem dist-win
       - uses: actions/upload-artifact@v4
         with:
           name: kova-windows-exe
-          path: dist-win/*.exe
+          path: |
+            dist-win/KOVA-Setup-latest.exe
+            dist-win/KOVA-Portable-latest.exe
+          if-no-files-found: error
 
   build-android-apk:
-    name: Build Android Package (.apk)
-    needs: build-dev-bundle
+    name: Build Android Installer (.apk)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -63,52 +69,91 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - run: npm ci
-      - run: npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
-      - name: Assemble Android APK
+      - name: Install Capacitor & Android toolchain
         run: |
-          npx cap add android || true
+          npm ci
+          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+      - name: Configure live KOVA URL for Android wrapper
+        env:
+          APP_URL: ${{ github.event.inputs.app_url || vars.KOVA_APP_URL || 'https://kova.vercel.app' }}
+        run: |
+          node -e "
+            const fs = require('fs');
+            const cfg = JSON.parse(fs.readFileSync('capacitor.config.json', 'utf8'));
+            cfg.server = Object.assign({}, cfg.server, { url: process.env.APP_URL, cleartext: true });
+            fs.writeFileSync('capacitor.config.json', JSON.stringify(cfg, null, 2));
+          "
+      - name: Assemble signed installable Android APK
+        run: |
+          npx cap add android
           npx cap sync android
-          cd android && ./gradlew assembleRelease || ./gradlew assembleDebug
-          cp app/build/outputs/apk/*/*.apk ../KOVA-android-latest.apk
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          APK_FILE=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          echo "Built APK: $APK_FILE"
+          cp "$APK_FILE" ../KOVA-android-latest.apk
+          ls -lh ../KOVA-android-latest.apk
       - uses: actions/upload-artifact@v4
         with:
           name: kova-android-apk
           path: KOVA-android-latest.apk
+          if-no-files-found: error
 
   build-ios-ipa:
-    name: Build iOS Archive (.ipa)
-    needs: build-dev-bundle
+    name: Build iOS Package (.ipa)
     runs-on: macos-latest
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: npm install --no-save @capacitor/core @capacitor/cli @capacitor/ios
+      - name: Install Capacitor iOS
+        run: |
+          npm ci
+          npm install --no-save @capacitor/core @capacitor/cli @capacitor/ios
       - name: Prepare iOS Package
         run: |
-          npx cap add ios || true
+          npx cap add ios
           npx cap sync ios
           zip -r KOVA-ios-latest.ipa ios
       - uses: actions/upload-artifact@v4
         with:
           name: kova-ios-ipa
           path: KOVA-ios-latest.ipa
+          if-no-files-found: warn
 
   publish-release:
-    name: Attach All Builds to Latest GitHub Release
-    needs: [build-dev-bundle, build-windows-exe, build-android-apk, build-ios-ipa]
-    if: startsWith(github.ref, 'refs/tags/v')
+    name: Attach Windows EXE, Android APK & iOS IPA to GitHub Release
+    needs: [build-windows-exe, build-android-apk, build-ios-ipa]
+    if: always() && (needs.build-windows-exe.result == 'success' || needs.build-android-apk.result == 'success')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: release-assets
           merge-multiple: true
+      - name: Verify built release binaries
+        run: ls -lh release-assets/
+      - name: Determine Release Tag
+        id: tag
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "name=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          elif [[ -n "${{ github.event.release.tag_name }}" ]]; then
+            echo "name=${{ github.event.release.tag_name }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=${{ github.event.inputs.release_tag || 'v1.0.0' }}" >> "$GITHUB_OUTPUT"
+          fi
       - uses: softprops/action-gh-release@v2
         with:
-          files: release-assets/*
+          tag_name: ${{ steps.tag.outputs.name }}
+          name: "KOVA ${{ steps.tag.outputs.name }} — Official Installers"
+          files: |
+            release-assets/*.exe
+            release-assets/*.apk
+            release-assets/*.ipa
+          fail_on_unmatched_files: false
           generate_release_notes: true

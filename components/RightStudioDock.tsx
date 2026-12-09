@@ -1,482 +1,363 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
-import { motion } from 'motion/react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import {
-  Disc3,
-  Mic2,
-  ListMusic,
-  Heart,
-  Headphones,
-  Play,
+  ChevronDown,
   Download,
-  CheckCircle2,
-  Loader2,
-  X,
+  Heart,
+  ListMusic,
   ListPlus,
-  Sparkles,
+  Mic2,
+  X,
 } from 'lucide-react';
-import type {
-  HeadphoneProfile,
-  LyricLine,
-  QualityMode,
-  RightDockTab,
-  Track,
-} from '@/lib/types';
-import { formatCodecBadge, formatTime } from '@/lib/audio-utils';
+import type { LyricLine, QueueSourceInfo, RightDockTab, Track } from '@/lib/types';
+import { getActiveLyricIndex } from '@/lib/lyrics-engine';
 import { AlbumArt } from './AlbumArt';
+import { SpotifyQueuePanel } from './SpotifyQueuePanel';
 
 interface RightStudioDockProps {
   open: boolean;
-  activeTab: RightDockTab;
-  onSelectTab: (tab: RightDockTab) => void;
   onClose: () => void;
+  tab: RightDockTab;
+  onTabChange: (tab: RightDockTab) => void;
   track: Track | null;
   isPlaying: boolean;
-  activeSourceLabel?: string | null;
-  qualityMode: QualityMode;
-  spatialAudio: boolean;
-  headphoneProfile: HeadphoneProfile;
-  lyricLines: LyricLine[];
-  activeLyricIndex: number;
+  currentTime: number;
+  lyrics: LyricLine[];
   lyricsLoading: boolean;
-  lyricSourceLabel: string;
-  queue: Track[];
-  onToggleLike: (id: string) => void;
-  onToggleOffline: (track: Track) => void;
-  onToggleSpatialAudio: () => void;
+  lyricsSource: string;
   onSeek: (sec: number) => void;
+  userQueue: Track[];
+  upcomingContextTracks: Track[];
+  queueSource: QueueSourceInfo;
+  smartAutoplayEnabled: boolean;
+  smartAutoplayTracks: Track[];
+  smartAutoplayReasons?: Record<string, string>;
+  onToggleSmartAutoplay: () => void;
   onSelectTrack: (track: Track) => void;
-  onOpenFullLyrics: () => void;
-  onOpenAudioStudio: () => void;
-  inPlaylist?: boolean;
-  onAddToPlaylist?: (track: Track) => void;
-  queueSourceLabel?: string;
-  autoplayQueue?: Track[];
-  autoplayReasons?: Record<string, string>;
-  autoplayEnabled?: boolean;
-  autoplayLoading?: boolean;
-  onToggleAutoplay?: () => void;
-  onSelectAutoplayTrack?: (track: Track) => void;
+  onPlayFromUserQueue: (track: Track) => void;
+  onRemoveFromUserQueue: (trackId: string) => void;
+  onReorderUserQueue: (fromIndex: number, toIndex: number) => void;
+  onClearUserQueue: () => void;
+  onRemoveFromContextQueue: (trackId: string) => void;
+  onReorderContextQueue: (fromIndex: number, toIndex: number) => void;
+  onAddToUserQueue: (track: Track) => void;
+  onToggleLike: (id: string) => void;
+  onDownloadOffline: (track: Track) => void;
+  onOpenPlaylistPicker: (track: Track) => void;
+  onOpenArtist?: (artistName: string) => void;
+  queueScrollTick?: number;
+  streamSourceLabel?: string | null;
 }
-
-const TABS: Array<{ id: RightDockTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { id: 'now_playing', label: 'Now', icon: Disc3 },
-  { id: 'lyrics', label: 'Lyrics', icon: Mic2 },
-  { id: 'queue', label: 'Queue', icon: ListMusic },
-];
 
 export function RightStudioDock({
   open,
-  activeTab,
-  onSelectTab,
   onClose,
+  tab,
+  onTabChange,
   track,
   isPlaying,
-  activeSourceLabel,
-  qualityMode,
-  spatialAudio,
-  headphoneProfile,
-  lyricLines,
-  activeLyricIndex,
+  currentTime,
+  lyrics,
   lyricsLoading,
-  lyricSourceLabel,
-  queue,
-  onToggleLike,
-  onToggleOffline,
-  onToggleSpatialAudio,
+  lyricsSource,
   onSeek,
+  userQueue,
+  upcomingContextTracks,
+  queueSource,
+  smartAutoplayEnabled,
+  smartAutoplayTracks,
+  smartAutoplayReasons = {},
+  onToggleSmartAutoplay,
   onSelectTrack,
-  onOpenFullLyrics,
-  onOpenAudioStudio,
-  inPlaylist = true,
-  onAddToPlaylist,
-  queueSourceLabel = 'Playback Queue',
-  autoplayQueue = [],
-  autoplayReasons = {},
-  autoplayEnabled = true,
-  autoplayLoading = false,
-  onToggleAutoplay,
-  onSelectAutoplayTrack,
+  onPlayFromUserQueue,
+  onRemoveFromUserQueue,
+  onReorderUserQueue,
+  onClearUserQueue,
+  onRemoveFromContextQueue,
+  onReorderContextQueue,
+  onAddToUserQueue,
+  onToggleLike,
+  onDownloadOffline,
+  onOpenPlaylistPicker,
+  onOpenArtist,
+  queueScrollTick = 0,
+  streamSourceLabel,
 }: RightStudioDockProps) {
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const queueSectionRef = useRef<HTMLDivElement | null>(null);
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
 
+  const activeLyricIdx = useMemo(
+    () => getActiveLyricIndex(lyrics, currentTime),
+    [lyrics, currentTime],
+  );
+
   useEffect(() => {
-    if (activeTab === 'lyrics' && activeLyricRef.current) {
+    if (tab === 'lyrics' && activeLyricRef.current) {
       activeLyricRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-  }, [activeLyricIndex, activeTab]);
+  }, [activeLyricIdx, tab]);
+
+  // Whenever the user clicks "Queue" in the bottom player or switches to queue tab, smoothly scroll directly to the Queue below the controls!
+  useEffect(() => {
+    if (!open) return;
+    if (queueScrollTick > 0 || tab === 'queue') {
+      const timer = setTimeout(() => {
+        queueSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+      return () => clearTimeout(timer);
+    }
+  }, [queueScrollTick, tab, open]);
 
   if (!open) return null;
 
-  const currentLine = activeLyricIndex >= 0 ? lyricLines[activeLyricIndex]?.text : '';
-  const nextLine = activeLyricIndex >= 0 ? lyricLines[activeLyricIndex + 1]?.text : '';
+  const isLyricsMode = tab === 'lyrics';
 
   return (
     <aside
       data-testid="right-studio-dock"
-      className="hidden xl:flex xl:flex-col w-[320px] shrink-0 border-l border-black/[0.08] dark:border-white/[0.12] bg-white/94 dark:bg-[#0c0c12]/94 h-full select-none overflow-hidden"
-      aria-label="Now Playing and Studio Dock"
+      className="hidden xl:flex flex-col w-[348px] shrink-0 border-l border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl h-full overflow-hidden"
     >
-      {/* Top 3-tab switcher */}
-      <div
-        data-testid="dock-header-tabs"
-        className="relative z-30 shrink-0 h-14 px-3 border-b border-black/[0.08] dark:border-white/[0.12] bg-white/96 dark:bg-[#0c0c12]/96 flex items-center justify-between gap-1"
-      >
-        <div className="flex items-center gap-1 flex-1 bg-black/[0.05] dark:bg-white/[0.05] p-1 rounded-xl border border-black/[0.06] dark:border-white/[0.08]">
-          {TABS.map((t) => {
-            const Icon = t.icon;
-            const active = activeTab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                data-testid={`dock-tab-${t.id}`}
-                onClick={() => onSelectTab(t.id)}
-                className={`relative flex-1 h-7 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
-                  active ? 'text-[var(--kova-text)]' : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
-                }`}
-              >
-                {active && (
-                  <motion.span
-                    layoutId="dock-tab-active"
-                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                    className="absolute inset-0 rounded-lg bg-white dark:bg-white/[0.1] shadow-sm"
-                  />
-                )}
-                <Icon className={`relative z-10 w-3.5 h-3.5 ${active ? 'text-[var(--kova-signal)]' : ''}`} />
-                <span className="relative z-10">{t.label}</span>
-              </button>
-            );
-          })}
+      {/* Clean Consumer Frosted Glass Header */}
+      <div className="px-4 py-3 border-b border-[var(--kova-glass-border)] flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-1 bg-[var(--kova-glass)] rounded-xl p-1 border border-[var(--kova-glass-border)]">
+          <button
+            type="button"
+            onClick={() => {
+              onTabChange('now_playing');
+              scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              !isLyricsMode
+                ? 'bg-[var(--kova-signal)] text-[#050505] shadow-sm'
+                : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
+            }`}
+          >
+            Now Playing
+          </button>
+          <button
+            type="button"
+            onClick={() => onTabChange('lyrics')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
+              isLyricsMode
+                ? 'bg-[var(--kova-signal)] text-[#050505] shadow-sm'
+                : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
+            }`}
+          >
+            <Mic2 className="w-3.5 h-3.5" />
+            Lyrics
+          </button>
         </div>
+
         <button
           type="button"
           onClick={onClose}
-          aria-label="Collapse studio dock"
-          className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] cursor-pointer shrink-0"
+          aria-label="Close Now Playing panel"
+          className="w-8 h-8 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition cursor-pointer"
         >
-          <X className="w-3.5 h-3.5" />
+          <X className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Tab Body */}
-      <div className="relative z-10 flex-1 overflow-y-auto p-4 space-y-4">
-        {activeTab === 'now_playing' && (
-          <>
-            {track ? (
-              <>
-                {/* Crisp High-Res Song Cover Artwork (Covers Only — Zero Video Players) */}
-                <motion.div
-                  animate={{ scale: isPlaying ? 1 : 0.97 }}
-                  transition={{ type: 'spring', stiffness: 260, damping: 24 }}
-                  data-testid="dock-cover-art"
-                  className="relative z-10 w-full aspect-square overflow-hidden rounded-2xl border border-black/[0.1] dark:border-white/[0.14] bg-[var(--kova-bg)] shadow-xl"
-                >
-                  <AlbumArt
-                    src={track.coverUrl}
-                    alt={`${track.title} by ${track.artist}`}
-                    sizes="288px"
-                    priority
-                    className="transition-transform duration-500"
-                  />
-                  {isPlaying && (
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 rounded-2xl ring-1 ring-inset ring-[var(--kova-signal)]/40"
-                    />
-                  )}
-                </motion.div>
+      {/* Main Scrollable Area: Now Playing + Scroll-Up Queue directly below */}
+      <div
+        ref={scrollContainerRef}
+        className="flex-1 overflow-y-auto px-4 py-4 space-y-5 scroll-smooth"
+      >
+        {isLyricsMode ? (
+          <div className="space-y-3 pb-24">
+            <div className="flex items-center justify-between text-[11px] font-medium text-[var(--kova-muted)]">
+              <span className="truncate">{track ? `${track.title} · ${track.artist}` : 'Lyrics'}</span>
+              {lyricsSource && <span className="shrink-0">{lyricsSource}</span>}
+            </div>
 
-                {/* Track Title + Actions */}
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <h3 className="text-base font-semibold text-[var(--kova-text)] truncate">{track.title}</h3>
-                    <p className="text-xs text-[var(--kova-muted)] truncate">{track.artist}</p>
-                    <p className="font-mono text-[10px] text-[var(--kova-signal-text)] mt-1 tabular-nums truncate">
-                      {activeSourceLabel ? `${activeSourceLabel} · ` : 'Full Song · '}
-                      {formatCodecBadge(track, qualityMode)}
-                    </p>
+            {lyricsLoading ? (
+              <div className="space-y-3 py-10">
+                {[0, 1, 2, 3, 4].map((i) => (
+                  <div
+                    key={i}
+                    className="h-5 rounded-lg bg-[var(--kova-glass)] animate-pulse"
+                    style={{ width: `${65 + ((i * 11) % 30)}%` }}
+                  />
+                ))}
+              </div>
+            ) : lyrics.length === 0 ? (
+              <div className="rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] p-6 text-center space-y-1.5">
+                <Mic2 className="w-6 h-6 text-[var(--kova-muted)] mx-auto" />
+                <div className="text-sm font-medium text-[var(--kova-text)]">No synced lyrics yet</div>
+                <p className="text-xs text-[var(--kova-muted)]">
+                  Play any song to sync time-coded lyrics automatically.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {lyrics.map((line, i) => {
+                  const isActive = i === activeLyricIdx;
+                  const isPast = activeLyricIdx >= 0 && i < activeLyricIdx;
+                  return (
+                    <button
+                      key={`${line.timeSec}-${i}`}
+                      ref={isActive ? activeLyricRef : null}
+                      type="button"
+                      onClick={() => onSeek(line.timeSec)}
+                      className={`w-full text-left px-3 py-2 rounded-xl transition-all duration-200 cursor-pointer ${
+                        isActive
+                          ? 'bg-[var(--kova-signal)]/14 text-[var(--kova-text)] font-bold text-[17px] leading-snug scale-[1.01]'
+                          : isPast
+                            ? 'text-[var(--kova-muted)]/60 text-sm hover:text-[var(--kova-text)]'
+                            : 'text-[var(--kova-text)]/80 text-sm hover:bg-[var(--kova-glass)]'
+                      }`}
+                    >
+                      {line.text}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
+            {/* Top Now Playing Cover & Song Controls */}
+            {track ? (
+              <div className="space-y-4">
+                <div
+                  data-testid="dock-cover-art"
+                  className="relative aspect-square w-full rounded-2xl overflow-hidden border border-[var(--kova-glass-border)] shadow-[0_18px_40px_rgba(0,0,0,0.32)]"
+                >
+                  <AlbumArt src={track.coverUrl} alt={track.title} sizes="316px" priority />
+                  {streamSourceLabel && (
+                    <div className="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-black/65 backdrop-blur-md border border-white/15 text-[10px] font-medium text-white/95">
+                      {streamSourceLabel}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-0.5">
+                    <h2 className="text-lg font-bold tracking-tight text-[var(--kova-text)] truncate">
+                      {track.title}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => onOpenArtist?.(track.artist)}
+                      className="text-sm text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:underline truncate block text-left cursor-pointer"
+                    >
+                      {track.artist}
+                    </button>
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
+
+                  <div className="flex items-center gap-1 shrink-0 pt-0.5">
                     <button
                       type="button"
                       onClick={() => onToggleLike(track.id)}
-                      aria-label="Toggle favorite"
-                      className="w-8 h-8 rounded-lg border border-[var(--kova-line)] flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-signal)] cursor-pointer"
+                      aria-label={track.liked ? 'Unlike track' : 'Like track'}
+                      className={`w-9 h-9 rounded-full border flex items-center justify-center transition cursor-pointer ${
+                        track.liked
+                          ? 'border-rose-500/40 bg-rose-500/15 text-rose-400'
+                          : 'border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
+                      }`}
                     >
-                      <Heart className={`w-3.5 h-3.5 ${track.liked ? 'fill-[var(--kova-signal)] text-[var(--kova-signal)]' : ''}`} />
+                      <Heart className={`w-4 h-4 ${track.liked ? 'fill-current' : ''}`} />
                     </button>
                     <button
                       type="button"
-                      onClick={() => onToggleOffline(track)}
-                      aria-label="Download offline"
-                      className="w-8 h-8 rounded-lg border border-[var(--kova-line)] flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-signal)] cursor-pointer"
+                      onClick={() => onOpenPlaylistPicker(track)}
+                      aria-label="Add to playlist"
+                      title="Add to Playlist"
+                      className="w-9 h-9 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition cursor-pointer"
                     >
-                      {track.offlineCached ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
-                      ) : (
-                        <Download className="w-3.5 h-3.5" />
-                      )}
+                      <ListPlus className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDownloadOffline(track)}
+                      aria-label="Save track offline"
+                      title={track.offlineCached ? 'Saved Offline' : 'Save Offline'}
+                      className={`w-9 h-9 rounded-full border flex items-center justify-center transition cursor-pointer ${
+                        track.offlineCached
+                          ? 'border-[var(--kova-signal)]/50 bg-[var(--kova-signal)]/15 text-[var(--kova-signal)]'
+                          : 'border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
+                      }`}
+                    >
+                      <Download className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
 
-                {/* Add to Playlist action for playing songs not yet in any playlist */}
-                {!inPlaylist && onAddToPlaylist && (
+                {/* Live Synced Lyric Preview Card */}
+                {lyrics.length > 0 && (
                   <button
                     type="button"
-                    data-testid="dock-add-to-playlist-btn"
-                    onClick={() => onAddToPlaylist(track)}
-                    className="w-full h-9 px-3 rounded-xl border border-[var(--kova-signal)]/50 bg-[var(--kova-signal)]/10 hover:bg-[var(--kova-signal)] hover:text-[#050505] font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--kova-signal-text)] inline-flex items-center justify-center gap-2 transition cursor-pointer"
+                    onClick={() => onTabChange('lyrics')}
+                    className="w-full text-left rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] p-3.5 space-y-1.5 transition cursor-pointer"
                   >
-                    <ListPlus className="w-4 h-4" />
-                    Add to Playlist
-                  </button>
-                )}
-
-                {/* Synced Lyrics Preview Card */}
-                <button
-                  type="button"
-                  data-testid="dock-lyrics-teaser"
-                  onClick={onOpenFullLyrics}
-                  className="w-full text-left rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)]/65 hover:border-[var(--kova-signal)] p-3.5 space-y-1.5 transition cursor-pointer"
-                >
-                  <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--kova-signal-text)]">
-                    <span className="flex items-center gap-1.5">
-                      <Mic2 className="w-3 h-3" />
-                      {lyricsLoading ? 'Loading Lyrics...' : lyricSourceLabel || 'Lyrics'}
-                    </span>
-                    <span className="text-[var(--kova-muted)]">Expand</span>
-                  </div>
-                  {lyricsLoading ? (
-                    <div className="flex items-center gap-2 text-xs text-[var(--kova-muted)] py-1">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--kova-signal)]" />
-                      <span>Fetching synced lyrics...</span>
-                    </div>
-                  ) : lyricLines.length > 0 ? (
-                    <>
-                      <div className="text-xs font-medium text-[var(--kova-text)] line-clamp-2">
-                        {currentLine || lyricLines[0]?.text}
-                      </div>
-                      {(nextLine || lyricLines[1]?.text) && (
-                        <div className="text-[11px] text-[var(--kova-muted)] truncate">
-                          {nextLine || lyricLines[1]?.text}
-                        </div>
-                      )}
-                    </>
-                  ) : (
-                    <div className="text-xs text-[var(--kova-muted)]">
-                      No lyrics available for this track yet — click to paste .LRC
-                    </div>
-                  )}
-                </button>
-
-                {/* Audio Chain Quick Card */}
-                <div className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-bg)]/60 p-3.5 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--kova-muted)] flex items-center gap-1.5">
-                      <Headphones className="w-3 h-3 text-[var(--kova-signal)]" />
-                      Signal Chain
-                    </span>
-                    <button
-                      type="button"
-                      onClick={onOpenAudioStudio}
-                      className="font-mono text-[10px] text-[var(--kova-signal-text)] hover:underline cursor-pointer"
-                    >
-                      Tune DSP
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={onToggleSpatialAudio}
-                      className={`py-1.5 px-2 rounded-lg border font-mono text-[10px] uppercase transition cursor-pointer ${
-                        spatialAudio
-                          ? 'border-[var(--kova-signal)] bg-[var(--kova-signal)]/12 text-[var(--kova-signal-text)]'
-                          : 'border-[var(--kova-line)] text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
-                      }`}
-                    >
-                      Spatial {spatialAudio ? 'ON' : 'OFF'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onOpenAudioStudio}
-                      className="py-1.5 px-2 rounded-lg border border-[var(--kova-line)] font-mono text-[10px] uppercase text-[var(--kova-text)] truncate cursor-pointer"
-                    >
-                      {headphoneProfile.replace('_', ' ')}
-                    </button>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <div className="py-16 text-center text-xs text-[var(--kova-muted)]">
-                Select any track to start playback.
-              </div>
-            )}
-          </>
-        )}
-
-        {activeTab === 'lyrics' && (
-          <div className="space-y-2">
-            <div className="flex items-center justify-between pb-1">
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--kova-muted)]">
-                {lyricsLoading ? 'Searching LRCLIB...' : lyricSourceLabel || 'Lyrics'}
-              </span>
-              <button
-                type="button"
-                onClick={onOpenFullLyrics}
-                className="font-mono text-[10px] text-[var(--kova-signal-text)] hover:underline cursor-pointer"
-              >
-                Full Stage
-              </button>
-            </div>
-            {lyricsLoading ? (
-              <div className="py-12 flex flex-col items-center justify-center gap-2 text-xs text-[var(--kova-muted)]">
-                <Loader2 className="w-5 h-5 animate-spin text-[var(--kova-signal)]" />
-                <span>Loading real synced lyrics...</span>
-              </div>
-            ) : lyricLines.length === 0 ? (
-              <div className="py-12 text-center space-y-3">
-                <div className="text-xs text-[var(--kova-muted)]">
-                  No lyrics found for this track on LRCLIB.
-                </div>
-                <button
-                  type="button"
-                  onClick={onOpenFullLyrics}
-                  className="px-3 py-1.5 rounded-lg border border-[var(--kova-line)] hover:border-[var(--kova-signal)] font-mono text-[10px] uppercase text-[var(--kova-text)] cursor-pointer"
-                >
-                  Paste Custom LRC
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-1">
-                {lyricLines.map((line, idx) => {
-                  const active = idx === activeLyricIndex;
-                  return (
-                    <button
-                      key={`${line.timeSec}-${idx}`}
-                      ref={active ? activeLyricRef : undefined}
-                      type="button"
-                      onClick={() => onSeek(line.timeSec)}
-                      className={`w-full text-left px-2.5 py-2 rounded-xl transition cursor-pointer flex items-baseline gap-2.5 ${
-                        active
-                          ? 'bg-[var(--kova-surface-alt)] text-[var(--kova-text)] font-medium'
-                          : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface-alt)]/40'
-                      }`}
-                    >
-                      <span
-                        className={`font-mono text-[10px] tabular-nums shrink-0 ${
-                          active ? 'text-[var(--kova-signal)]' : 'opacity-60'
-                        }`}
-                      >
-                        {formatTime(line.timeSec)}
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--kova-signal-text)]">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Mic2 className="w-3.5 h-3.5" />
+                        Live Lyrics
                       </span>
-                      <span className="text-xs leading-snug">{line.text}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
-        {activeTab === 'queue' && (
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--kova-muted)]">
-                <span className="truncate text-[var(--kova-signal-text)]">{queueSourceLabel}</span>
-                <span className="tabular-nums shrink-0">{queue.length} songs</span>
-              </div>
-              <div className="space-y-1">
-                {queue.slice(0, 40).map((item) => {
-                  const active = item.id === track?.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => onSelectTrack(item)}
-                      className={`w-full px-2.5 py-2 rounded-xl flex items-center gap-2.5 text-left transition cursor-pointer ${
-                        active
-                          ? 'bg-[var(--kova-surface-alt)] text-[var(--kova-text)]'
-                          : 'text-[var(--kova-muted)] hover:bg-[var(--kova-surface-alt)]/50 hover:text-[var(--kova-text)]'
-                      }`}
-                    >
-                      <div className="relative w-9 h-9 rounded-lg overflow-hidden border border-[var(--kova-line)] shrink-0">
-                        <AlbumArt src={item.coverUrl} alt={item.album} sizes="36px" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className={`text-xs truncate ${active ? 'text-[var(--kova-signal-text)] font-medium' : ''}`}>
-                          {item.title}
-                        </div>
-                        <div className="text-[11px] text-[var(--kova-muted)] truncate">{item.artist}</div>
-                      </div>
-                      {active && isPlaying && <Play className="w-3 h-3 text-[var(--kova-signal)] fill-current shrink-0" />}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Smart Autoplay Next-Up (Strictly outside active playlist, ranked by user taste) */}
-            <div className="pt-3 border-t border-[var(--kova-line)] space-y-2" data-testid="dock-smart-autoplay">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--kova-text)] flex items-center gap-1.5">
-                  <Sparkles className="w-3 h-3 text-[var(--kova-signal)]" />
-                  Smart Autoplay
-                </span>
-                {onToggleAutoplay && (
-                  <button
-                    type="button"
-                    onClick={onToggleAutoplay}
-                    className={`h-6 px-2 rounded-md border font-mono text-[9px] uppercase transition cursor-pointer ${
-                      autoplayEnabled
-                        ? 'border-[var(--kova-signal)] bg-[var(--kova-signal)]/15 text-[var(--kova-signal-text)] font-semibold'
-                        : 'border-[var(--kova-line)] text-[var(--kova-muted)]'
-                    }`}
-                  >
-                    {autoplayEnabled ? 'ON' : 'OFF'}
+                      <span className="text-[var(--kova-muted)] font-normal">Expand</span>
+                    </div>
+                    <p className="text-sm font-semibold text-[var(--kova-text)] leading-snug line-clamp-2">
+                      {lyrics[Math.max(0, activeLyricIdx)]?.text || lyrics[0]?.text}
+                    </p>
                   </button>
                 )}
-              </div>
-              <p className="text-[10px] text-[var(--kova-muted)] leading-snug">
-                Tracks outside this playlist matched to your listening taste & BPM.
-              </p>
 
-              {autoplayLoading ? (
-                <div className="py-4 flex items-center gap-2 font-mono text-[10px] text-[var(--kova-muted)]">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--kova-signal)]" />
-                  <span>Matching recommendations...</span>
-                </div>
-              ) : autoplayQueue.length === 0 ? (
-                <div className="py-3 font-mono text-[10px] text-[var(--kova-muted)]">
-                  {autoplayEnabled ? 'Play a playlist to populate taste matches.' : 'Autoplay is paused.'}
-                </div>
-              ) : (
-                <div className="space-y-1">
-                  {autoplayQueue.slice(0, 12).map((item) => (
-                    <button
-                      key={`auto-${item.id}`}
-                      type="button"
-                      onClick={() => (onSelectAutoplayTrack ? onSelectAutoplayTrack(item) : onSelectTrack(item))}
-                      className="w-full px-2.5 py-2 rounded-xl flex items-center gap-2.5 text-left text-[var(--kova-muted)] hover:bg-[var(--kova-surface-alt)]/50 hover:text-[var(--kova-text)] transition cursor-pointer"
-                    >
-                      <div className="relative w-9 h-9 rounded-lg overflow-hidden border border-[var(--kova-line)] shrink-0">
-                        <AlbumArt src={item.coverUrl} alt={item.album} sizes="36px" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs text-[var(--kova-text)] truncate">{item.title}</div>
-                        <div className="text-[10px] text-[var(--kova-muted)] truncate">
-                          {item.artist}
-                          {autoplayReasons[item.id] ? ` · ${autoplayReasons[item.id]}` : ''}
-                        </div>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              )}
+                {/* Clear Scroll-Up / Jump-to-Queue Handle right below Player Card */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    queueSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }
+                  data-testid="dock-scroll-to-queue-btn"
+                  className="w-full py-2.5 px-3.5 rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] flex items-center justify-between text-xs font-semibold text-[var(--kova-text)] transition cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <ListMusic className="w-4 h-4 text-[var(--kova-signal)]" />
+                    Up Next · Scroll for Queue
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[11px] text-[var(--kova-muted)] tabular-nums">
+                    {userQueue.length + upcomingContextTracks.length}
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </span>
+                </button>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] p-6 text-center text-sm text-[var(--kova-muted)]">
+                Select any track to start playing.
+              </div>
+            )}
+
+            {/* Directly Below Player Controls: Full Interactive Spotify-Grade Queue */}
+            <div
+              ref={queueSectionRef}
+              data-testid="dock-queue-below-player"
+              className="pt-4 border-t border-[var(--kova-glass-border)] pb-24"
+            >
+              <SpotifyQueuePanel
+                currentTrack={track}
+                isPlaying={isPlaying}
+                userQueue={userQueue}
+                upcomingContextTracks={upcomingContextTracks}
+                queueSource={queueSource}
+                smartAutoplayEnabled={smartAutoplayEnabled}
+                smartAutoplayTracks={smartAutoplayTracks}
+                smartAutoplayReasons={smartAutoplayReasons}
+                onToggleSmartAutoplay={onToggleSmartAutoplay}
+                onSelectTrack={onSelectTrack}
+                onPlayFromUserQueue={onPlayFromUserQueue}
+                onRemoveFromUserQueue={onRemoveFromUserQueue}
+                onReorderUserQueue={onReorderUserQueue}
+                onClearUserQueue={onClearUserQueue}
+                onRemoveFromContextQueue={onRemoveFromContextQueue}
+                onReorderContextQueue={onReorderContextQueue}
+                onAddToUserQueue={onAddToUserQueue}
+                compact
+              />
             </div>
-          </div>
+          </>
         )}
       </div>
     </aside>

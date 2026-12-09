@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { motion } from 'motion/react';
 import {
   Home,
   ListMusic,
@@ -14,7 +14,6 @@ import {
 } from 'lucide-react';
 import type { NavSection, Track } from '@/lib/types';
 import { AlbumArt } from './AlbumArt';
-import { SquareWaveBackdrop } from './SquareWaveBackdrop';
 
 interface MobileBottomBarProps {
   activeNav: NavSection;
@@ -23,8 +22,6 @@ interface MobileBottomBarProps {
   isPlaying: boolean;
   currentTime: number;
   durationSec: number;
-  spectrum?: number[];
-  getSpectrum?: (cols: number) => number[];
   activeLyric?: string;
   onTogglePlay: () => void;
   onToggleLike: (id: string) => void;
@@ -38,14 +35,14 @@ const MOBILE_TABS: Array<{
   matchGroup?: NavSection[];
 }> = [
   { id: 'home', label: 'Home', icon: Home, matchGroup: ['home', 'artist'] },
+  { id: 'discover', label: 'Discover', icon: Compass },
   {
     id: 'playlists',
-    label: 'Playlists',
+    label: 'Library',
     icon: ListMusic,
     matchGroup: ['playlists', 'albums', 'songs'],
   },
-  { id: 'discover', label: 'Discover', icon: Compass },
-  { id: 'insights', label: 'Insights', icon: BarChart3 },
+  { id: 'insights', label: 'Stats', icon: BarChart3 },
   {
     id: 'settings',
     label: 'Settings',
@@ -61,8 +58,6 @@ export function MobileBottomBar({
   isPlaying,
   currentTime,
   durationSec,
-  spectrum = [],
-  getSpectrum,
   activeLyric = '',
   onTogglePlay,
   onToggleLike,
@@ -73,63 +68,29 @@ export function MobileBottomBar({
 
   return (
     <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 pointer-events-none">
-      <div className="bg-gradient-to-t from-[var(--kova-bg)] via-[var(--kova-bg)]/85 to-transparent pt-2">
-        {/* Floating Glass Mini-Player with Small-Square Wave Backdrop + Live Lyric Strip */}
+      <div className="bg-gradient-to-t from-[var(--kova-bg)] via-[var(--kova-bg)]/80 to-transparent pt-1.5">
+        {/* Compact Floating Frosted Glass Mini-Player */}
         {track && (
-          <motion.div
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+          <div
             data-testid="mobile-mini-player"
-            className="relative pointer-events-auto mx-2.5 mb-2 rounded-2xl border border-black/[0.1] dark:border-white/[0.14] bg-white dark:bg-[#0b0b12] text-[var(--kova-text)] shadow-[0_14px_34px_rgba(0,0,0,0.16),inset_0_1px_0_rgba(255,255,255,0.55)] dark:shadow-[0_18px_40px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.09)] overflow-hidden"
+            className="relative pointer-events-auto mx-2.5 mb-1.5 rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-deck)] backdrop-blur-2xl text-[var(--kova-text)] shadow-[0_12px_32px_rgba(0,0,0,0.22)] overflow-hidden"
           >
-            <SquareWaveBackdrop
-              spectrum={spectrum}
-              getSpectrum={getSpectrum}
-              isPlaying={isPlaying}
-              cols={28}
-              rows={5}
-              className="absolute inset-0 px-2.5 py-1 opacity-85"
-            />
-
-            <div className="relative z-10 flex items-center gap-2.5 px-2.5 py-2">
+            <div className="flex items-center gap-2.5 px-2.5 py-1.5">
               <button
                 type="button"
                 onClick={onOpenNowPlaying}
                 className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
-                aria-label="Open full-screen now playing sheet"
+                aria-label="Open full-screen now playing and queue"
               >
-                <div className="relative w-10 h-10 rounded-xl overflow-hidden border border-black/[0.08] dark:border-white/[0.14] shrink-0 bg-[var(--kova-surface-alt)]">
+                <div className="relative w-10 h-10 rounded-xl overflow-hidden border border-[var(--kova-glass-border)] shrink-0">
                   <AlbumArt src={track.coverUrl} alt={track.album} sizes="40px" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-[13px] font-medium text-[var(--kova-text)] truncate leading-tight">
+                  <div className="text-[13px] font-semibold text-[var(--kova-text)] truncate leading-tight">
                     {track.title}
                   </div>
-                  <div className="text-[11px] text-[var(--kova-muted)] truncate mt-0.5 leading-tight h-4 overflow-hidden">
-                    <AnimatePresence mode="wait" initial={false}>
-                      {activeLyric && isPlaying ? (
-                        <motion.span
-                          key={activeLyric}
-                          initial={{ opacity: 0, y: 6 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, y: -6 }}
-                          transition={{ duration: 0.2 }}
-                          className="block truncate text-[var(--kova-signal-text)] font-medium"
-                        >
-                          ♪ {activeLyric}
-                        </motion.span>
-                      ) : (
-                        <motion.span
-                          key={track.artist}
-                          initial={{ opacity: 0 }}
-                          animate={{ opacity: 1 }}
-                          className="block truncate"
-                        >
-                          {track.artist}
-                        </motion.span>
-                      )}
-                    </AnimatePresence>
+                  <div className="text-[11px] text-[var(--kova-muted)] truncate mt-0.5 leading-tight">
+                    {activeLyric && isPlaying ? activeLyric : track.artist}
                   </div>
                 </div>
               </button>
@@ -137,12 +98,12 @@ export function MobileBottomBar({
               <button
                 type="button"
                 onClick={() => onToggleLike(track.id)}
-                aria-label={track.liked ? 'Remove from favorites' : 'Add to favorites'}
-                className="w-10 h-10 rounded-xl flex items-center justify-center text-[var(--kova-muted)] active:scale-90 transition cursor-pointer shrink-0"
+                aria-label={track.liked ? 'Unlike' : 'Like'}
+                className="w-9 h-9 rounded-full flex items-center justify-center text-[var(--kova-muted)] active:scale-90 transition cursor-pointer shrink-0"
               >
                 <Heart
                   className={`w-4 h-4 ${
-                    track.liked ? 'fill-[var(--kova-signal)] text-[var(--kova-signal)]' : ''
+                    track.liked ? 'fill-rose-400 text-rose-400' : ''
                   }`}
                 />
               </button>
@@ -151,8 +112,8 @@ export function MobileBottomBar({
                 type="button"
                 data-testid="mobile-mini-play-btn"
                 onClick={onTogglePlay}
-                aria-label={isPlaying ? 'Pause playback' : 'Play track'}
-                className="w-10 h-10 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_6px_16px_rgba(0,0,0,0.22)] flex items-center justify-center active:scale-90 transition cursor-pointer shrink-0"
+                aria-label={isPlaying ? 'Pause' : 'Play'}
+                className="w-9 h-9 rounded-full bg-[var(--kova-signal)] text-[#050505] shadow-md flex items-center justify-center active:scale-90 transition cursor-pointer shrink-0"
               >
                 {isPlaying ? (
                   <Pause className="w-4 h-4 fill-current" />
@@ -162,20 +123,20 @@ export function MobileBottomBar({
               </button>
             </div>
 
-            <div className="relative z-10 h-[2.5px] w-full bg-black/[0.08] dark:bg-white/[0.1]">
+            <div className="h-[2px] w-full bg-[var(--kova-glass-border)]">
               <div
                 className="h-full bg-[var(--kova-signal)] transition-[width] duration-200"
                 style={{ width: `${progressPct}%` }}
               />
             </div>
-          </motion.div>
+          </div>
         )}
 
-        {/* Native 5-Tab Bottom Navigation Bar: Home, Playlists, Discover, Insights, Settings */}
+        {/* Compact Glass 5-Tab Bottom Bar */}
         <nav
           data-testid="mobile-bottom-nav"
           aria-label="Mobile Navigation"
-          className="pointer-events-auto border-t border-black/[0.08] dark:border-white/[0.12] bg-white dark:bg-[#0b0b12] px-1.5 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))]"
+          className="pointer-events-auto border-t border-[var(--kova-glass-border)] bg-[var(--kova-glass-deck)] backdrop-blur-2xl px-1.5 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))]"
         >
           <div className="grid grid-cols-5 items-center">
             {MOBILE_TABS.map((tab) => {
@@ -187,18 +148,18 @@ export function MobileBottomBar({
                   type="button"
                   data-testid={`mobile-tab-${tab.id}`}
                   onClick={() => onSelectNav(tab.id)}
-                  className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors cursor-pointer ${
+                  className={`relative min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors cursor-pointer ${
                     active ? 'text-[var(--kova-signal)]' : 'text-[var(--kova-muted)]'
                   }`}
                 >
                   {active && (
                     <motion.span
                       layoutId="mobile-tab-indicator"
-                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                      className="absolute inset-x-2 top-0.5 h-[2px] rounded-full bg-[var(--kova-signal)]"
+                      transition={{ type: 'spring', stiffness: 440, damping: 34 }}
+                      className="absolute inset-x-3 top-0.5 h-[2px] rounded-full bg-[var(--kova-signal)]"
                     />
                   )}
-                  <Icon className="w-[20px] h-[20px]" />
+                  <Icon className="w-[19px] h-[19px]" />
                   <span className="text-[10px] font-medium tracking-tight leading-none">{tab.label}</span>
                 </button>
               );

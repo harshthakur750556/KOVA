@@ -1,7 +1,9 @@
 const { app, BrowserWindow, shell, Tray, Menu, globalShortcut, nativeImage } = require('electron');
 const path = require('node:path');
 
-const KOVA_URL = process.env.KOVA_DESKTOP_URL || 'http://127.0.0.1:3000';
+const KOVA_URL =
+  process.env.KOVA_DESKTOP_URL ||
+  (app.isPackaged ? 'https://kova.vercel.app' : 'http://127.0.0.1:3000');
 
 let mainWindow = null;
 let tray = null;

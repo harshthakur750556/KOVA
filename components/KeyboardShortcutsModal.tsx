@@ -10,14 +10,14 @@ interface KeyboardShortcutsModalProps {
 }
 
 const SHORTCUTS = [
-  { key: 'Space', action: 'Play / Pause Master Deck' },
+  { key: 'Space', action: 'Play / Pause' },
   { key: 'N / P', action: 'Next / Previous Track' },
   { key: '← / →', action: 'Seek Backward / Forward 10s' },
-  { key: 'L', action: 'Toggle Synced Lyrics Preview Drawer' },
-  { key: 'W', action: 'Toggle Floating Mini-Player Widget' },
-  { key: 'E', action: 'Toggle 5-Band DSP EQ & Sleep Timer' },
-  { key: 'M', action: 'Mute / Unmute Master Output' },
-  { key: '/', action: 'Focus Vault Search Bar' },
+  { key: 'L', action: 'Toggle Synced Lyrics' },
+  { key: 'Q', action: 'Jump to Play Queue' },
+  { key: 'W', action: 'Toggle Floating Mini-Player' },
+  { key: 'M', action: 'Mute / Unmute Audio' },
+  { key: '/', action: 'Focus Search Bar' },
   { key: '?', action: 'Show / Hide Keyboard Shortcuts' },
 ];
 

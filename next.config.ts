@@ -20,6 +20,8 @@ const nextConfig: NextConfig = {
       { protocol: 'https', hostname: '**.googleusercontent.com', port: '', pathname: '/**' },
       { protocol: 'https', hostname: 'avatars.githubusercontent.com', port: '', pathname: '/**' },
       { protocol: 'https', hostname: 'github.com', port: '', pathname: '/**' },
+      { protocol: 'https', hostname: '**.saavncdn.com', port: '', pathname: '/**' },
+      { protocol: 'https', hostname: '**.audius.co', port: '', pathname: '/**' },
     ],
   },
   output: 'standalone',
