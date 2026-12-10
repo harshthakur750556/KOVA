@@ -1,24 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
-import type { GitHubReleaseInfo, GitHubReleaseTarget } from '@/lib/types';
+import type { GitHubReleaseInfo, ReleaseTargetId } from '@/lib/types';
+import {
+  RELEASE_TARGET_SPECS,
+  resolveReleaseTargets,
+  type RawReleaseAsset,
+} from '@/lib/release-links';
 
 const DEFAULT_REPO = process.env.GITHUB_RELEASE_REPO || 'harshthakur750556/KOVA';
 const DEFAULT_CREATOR_HANDLE = process.env.GITHUB_CREATOR_HANDLE || 'harshthakur750556';
-
-interface RawGitHubAsset {
-  name: string;
-  browser_download_url: string;
-  size: number;
-  download_count: number;
-}
 
 interface RawGitHubRelease {
   tag_name?: string;
   name?: string;
   published_at?: string;
   html_url?: string;
-  assets?: RawGitHubAsset[];
+  assets?: RawReleaseAsset[];
 }
 
 function sanitizeHandle(raw: string): string {
@@ -27,97 +25,28 @@ function sanitizeHandle(raw: string): string {
   return DEFAULT_CREATOR_HANDLE;
 }
 
-function checkLocalPublicBinary(fileName: string): { exists: boolean; sizeBytes: number | null; url: string } {
-  try {
-    const abs = path.join(process.cwd(), 'public', 'releases', fileName);
-    if (existsSync(abs)) {
-      const stat = statSync(abs);
-      if (stat.isFile() && stat.size > 0) {
-        return { exists: true, sizeBytes: stat.size, url: `/releases/${fileName}` };
+function collectLocalReleaseSizes(): Partial<Record<ReleaseTargetId, number>> {
+  const sizes: Partial<Record<ReleaseTargetId, number>> = {};
+  for (const spec of RELEASE_TARGET_SPECS) {
+    try {
+      const abs = path.join(process.cwd(), 'public', 'releases', spec.defaultFileName);
+      if (existsSync(abs)) {
+        const stat = statSync(abs);
+        if (stat.isFile() && stat.size > 0) {
+          sizes[spec.id] = stat.size;
+        }
       }
+    } catch {
+      /* ignore fs errors */
     }
-  } catch {
-    /* ignore fs errors */
   }
-  return { exists: false, sizeBytes: null, url: '' };
-}
-
-function buildBaseTargets(repo: string): GitHubReleaseTarget[] {
-  const actionsUrl = `https://github.com/${repo}/actions/workflows/build-executables.yml`;
-  const localExe = checkLocalPublicBinary('KOVA-Setup-latest.exe');
-  const localDeb = checkLocalPublicBinary('KOVA-linux-amd64-latest.deb');
-  const localApk = checkLocalPublicBinary('KOVA-android-latest.apk');
-
-  return [
-    {
-      id: 'windows_exe',
-      platform: 'Windows',
-      format: 'EXE',
-      fileName: 'KOVA-Setup-latest.exe',
-      downloadUrl: localExe.exists ? localExe.url : actionsUrl,
-      sizeBytes: localExe.sizeBytes,
-      downloadCount: 0,
-      available: localExe.exists,
-      notes: 'Standalone Windows 11 / 10 App (x64 · Embedded Studio Backend, Tray & Media Keys)',
-    },
-    {
-      id: 'linux_deb',
-      platform: 'Linux (Debian)',
-      format: 'DEB',
-      fileName: 'KOVA-linux-amd64-latest.deb',
-      downloadUrl: localDeb.exists ? localDeb.url : actionsUrl,
-      sizeBytes: localDeb.sizeBytes,
-      downloadCount: 0,
-      available: localDeb.exists,
-      notes: 'Standalone Debian / Ubuntu Package (amd64 · Embedded Studio Backend & Native Icon)',
-    },
-    {
-      id: 'android_apk',
-      platform: 'Android',
-      format: 'APK',
-      fileName: 'KOVA-android-latest.apk',
-      downloadUrl: localApk.exists ? localApk.url : actionsUrl,
-      sizeBytes: localApk.sizeBytes,
-      downloadCount: 0,
-      available: localApk.exists,
-      notes: 'Signed Release Android App · Bundled Offline Shell & Adaptive KOVA Icon',
-    },
-  ];
-}
-
-function mapAssetsToTargets(repo: string, assets: RawGitHubAsset[]): GitHubReleaseTarget[] {
-  const findAsset = (rx: RegExp) => assets.find((a) => rx.test(a.name));
-  const exe = findAsset(/\.(exe|msi)$/i);
-  const deb = findAsset(/\.deb$/i);
-  const apk = findAsset(/\.apk$/i);
-
-  const baseTargets = buildBaseTargets(repo);
-  const lookup: Record<GitHubReleaseTarget['id'], RawGitHubAsset | undefined> = {
-    windows_exe: exe,
-    linux_deb: deb,
-    android_apk: apk,
-  };
-
-  return baseTargets.map((baseTarget) => {
-    const matched = lookup[baseTarget.id];
-    if (!matched) {
-      return baseTarget;
-    }
-    return {
-      ...baseTarget,
-      fileName: matched.name,
-      downloadUrl: matched.browser_download_url,
-      sizeBytes: matched.size,
-      downloadCount: matched.download_count || 0,
-      available: true,
-    };
-  });
+  return sizes;
 }
 
 async function fetchGitHubReleaseObject(repo: string): Promise<RawGitHubRelease | null> {
   const headers = {
     Accept: 'application/vnd.github+json',
-    'User-Agent': 'KOVA-App/2.0',
+    'User-Agent': 'KOVA-App/2.2',
   };
 
   try {
@@ -148,7 +77,6 @@ async function fetchGitHubReleaseObject(repo: string): Promise<RawGitHubRelease 
     if (res.ok) {
       const list = (await res.json()) as RawGitHubRelease[];
       if (Array.isArray(list) && list.length > 0) {
-        // Prefer the newest release that actually has binary assets (.exe / .deb / .apk)
         const withBinaries = list.find((r) =>
           (r.assets || []).some((a) => /\.(exe|msi|deb|apk)$/i.test(a.name)),
         );
@@ -173,7 +101,7 @@ export async function GET(req: NextRequest) {
         signal: controller.signal,
         headers: {
           Accept: 'application/vnd.github+json',
-          'User-Agent': 'KOVA-App/2.0',
+          'User-Agent': 'KOVA-App/2.2',
         },
         next: { revalidate: 1800 },
       });
@@ -219,33 +147,25 @@ export async function GET(req: NextRequest) {
 
   const repo = DEFAULT_REPO;
   const repoUrl = `https://github.com/${repo}`;
-  const actionsUrl = `${repoUrl}/actions/workflows/build-executables.yml`;
+  const releasesUrl = `${repoUrl}/releases/latest`;
   const data = await fetchGitHubReleaseObject(repo);
+  const localSizes = collectLocalReleaseSizes();
 
-  if (data) {
-    const targets = mapAssetsToTargets(repo, data.assets || []);
-    const info: GitHubReleaseInfo = {
-      tagName: data.tag_name || 'latest',
-      releaseName: data.name || `KOVA ${data.tag_name || 'Latest Release'}`,
-      publishedAt: data.published_at || null,
-      liveFromGitHub: true,
-      repoUrl,
-      actionsUrl,
-      targets,
-    };
-    return NextResponse.json({ ok: true, release: info });
-  }
+  const resolvedTargets = resolveReleaseTargets({
+    repo,
+    assets: data?.assets || [],
+    localSizes,
+  });
 
-  const fallbackTargets = buildBaseTargets(repo);
-  const fallbackInfo: GitHubReleaseInfo = {
-    tagName: 'v1.0.0',
-    releaseName: 'KOVA Official Installers',
-    publishedAt: null,
-    liveFromGitHub: false,
+  const info: GitHubReleaseInfo = {
+    tagName: data?.tag_name || 'latest',
+    releaseName: data?.name || 'KOVA Official Installers',
+    publishedAt: data?.published_at || null,
+    liveFromGitHub: Boolean(data),
     repoUrl,
-    actionsUrl,
-    targets: fallbackTargets,
+    actionsUrl: releasesUrl,
+    targets: resolvedTargets,
   };
 
-  return NextResponse.json({ ok: true, release: fallbackInfo });
+  return NextResponse.json({ ok: true, release: info });
 }

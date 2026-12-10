@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Link from 'next/link';
 import type { User } from 'firebase/auth';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -21,7 +20,6 @@ import {
   Sparkles,
   Share2,
   Music2,
-  Crown,
   History,
   Shuffle,
   Infinity as InfinityIcon,
@@ -56,6 +54,13 @@ import {
 } from '@/lib/audio-utils';
 import { decodeSharedPlaylist } from '@/lib/playlist-share';
 import { HEADPHONE_PROFILE_EQ, KovaAudioEngine } from '@/lib/audio-engine';
+import { buildClockSyncedWaveFrame, type AudioWaveFrame } from '@/lib/audio-wave';
+import {
+  isInstalledAppEnvironment,
+  readBrowserPlatformSignals,
+  shouldHideAppsSectionInSettings,
+  type PlatformEnvSignals,
+} from '@/lib/platform-env';
 import {
   removeOfflineAudioBlob,
   listOfflineTrackIds,
@@ -65,8 +70,8 @@ import {
 import { getActiveLyricIndex, parseLrc } from '@/lib/lyrics-engine';
 import {
   deleteListeningEventFromCloud,
-  fetchVerifiedUserRole,
   getOrCreateClientSessionId,
+  markLoungeProfileOffline,
   recordPlatformActivity,
   reportPresenceHeartbeat,
   saveListeningEventToCloud,
@@ -76,6 +81,7 @@ import {
   signOutVault,
   submitFeedbackToCloud,
   subscribeAuth,
+  subscribeMyEffectiveRole,
   subscribeUserListeningEvents,
   subscribeUserPlaylists,
   subscribeUserTracks,
@@ -465,8 +471,48 @@ export function KovaApp() {
   const nextLyricText = activeLyricIndex >= 0 ? lyricLines[activeLyricIndex + 1]?.text || '' : '';
   const moodTheme = useMemo(() => getAutoMoodForSeason(activeSeason), [activeSeason]);
 
+  const [isBuffering, setIsBuffering] = useState(false);
+  const [platformSignals, setPlatformSignals] = useState<PlatformEnvSignals>({
+    viewportWidth: 1280,
+    userAgent: '',
+    isStandalonePwa: false,
+    isCapacitorNative: false,
+    isElectronApp: false,
+  });
+
+  useEffect(() => {
+    const syncPlatform = () => setPlatformSignals(readBrowserPlatformSignals());
+    const rafId = window.requestAnimationFrame(syncPlatform);
+    window.addEventListener('resize', syncPlatform);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', syncPlatform);
+    };
+  }, []);
+
+  const hideAppsInSettings = useMemo(
+    () => shouldHideAppsSectionInSettings(platformSignals),
+    [platformSignals],
+  );
+  const hideAppsInSidebar = useMemo(
+    () => isInstalledAppEnvironment(platformSignals),
+    [platformSignals],
+  );
+
   const getSpectrum = useCallback((cols: number): number[] => {
     return engineRef.current?.getSpectrumLevels(cols) ?? [];
+  }, []);
+
+  const getWaveFrame = useCallback((barCount = 32): AudioWaveFrame => {
+    if (engineRef.current) {
+      return engineRef.current.getAudioWaveFrame(barCount);
+    }
+    return buildClockSyncedWaveFrame({
+      isPlaying: isPlayingRef.current,
+      songTimeSec: currentTimeRef.current,
+      barCount,
+      idleClockSec: typeof performance !== 'undefined' ? performance.now() / 1000 : 0,
+    });
   }, []);
 
   useEffect(() => {
@@ -604,6 +650,8 @@ export function KovaApp() {
             topTrackArtist: topSong?.artist || track.artist,
             topGenre,
             totalMinutes,
+            isPlaying: true,
+            updatedAt: new Date().toISOString(),
           }),
         );
       } catch {
@@ -615,8 +663,7 @@ export function KovaApp() {
           uid: cloudUserRef.current.uid,
           displayName,
           avatarUrl: cloudUserRef.current.photoURL || undefined,
-          badge: userRoleRef.current === 'admin' ? 'Creator' : 'Special Consumer',
-          statusText: `Spinning ${track.title}`,
+          badge: userRoleRef.current === 'admin' ? 'Creator' : 'VIP Member',
           currentlyPlayingTitle: track.title,
           currentlyPlayingArtist: track.artist,
           currentlyPlayingCover: track.coverUrl,
@@ -1759,14 +1806,26 @@ export function KovaApp() {
     let unsubTracks: (() => void) | null = null;
     let unsubPlaylists: (() => void) | null = null;
     let unsubEvents: (() => void) | null = null;
+    let unsubRole: (() => void) | null = null;
+
+    const onPageHide = () => {
+      if (cloudUserRef.current && canAccessVipLounge(userRoleRef.current)) {
+        void markLoungeProfileOffline(cloudUserRef.current.uid);
+      }
+    };
+    window.addEventListener('pagehide', onPageHide);
 
     const unsubAuth = subscribeAuth((user) => {
       setCloudUser(user);
+      if (unsubRole) {
+        unsubRole();
+        unsubRole = null;
+      }
       if (!user) {
         setUserRole('user');
         userRoleRef.current = 'user';
       } else {
-        void fetchVerifiedUserRole(user).then((info) => {
+        unsubRole = subscribeMyEffectiveRole(user, (info) => {
           setUserRole(info.role);
           userRoleRef.current = info.role;
         });
@@ -1826,7 +1885,9 @@ export function KovaApp() {
     });
 
     return () => {
+      window.removeEventListener('pagehide', onPageHide);
       unsubAuth();
+      if (unsubRole) unsubRole();
       if (unsubTracks) unsubTracks();
       if (unsubPlaylists) unsubPlaylists();
       if (unsubEvents) unsubEvents();
@@ -2327,6 +2388,9 @@ export function KovaApp() {
         setIsPlaying(false);
       }
     });
+    engine.setOnBuffering((buffering) => {
+      setIsBuffering(buffering);
+    });
     engine.setOnPlayState((playing) => {
       setIsPlaying(playing);
       if (playing) {
@@ -2334,6 +2398,34 @@ export function KovaApp() {
       } else {
         flushSessionRef.current();
         persistLastPlayback();
+        try {
+          const raw = window.localStorage.getItem('kova.lounge.nowPlaying');
+          if (raw) {
+            const parsed = JSON.parse(raw) as Record<string, unknown>;
+            window.localStorage.setItem(
+              'kova.lounge.nowPlaying',
+              JSON.stringify({ ...parsed, isPlaying: false, updatedAt: new Date().toISOString() }),
+            );
+          }
+        } catch {
+          /* ignore */
+        }
+        if (cloudUserRef.current && canAccessVipLounge(userRoleRef.current)) {
+          void upsertLoungeProfile({
+            uid: cloudUserRef.current.uid,
+            displayName:
+              cloudUserRef.current.displayName ||
+              cloudUserRef.current.email?.split('@')[0] ||
+              'VIP Member',
+            avatarUrl: cloudUserRef.current.photoURL || undefined,
+            badge: userRoleRef.current === 'admin' ? 'Creator' : 'VIP Member',
+            currentlyPlayingTitle: '',
+            currentlyPlayingArtist: '',
+            currentlyPlayingCover: '',
+            currentlyPlayingGenre: '',
+            isOnline: true,
+          });
+        }
       }
     });
     engine.setOnEnded(() => {
@@ -3067,6 +3159,7 @@ export function KovaApp() {
           onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
           cloudUserName={cloudUser ? cloudUser.displayName || 'Synced' : null}
           canAccessLounge={canAccessVipLounge(userRole)}
+          hideAppsNav={hideAppsInSidebar}
           canInstallPwa={Boolean(pwaPrompt)}
           onInstallPwa={() => {
             if (!pwaPrompt) return;
@@ -3087,11 +3180,16 @@ export function KovaApp() {
                   setSearchQuery('');
                   setMobileSearchOpen(false);
                 }}
-                className="lg:hidden flex items-center gap-2.5 shrink-0 cursor-pointer min-h-[44px] overflow-visible"
-                aria-label="KOVA Home"
+                className="lg:hidden flex items-center gap-2 shrink-0 cursor-pointer min-h-[44px] overflow-visible"
+                aria-label="Kova Home"
               >
                 <KovaLogo size={22} className="text-[var(--kova-text)] shrink-0" />
-                <span className="font-doto text-sm font-bold tracking-[0.2em] text-[var(--kova-text)]">KOVA</span>
+                <span
+                  data-testid="mobile-brand-wordmark"
+                  className="font-calligraphy text-[28px] leading-none pt-1 text-[var(--kova-text)]"
+                >
+                  Kova
+                </span>
               </button>
 
               {!inPlaylistDetail && (
@@ -3157,17 +3255,6 @@ export function KovaApp() {
                 {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
 
-              {canAccessVipLounge(userRole) && (
-                <Link
-                  href="/lounge"
-                  data-testid="mobile-vip-lounge-btn"
-                  className="lg:hidden h-9 px-3 rounded-full border border-[var(--kova-signal)]/40 bg-[var(--kova-signal)]/10 text-[var(--kova-signal-text)] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
-                >
-                  <Crown className="w-3.5 h-3.5 shrink-0" />
-                  <span>VIP</span>
-                </Link>
-              )}
-
               <button
                 type="button"
                 data-testid="topbar-cloud-btn"
@@ -3223,7 +3310,7 @@ export function KovaApp() {
               {(
                 [
                   ['settings', 'Settings'],
-                  ['platforms', 'Apps'],
+                  ...(hideAppsInSettings ? [] : ([['platforms', 'Apps']] as Array<[NavSection, string]>)),
                   ['harvest', 'Services'],
                   ['sync', 'Cloud'],
                   ['creator', 'xeno'],
@@ -3319,6 +3406,7 @@ export function KovaApp() {
                   isPlaying={isPlaying}
                   spectrum={spectrum}
                   getSpectrum={getSpectrum}
+                  getWaveFrame={getWaveFrame}
                   currentTrack={currentTrack}
                   onQuickPlay={() => {
                     if (currentTrack) {
@@ -4209,7 +4297,10 @@ export function KovaApp() {
                 onRemoveAddon={handleRemoveAddon}
                 backgroundRunning={backgroundRunning}
                 onToggleBackgroundRunning={() => setBackgroundRunning((b) => !b)}
-                cloudUserName={cloudUser ? 'xeno' : null}
+                cloudUserName={cloudUser ? cloudUser.displayName || 'Synced' : null}
+                cloudUserEmail={cloudUser?.email || null}
+                userRole={userRole}
+                hideAppsSection={hideAppsInSettings}
                 totalTracks={tracks.length}
                 offlineCount={offlineCount}
                 usedBytes={storageStats.usedBytes}
@@ -4315,6 +4406,7 @@ export function KovaApp() {
       <OledTransportDeck
         track={currentTrack}
         isPlaying={isPlaying}
+        isBuffering={isBuffering}
         currentTime={currentTime}
         duration={trackDurationSec || currentTrack?.durationSec || 0}
         volume={volume}
@@ -4327,6 +4419,7 @@ export function KovaApp() {
         queueCount={userQueue.length + upcomingContextTracks.length}
         lyrics={lyricLines}
         getAudioBands={getSpectrum}
+        getWaveFrame={getWaveFrame}
         onTogglePlay={() => void handleTogglePlay()}
         onPrev={() => stepTrack(-1)}
         onNext={() => stepTrack(1)}
@@ -4349,6 +4442,7 @@ export function KovaApp() {
         onToggleDock={() => setDockOpen((o) => !o)}
         onOpenQueue={handleOpenQueue}
         onToggleWidget={() => setWidgetOpen((o) => !o)}
+        onExpandFullPlayer={() => setMobileSheetOpen(true)}
         onOpenPlaylistPicker={(t) => setAddToPlaylistTrack(t)}
         onOpenArtist={(name) => void openArtistPage({ name } as ArtistProfile)}
         audioSources={sourcesState.sources}
@@ -4373,6 +4467,7 @@ export function KovaApp() {
         durationSec={trackDurationSec || currentTrack?.durationSec || 0}
         activeLyric={activeLyricText}
         getAudioBands={getSpectrum}
+        getWaveFrame={getWaveFrame}
         onTogglePlay={() => void handleTogglePlay()}
         onNext={() => stepTrack(1)}
         onToggleLike={handleToggleLike}
@@ -4417,6 +4512,8 @@ export function KovaApp() {
         onClose={() => setMobileSheetOpen(false)}
         track={currentTrack}
         isPlaying={isPlaying}
+        isBuffering={isBuffering}
+        getWaveFrame={getWaveFrame}
         currentTime={currentTime}
         duration={trackDurationSec || currentTrack?.durationSec || 0}
         shuffle={shuffle}

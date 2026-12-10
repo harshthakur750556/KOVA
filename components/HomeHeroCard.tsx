@@ -14,12 +14,16 @@ import {
   type CatAnimationMode,
 } from '@/lib/pixel-hero';
 
+import type { AudioWaveFrame } from '@/lib/audio-wave';
+import { ControllerAudioWaveBg } from './ControllerAudioWaveBg';
+
 interface HomeHeroCardProps {
   theme: ThemeMode;
   season?: SeasonId | null;
   isPlaying: boolean;
   spectrum: number[];
   getSpectrum?: (cols: number) => number[];
+  getWaveFrame?: (bars?: number) => AudioWaveFrame;
   currentTrack: Track | null;
   onQuickPlay: () => void;
   onOpenPlaylists: () => void;
@@ -110,15 +114,18 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
   isPlaying,
   spectrum,
   getSpectrum,
+  getWaveFrame,
 }: {
   isPlaying: boolean;
   spectrum: number[];
   getSpectrum?: (cols: number) => number[];
+  getWaveFrame?: (bars?: number) => AudioWaveFrame;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const isPlayingRef = useRef(isPlaying);
   const spectrumRef = useRef(spectrum);
   const getSpectrumRef = useRef(getSpectrum);
+  const getWaveFrameRef = useRef(getWaveFrame);
 
   useEffect(() => {
     isPlayingRef.current = isPlaying;
@@ -129,6 +136,9 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
   useEffect(() => {
     getSpectrumRef.current = getSpectrum;
   }, [getSpectrum]);
+  useEffect(() => {
+    getWaveFrameRef.current = getWaveFrame;
+  }, [getWaveFrame]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -157,10 +167,13 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
 
       tick += 1;
       const playing = isPlayingRef.current;
-      const spec =
-        playing && getSpectrumRef.current
+      const frame = getWaveFrameRef.current?.(WAVE_COLS);
+      const spec = frame
+        ? frame.bands
+        : playing && getSpectrumRef.current
           ? getSpectrumRef.current(WAVE_COLS)
           : spectrumRef.current;
+      const ampScale = frame && playing ? 0.72 + frame.amplitude * 0.52 : 1.0;
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, cssW, cssH);
@@ -173,13 +186,14 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
         let target: number;
         if (playing && spec.length > 0) {
           const s = spec[col % spec.length] ?? 0.3;
-          target = Math.max(1.2, Math.min(WAVE_ROWS, s * WAVE_ROWS * 1.05));
+          target = Math.max(1.2, Math.min(WAVE_ROWS, s * ampScale * WAVE_ROWS * 1.05));
         } else {
-          const wave = (Math.sin(tick * 0.18 + col * 0.45) + 1) * 0.5;
+          const phase = frame ? frame.phase : tick * 0.18;
+          const wave = (Math.sin(phase + col * 0.45) + 1) * 0.5;
           const env = 0.35 + 0.65 * Math.sin(((col + 0.5) / WAVE_COLS) * Math.PI);
           target = Math.max(1.2, Math.min(WAVE_ROWS - 2, wave * env * WAVE_ROWS));
         }
-        heights[col] += (target - heights[col]) * 0.35;
+        heights[col] += (target - heights[col]) * 0.38;
         const level = Math.max(1, Math.min(WAVE_ROWS, Math.round(heights[col])));
         const x = col * stepX;
 
@@ -331,6 +345,7 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
   isPlaying,
   spectrum,
   getSpectrum,
+  getWaveFrame,
   currentTrack,
   onQuickPlay,
   onOpenPlaylists,
@@ -390,6 +405,14 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
           }}
         />
       </div>
+
+      {/* Live Amplitude-Synced Hero Music Wave (locked with Extended Player & Transport Deck) */}
+      <ControllerAudioWaveBg
+        isPlaying={isPlaying}
+        getAudioBands={getSpectrum}
+        getWaveFrame={getWaveFrame}
+        variant="hero"
+      />
 
       {/* Main Content */}
       <div className="relative z-10 p-5 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
@@ -476,7 +499,12 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
               : 'border-white/10 bg-black/45 text-[#f4f5fa] shadow-[0_14px_32px_rgba(0,0,0,0.36)]'
           }`}
         >
-          <HeroSquareWaveCanvas isPlaying={isPlaying} spectrum={spectrum} getSpectrum={getSpectrum} />
+          <HeroSquareWaveCanvas
+            isPlaying={isPlaying}
+            spectrum={spectrum}
+            getSpectrum={getSpectrum}
+            getWaveFrame={getWaveFrame}
+          />
           <HeroStudioCat isPlaying={isPlaying} />
         </div>
       </div>

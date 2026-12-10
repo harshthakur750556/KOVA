@@ -14,6 +14,7 @@ import {
   SkipForward,
 } from 'lucide-react';
 import type { NavSection, Track } from '@/lib/types';
+import type { AudioWaveFrame } from '@/lib/audio-wave';
 import { AlbumArt } from './AlbumArt';
 import { ControllerAudioWaveBg } from './ControllerAudioWaveBg';
 
@@ -26,6 +27,7 @@ interface MobileBottomBarProps {
   durationSec: number;
   activeLyric?: string;
   getAudioBands?: (bars: number) => number[];
+  getWaveFrame?: (bars?: number) => AudioWaveFrame;
   onTogglePlay: () => void;
   onNext?: () => void;
   onToggleLike: (id: string) => void;
@@ -63,6 +65,7 @@ export function MobileBottomBar({
   durationSec,
   activeLyric = '',
   getAudioBands,
+  getWaveFrame,
   onTogglePlay,
   onNext,
   onToggleLike,
@@ -80,7 +83,7 @@ export function MobileBottomBar({
             data-testid="mobile-mini-player"
             className="relative pointer-events-auto mx-2.5 mb-1 rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-deck)] backdrop-blur-2xl text-[var(--kova-text)] shadow-[0_8px_24px_rgba(15,23,42,0.10)] dark:shadow-[0_12px_30px_rgba(0,0,0,0.34)] overflow-hidden"
           >
-            <ControllerAudioWaveBg isPlaying={isPlaying} getAudioBands={getAudioBands} compact />
+            <ControllerAudioWaveBg isPlaying={isPlaying} getAudioBands={getAudioBands} getWaveFrame={getWaveFrame} compact />
             <div className="relative z-10 flex items-center gap-2 px-2.5 py-1.5">
               <button
                 type="button"

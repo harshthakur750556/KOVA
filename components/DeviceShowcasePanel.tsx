@@ -9,9 +9,7 @@ import {
   RefreshCw,
   PictureInPicture2,
   Radio,
-  ExternalLink,
   CheckCircle2,
-  Wrench,
 } from 'lucide-react';
 import type { GitHubReleaseInfo, ReleaseTargetId } from '@/lib/types';
 import { formatBytes } from '@/lib/audio-utils';
@@ -82,22 +80,20 @@ export function DeviceShowcasePanel({
       })
     : null;
 
-  const hasAnyLiveBinary = Boolean(release?.targets.some((t) => t.available));
-
   return (
     <div className="space-y-7 max-w-6xl" data-testid="apps-releases-view">
       {/* Clean Consumer Header */}
       <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[var(--kova-glass-border)] pb-5">
         <div className="space-y-1.5">
           <div className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--kova-signal-text)]">
-            Installers & Releases · {release?.tagName || 'v1.0.0'}
+            Installers & Releases · {release?.tagName || 'latest'}
             {publishedDate ? ` · ${publishedDate}` : ''}
           </div>
           <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-[var(--kova-text)] leading-tight">
             Download KOVA
           </h1>
           <p className="text-xs sm:text-sm text-[var(--kova-muted)] max-w-2xl">
-            Standalone native builds for Windows, Linux Debian, and Android — plus instant zero-install Web App (PWA) mode.
+            Direct standalone installers for Windows (.exe), Linux Debian (.deb), and Android (.apk) — plus instant zero-install Web App (PWA) mode.
           </p>
         </div>
 
@@ -124,40 +120,7 @@ export function DeviceShowcasePanel({
         </div>
       </header>
 
-      {/* Honest CI Status Banner if no GitHub Release tag has been pushed yet */}
-      {!loading && !hasAnyLiveBinary && (
-        <ScrollReveal
-          data-testid="release-ci-guide"
-          y={16}
-          className="rounded-3xl border border-[var(--kova-signal)]/30 bg-[var(--kova-surface)] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_4px_18px_rgba(15,23,42,0.04)]"
-        >
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--kova-signal-text)]">
-              <Wrench className="w-4 h-4" />
-              Automated Multi-Platform Release Builder Ready
-            </div>
-            <p className="text-xs text-[var(--kova-muted)] leading-relaxed max-w-2xl">
-              Your GitHub Actions workflow automatically builds and attaches standalone{' '}
-              <strong className="text-[var(--kova-text)]">Windows (.exe)</strong>,{' '}
-              <strong className="text-[var(--kova-text)]">Linux Debian (.deb)</strong>, and{' '}
-              <strong className="text-[var(--kova-text)]">Android (.apk)</strong> packages on every commit and release tag.
-            </p>
-          </div>
-          {release?.actionsUrl && (
-            <a
-              href={release.actionsUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="h-10 px-4 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 hover:brightness-105 transition whitespace-nowrap"
-            >
-              Open Build Workflow
-              <ExternalLink className="w-3.5 h-3.5" />
-            </a>
-          )}
-        </ScrollReveal>
-      )}
-
-      {/* 3 Dedicated Platform Cards: Windows EXE, Linux Debian DEB, Android APK */}
+      {/* 3 Dedicated Platform Cards: Windows EXE, Linux Debian DEB, Android APK (Always Direct Downloads) */}
       <ScrollReveal as="section" y={18} className="grid grid-cols-1 md:grid-cols-3 gap-4" data-testid="release-targets-grid">
         {(release?.targets || []).map((target) => {
           const Icon = TARGET_ICONS[target.id] || Monitor;
@@ -179,13 +142,11 @@ export function DeviceShowcasePanel({
                         {target.platform}
                       </h2>
                       <div className="text-xs font-medium text-[var(--kova-signal-text)] mt-0.5">
-                        .{target.format.toLowerCase()} · {release?.tagName || 'v1.0.0'}
+                        .{target.format.toLowerCase()} · {release?.tagName || 'latest'}
                       </div>
                     </div>
                   </div>
-                  {target.available && (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" aria-label="Ready to download" />
-                  )}
+                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" aria-label="Direct download ready" />
                 </div>
 
                 <p className="text-xs text-[var(--kova-muted)] leading-relaxed">{target.notes}</p>
@@ -198,30 +159,19 @@ export function DeviceShowcasePanel({
 
                 <div className="text-[11px] font-mono text-[var(--kova-muted)] tabular-nums truncate pt-2 border-t border-[var(--kova-glass-border)]">
                   {target.fileName}
-                  {target.sizeBytes ? ` · ${formatBytes(target.sizeBytes)}` : ' · Ready for CI tag'}
+                  {target.sizeBytes ? ` · ${formatBytes(target.sizeBytes)}` : ' · Direct installer'}
                 </div>
               </div>
 
-              {target.available ? (
-                <a
-                  href={target.downloadUrl}
-                  download={target.fileName}
-                  className="w-full h-10 px-4 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.98] transition whitespace-nowrap shadow-xs"
-                >
-                  <Download className="w-4 h-4" />
-                  Download .{target.format.toLowerCase()}
-                </a>
-              ) : (
-                <a
-                  href={target.downloadUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="w-full h-10 px-4 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)] text-xs font-semibold text-[var(--kova-text)] inline-flex items-center justify-center gap-2 transition whitespace-nowrap"
-                >
-                  <Wrench className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
-                  Build .{target.format.toLowerCase()} on GitHub
-                </a>
-              )}
+              <a
+                href={target.downloadUrl}
+                download={target.fileName}
+                data-testid={`download-btn-${target.id}`}
+                className="w-full h-10 px-4 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.98] transition whitespace-nowrap shadow-xs"
+              >
+                <Download className="w-4 h-4" />
+                Download .{target.format.toLowerCase()}
+              </a>
             </div>
           );
         })}

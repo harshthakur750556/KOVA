@@ -6,6 +6,7 @@ import {
   ListMusic,
   ListPlus,
   Loader2,
+  Maximize2,
   Mic2,
   PanelRight,
   Pause,
@@ -21,6 +22,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type { AudioSourceConfig, AudioSourceId, LyricLine, Track } from '@/lib/types';
+import type { AudioWaveFrame } from '@/lib/audio-wave';
 import { formatTime } from '@/lib/audio-utils';
 import { getActiveLyricIndex } from '@/lib/lyrics-engine';
 import { AlbumArt } from './AlbumArt';
@@ -44,6 +46,7 @@ interface OledTransportDeckProps {
   lyrics: LyricLine[];
   getAudioLevel?: () => number;
   getAudioBands?: (bars: number) => number[];
+  getWaveFrame?: (bars?: number) => AudioWaveFrame;
   onTogglePlay: () => void;
   onNext: () => void;
   onPrev: () => void;
@@ -57,6 +60,7 @@ interface OledTransportDeckProps {
   onToggleDock: () => void;
   onOpenQueue: () => void;
   onToggleWidget: () => void;
+  onExpandFullPlayer?: () => void;
   onOpenPlaylistPicker: (track: Track) => void;
   onOpenArtist?: (artistName: string) => void;
   audioSources?: AudioSourceConfig[];
@@ -85,6 +89,7 @@ export function OledTransportDeck({
   queueCount,
   lyrics,
   getAudioBands,
+  getWaveFrame,
   onTogglePlay,
   onNext,
   onPrev,
@@ -98,6 +103,7 @@ export function OledTransportDeck({
   onToggleDock,
   onOpenQueue,
   onToggleWidget,
+  onExpandFullPlayer,
   onOpenPlaylistPicker,
   onOpenArtist,
   audioSources = [],
@@ -109,21 +115,28 @@ export function OledTransportDeck({
   const [hoverInfo, setHoverInfo] = useState<{ sec: number; pct: number } | null>(null);
   const [waveBars, setWaveBars] = useState<number[]>(IDLE_WAVE_BARS);
   const getAudioBandsRef = useRef(getAudioBands);
+  const getWaveFrameRef = useRef(getWaveFrame);
 
   useEffect(() => {
     getAudioBandsRef.current = getAudioBands;
   }, [getAudioBands]);
 
   useEffect(() => {
+    getWaveFrameRef.current = getWaveFrame;
+  }, [getWaveFrame]);
+
+  useEffect(() => {
     if (!isPlaying) return;
     let raf = 0;
     let lastTs = 0;
     const loop = (ts: number) => {
-      if (ts - lastTs >= 80) {
+      if (ts - lastTs >= 65) {
         lastTs = ts;
-        const sampled = getAudioBandsRef.current?.(WAVE_BAR_COUNT);
+        const frame = getWaveFrameRef.current?.(WAVE_BAR_COUNT);
+        const sampled = frame ? frame.bands : getAudioBandsRef.current?.(WAVE_BAR_COUNT);
         if (sampled && sampled.length === WAVE_BAR_COUNT) {
-          setWaveBars(sampled.map((v) => Math.max(0.16, Math.min(1, v))));
+          const boost = frame ? 0.78 + frame.amplitude * 0.42 : 1;
+          setWaveBars(sampled.map((v) => Math.max(0.16, Math.min(1, v * boost))));
         }
       }
       raf = window.requestAnimationFrame(loop);
@@ -151,7 +164,7 @@ export function OledTransportDeck({
     >
       <div className="relative rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-deck)] backdrop-blur-2xl shadow-[0_8px_30px_rgba(15,23,42,0.08)] dark:shadow-[0_18px_48px_rgba(0,0,0,0.36)] px-4 py-2.5">
         {/* Live Sound-Synced Flowing Music Wave Background */}
-        <ControllerAudioWaveBg isPlaying={isPlaying} getAudioBands={getAudioBands} />
+        <ControllerAudioWaveBg isPlaying={isPlaying} getAudioBands={getAudioBands} getWaveFrame={getWaveFrame} variant="deck" />
 
         {/* Responsive 3-column Playback Controller (fluid minmax(0, ...) prevents overflow on any desktop width) */}
         <div className="relative z-10 grid grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)_minmax(0,1fr)] items-center gap-4">
@@ -486,6 +499,20 @@ export function OledTransportDeck({
             >
               <PanelRight className="w-4 h-4" />
             </button>
+
+            {onExpandFullPlayer && (
+              <button
+                type="button"
+                data-testid="deck-expand-player-btn"
+                onClick={onExpandFullPlayer}
+                disabled={!track}
+                aria-label="Open Extended Music Control Page"
+                title="Extended Music Controls"
+                className="w-8 h-8 rounded-xl flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface-alt)] disabled:opacity-40 transition cursor-pointer shrink-0"
+              >
+                <Maximize2 className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </div>
       </div>
