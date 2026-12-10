@@ -127,6 +127,90 @@ export const KOVA_MORPH_SEQUENCE: LogoMorphPhase[] = [
   'infinity_loop',
 ];
 
+export const KOVA_LOGO_VIEWBOX = {
+  width: 112,
+  height: 56,
+  padX: 16,
+  padY: 8,
+  nodeSize: 5.2,
+} as const;
+
+export interface LogoConduit {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  accent?: boolean;
+}
+
+export function mapLogoBlockCenter(block: LogoBlockCoord): { cx: number; cy: number } {
+  return {
+    cx: Number((block.x + KOVA_LOGO_VIEWBOX.padX + 4.2).toFixed(2)),
+    cy: Number((block.y + KOVA_LOGO_VIEWBOX.padY + 4.2).toFixed(2)),
+  };
+}
+
+export function getLogoConduitSegments(phase: LogoMorphPhase): LogoConduit[] {
+  const blocks = KOVA_LOGO_FRAMES[phase];
+  const centers = blocks.map(mapLogoBlockCenter);
+  const segments: LogoConduit[] = [];
+
+  if (phase === 'infinity' || phase === 'infinity_loop') {
+    for (let i = 0; i < centers.length; i++) {
+      const a = centers[i];
+      const b = centers[(i + 1) % centers.length];
+      const dist = Math.hypot(b.cx - a.cx, b.cy - a.cy);
+      if (dist <= 26) {
+        segments.push({
+          x1: a.cx,
+          y1: a.cy,
+          x2: b.cx,
+          y2: b.cy,
+          accent: Boolean(blocks[i].accent || blocks[(i + 1) % blocks.length].accent),
+        });
+      }
+    }
+    return segments;
+  }
+
+  for (let i = 0; i < centers.length - 1; i++) {
+    const a = centers[i];
+    const b = centers[i + 1];
+    const dist = Math.hypot(b.cx - a.cx, b.cy - a.cy);
+    if (dist <= 24) {
+      segments.push({
+        x1: a.cx,
+        y1: a.cy,
+        x2: b.cx,
+        y2: b.cy,
+        accent: Boolean(blocks[i].accent && blocks[i + 1].accent),
+      });
+    }
+  }
+  return segments;
+}
+
+export function computeLogoMaxBounds(
+  phase: LogoMorphPhase,
+  maxScatter = 2.4,
+  maxScale = 1.32,
+): { minX: number; minY: number; maxX: number; maxY: number } {
+  const half = (KOVA_LOGO_VIEWBOX.nodeSize * maxScale * Math.SQRT2) / 2;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  for (const block of KOVA_LOGO_FRAMES[phase]) {
+    const { cx, cy } = mapLogoBlockCenter(block);
+    minX = Math.min(minX, cx - maxScatter - half);
+    minY = Math.min(minY, cy - maxScatter - half);
+    maxX = Math.max(maxX, cx + maxScatter + half);
+    maxY = Math.max(maxY, cy + maxScatter + half);
+  }
+  return { minX, minY, maxX, maxY };
+}
+
 export function getTimeGreeting(hour: number): {
   title: string;
   subtitle: string;

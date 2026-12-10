@@ -23,6 +23,7 @@ import type { FeedbackCategory } from '@/lib/feedback';
 import { CreatorProfileCard } from './CreatorProfileCard';
 import { FeedbackSectionCard } from './FeedbackSectionCard';
 import { AudioSourcesPanel } from './AudioSourcesPanel';
+import { ScrollReveal } from './ScrollReveal';
 
 interface SettingsHubViewProps {
   theme: ThemeMode;
@@ -88,17 +89,19 @@ export function SettingsHubView({
       </header>
 
       {/* BitChord-Style Ordered Full-Track Audio Sources Manager */}
-      <AudioSourcesPanel
-        state={sourcesState}
-        onToggleSource={onToggleSource}
-        onMoveSource={onMoveSource}
-        onAddAddon={onAddAddon}
-        onToggleAddon={onToggleAddon}
-        onRemoveAddon={onRemoveAddon}
-      />
+      <ScrollReveal y={16}>
+        <AudioSourcesPanel
+          state={sourcesState}
+          onToggleSource={onToggleSource}
+          onMoveSource={onMoveSource}
+          onAddAddon={onAddAddon}
+          onToggleAddon={onToggleAddon}
+          onRemoveAddon={onRemoveAddon}
+        />
+      </ScrollReveal>
 
       {/* Frosted Glass Settings Grid */}
-      <section className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <ScrollReveal as="section" y={18} className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {/* Card 1: Playback & Background Running */}
         <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-xl p-5 flex flex-col justify-between gap-4">
           <div className="space-y-3">
@@ -283,13 +286,17 @@ export function SettingsHubView({
             />
           </div>
         </div>
-      </section>
+      </ScrollReveal>
 
       {/* Creator Card ("About xeno" with live GitHub Profile) */}
-      <CreatorProfileCard githubHandle={githubHandle} />
+      <ScrollReveal y={18}>
+        <CreatorProfileCard githubHandle={githubHandle} />
+      </ScrollReveal>
 
       {/* Private Star Rating & Feedback Section */}
-      <FeedbackSectionCard onPersistCloud={onPersistFeedback} />
+      <ScrollReveal y={18} delay={0.04}>
+        <FeedbackSectionCard onPersistCloud={onPersistFeedback} />
+      </ScrollReveal>
     </div>
   );
 }

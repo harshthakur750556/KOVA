@@ -121,6 +121,7 @@ import { DeviceShowcasePanel } from './DeviceShowcasePanel';
 import { KovaLogo } from './KovaLogo';
 import { AlbumArt } from './AlbumArt';
 import { HomeHeroCard } from './HomeHeroCard';
+import { ScrollReveal } from './ScrollReveal';
 import { SearchStudioView } from './SearchStudioView';
 import { SettingsHubView } from './SettingsHubView';
 import { CreatorProfileCard } from './CreatorProfileCard';
@@ -3049,10 +3050,10 @@ export function KovaApp() {
                   setSearchQuery('');
                   setMobileSearchOpen(false);
                 }}
-                className="lg:hidden flex items-center gap-2 shrink-0 cursor-pointer min-h-[44px]"
+                className="lg:hidden flex items-center gap-2.5 shrink-0 cursor-pointer min-h-[44px] overflow-visible"
                 aria-label="KOVA Home"
               >
-                <KovaLogo size={17} className="text-[var(--kova-text)]" />
+                <KovaLogo size={22} className="text-[var(--kova-text)] shrink-0" />
                 <span className="font-doto text-sm font-bold tracking-[0.2em] text-[var(--kova-text)]">KOVA</span>
               </button>
 
@@ -3541,7 +3542,7 @@ export function KovaApp() {
 
                     {/* 8. Top Artists (Click to open full synced Individual Artist Page) */}
                     {homeHub.topArtists.length > 0 && (
-                      <section className="space-y-3.5" data-testid="home-artists-section">
+                      <ScrollReveal as="section" y={20} className="space-y-3.5" data-testid="home-artists-section">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
                             <UserRound className="w-4 h-4 text-[var(--kova-signal)]" />
@@ -3572,12 +3573,12 @@ export function KovaApp() {
                             </button>
                           ))}
                         </div>
-                      </section>
+                      </ScrollReveal>
                     )}
 
                     {/* 6. Featured Albums (Click to play full live album tracks) */}
                     {homeHub.featuredAlbums.length > 0 && (
-                      <section className="space-y-3.5" data-testid="home-albums-section">
+                      <ScrollReveal as="section" y={20} className="space-y-3.5" data-testid="home-albums-section">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
                             <Disc3 className="w-4 h-4 text-[var(--kova-signal)]" />
@@ -3615,12 +3616,16 @@ export function KovaApp() {
                             </button>
                           ))}
                         </div>
-                      </section>
+                      </ScrollReveal>
                     )}
 
                     {/* 7. Synced Default Playlist Spotlight (XenoSong) */}
                     {defaultPlaylist && (
-                      <section className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-5 sm:p-6 flex flex-col sm:flex-row items-center gap-5">
+                      <ScrollReveal
+                        as="section"
+                        y={20}
+                        className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-5 sm:p-6 flex flex-col sm:flex-row items-center gap-5"
+                      >
                         <button
                           type="button"
                           data-testid="home-default-playlist-card"
@@ -3692,11 +3697,11 @@ export function KovaApp() {
                             </button>
                           </div>
                         </div>
-                      </section>
+                      </ScrollReveal>
                     )}
 
                     {/* 8. Endless Home Mix — Top Trending First + Non-Interrupted Continuous Infinite Playback */}
-                    <section className="space-y-4 pt-2" data-testid="home-infinite-section">
+                    <ScrollReveal as="section" y={20} className="space-y-4 pt-2" data-testid="home-infinite-section">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <Music2 className="w-4 h-4 text-[var(--kova-signal)]" />
@@ -3783,7 +3788,7 @@ export function KovaApp() {
                           </span>
                         )}
                       </div>
-                    </section>
+                    </ScrollReveal>
                   </>
                 )}
               </div>

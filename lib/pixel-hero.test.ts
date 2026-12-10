@@ -3,11 +3,15 @@ import assert from 'node:assert/strict';
 import {
   buildPixelTextGrid,
   CAT_ANIMATION_MODES,
+  computeLogoMaxBounds,
   computePixelGridViewBox,
+  getLogoConduitSegments,
   getNextCatAnimationMode,
   getTimeGreeting,
   KOVA_LOGO_FRAMES,
+  KOVA_LOGO_VIEWBOX,
   KOVA_MORPH_SEQUENCE,
+  mapLogoBlockCenter,
   selectCatPoseGrid,
   WHITE_CAT_GRID_A,
 } from './pixel-hero';
@@ -37,10 +41,25 @@ test('buildPixelTextGrid and computePixelGridViewBox keep all greeting blocks st
   }
 });
 
-test('KOVA_LOGO_FRAMES defines 16 blocks for every morph phase in sequence', () => {
+test('KOVA_LOGO_FRAMES defines 16 blocks for every morph phase and stays strictly inside padded viewBox', () => {
   for (const phase of KOVA_MORPH_SEQUENCE) {
     const blocks = KOVA_LOGO_FRAMES[phase];
     assert.equal(blocks.length, 16, `Expected 16 blocks for ${phase}`);
+    const bounds = computeLogoMaxBounds(phase);
+    assert.ok(bounds.minX > 0, `${phase} minX (${bounds.minX}) clipped left`);
+    assert.ok(bounds.minY > 0, `${phase} minY (${bounds.minY}) clipped top`);
+    assert.ok(
+      bounds.maxX < KOVA_LOGO_VIEWBOX.width,
+      `${phase} maxX (${bounds.maxX}) exceeds viewBox width ${KOVA_LOGO_VIEWBOX.width}`,
+    );
+    assert.ok(
+      bounds.maxY < KOVA_LOGO_VIEWBOX.height,
+      `${phase} maxY (${bounds.maxY}) exceeds viewBox height ${KOVA_LOGO_VIEWBOX.height}`,
+    );
+    const center0 = mapLogoBlockCenter(blocks[0]);
+    assert.ok(center0.cx > 0 && center0.cy > 0);
+    const conduits = getLogoConduitSegments(phase);
+    assert.ok(conduits.length > 0, `Expected harmonic conduits for ${phase}`);
   }
 });
 

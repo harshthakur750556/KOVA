@@ -17,6 +17,7 @@ import type { HeadphoneProfile, ListeningEvent, QualityMode, Track } from '@/lib
 import { computeListeningInsights } from '@/lib/platinum-analytics';
 import { formatTime } from '@/lib/audio-utils';
 import { AlbumArt } from './AlbumArt';
+import { ScrollReveal } from './ScrollReveal';
 
 interface InsightsPanelProps {
   events: ListeningEvent[];
@@ -157,7 +158,7 @@ export function InsightsPanel({
       </div>
 
       {/* Top Tracks & Top Artists from Firestore */}
-      <div className="grid lg:grid-cols-2 gap-5">
+      <ScrollReveal y={18} className="grid lg:grid-cols-2 gap-5">
         {/* Most Played Tracks */}
         <section className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-5 space-y-4">
           <div className="flex items-center justify-between">
@@ -255,10 +256,10 @@ export function InsightsPanel({
             </div>
           )}
         </section>
-      </div>
+      </ScrollReveal>
 
       {/* Real Chronological Firestore Play History */}
-      <section className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-5 space-y-4">
+      <ScrollReveal as="section" y={18} className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-5 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="font-mono text-xs uppercase tracking-[0.14em] text-[var(--kova-muted)] flex items-center gap-2">
             <Clock className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
@@ -309,7 +310,7 @@ export function InsightsPanel({
             ))}
           </div>
         )}
-      </section>
+      </ScrollReveal>
     </div>
   );
 }

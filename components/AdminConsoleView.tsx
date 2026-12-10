@@ -183,7 +183,7 @@ export function AdminConsoleView({
             >
               <ArrowLeft className="w-4 h-4" />
             </Link>
-            <KovaLogo size={18} className="text-[var(--kova-text)] shrink-0" />
+            <KovaLogo size={24} className="text-[var(--kova-text)] shrink-0" />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h1 className="font-doto text-sm sm:text-base font-bold tracking-[0.18em] truncate">

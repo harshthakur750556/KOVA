@@ -6,6 +6,7 @@ import type { RankedArtistEntry, Track } from '@/lib/types';
 import { formatTime } from '@/lib/audio-utils';
 import { formatFansCompact } from '@/lib/discover-rankings';
 import { AlbumArt } from './AlbumArt';
+import { ScrollReveal } from './ScrollReveal';
 
 interface DiscoverRankingSectionProps {
   rankings: RankedArtistEntry[];
@@ -34,7 +35,9 @@ export function DiscoverRankingSection({
   const year = rankings[0]?.year || clientYear;
 
   return (
-    <section
+    <ScrollReveal
+      as="section"
+      y={18}
       data-testid="discover-year-rankings"
       className="space-y-4 rounded-3xl border border-black/[0.08] dark:border-white/[0.12] bg-white/92 dark:bg-[#101017]/92 p-4 sm:p-6 shadow-[0_16px_44px_rgba(0,0,0,0.06),inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-[0_20px_54px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.08)]"
     >
@@ -193,6 +196,6 @@ export function DiscoverRankingSection({
           ))}
         </div>
       )}
-    </section>
+    </ScrollReveal>
   );
 }

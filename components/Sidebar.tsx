@@ -71,10 +71,10 @@ export function Sidebar({
         <button
           type="button"
           onClick={() => onSelectNav('home')}
-          className="flex items-center gap-2.5 text-left group cursor-pointer"
+          className="flex items-center gap-2.5 text-left group cursor-pointer overflow-visible min-w-0"
         >
-          <KovaLogo size={18} className="text-[var(--kova-text)] shrink-0" />
-          <div className="leading-none">
+          <KovaLogo size={24} className="text-[var(--kova-text)] shrink-0" />
+          <div className="leading-none min-w-0">
             <span className="block font-doto text-[15px] font-bold tracking-[0.22em] text-[var(--kova-text)]">
               KOVA
             </span>

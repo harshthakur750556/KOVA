@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { GitHubReleaseInfo, ReleaseTargetId } from '@/lib/types';
 import { formatBytes } from '@/lib/audio-utils';
+import { ScrollReveal } from './ScrollReveal';
 
 interface DeviceShowcasePanelProps {
   backgroundRunning: boolean;
@@ -126,8 +127,9 @@ export function DeviceShowcasePanel({
 
       {/* Honest CI Status Banner if no GitHub Release tag has been pushed yet */}
       {!loading && !hasAnyLiveBinary && (
-        <div
+        <ScrollReveal
           data-testid="release-ci-guide"
+          y={16}
           className="rounded-3xl border border-[var(--kova-signal)]/30 bg-[var(--kova-surface)] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_4px_18px_rgba(15,23,42,0.04)]"
         >
           <div className="space-y-1">
@@ -154,11 +156,11 @@ export function DeviceShowcasePanel({
               <ExternalLink className="w-3.5 h-3.5" />
             </a>
           )}
-        </div>
+        </ScrollReveal>
       )}
 
       {/* 4 Dedicated Platform Cards: Windows EXE, Linux Debian DEB, Android APK, iOS IPA */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4" data-testid="release-targets-grid">
+      <ScrollReveal as="section" y={18} className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4" data-testid="release-targets-grid">
         {(release?.targets || []).map((target) => {
           const Icon = TARGET_ICONS[target.id] || Monitor;
           const isLinuxDeb = target.id === 'linux_deb';
@@ -225,10 +227,10 @@ export function DeviceShowcasePanel({
             </div>
           );
         })}
-      </section>
+      </ScrollReveal>
 
       {/* Utility Strip */}
-      <section className="grid md:grid-cols-2 gap-4">
+      <ScrollReveal as="section" y={18} delay={0.05} className="grid md:grid-cols-2 gap-4">
         <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] shadow-[0_4px_16px_rgba(15,23,42,0.04)] p-5 flex flex-col justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex items-center gap-2 text-xs font-semibold text-[var(--kova-signal-text)]">
@@ -286,7 +288,7 @@ export function DeviceShowcasePanel({
             </button>
           </div>
         </div>
-      </section>
+      </ScrollReveal>
     </div>
   );
 }

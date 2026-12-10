@@ -2,6 +2,7 @@
 
 import React, { useRef } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ScrollReveal } from './ScrollReveal';
 
 interface HomeCategoryShelfProps {
   title: string;
@@ -30,7 +31,7 @@ export function HomeCategoryShelf({
   };
 
   return (
-    <section data-testid={testId} className="space-y-3.5 min-w-0">
+    <ScrollReveal as="section" data-testid={testId} y={20} className="space-y-3.5 min-w-0">
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
@@ -73,6 +74,6 @@ export function HomeCategoryShelf({
       >
         {children}
       </div>
-    </section>
+    </ScrollReveal>
   );
 }

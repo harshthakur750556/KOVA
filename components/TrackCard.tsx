@@ -32,9 +32,10 @@ function TrackCardInner({
 }: TrackCardProps) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.18, delay: Math.min(index * 0.018, 0.14), ease: [0.16, 1, 0.3, 1] }}
+      initial={{ opacity: 0, y: 14, scale: 0.975 }}
+      whileInView={{ opacity: 1, y: 0, scale: 1 }}
+      viewport={{ once: true, amount: 0.04 }}
+      transition={{ duration: 0.34, delay: Math.min((index % 5) * 0.03, 0.12), ease: [0.16, 1, 0.3, 1] }}
       whileHover={{ y: -2 }}
       data-testid="music-track-card"
       className={`group relative rounded-2xl border overflow-hidden transition-all duration-200 ${

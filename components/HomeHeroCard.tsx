@@ -357,7 +357,10 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
   const isAutumn = season === 'autumn';
 
   return (
-    <section
+    <motion.section
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
       data-testid="home-hero-card"
       className={`relative rounded-3xl overflow-hidden border transition-colors ${
         isWinter
@@ -477,6 +480,6 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
           <HeroStudioCat isPlaying={isPlaying} />
         </div>
       </div>
-    </section>
+    </motion.section>
   );
 });

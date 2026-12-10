@@ -154,9 +154,10 @@ export function PlaylistsHubView({
             return (
               <motion.article
                 key={pl.id}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.25, delay: Math.min(idx * 0.04, 0.2) }}
+                initial={{ opacity: 0, y: 14, scale: 0.98 }}
+                whileInView={{ opacity: 1, y: 0, scale: 1 }}
+                viewport={{ once: true, amount: 0.04 }}
+                transition={{ duration: 0.32, delay: Math.min((idx % 5) * 0.04, 0.16), ease: [0.16, 1, 0.3, 1] }}
                 data-testid={isXeno ? 'playlist-card-xenosong' : `playlist-card-${pl.id}`}
                 className="group relative flex flex-col gap-2.5 select-none"
               >
