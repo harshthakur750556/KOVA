@@ -2,6 +2,8 @@
 
 import React, { useEffect, useRef } from 'react';
 import { buildClockSyncedWaveFrame, type AudioWaveFrame } from '@/lib/audio-wave';
+import { startFrameLoop } from '@/lib/perf-profile';
+import { usePerfFlags } from './PerfProvider';
 
 interface ControllerAudioWaveBgProps {
   isPlaying: boolean;
@@ -75,13 +77,13 @@ export function ControllerAudioWaveBg({
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     const smoothed = new Float32Array(BAND_COUNT).fill(0.06);
     let smoothEnergy = 0.06;
-    let rafId = 0;
 
     let width = 0;
     let height = 0;
     let cachedRgb: [number, number, number] = [229, 83, 26];
     let isDarkTheme = false;
     let lastThemeCheck = 0;
+    let lastIdleDraw = 0;
 
     const refreshThemeColors = () => {
       const rootStyle = window.getComputedStyle(document.documentElement);
@@ -188,6 +190,11 @@ export function ControllerAudioWaveBg({
     };
 
     const render = (now: number) => {
+      // Paused wave only breathes slowly: ~10fps is visually identical and far cheaper
+      // than repainting a full spectrum ribbon every frame.
+      if (!isPlayingRef.current && now - lastIdleDraw < 96) return;
+      lastIdleDraw = now;
+
       if (now - lastThemeCheck > 600) {
         lastThemeCheck = now;
         refreshThemeColors();
@@ -290,7 +297,7 @@ export function ControllerAudioWaveBg({
       loop.stop();
       ro?.disconnect();
     };
-  }, [compact, variant]);
+  }, [compact, variant, visualizers, capFps]);
 
   return (
     <div
@@ -300,6 +307,7 @@ export function ControllerAudioWaveBg({
       <canvas
         ref={canvasRef}
         data-testid={variant === 'deck' ? 'controller-audio-wave' : `controller-audio-wave-${variant}`}
+        data-live={visualizers ? 'on' : 'static'}
         className="block w-full h-full opacity-95"
       />
     </div>
