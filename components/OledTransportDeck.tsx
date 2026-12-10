@@ -119,11 +119,23 @@ export function OledTransportDeck({
     let raf = 0;
     let lastTs = 0;
     const loop = (ts: number) => {
-      if (ts - lastTs >= 80) {
+      // 9fps is visually smooth for a 12px bar meter and thirds the re-render
+      // cost of this deck. Hidden tabs stop sampling entirely.
+      if (!document.hidden && ts - lastTs >= 110) {
         lastTs = ts;
         const sampled = getAudioBandsRef.current?.(WAVE_BAR_COUNT);
         if (sampled && sampled.length === WAVE_BAR_COUNT) {
-          setWaveBars(sampled.map((v) => Math.max(0.16, Math.min(1, v))));
+          const next = sampled.map((v) => Math.max(0.16, Math.min(1, v)));
+          setWaveBars((prev) => {
+            let changed = false;
+            for (let i = 0; i < next.length; i += 1) {
+              if (Math.abs(next[i] - (prev[i] ?? 0)) > 0.02) {
+                changed = true;
+                break;
+              }
+            }
+            return changed ? next : prev;
+          });
         }
       }
       raf = window.requestAnimationFrame(loop);
@@ -147,7 +159,7 @@ export function OledTransportDeck({
   return (
     <footer
       data-testid="oled-transport-deck"
-      className="hidden lg:block shrink-0 px-3 pb-3 pt-1 z-30 select-none"
+      className="kova-deck hidden lg:block shrink-0 px-3 pb-3 pt-1 z-30 select-none"
     >
       <div className="relative rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-deck)] backdrop-blur-2xl shadow-[0_8px_30px_rgba(15,23,42,0.08)] dark:shadow-[0_18px_48px_rgba(0,0,0,0.36)] px-4 py-2.5">
         {/* Live Sound-Synced Flowing Music Wave Background */}

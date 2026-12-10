@@ -4,9 +4,9 @@ import { computeStorageStats, detectCodecFromFilename, detectHarvestProvider, fi
 import type { Track } from './types.ts';
 
 const sampleTracks: Track[] = [
-  { id: 't1', title: 'Solstice Drift', artist: 'Klara Vey', album: 'Solstice Drift', year: 2024, durationSec: 264, codec: 'FLAC', bitDepth: 24, sampleRateKhz: 96, fileSizeBytes: 84_000_000, coverUrl: '/covers/solstice-drift.jpg', source: 'vault', synthPreset: 'solstice', offlineCached: true, addedAt: '2025-01-01T00:00:00.000Z' },
-  { id: 't2', title: 'Zero Index', artist: 'Nora Vane', album: 'Chrome Nocturne', year: 2023, durationSec: 198, codec: 'MP3', bitDepth: 16, sampleRateKhz: 44.1, bitrateKbps: 320, fileSizeBytes: 8_200_000, coverUrl: '/covers/chrome-nocturne.jpg', source: 'spotify', synthPreset: 'chrome', offlineCached: false, addedAt: '2025-01-02T00:00:00.000Z' },
-  { id: 't3', title: 'Tape Study IV', artist: 'Klara Vey', album: 'Solstice Drift', year: 2024, durationSec: 210, codec: 'DSD64', bitDepth: 1, sampleRateKhz: 2822.4, fileSizeBytes: 142_000_000, coverUrl: '/covers/solstice-drift.jpg', source: 'youtube', synthPreset: 'tape', offlineCached: true, addedAt: '2025-01-03T00:00:00.000Z' },
+  { id: 't1', title: 'Solstice Drift', artist: 'Klara Vey', album: 'Solstice Drift', year: 2024, durationSec: 264, codec: 'FLAC', bitDepth: 24, sampleRateKhz: 96, fileSizeBytes: 84_000_000, coverUrl: '/covers/solstice-drift.webp', source: 'vault', synthPreset: 'solstice', offlineCached: true, addedAt: '2025-01-01T00:00:00.000Z' },
+  { id: 't2', title: 'Zero Index', artist: 'Nora Vane', album: 'Chrome Nocturne', year: 2023, durationSec: 198, codec: 'MP3', bitDepth: 16, sampleRateKhz: 44.1, bitrateKbps: 320, fileSizeBytes: 8_200_000, coverUrl: '/covers/chrome-nocturne.webp', source: 'spotify', synthPreset: 'chrome', offlineCached: false, addedAt: '2025-01-02T00:00:00.000Z' },
+  { id: 't3', title: 'Tape Study IV', artist: 'Klara Vey', album: 'Solstice Drift', year: 2024, durationSec: 210, codec: 'DSD64', bitDepth: 1, sampleRateKhz: 2822.4, fileSizeBytes: 142_000_000, coverUrl: '/covers/solstice-drift.webp', source: 'youtube', synthPreset: 'tape', offlineCached: true, addedAt: '2025-01-03T00:00:00.000Z' },
 ];
 
 test('formatTime and formatBytes', () => { assert.equal(formatTime(65), '1:05'); assert.equal(formatBytes(1024 * 1024 * 84), '84.0 MB'); });

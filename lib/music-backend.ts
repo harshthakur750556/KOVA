@@ -447,7 +447,7 @@ async function fetchSpotifyPublicPlaylistUncached(
 
   let playlistName = cleanSpaces(entity?.name || 'Spotify Playlist');
   let creatorName = cleanSpaces(entity?.subtitle || 'Spotify');
-  let playlistCover = entity?.coverArt?.sources?.[0]?.url || '/covers/solstice-drift.jpg';
+  let playlistCover = entity?.coverArt?.sources?.[0]?.url || '/covers/solstice-drift.webp';
   const now = new Date().toISOString();
   let tracks: Track[] = [];
 

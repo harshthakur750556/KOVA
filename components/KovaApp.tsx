@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import type { User } from 'firebase/auth';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -96,30 +97,31 @@ import { HomeCategoryShelf } from './HomeCategoryShelf';
 import { Sidebar } from './Sidebar';
 import { OledTransportDeck } from './OledTransportDeck';
 import { RightStudioDock } from './RightStudioDock';
-import { PlaylistDetailView } from './PlaylistDetailView';
-import { PlaylistsHubView } from './PlaylistsHubView';
-import { InsightsPanel } from './InsightsPanel';
+const PlaylistDetailView = dynamic(() => import('./PlaylistDetailView').then((m) => m.PlaylistDetailView), { ssr: false });
+const PlaylistsHubView = dynamic(() => import('./PlaylistsHubView').then((m) => m.PlaylistsHubView), { ssr: false });
+const InsightsPanel = dynamic(() => import('./InsightsPanel').then((m) => m.InsightsPanel), { ssr: false });
 import { MobileNowPlayingSheet } from './MobileNowPlayingSheet';
 import { MobileBottomBar } from './MobileBottomBar';
 import { TrackCard } from './TrackCard';
 import { LyricsDrawer } from './LyricsDrawer';
 import { FloatingWidget } from './FloatingWidget';
 import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
-import { HarvestPanel } from './HarvestPanel';
-import { CloudSyncPanel } from './CloudSyncPanel';
-import { DeviceShowcasePanel } from './DeviceShowcasePanel';
+const HarvestPanel = dynamic(() => import('./HarvestPanel').then((m) => m.HarvestPanel), { ssr: false });
+const CloudSyncPanel = dynamic(() => import('./CloudSyncPanel').then((m) => m.CloudSyncPanel), { ssr: false });
+const DeviceShowcasePanel = dynamic(() => import('./DeviceShowcasePanel').then((m) => m.DeviceShowcasePanel), { ssr: false });
 import { KovaLogo } from './KovaLogo';
 import { AlbumArt } from './AlbumArt';
 import { HomeHeroCard } from './HomeHeroCard';
+import { useSkin } from './SkinProvider';
 import { ScrollReveal } from './ScrollReveal';
-import { SearchStudioView } from './SearchStudioView';
-import { SettingsHubView } from './SettingsHubView';
+const SearchStudioView = dynamic(() => import('./SearchStudioView').then((m) => m.SearchStudioView), { ssr: false });
+const SettingsHubView = dynamic(() => import('./SettingsHubView').then((m) => m.SettingsHubView), { ssr: false });
 import { CreatorProfileCard } from './CreatorProfileCard';
 import { AddToPlaylistModal } from './AddToPlaylistModal';
 import { SharePlaylistModal } from './SharePlaylistModal';
-import { ArtistDetailView } from './ArtistDetailView';
+const ArtistDetailView = dynamic(() => import('./ArtistDetailView').then((m) => m.ArtistDetailView), { ssr: false });
 import { DiscoverRankingSection } from './DiscoverRankingSection';
-import { DiscoverLiveCharts } from './DiscoverLiveCharts';
+const DiscoverLiveCharts = dynamic(() => import('./DiscoverLiveCharts').then((m) => m.DiscoverLiveCharts), { ssr: false });
 import { SeasonalViewportOverlay } from './SeasonalAtmosphere';
 import {
   detectSeasonForDate,
@@ -151,6 +153,21 @@ const STORAGE_TRACKS_KEY = 'kova_platinum_tracks_v2';
 const STORAGE_PLAYLISTS_KEY = 'kova_platinum_playlists_v2';
 const STORAGE_HOME_HUB_KEY = 'kova_home_hub_v2';
 const STORAGE_THEME_KEY = 'kova_theme_v2';
+
+/** Every token getMoodCssTokens() writes inline, so a skin can clear them again. */
+const MOOD_TOKEN_NAMES = [
+  '--kova-bg',
+  '--kova-surface',
+  '--kova-surface-alt',
+  '--kova-line',
+  '--kova-text',
+  '--kova-muted',
+  '--kova-signal',
+  '--kova-signal-text',
+  '--kova-on-signal',
+  '--kova-glow-a',
+  '--kova-glow-b',
+] as const;
 const STORAGE_QUALITY_KEY = 'kova_quality_v2';
 const STORAGE_EVENTS_KEY = 'kova_listening_events_v1';
 const STORAGE_BG_KEY = 'kova_bg_running_v1';
@@ -252,7 +269,14 @@ export function KovaApp() {
   const [muted, setMuted] = useState(false);
   const [shuffle, setShuffle] = useState(false);
   const [repeat, setRepeat] = useState<'off' | 'all' | 'one'>('all');
-  const [theme, setTheme] = useState<ThemeMode>('light');
+  const [themeMode, setThemeModeState] = useState<ThemeMode>('light');
+  // A skin with a fixed mode (Spotify, Apple Music, …) pins light/dark, because its
+  // palette only exists in one of them.
+  const { skin: activeSkin, forcedMode: skinForcedMode } = useSkin();
+  const theme: ThemeMode = skinForcedMode ?? themeMode;
+  const setTheme = useCallback<React.Dispatch<React.SetStateAction<ThemeMode>>>((next) => {
+    setThemeModeState((prev) => (typeof next === 'function' ? next(prev) : next));
+  }, []);
   const [userRole, setUserRole] = useState<UserRole>('user');
   const [activeSeason, setActiveSeason] = useState<SeasonId | null>(null);
   const [sourcesState, setSourcesState] = useState<AudioSourcesState>(() => getDefaultSourcesState());
@@ -272,6 +296,10 @@ export function KovaApp() {
   const [dockTab, setDockTab] = useState<RightDockTab>('now_playing');
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [widgetOpen, setWidgetOpen] = useState(false);
+  const widgetOpenRef = useRef(widgetOpen);
+  useEffect(() => {
+    widgetOpenRef.current = widgetOpen;
+  }, [widgetOpen]);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
 
@@ -1059,18 +1087,26 @@ export function KovaApp() {
     else root.classList.remove('dark');
     root.setAttribute('data-mood', moodTheme);
     root.setAttribute('data-season', activeSeason ?? 'none');
-    const tokens = getMoodCssTokens(moodTheme, theme);
-    for (const [varName, value] of Object.entries(tokens)) {
-      root.style.setProperty(varName, value);
+    // Mood tokens are inline styles, so they outrank any stylesheet rule. They are
+    // KOVA's own palette, which means they stay off when another skin owns the look.
+    if (activeSkin === 'xeno') {
+      const tokens = getMoodCssTokens(moodTheme, theme);
+      for (const [varName, value] of Object.entries(tokens)) {
+        root.style.setProperty(varName, value);
+      }
+    } else {
+      for (const varName of MOOD_TOKEN_NAMES) root.style.removeProperty(varName);
     }
-    if (themeHydratedRef.current) {
+    // Never persist the mode a skin imposed: that would overwrite the user's own
+    // light/dark choice with the skin's fixed palette.
+    if (themeHydratedRef.current && !skinForcedMode) {
       try {
         window.localStorage.setItem(STORAGE_THEME_KEY, theme);
       } catch {
         /* ignore */
       }
     }
-  }, [theme, moodTheme, activeSeason]);
+  }, [theme, moodTheme, activeSeason, activeSkin, skinForcedMode]);
 
   // Live Spotify Playlist Auto-Sync (detects added & removed songs on 6YVn50ZF1VGzCdFD6T98eJ!)
   const syncDefaultSpotifyPlaylist = useCallback(
@@ -2470,23 +2506,46 @@ export function KovaApp() {
   useEffect(() => {
     if (!isPlaying) return;
     let tickCount = 0;
+    // This ticker used to push three state updates every 260ms, which re-rendered
+    // the entire 4k-line app tree ~4x per second for as long as music played. The
+    // clock only needs whole seconds, the spectrum mini-bar only exists when the
+    // floating widget is open, and a hidden tab needs neither.
+    let lastUiSecond = -1;
     const timer = setInterval(() => {
-      if (!engineRef.current) return;
-      const nowSec = engineRef.current.getCurrentTime();
-      const dur = engineRef.current.getDuration();
-      setCurrentTime(nowSec);
-      if (dur > 15) setTrackDurationSec(dur);
-      setSpectrum(engineRef.current.getSpectrumLevels(14));
+      const engine = engineRef.current;
+      if (!engine) return;
       tickCount += 1;
+
+      const nowSec = engine.getCurrentTime();
+      const dur = engine.getDuration();
+      const second = Math.floor(nowSec);
+
+      if (!document.hidden) {
+        // The floating widget paints its own meter from this array, so it keeps the
+        // fast cadence; the rest of the tree only re-renders when the second ticks.
+        if (widgetOpenRef.current) setSpectrum(engine.getSpectrumLevels(14));
+        if (second !== lastUiSecond) {
+          lastUiSecond = second;
+          setCurrentTime(nowSec);
+          if (dur > 15) setTrackDurationSec(dur);
+        }
+      }
+
       if (tickCount % 8 === 0) {
         persistLastPlayback({ currentTime: nowSec, durationSec: dur });
       }
-      if (tickCount % 40 === 0 && nowSec > 2) {
+      if (tickCount % 40 === 0 && nowSec > 2 && !document.hidden) {
         flushActiveListeningSession(nowSec);
       }
     }, 260);
     return () => clearInterval(timer);
   }, [isPlaying, flushActiveListeningSession, persistLastPlayback]);
+
+  // When playback stops the ticker no longer rewrites the spectrum, so reset it
+  // once and let the hero/wave widgets settle into their idle shape.
+  useEffect(() => {
+    if (!isPlaying) setSpectrum((prev) => (prev.every((v) => Math.abs(v - 0.08) < 0.01) ? prev : Array.from({ length: 14 }, () => 0.08)));
+  }, [isPlaying]);
 
   // Background Running: Media Session API + Wake Lock + Dynamic Title
   useEffect(() => {
@@ -3022,7 +3081,7 @@ export function KovaApp() {
     <div
       data-mood={moodTheme}
       data-season={activeSeason ?? 'none'}
-      className="relative h-dvh w-full flex flex-col bg-[var(--kova-bg)] text-[var(--kova-text)] overflow-hidden"
+      className="kova-shell relative h-dvh w-full flex flex-col bg-[var(--kova-bg)] text-[var(--kova-text)] overflow-hidden"
     >
       {/* Dynamic Frosted-Glass Ambient Album Backdrop */}
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
@@ -3032,15 +3091,7 @@ export function KovaApp() {
             style={{ backgroundImage: `url(${currentTrack.coverUrl})` }}
           />
         )}
-        <div
-          className="absolute inset-0"
-          style={{
-            background:
-              theme === 'dark'
-                ? 'radial-gradient(circle at 18% 12%, rgba(255, 98, 41, 0.14), transparent 45%), radial-gradient(circle at 82% 85%, rgba(56, 189, 248, 0.12), transparent 48%), linear-gradient(180deg, rgba(7,8,13,0.72), rgba(7,8,13,0.92))'
-                : 'radial-gradient(circle at 18% 12%, rgba(234, 88, 12, 0.08), transparent 45%), radial-gradient(circle at 82% 85%, rgba(56, 189, 248, 0.10), transparent 48%), linear-gradient(180deg, rgba(238,241,246,0.78), rgba(238,241,246,0.94))',
-          }}
-        />
+        <div className="kova-ambient" />
       </div>
 
       {/* Subtle Automatic Seasonal Atmosphere */}
@@ -3064,6 +3115,7 @@ export function KovaApp() {
             setSearchQuery('');
           }}
           theme={theme}
+          themeLocked={Boolean(skinForcedMode)}
           onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
           cloudUserName={cloudUser ? cloudUser.displayName || 'Synced' : null}
           canAccessLounge={canAccessVipLounge(userRole)}
@@ -3078,7 +3130,7 @@ export function KovaApp() {
         {/* Center Fluid Stage */}
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
           {/* Consumer Frosted-Glass Header */}
-          <header className="h-14 px-3.5 sm:px-6 border-b border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl flex items-center justify-between gap-3 shrink-0 z-20">
+          <header className="kova-topbar h-14 px-3.5 sm:px-6 border-b border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl flex items-center justify-between gap-3 shrink-0 z-20">
             <div className="flex items-center gap-3 min-w-0 flex-1 max-w-xl">
               <button
                 type="button"
@@ -3148,14 +3200,16 @@ export function KovaApp() {
                 Sync
               </button>
 
-              <button
-                type="button"
-                onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-                aria-label="Toggle theme"
-                className="lg:hidden w-10 h-10 rounded-full flex items-center justify-center border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-[var(--kova-text)] cursor-pointer"
-              >
-                {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-              </button>
+              {!skinForcedMode && (
+                <button
+                  type="button"
+                  onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+                  aria-label="Toggle theme"
+                  className="lg:hidden w-10 h-10 rounded-full flex items-center justify-center border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-[var(--kova-text)] cursor-pointer"
+                >
+                  {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                </button>
+              )}
 
               {canAccessVipLounge(userRole) && (
                 <Link
@@ -3674,7 +3728,7 @@ export function KovaApp() {
                           aria-label={`Open ${defaultPlaylist.name} playlist`}
                         >
                           <AlbumArt
-                            src={defaultPlaylist.coverUrl || '/covers/solstice-drift.jpg'}
+                            src={defaultPlaylist.coverUrl || '/covers/solstice-drift.webp'}
                             alt={`${defaultPlaylist.name} cover`}
                             sizes="144px"
                             priority

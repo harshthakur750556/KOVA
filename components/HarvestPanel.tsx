@@ -442,7 +442,7 @@ export function HarvestPanel({
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-12 h-12 rounded-xl overflow-hidden border border-[var(--kova-glass-border)] shrink-0">
                     <AlbumArt
-                      src={importedResult.playlist.coverUrl || importedResult.tracks[0]?.coverUrl || '/covers/solstice-drift.jpg'}
+                      src={importedResult.playlist.coverUrl || importedResult.tracks[0]?.coverUrl || '/covers/solstice-drift.webp'}
                       alt={importedResult.playlist.name}
                       sizes="48px"
                     />

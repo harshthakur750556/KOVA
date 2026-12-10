@@ -74,7 +74,7 @@ export function SharePlaylistModal({ playlist, tracks, onClose }: SharePlaylistM
               <div className="flex items-center gap-4">
                 <div className="relative w-16 h-16 rounded-2xl overflow-hidden border border-[var(--kova-line)] shrink-0 bg-[var(--kova-surface-alt)]">
                   <AlbumArt
-                    src={playlist.coverUrl || tracks[0]?.coverUrl || '/covers/solstice-drift.jpg'}
+                    src={playlist.coverUrl || tracks[0]?.coverUrl || '/covers/solstice-drift.webp'}
                     alt={playlist.name}
                     sizes="64px"
                   />

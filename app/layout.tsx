@@ -1,34 +1,42 @@
 import type { Metadata, Viewport } from 'next';
 import { Silkscreen, Oswald, DM_Sans, JetBrains_Mono } from 'next/font/google';
 import { ApiOriginBridge } from '@/components/ApiOriginBridge';
+import { PERF_BOOTSTRAP_SCRIPT } from '@/lib/perf-profile';
+import { PerfProvider } from '@/components/PerfProvider';
+import { SkinProvider } from '@/components/SkinProvider';
+import { SKIN_BOOTSTRAP_SCRIPT } from '@/lib/ui-skins';
 import './globals.css';
 
+// Decorative display faces are not preloaded: they only affect a handful of
+// labels, so blocking first paint on them is a pure loss on slow connections.
 const doto = Silkscreen({
   subsets: ['latin'],
-  weight: ['400', '700'],
+  weight: ['400'],
   variable: '--font-doto',
   display: 'swap',
+  preload: false,
 });
 
 const bigShoulders = Oswald({
   subsets: ['latin'],
-  weight: ['500', '600', '700'],
   variable: '--font-shoulders',
   display: 'swap',
+  preload: false,
 });
 
+// Variable fonts ship one file for every weight instead of one file per weight.
 const dmSans = DM_Sans({
   subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
   variable: '--font-sans',
   display: 'swap',
+  adjustFontFallback: true,
 });
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
   variable: '--font-mono',
   display: 'swap',
+  adjustFontFallback: true,
 });
 
 export const metadata: Metadata = {
@@ -79,18 +87,25 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       suppressHydrationWarning
     >
       <head>
+        <script dangerouslySetInnerHTML={{ __html: PERF_BOOTSTRAP_SCRIPT }} />
         <script
           dangerouslySetInnerHTML={{
             __html: `(function(){try{var t=localStorage.getItem('kova_theme_v2');if(t==='dark'){document.documentElement.classList.add('dark');}else{document.documentElement.classList.remove('dark');}}catch(e){}})();`,
           }}
         />
+        {/* Runs after the theme script: a fixed-mode skin wins over the saved theme. */}
+        <script dangerouslySetInnerHTML={{ __html: SKIN_BOOTSTRAP_SCRIPT }} />
       </head>
       <body
         className="font-sans antialiased bg-[var(--kova-bg)] text-[var(--kova-text)] selection:bg-[var(--kova-signal)]/20"
         suppressHydrationWarning
       >
-        <ApiOriginBridge />
-        {children}
+        <PerfProvider>
+          <SkinProvider>
+            <ApiOriginBridge />
+            {children}
+          </SkinProvider>
+        </PerfProvider>
       </body>
     </html>
   );

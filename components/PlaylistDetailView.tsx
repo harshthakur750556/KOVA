@@ -76,7 +76,7 @@ export function PlaylistDetailView({
   const totalSec = useMemo(() => tracks.reduce((sum, t) => sum + t.durationSec, 0), [tracks]);
   const offlineCount = useMemo(() => tracks.filter((t) => t.offlineCached).length, [tracks]);
   const allOffline = tracks.length > 0 && offlineCount === tracks.length;
-  const coverUrl = playlist.coverUrl || tracks[0]?.coverUrl || '/covers/solstice-drift.jpg';
+  const coverUrl = playlist.coverUrl || tracks[0]?.coverUrl || '/covers/solstice-drift.webp';
   const isPlaylistPlaying = isPlaying && tracks.some((t) => t.id === currentTrackId);
 
   const visibleTracks = useMemo(

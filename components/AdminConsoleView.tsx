@@ -369,7 +369,7 @@ export function AdminConsoleView({
                   >
                     <div className="relative w-10 h-10 rounded-lg overflow-hidden border border-[var(--kova-glass-border)] shrink-0">
                       <AlbumArt
-                        src={session.trackCoverUrl || '/covers/solstice-drift.jpg'}
+                        src={session.trackCoverUrl || '/covers/solstice-drift.webp'}
                         alt={session.trackTitle || 'Track'}
                         sizes="40px"
                       />

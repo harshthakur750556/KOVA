@@ -15,7 +15,7 @@ test('resolveApiUrl prefixes relative /api routes only when an origin is configu
     'https://xeno-kova.vercel.app/api/catalog?category=home',
   );
   assert.equal(resolveApiUrl('/api/catalog?category=home', ''), '/api/catalog?category=home');
-  assert.equal(resolveApiUrl('/covers/solstice-drift.jpg', 'https://xeno-kova.vercel.app'), '/covers/solstice-drift.jpg');
+  assert.equal(resolveApiUrl('/covers/solstice-drift.webp', 'https://xeno-kova.vercel.app'), '/covers/solstice-drift.webp');
   assert.equal(
     resolveApiUrl('https://api.github.com/users/xeno', 'https://xeno-kova.vercel.app'),
     'https://api.github.com/users/xeno',

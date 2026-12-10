@@ -2,6 +2,8 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
+import { startFrameLoop } from '@/lib/perf-profile';
+import { usePerfFlags } from './PerfProvider';
 import { Play, Pause, Disc3 } from 'lucide-react';
 import type { SeasonId, ThemeMode, Track } from '@/lib/types';
 import {
@@ -36,7 +38,7 @@ function HeroWinterFrostStructure({ isLight }: { isLight: boolean }) {
     <div
       data-testid="hero-winter-frost-structure"
       aria-hidden="true"
-      className="pointer-events-none select-none absolute inset-0 overflow-hidden z-[1]"
+      className="kova-hero-art pointer-events-none select-none absolute inset-0 overflow-hidden z-[1]"
     >
       <svg
         viewBox="0 0 240 120"
@@ -72,7 +74,7 @@ function HeroAutumnFoliageStructure({ isLight }: { isLight: boolean }) {
     <div
       data-testid="hero-autumn-foliage-structure"
       aria-hidden="true"
-      className="pointer-events-none select-none absolute inset-0 overflow-hidden z-[1]"
+      className="kova-hero-art pointer-events-none select-none absolute inset-0 overflow-hidden z-[1]"
     >
       <svg
         viewBox="0 0 220 110"
@@ -115,6 +117,7 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
   spectrum: number[];
   getSpectrum?: (cols: number) => number[];
 }) {
+  const { visualizers, capFps } = usePerfFlags();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const isPlayingRef = useRef(isPlaying);
   const spectrumRef = useRef(spectrum);
@@ -138,14 +141,20 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
 
     const heights = Array.from({ length: WAVE_COLS }, (_, i) => 2 + Math.sin(i * 0.45) * 1.2);
     let tick = 0;
-    let rafId = 0;
-    let standbyTimer: ReturnType<typeof setTimeout> | null = null;
     let lastDraw = 0;
+    let lastIdleDraw = 0;
+    let lastSignalCheck = 0;
     let cachedSignal = '#ff6229';
 
-    const drawStep = () => {
-      const val = getComputedStyle(document.documentElement).getPropertyValue('--kova-signal').trim();
-      if (val) cachedSignal = val;
+    const drawStep = (staticFrame = false) => {
+      // getComputedStyle forces a style recalculation; reading it on every frame
+      // was pure waste because the accent colour only changes on theme switch.
+      const now = performance.now();
+      if (now - lastSignalCheck > 800) {
+        lastSignalCheck = now;
+        const val = getComputedStyle(document.documentElement).getPropertyValue('--kova-signal').trim();
+        if (val) cachedSignal = val;
+      }
 
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const cssW = 120;
@@ -171,7 +180,12 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
 
       for (let col = 0; col < WAVE_COLS; col++) {
         let target: number;
-        if (playing && spec.length > 0) {
+        if (staticFrame) {
+          // Frozen meters get a symmetric idle envelope rather than whatever
+          // random phase the animation happened to be at when it was stopped.
+          const env = 0.3 + 0.7 * Math.sin(((col + 0.5) / WAVE_COLS) * Math.PI);
+          target = Math.max(1.4, Math.min(WAVE_ROWS - 1, env * WAVE_ROWS * 0.9));
+        } else if (playing && spec.length > 0) {
           const s = spec[col % spec.length] ?? 0.3;
           target = Math.max(1.2, Math.min(WAVE_ROWS, s * WAVE_ROWS * 1.05));
         } else {
@@ -179,7 +193,7 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
           const env = 0.35 + 0.65 * Math.sin(((col + 0.5) / WAVE_COLS) * Math.PI);
           target = Math.max(1.2, Math.min(WAVE_ROWS - 2, wave * env * WAVE_ROWS));
         }
-        heights[col] += (target - heights[col]) * 0.35;
+        heights[col] = staticFrame ? target : heights[col] + (target - heights[col]) * 0.35;
         const level = Math.max(1, Math.min(WAVE_ROWS, Math.round(heights[col])));
         const x = col * stepX;
 
@@ -203,37 +217,31 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
       ctx.globalAlpha = 1;
     };
 
-    const scheduleNext = () => {
-      if (isPlayingRef.current) {
-        rafId = window.requestAnimationFrame(loop);
-      } else {
-        standbyTimer = setTimeout(() => {
-          if (!document.hidden) drawStep();
-          scheduleNext();
-        }, 420);
-      }
-    };
-
     const loop = (now: number) => {
-      if (now - lastDraw >= 36) {
-        lastDraw = now;
-        drawStep();
+      if (!isPlayingRef.current) {
+        // Idle: a slow shimmer every half second is the same picture, ~12x cheaper.
+        if (now - lastIdleDraw < 500) return;
+        lastIdleDraw = now;
+      } else if (now - lastDraw < 36) {
+        return;
       }
-      scheduleNext();
+      lastDraw = now;
+      drawStep();
     };
 
+    // Static mode: paint one settled frame and stop — no rAF, same silhouette.
+    if (!visualizers) {
+      drawStep(true);
+      return;
+    }
     drawStep();
-    scheduleNext();
-
-    return () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
-      if (standbyTimer) clearTimeout(standbyTimer);
-    };
-  }, [isPlaying]);
+    const handle = startFrameLoop({ fps: capFps ? 30 : 60, element: canvas, onFrame: loop });
+    return () => handle.stop();
+  }, [isPlaying, visualizers, capFps]);
 
   return (
     <div data-testid="square-wave-visualizer" className="w-[120px] h-[56px]" aria-hidden="true">
-      <canvas ref={canvasRef} className="w-full h-full block" />
+      <canvas ref={canvasRef} data-live={visualizers ? 'on' : 'static'} className="w-full h-full block" />
     </div>
   );
 });
@@ -380,7 +388,7 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
       {isAutumn && <HeroAutumnFoliageStructure isLight={isLight} />}
 
       {/* Luminous Soft Ambient Wash */}
-      <div aria-hidden="true" className="absolute inset-0 pointer-events-none">
+      <div aria-hidden="true" className="kova-hero-art absolute inset-0 pointer-events-none">
         <div
           className="absolute inset-0 opacity-75"
           style={{
@@ -409,11 +417,12 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
             onClick={() => setGreetingRipple((r) => r + 1)}
           >
             <h1 className="sr-only">{greetingInfo.title}</h1>
+            <span className="kova-skin-heading">{greetingInfo.title}</span>
             <motion.svg
               key={`${greetingInfo.title}-${greetingRipple}`}
               viewBox={greetingViewBox.viewBox}
               preserveAspectRatio="xMinYMid meet"
-              className="w-full max-w-[490px] h-auto max-h-[38px] sm:max-h-[46px] text-[var(--kova-text)] overflow-visible"
+              className="kova-hero-pixel w-full max-w-[490px] h-auto max-h-[38px] sm:max-h-[46px] text-[var(--kova-text)] overflow-visible"
               role="img"
               aria-label={greetingInfo.title}
               data-testid="pixel-greeting-svg"
@@ -470,7 +479,7 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
 
         {/* Compact Studio Visualizer & Cat Pod */}
         <div
-          className={`w-full lg:w-auto shrink-0 rounded-2xl border p-4 flex items-end justify-between gap-5 ${
+          className={`kova-hero-art w-full lg:w-auto shrink-0 rounded-2xl border p-4 flex items-end justify-between gap-5 ${
             isLight
               ? 'border-slate-900/10 bg-slate-900/92 text-[#f4f5fa] shadow-[0_12px_28px_rgba(15,23,42,0.12)]'
               : 'border-white/10 bg-black/45 text-[#f4f5fa] shadow-[0_14px_32px_rgba(0,0,0,0.36)]'

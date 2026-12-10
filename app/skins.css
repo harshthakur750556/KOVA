@@ -1,0 +1,372 @@
+/* ============================================================
+   Interface skins
+   ------------------------------------------------------------
+   `data-kova-skin` is written on <html> before first paint
+   (lib/ui-skins.ts). A skin redefines the design tokens every
+   component already uses, then adjusts the handful of things
+   tokens cannot express: corner radius, depth, blur and type.
+
+   Nothing here changes layout or behaviour, so every view keeps
+   working identically under every skin.
+   ============================================================ */
+
+/* --- Shared skin plumbing ---------------------------------------------- */
+
+/* Radius ladder + depth, read with fallbacks so a per-skin block can set them
+   without fighting specificity with this shared rule. */
+html[data-kova-skin]:not([data-kova-skin='xeno']) .rounded-3xl {
+  border-radius: var(--skin-r-3xl, 10px);
+}
+
+html[data-kova-skin]:not([data-kova-skin='xeno']) .rounded-2xl {
+  border-radius: var(--skin-r-2xl, 8px);
+}
+
+html[data-kova-skin]:not([data-kova-skin='xeno']) .rounded-xl {
+  border-radius: var(--skin-r-xl, 6px);
+}
+
+html[data-kova-skin]:not([data-kova-skin='xeno']) .rounded-lg {
+  border-radius: var(--skin-r-lg, 4px);
+}
+
+/* Streaming apps are flat: blur is the exception (Apple Music), not the rule. */
+html[data-kova-skin]:not([data-kova-skin='xeno']) [class*='backdrop-blur'] {
+  -webkit-backdrop-filter: var(--skin-blur, none) !important;
+  backdrop-filter: var(--skin-blur, none) !important;
+}
+
+html[data-kova-skin='tidal'] button.rounded-full:not([role='switch']),
+html[data-kova-skin='soundcloud'] button.rounded-full:not([role='switch']) {
+  border-radius: var(--skin-r-xl, 4px);
+}
+
+html[data-kova-skin]:not([data-kova-skin='xeno']) [class*='shadow-'] {
+  box-shadow: none;
+}
+
+/* Wordmark: each service has its own logotype voice. */
+html[data-kova-skin]:not([data-kova-skin='xeno']) .font-doto {
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  text-transform: none;
+}
+
+/* Decorative Xeno art (frost, foliage, pixel greeting, cat pod). */
+html:not([data-kova-skin='xeno']) .kova-hero-art {
+  display: none !important;
+}
+
+html:not([data-kova-skin='xeno']) .kova-hero-pixel {
+  display: none !important;
+}
+
+/* Text greeting that only exists for the other skins. */
+.kova-skin-heading {
+  display: none;
+}
+
+html:not([data-kova-skin='xeno']) .kova-skin-heading {
+  display: block;
+  font-size: clamp(1.5rem, 2.6vw, 2.35rem);
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: var(--kova-text);
+  text-wrap: balance;
+}
+
+/* The hero's seasonal gradients are inline Tailwind classes; skins take the surface
+   back so it matches the rest of the cards. */
+html:not([data-kova-skin='xeno']) [data-testid='home-hero-card'] {
+  background: var(--kova-surface) !important;
+  border-color: var(--kova-glass-border) !important;
+  box-shadow: none !important;
+}
+
+html:not([data-kova-skin='xeno']) .kova-ice-crystal,
+html:not([data-kova-skin='xeno']) .kova-seasonal-layer {
+  display: none !important;
+}
+
+/* --- Ambient backdrop --------------------------------------------------- */
+
+.kova-ambient {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 18% 12%, rgba(234, 88, 12, 0.08), transparent 45%),
+    radial-gradient(circle at 82% 85%, rgba(56, 189, 248, 0.1), transparent 48%),
+    linear-gradient(180deg, rgba(238, 241, 246, 0.78), rgba(238, 241, 246, 0.94));
+}
+
+.dark .kova-ambient {
+  background:
+    radial-gradient(circle at 18% 12%, rgba(255, 98, 41, 0.14), transparent 45%),
+    radial-gradient(circle at 82% 85%, rgba(56, 189, 248, 0.12), transparent 48%),
+    linear-gradient(180deg, rgba(7, 8, 13, 0.72), rgba(7, 8, 13, 0.92));
+}
+
+/* --- Spotify ------------------------------------------------------------ */
+
+html[data-kova-skin='spotify'] {
+  --kova-bg: #121212;
+  --kova-surface: #181818;
+  --kova-surface-alt: #242424;
+  --kova-glass: #181818;
+  --kova-glass-strong: #2a2a2a;
+  --kova-glass-panel: #000000;
+  --kova-glass-deck: #000000;
+  --kova-glass-border: rgba(255, 255, 255, 0.07);
+  --kova-glass-border-hover: rgba(255, 255, 255, 0.22);
+  --kova-line: rgba(255, 255, 255, 0.07);
+  --kova-text: #ffffff;
+  --kova-muted: #a7a7a7;
+  --kova-signal: #1ed760;
+  --kova-signal-text: #1ed760;
+  --kova-on-signal: #000000;
+  --kova-glow-a: transparent;
+  --kova-glow-b: transparent;
+  --kova-disp: #000000;
+  --skin-r-3xl: 8px;
+  --skin-r-2xl: 8px;
+  --skin-r-xl: 4px;
+  --skin-r-lg: 4px;
+  --skin-blur: none;
+}
+
+html[data-kova-skin='spotify'] .kova-ambient {
+  background: linear-gradient(180deg, #1f1f1f 0%, #121212 55%, #0b0b0b 100%);
+}
+
+html[data-kova-skin='spotify'] body {
+  letter-spacing: -0.005em;
+}
+
+/* Spotify's signature: solid green pill, black glyph, lifts on hover. */
+html[data-kova-skin='spotify'] button[class*='bg-[var(--kova-signal)]']:not([role='switch']) {
+  border-radius: 999px;
+  filter: brightness(1);
+  transition: transform 120ms ease, filter 120ms ease, background-color 120ms ease;
+}
+
+html[data-kova-skin='spotify'] button[class*='bg-[var(--kova-signal)]']:not([role='switch']):hover {
+  filter: brightness(1.08);
+  transform: scale(1.02);
+}
+
+html[data-kova-skin='spotify'] .kova-nav {
+  border-right-color: transparent;
+}
+
+html[data-kova-skin='spotify'] .kova-nav [aria-current='page'] {
+  background: #1f1f1f;
+}
+
+/* Card hover, like a Spotify shelf tile. */
+html[data-kova-skin='spotify'] .kova-cv-card {
+  background: #181818;
+  transition: background-color 160ms ease;
+}
+
+html[data-kova-skin='spotify'] .kova-cv-card:hover {
+  background: #282828;
+}
+
+/* --- YouTube Music ------------------------------------------------------ */
+
+html[data-kova-skin='ytmusic'] {
+  --kova-bg: #030303;
+  --kova-surface: #212121;
+  --kova-surface-alt: #181818;
+  --kova-glass: #212121;
+  --kova-glass-strong: #2f2f2f;
+  --kova-glass-panel: #030303;
+  --kova-glass-deck: #0d0d0d;
+  --kova-glass-border: rgba(255, 255, 255, 0.1);
+  --kova-glass-border-hover: rgba(255, 255, 255, 0.28);
+  --kova-line: rgba(255, 255, 255, 0.1);
+  --kova-text: #ffffff;
+  --kova-muted: #aaaaaa;
+  --kova-signal: #ff0033;
+  --kova-signal-text: #ff4d67;
+  --kova-on-signal: #ffffff;
+  --kova-glow-a: transparent;
+  --kova-glow-b: transparent;
+  --kova-disp: #000000;
+  --skin-r-3xl: 14px;
+  --skin-r-2xl: 12px;
+  --skin-r-xl: 8px;
+  --skin-r-lg: 6px;
+  --skin-blur: none;
+}
+
+html[data-kova-skin='ytmusic'] .kova-ambient {
+  background: linear-gradient(180deg, #1a1a1a 0%, #030303 42%, #000000 100%);
+}
+
+html[data-kova-skin='ytmusic'] .kova-nav {
+  border-right-color: transparent;
+}
+
+html[data-kova-skin='ytmusic'] .kova-cv-card:hover {
+  background: #272727;
+}
+
+/* YT Music keeps a soft red halo only on the primary play affordance. */
+html[data-kova-skin='ytmusic'] button[class*='bg-[var(--kova-signal)]']:not([role='switch']) {
+  box-shadow: 0 0 0 1px rgba(255, 0, 51, 0.25);
+}
+
+/* --- Apple Music -------------------------------------------------------- */
+
+html[data-kova-skin='applemusic'] {
+  --kova-bg: #ffffff;
+  --kova-surface: #ffffff;
+  --kova-surface-alt: #f5f5f7;
+  --kova-glass: rgba(255, 255, 255, 0.72);
+  --kova-glass-strong: #ffffff;
+  --kova-glass-panel: rgba(255, 255, 255, 0.82);
+  --kova-glass-deck: rgba(255, 255, 255, 0.9);
+  --kova-glass-border: rgba(0, 0, 0, 0.08);
+  --kova-glass-border-hover: rgba(0, 0, 0, 0.16);
+  --kova-line: rgba(0, 0, 0, 0.08);
+  --kova-text: #1d1d1f;
+  --kova-muted: #6e6e73;
+  --kova-signal: #fa2d48;
+  --kova-signal-text: #e01e39;
+  --kova-on-signal: #ffffff;
+  --kova-glow-a: rgba(250, 45, 72, 0.12);
+  --kova-glow-b: rgba(0, 122, 255, 0.1);
+  --kova-disp: #f5f5f7;
+  --skin-r-3xl: 18px;
+  --skin-r-2xl: 14px;
+  --skin-r-xl: 10px;
+  --skin-r-lg: 8px;
+  --skin-blur: saturate(180%) blur(20px);
+}
+
+/* Apple Music keeps its soft depth. */
+html[data-kova-skin='applemusic'] [class*='shadow-'] {
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.06);
+}
+
+html[data-kova-skin='applemusic'] .kova-ambient {
+  background: linear-gradient(180deg, #fbfbfd 0%, #f5f5f7 60%, #ececf0 100%);
+}
+
+html[data-kova-skin='applemusic'] body {
+  letter-spacing: -0.01em;
+  font-family: -apple-system, BlinkMacSystemFont, var(--font-sans), system-ui, sans-serif;
+}
+
+html[data-kova-skin='applemusic'] .kova-nav {
+  border-right-color: rgba(0, 0, 0, 0.06);
+}
+
+/* --- SoundCloud --------------------------------------------------------- */
+
+html[data-kova-skin='soundcloud'] {
+  --kova-bg: #f2f2f2;
+  --kova-surface: #ffffff;
+  --kova-surface-alt: #e9e9e9;
+  --kova-glass: #ffffff;
+  --kova-glass-strong: #ffffff;
+  --kova-glass-panel: #ffffff;
+  --kova-glass-deck: #ffffff;
+  --kova-glass-border: rgba(0, 0, 0, 0.12);
+  --kova-glass-border-hover: rgba(0, 0, 0, 0.24);
+  --kova-line: rgba(0, 0, 0, 0.12);
+  --kova-text: #333333;
+  --kova-muted: #999999;
+  --kova-signal: #ff5500;
+  --kova-signal-text: #e64d00;
+  --kova-on-signal: #ffffff;
+  --kova-glow-a: transparent;
+  --kova-glow-b: transparent;
+  --kova-disp: #e9e9e9;
+  --skin-r-3xl: 5px;
+  --skin-r-2xl: 4px;
+  --skin-r-xl: 3px;
+  --skin-r-lg: 2px;
+  --skin-blur: none;
+}
+
+html[data-kova-skin='soundcloud'] .kova-ambient {
+  background: linear-gradient(180deg, #ffffff 0%, #f2f2f2 45%, #e7e7e7 100%);
+}
+
+html[data-kova-skin='soundcloud'] body {
+  font-family: var(--font-sans), 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  letter-spacing: 0;
+}
+
+html[data-kova-skin='soundcloud'] button[class*='bg-[var(--kova-signal)]']:not([role='switch']) {
+  border-radius: 4px;
+  font-weight: 700;
+}
+
+html[data-kova-skin='soundcloud'] .kova-nav {
+  border-right-color: rgba(0, 0, 0, 0.1);
+}
+
+/* --- TIDAL -------------------------------------------------------------- */
+
+html[data-kova-skin='tidal'] {
+  --kova-bg: #000000;
+  --kova-surface: #0a0a0a;
+  --kova-surface-alt: #151515;
+  --kova-glass: #0a0a0a;
+  --kova-glass-strong: #171717;
+  --kova-glass-panel: #000000;
+  --kova-glass-deck: #000000;
+  --kova-glass-border: rgba(255, 255, 255, 0.16);
+  --kova-glass-border-hover: rgba(255, 255, 255, 0.4);
+  --kova-line: rgba(255, 255, 255, 0.16);
+  --kova-text: #ffffff;
+  --kova-muted: #9d9d9d;
+  --kova-signal: #00c8ff;
+  --kova-signal-text: #00c8ff;
+  --kova-on-signal: #000000;
+  --kova-glow-a: transparent;
+  --kova-glow-b: transparent;
+  --kova-disp: #000000;
+  --skin-r-3xl: 2px;
+  --skin-r-2xl: 2px;
+  --skin-r-xl: 2px;
+  --skin-r-lg: 0px;
+  --skin-blur: none;
+}
+
+html[data-kova-skin='tidal'] .kova-ambient {
+  background: #000000;
+}
+
+html[data-kova-skin='tidal'] body {
+  letter-spacing: 0.002em;
+}
+
+/* Editorial hairline look: everything is a thin outline, nothing floats. */
+html[data-kova-skin='tidal'] .kova-nav,
+html[data-kova-skin='tidal'] .kova-topbar,
+html[data-kova-skin='tidal'] .kova-deck {
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+html[data-kova-skin='tidal'] button[class*='bg-[var(--kova-signal)]']:not([role='switch']) {
+  border-radius: 0;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+html[data-kova-skin='tidal'] .font-doto {
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  font-weight: 500;
+}
+
+html[data-kova-skin='tidal'] .kova-cv-card:hover {
+  background: #111111;
+}

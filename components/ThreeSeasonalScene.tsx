@@ -335,7 +335,7 @@ export function ThreeSeasonalScene({ season, theme = 'dark' }: ThreeSeasonalScen
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.1;
-    renderer.setPixelRatio(isSoftwareGl ? 0.75 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(isSoftwareGl ? 0.6 : Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setClearColor(0x000000, 0);
 
     const canvas = renderer.domElement;
@@ -645,14 +645,24 @@ export function ThreeSeasonalScene({ season, theme = 'dark' }: ThreeSeasonalScen
       timerId = setTimeout(cb, 260);
     };
 
+    // Decorative particles do not need 60fps; 30fps halves GPU/CPU wake-ups and is
+    // indistinguishable at this density. Software GL devices drop further.
+    const minFrameMs = isSoftwareGl ? 1000 / 12 : 1000 / 30;
+    let lastDrawAt = 0;
+
     const tick = () => {
       if (disposed) return;
       if (contextLost || document.hidden) {
-        timerId = setTimeout(tick, 320);
+        timerId = setTimeout(tick, 400);
         return;
       }
 
       const now = performance.now();
+      if (now - lastDrawAt < minFrameMs) {
+        rafId = window.requestAnimationFrame(tick);
+        return;
+      }
+      lastDrawAt = now;
       const dt = Math.min(isSoftwareGl ? 0.16 : 0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
       const elapsed = now / 1000;

@@ -98,7 +98,7 @@ export function PlaylistsHubView({
               .map((id) => trackMap.get(id))
               .filter((t): t is Track => Boolean(t));
             const totalDurationSec = plTracks.reduce((sum, t) => sum + t.durationSec, 0);
-            const coverUrl = pl.coverUrl || plTracks[0]?.coverUrl || '/covers/solstice-drift.jpg';
+            const coverUrl = pl.coverUrl || plTracks[0]?.coverUrl || '/covers/solstice-drift.webp';
             const isXeno = Boolean(pl.isDefaultSet || pl.name.toLowerCase().includes('xeno'));
 
             return (

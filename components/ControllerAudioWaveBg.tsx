@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useEffect, useRef } from 'react';
+import { startFrameLoop } from '@/lib/perf-profile';
+import { usePerfFlags } from './PerfProvider';
 
 interface ControllerAudioWaveBgProps {
   isPlaying: boolean;
@@ -42,6 +44,7 @@ export function ControllerAudioWaveBg({
   getAudioBands,
   compact = false,
 }: ControllerAudioWaveBgProps) {
+  const { visualizers, capFps } = usePerfFlags();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const isPlayingRef = useRef(isPlaying);
   const getAudioBandsRef = useRef(getAudioBands);
@@ -64,8 +67,8 @@ export function ControllerAudioWaveBg({
     const smoothed = new Float32Array(BAND_COUNT);
     let smoothEnergy = 0;
     let phase = 0;
-    let rafId = 0;
     let lastTime = performance.now();
+    let lastIdleDraw = 0;
 
     let width = 0;
     let height = 0;
@@ -93,7 +96,15 @@ export function ControllerAudioWaveBg({
     refreshThemeColors();
     resize();
 
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
+    // A static (non-animated) meter is only painted on resize and on state change,
+    // so the observer has to repaint it as well as measure it.
+    const ro =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            resize();
+            if (!visualizers) render(performance.now());
+          })
+        : null;
     ro?.observe(canvas);
 
     const drawRibbonWave = (
@@ -167,6 +178,10 @@ export function ControllerAudioWaveBg({
     };
 
     const render = (now: number) => {
+      // Paused wave only breathes slowly: ~10fps is visually identical and far cheaper.
+      if (!isPlayingRef.current && now - lastIdleDraw < 96) return;
+      lastIdleDraw = now;
+
       const dt = Math.min(0.05, Math.max(0.004, (now - lastTime) / 1000));
       lastTime = now;
 
@@ -265,15 +280,28 @@ export function ControllerAudioWaveBg({
         );
       }
 
-      rafId = window.requestAnimationFrame(render);
     };
 
-    rafId = window.requestAnimationFrame(render);
+    // 30fps is plenty for a slowly moving spectrum ribbon; the governor also stops
+    // the loop entirely while the tab is hidden or the player scrolls off screen.
+    // Visualizers switched off: paint one frame so the meter still reads as the
+    // same object, then stop. No rAF, no per-frame allocation.
+    if (!visualizers) {
+      render(performance.now());
+      const onResize = () => render(performance.now());
+      window.addEventListener('resize', onResize);
+      return () => {
+        window.removeEventListener('resize', onResize);
+        ro?.disconnect();
+      };
+    }
+
+    const loop = startFrameLoop({ fps: capFps ? 30 : 60, element: canvas, onFrame: render });
     return () => {
-      window.cancelAnimationFrame(rafId);
+      loop.stop();
       ro?.disconnect();
     };
-  }, [compact]);
+  }, [compact, visualizers, capFps]);
 
   return (
     <div
@@ -283,6 +311,7 @@ export function ControllerAudioWaveBg({
       <canvas
         ref={canvasRef}
         data-testid="controller-audio-wave"
+        data-live={visualizers ? 'on' : 'static'}
         className="block w-full h-full opacity-95"
       />
     </div>

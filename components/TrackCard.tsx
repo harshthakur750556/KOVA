@@ -5,6 +5,7 @@ import { motion } from 'motion/react';
 import { ListEnd, ListPlus, Pause, Play } from 'lucide-react';
 import type { SeasonId, Track } from '@/lib/types';
 import { AlbumArt } from './AlbumArt';
+import { usePerf } from './PerfProvider';
 
 interface TrackCardProps {
   track: Track;
@@ -30,22 +31,20 @@ function TrackCardInner({
   onAddToPlaylist,
   onAddToQueue,
 }: TrackCardProps) {
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 14, scale: 0.975 }}
-      whileInView={{ opacity: 1, y: 0, scale: 1 }}
-      viewport={{ once: true, amount: 0.04 }}
-      transition={{ duration: 0.34, delay: Math.min((index % 5) * 0.03, 0.12), ease: [0.16, 1, 0.3, 1] }}
-      whileHover={{ y: -2 }}
-      data-testid="music-track-card"
-      className={`group relative rounded-2xl border overflow-hidden transition-all duration-200 ${
+  // Each animated card costs an IntersectionObserver plus a Motion component.
+  // On a weak device that is pure overhead, so cards render as plain elements
+  // with the same classes and CSS hover transition.
+  const { staticOnly } = usePerf();
+
+  const rootClassName = `kova-cv-card group relative rounded-2xl border overflow-hidden transition-all duration-200 ${
         variant === 'carousel' ? 'w-[164px] sm:w-[178px] shrink-0 snap-start' : 'w-full'
       } ${
         active
           ? 'border-[var(--kova-signal)]/65 bg-[var(--kova-surface)] shadow-[0_10px_28px_rgba(15,23,42,0.10)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.34)]'
           : 'border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-surface)] hover:border-[var(--kova-glass-border-hover)] shadow-[0_2px_10px_rgba(15,23,42,0.04)] hover:shadow-[0_10px_24px_rgba(15,23,42,0.08)] dark:shadow-[0_6px_20px_rgba(0,0,0,0.18)]'
-      }`}
-    >
+      }`;
+
+  const body = (
       <div className="p-2.5 sm:p-3">
         <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-[var(--kova-surface-alt)] mb-2.5">
           <button
@@ -134,6 +133,27 @@ function TrackCardInner({
           </div>
         </button>
       </div>
+  );
+
+  if (staticOnly) {
+    return (
+      <div data-testid="music-track-card" className={rootClassName}>
+        {body}
+      </div>
+    );
+  }
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 14, scale: 0.975 }}
+      whileInView={{ opacity: 1, y: 0, scale: 1 }}
+      viewport={{ once: true, amount: 0.04 }}
+      transition={{ duration: 0.34, delay: Math.min((index % 5) * 0.03, 0.12), ease: [0.16, 1, 0.3, 1] }}
+      whileHover={{ y: -2 }}
+      data-testid="music-track-card"
+      className={rootClassName}
+    >
+      {body}
     </motion.div>
   );
 }

@@ -146,12 +146,12 @@ export function filterTracks(
 
 export function pickCoverForSeed(seed: string): { coverUrl: string; preset: SynthPreset } {
   const options: Array<{ coverUrl: string; preset: SynthPreset }> = [
-    { coverUrl: '/covers/solstice-drift.jpg', preset: 'solstice' },
-    { coverUrl: '/covers/chrome-nocturne.jpg', preset: 'chrome' },
-    { coverUrl: '/covers/velvet-static.jpg', preset: 'velvet' },
-    { coverUrl: '/covers/mineral-echoes.jpg', preset: 'mineral' },
-    { coverUrl: '/covers/glass-meridian.jpg', preset: 'meridian' },
-    { coverUrl: '/covers/tape-study.jpg', preset: 'tape' },
+    { coverUrl: '/covers/solstice-drift.webp', preset: 'solstice' },
+    { coverUrl: '/covers/chrome-nocturne.webp', preset: 'chrome' },
+    { coverUrl: '/covers/velvet-static.webp', preset: 'velvet' },
+    { coverUrl: '/covers/mineral-echoes.webp', preset: 'mineral' },
+    { coverUrl: '/covers/glass-meridian.webp', preset: 'meridian' },
+    { coverUrl: '/covers/tape-study.webp', preset: 'tape' },
   ];
   let hash = 0;
   for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;

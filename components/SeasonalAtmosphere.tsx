@@ -1,8 +1,50 @@
 'use client';
 
 import React from 'react';
+import dynamic from 'next/dynamic';
 import type { SeasonId, ThemeMode } from '@/lib/types';
-import { ThreeSeasonalScene } from './ThreeSeasonalScene';
+import { usePerfFlags } from './PerfProvider';
+
+/**
+ * three.js is ~140kB of gzipped JS and the seasonal scene is purely decorative.
+ * Loading it lazily keeps it out of the initial bundle entirely, and the small
+ * CSS gradients above already carry the season's mood on their own.
+ */
+const ThreeSeasonalScene = dynamic(
+  () => import('./ThreeSeasonalScene').then((mod) => mod.ThreeSeasonalScene),
+  { ssr: false, loading: () => null },
+);
+
+/**
+ * The WebGL layer only starts once the browser is idle, and never on devices that
+ * report a low-end profile or ask for reduced motion.
+ */
+function DeferredSeasonalScene({ season, theme }: { season: SeasonId; theme: ThemeMode }) {
+  const { backgroundFx } = usePerfFlags();
+  const [enabled, setEnabled] = React.useState(false);
+
+  React.useEffect(() => {
+    if (typeof window === 'undefined' || !backgroundFx) {
+      setEnabled(false);
+      return;
+    }
+    // No tier check here: the switch above already carries the automatic
+    // decision, so an explicit "Full effects" choice is always honoured.
+
+    const idle = window.requestIdleCallback
+      ? window.requestIdleCallback.bind(window)
+      : (cb: () => void) => window.setTimeout(cb, 900);
+    const cancel = window.cancelIdleCallback
+      ? window.cancelIdleCallback.bind(window)
+      : window.clearTimeout;
+
+    const handle = idle(() => setEnabled(true));
+    return () => cancel(handle as number);
+  }, [backgroundFx]);
+
+  if (!enabled || !backgroundFx) return null;
+  return <ThreeSeasonalScene season={season} theme={theme} />;
+}
 
 function RealisticFrostCrystalSvg({ className }: { className?: string }) {
   return (
@@ -98,7 +140,7 @@ export function SeasonalViewportOverlay({
         />
       )}
 
-      <ThreeSeasonalScene season={season} theme={theme} />
+      <DeferredSeasonalScene season={season} theme={theme} />
     </div>
   );
 }

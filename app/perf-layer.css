@@ -1,0 +1,125 @@
+/* ============================================================
+   Adaptive performance layer
+   ------------------------------------------------------------
+   The attributes below are written on <html> before first paint
+   (bootstrap script in app/layout.tsx) and again whenever the user
+   flips a switch in Settings -> Performance:
+
+     data-kova-perf    low | mid | high   device profile
+     data-kova-motion  full | reduced     transitions + keyframes
+     data-kova-blur    on | off           backdrop-filter glass
+     data-kova-bgfx    on | off           ambient/seasonal layers
+     data-kova-vis     on | off           canvas visualisers
+     data-kova-shadow  on | off           glow + drop shadows
+     data-kova-fps     full | cap         canvas frame budget
+
+   Each switch is independent, so a user on a fast machine can still
+   drop blur alone, and a weak device can keep motion if they want it.
+   ============================================================ */
+
+/* --- Glass blur --------------------------------------------------------- */
+
+/* Backdrop blur is the single most expensive CSS effect on low-end GPUs:
+   every blurred plane forces a full-screen recomposite while scrolling. */
+html[data-kova-blur='off'] [class*='backdrop-blur'] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  /* Slightly more opaque glass so panels stay legible without the blur. */
+  background-color: var(--kova-glass-strong);
+}
+
+/* Keep blur where it frames small floating controls, drop it on big planes. */
+html[data-kova-perf='mid'][data-kova-blur='on'] [class*='backdrop-blur-2xl'],
+html[data-kova-perf='mid'][data-kova-blur='on'] [class*='backdrop-blur-3xl'] {
+  -webkit-backdrop-filter: blur(6px) !important;
+  backdrop-filter: blur(6px) !important;
+}
+
+/* --- Glow + shadows ----------------------------------------------------- */
+
+html[data-kova-shadow='off'] {
+  /* Glow tokens become transparent: identical paint, no extra layer. */
+  --kova-glow-a: transparent;
+  --kova-glow-b: transparent;
+}
+
+/* Drop shadows everywhere except on a focused control: the focus ring is
+   load-bearing for keyboard users, so it survives the switch. */
+html[data-kova-shadow='off'] *:not(:focus-visible) {
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+
+/* --- Ambient / seasonal background -------------------------------------- */
+
+html[data-kova-bgfx='off'] .kova-ice-crystal,
+html[data-kova-bgfx='off'] .kova-aurora,
+html[data-kova-bgfx='off'] .kova-ambient-layer {
+  display: none !important;
+}
+
+/* --- Decorative animation ----------------------------------------------- */
+
+html[data-kova-motion='reduced'] .kova-ice-crystal,
+html[data-kova-perf='low'] .kova-ice-crystal,
+html[data-kova-motion='reduced'] .kova-rv-focus,
+html[data-kova-perf='low'] .kova-rv-focus {
+  animation: none !important;
+}
+
+html[data-kova-motion='reduced'] .kova-ice-crystal {
+  opacity: 0.4;
+}
+
+/* Collapse transitions instead of removing them: the UI must still respond
+   (hover/press feedback land instantly rather than not at all). */
+html[data-kova-motion='reduced'] *,
+html[data-kova-motion='reduced'] *::before,
+html[data-kova-motion='reduced'] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* Low-end devices keep a short transition so state changes still read. */
+html[data-kova-perf='low'][data-kova-motion='full'] * {
+  transition-duration: 100ms !important;
+}
+
+/* --- Off-screen containment (all tiers) -------------------------------- */
+
+/* Repeated cards are the bulk of the DOM on long lists. Skipping layout and
+   paint for the ones outside the viewport keeps scrolling smooth. */
+.kova-cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 88px;
+}
+
+.kova-cv-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 220px;
+}
+
+html[data-kova-motion='reduced'] .kova-cv-card,
+html[data-kova-motion='reduced'] .kova-cv-auto {
+  content-visibility: visible;
+}
+
+/* --- Reduced motion ---------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .kova-cv-card,
+  .kova-cv-auto {
+    content-visibility: visible;
+  }
+}

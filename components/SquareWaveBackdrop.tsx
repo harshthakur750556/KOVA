@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useEffect, useRef } from 'react';
+import { startFrameLoop } from '@/lib/perf-profile';
+import { usePerfFlags } from './PerfProvider';
 
 interface SquareWaveBackdropProps {
   spectrum: number[];
@@ -24,6 +26,7 @@ export const SquareWaveBackdrop = React.memo(function SquareWaveBackdrop({
   rows = 6,
   className = '',
 }: SquareWaveBackdropProps) {
+  const { visualizers, capFps } = usePerfFlags();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const spectrumRef = useRef<number[]>(spectrum);
   const getSpectrumRef = useRef(getSpectrum);
@@ -54,9 +57,8 @@ export const SquareWaveBackdrop = React.memo(function SquareWaveBackdrop({
       peaksRef.current = Array.from({ length: cols }, () => 1.5);
     }
 
-    let rafId = 0;
-    let standbyTimer: ReturnType<typeof setTimeout> | null = null;
     let lastDraw = 0;
+    let lastIdleDraw = 0;
     let phase = 0;
     let cachedSignal = '#ff5a1f';
     let cachedText = '#f4f3ee';
@@ -146,33 +148,32 @@ export const SquareWaveBackdrop = React.memo(function SquareWaveBackdrop({
       ctx.globalAlpha = 1;
     };
 
-    const scheduleNext = () => {
-      if (isPlayingRef.current) {
-        rafId = window.requestAnimationFrame(loop);
-      } else {
-        standbyTimer = setTimeout(() => {
-          if (!document.hidden) drawStep(performance.now());
-          scheduleNext();
-        }, 360);
-      }
-    };
-
     const loop = (now: number) => {
-      if (now - lastDraw >= 28) {
-        lastDraw = now;
-        drawStep(now);
+      // Idle display only needs a slow shimmer; playing audio wants full cadence.
+      if (!isPlayingRef.current) {
+        if (now - lastIdleDraw < 420) return;
+        lastIdleDraw = now;
+      } else if (now - lastDraw < 34) {
+        return;
       }
-      scheduleNext();
+      lastDraw = now;
+      drawStep(now);
     };
 
+    // Static mode paints the current spectrum once instead of animating it.
     drawStep(performance.now());
-    scheduleNext();
+    if (!visualizers) return;
+
+    const handle = startFrameLoop({
+      fps: capFps ? 30 : 60,
+      element: canvas,
+      onFrame: loop,
+    });
 
     return () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
-      if (standbyTimer) clearTimeout(standbyTimer);
+      handle.stop();
     };
-  }, [cols, rows, isPlaying]);
+  }, [cols, rows, isPlaying, visualizers, capFps]);
 
   return (
     <div
@@ -180,7 +181,11 @@ export const SquareWaveBackdrop = React.memo(function SquareWaveBackdrop({
       data-testid="music-controls-square-wave"
       className={`pointer-events-none select-none overflow-hidden ${className}`}
     >
-      <canvas ref={canvasRef} className="w-full h-full block" />
+      <canvas
+        ref={canvasRef}
+        data-live={visualizers ? 'on' : 'static'}
+        className="w-full h-full block"
+      />
     </div>
   );
 });
