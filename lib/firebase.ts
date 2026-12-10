@@ -194,7 +194,7 @@ export function subscribeUserTracks(uid: string, onTracks: (tracks: Track[]) => 
             sampleRateKhz: Number(data.sampleRateKhz || 96),
             bitrateKbps: Number(data.bitrateKbps || 2400),
             fileSizeBytes: Number(data.fileSizeBytes || 0),
-            coverUrl: String(data.coverUrl || '/covers/solstice-drift.jpg'),
+            coverUrl: String(data.coverUrl || '/covers/solstice-drift.webp'),
             source: data.source || 'vault',
             streamUrl: data.streamUrl ? String(data.streamUrl) : undefined,
             youtubeVideoId: data.youtubeVideoId ? String(data.youtubeVideoId) : undefined,

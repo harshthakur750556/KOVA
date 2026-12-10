@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import type { User } from 'firebase/auth';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -96,30 +97,30 @@ import { HomeCategoryShelf } from './HomeCategoryShelf';
 import { Sidebar } from './Sidebar';
 import { OledTransportDeck } from './OledTransportDeck';
 import { RightStudioDock } from './RightStudioDock';
-import { PlaylistDetailView } from './PlaylistDetailView';
-import { PlaylistsHubView } from './PlaylistsHubView';
-import { InsightsPanel } from './InsightsPanel';
+const PlaylistDetailView = dynamic(() => import('./PlaylistDetailView').then((m) => m.PlaylistDetailView), { ssr: false });
+const PlaylistsHubView = dynamic(() => import('./PlaylistsHubView').then((m) => m.PlaylistsHubView), { ssr: false });
+const InsightsPanel = dynamic(() => import('./InsightsPanel').then((m) => m.InsightsPanel), { ssr: false });
 import { MobileNowPlayingSheet } from './MobileNowPlayingSheet';
 import { MobileBottomBar } from './MobileBottomBar';
 import { TrackCard } from './TrackCard';
 import { LyricsDrawer } from './LyricsDrawer';
 import { FloatingWidget } from './FloatingWidget';
 import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
-import { HarvestPanel } from './HarvestPanel';
-import { CloudSyncPanel } from './CloudSyncPanel';
-import { DeviceShowcasePanel } from './DeviceShowcasePanel';
+const HarvestPanel = dynamic(() => import('./HarvestPanel').then((m) => m.HarvestPanel), { ssr: false });
+const CloudSyncPanel = dynamic(() => import('./CloudSyncPanel').then((m) => m.CloudSyncPanel), { ssr: false });
+const DeviceShowcasePanel = dynamic(() => import('./DeviceShowcasePanel').then((m) => m.DeviceShowcasePanel), { ssr: false });
 import { KovaLogo } from './KovaLogo';
 import { AlbumArt } from './AlbumArt';
 import { HomeHeroCard } from './HomeHeroCard';
 import { ScrollReveal } from './ScrollReveal';
-import { SearchStudioView } from './SearchStudioView';
-import { SettingsHubView } from './SettingsHubView';
+const SearchStudioView = dynamic(() => import('./SearchStudioView').then((m) => m.SearchStudioView), { ssr: false });
+const SettingsHubView = dynamic(() => import('./SettingsHubView').then((m) => m.SettingsHubView), { ssr: false });
 import { CreatorProfileCard } from './CreatorProfileCard';
 import { AddToPlaylistModal } from './AddToPlaylistModal';
 import { SharePlaylistModal } from './SharePlaylistModal';
-import { ArtistDetailView } from './ArtistDetailView';
+const ArtistDetailView = dynamic(() => import('./ArtistDetailView').then((m) => m.ArtistDetailView), { ssr: false });
 import { DiscoverRankingSection } from './DiscoverRankingSection';
-import { DiscoverLiveCharts } from './DiscoverLiveCharts';
+const DiscoverLiveCharts = dynamic(() => import('./DiscoverLiveCharts').then((m) => m.DiscoverLiveCharts), { ssr: false });
 import { SeasonalViewportOverlay } from './SeasonalAtmosphere';
 import {
   detectSeasonForDate,
@@ -272,6 +273,10 @@ export function KovaApp() {
   const [dockTab, setDockTab] = useState<RightDockTab>('now_playing');
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [widgetOpen, setWidgetOpen] = useState(false);
+  const widgetOpenRef = useRef(widgetOpen);
+  useEffect(() => {
+    widgetOpenRef.current = widgetOpen;
+  }, [widgetOpen]);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
 
@@ -2470,23 +2475,46 @@ export function KovaApp() {
   useEffect(() => {
     if (!isPlaying) return;
     let tickCount = 0;
+    // This ticker used to push three state updates every 260ms, which re-rendered
+    // the entire 4k-line app tree ~4x per second for as long as music played. The
+    // clock only needs whole seconds, the spectrum mini-bar only exists when the
+    // floating widget is open, and a hidden tab needs neither.
+    let lastUiSecond = -1;
     const timer = setInterval(() => {
-      if (!engineRef.current) return;
-      const nowSec = engineRef.current.getCurrentTime();
-      const dur = engineRef.current.getDuration();
-      setCurrentTime(nowSec);
-      if (dur > 15) setTrackDurationSec(dur);
-      setSpectrum(engineRef.current.getSpectrumLevels(14));
+      const engine = engineRef.current;
+      if (!engine) return;
       tickCount += 1;
+
+      const nowSec = engine.getCurrentTime();
+      const dur = engine.getDuration();
+      const second = Math.floor(nowSec);
+
+      if (!document.hidden) {
+        // The floating widget paints its own meter from this array, so it keeps the
+        // fast cadence; the rest of the tree only re-renders when the second ticks.
+        if (widgetOpenRef.current) setSpectrum(engine.getSpectrumLevels(14));
+        if (second !== lastUiSecond) {
+          lastUiSecond = second;
+          setCurrentTime(nowSec);
+          if (dur > 15) setTrackDurationSec(dur);
+        }
+      }
+
       if (tickCount % 8 === 0) {
         persistLastPlayback({ currentTime: nowSec, durationSec: dur });
       }
-      if (tickCount % 40 === 0 && nowSec > 2) {
+      if (tickCount % 40 === 0 && nowSec > 2 && !document.hidden) {
         flushActiveListeningSession(nowSec);
       }
     }, 260);
     return () => clearInterval(timer);
   }, [isPlaying, flushActiveListeningSession, persistLastPlayback]);
+
+  // When playback stops the ticker no longer rewrites the spectrum, so reset it
+  // once and let the hero/wave widgets settle into their idle shape.
+  useEffect(() => {
+    if (!isPlaying) setSpectrum((prev) => (prev.every((v) => Math.abs(v - 0.08) < 0.01) ? prev : Array.from({ length: 14 }, () => 0.08)));
+  }, [isPlaying]);
 
   // Background Running: Media Session API + Wake Lock + Dynamic Title
   useEffect(() => {
@@ -3674,7 +3702,7 @@ export function KovaApp() {
                           aria-label={`Open ${defaultPlaylist.name} playlist`}
                         >
                           <AlbumArt
-                            src={defaultPlaylist.coverUrl || '/covers/solstice-drift.jpg'}
+                            src={defaultPlaylist.coverUrl || '/covers/solstice-drift.webp'}
                             alt={`${defaultPlaylist.name} cover`}
                             sizes="144px"
                             priority

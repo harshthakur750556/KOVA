@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef } from 'react';
+import { startFrameLoop } from '@/lib/perf-profile';
 
 interface SquareWaveBackdropProps {
   spectrum: number[];
@@ -54,9 +55,8 @@ export const SquareWaveBackdrop = React.memo(function SquareWaveBackdrop({
       peaksRef.current = Array.from({ length: cols }, () => 1.5);
     }
 
-    let rafId = 0;
-    let standbyTimer: ReturnType<typeof setTimeout> | null = null;
     let lastDraw = 0;
+    let lastIdleDraw = 0;
     let phase = 0;
     let cachedSignal = '#ff5a1f';
     let cachedText = '#f4f3ee';
@@ -146,31 +146,27 @@ export const SquareWaveBackdrop = React.memo(function SquareWaveBackdrop({
       ctx.globalAlpha = 1;
     };
 
-    const scheduleNext = () => {
-      if (isPlayingRef.current) {
-        rafId = window.requestAnimationFrame(loop);
-      } else {
-        standbyTimer = setTimeout(() => {
-          if (!document.hidden) drawStep(performance.now());
-          scheduleNext();
-        }, 360);
-      }
-    };
-
     const loop = (now: number) => {
-      if (now - lastDraw >= 28) {
-        lastDraw = now;
-        drawStep(now);
+      // Idle display only needs a slow shimmer; playing audio wants full cadence.
+      if (!isPlayingRef.current) {
+        if (now - lastIdleDraw < 420) return;
+        lastIdleDraw = now;
+      } else if (now - lastDraw < 34) {
+        return;
       }
-      scheduleNext();
+      lastDraw = now;
+      drawStep(now);
     };
 
     drawStep(performance.now());
-    scheduleNext();
+    const handle = startFrameLoop({
+      fps: 30,
+      element: canvas,
+      onFrame: loop,
+    });
 
     return () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
-      if (standbyTimer) clearTimeout(standbyTimer);
+      handle.stop();
     };
   }, [cols, rows, isPlaying]);
 

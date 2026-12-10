@@ -1461,19 +1461,40 @@ export class KovaAudioEngine {
     return this.loudnessNorm ? Math.min(0.86, this.volume * 0.92 + 0.06) : this.volume;
   }
 
+  /**
+   * Scratch buffer reused between frames. Visualisers call this at 30fps and the
+   * previous implementation allocated a fresh array each time, which is pure GC
+   * pressure on low-memory devices. Callers must read, never retain, the result.
+   */
+  private spectrumScratch: number[] = [];
+
+  private scratchLevels(barCount: number): number[] {
+    if (this.spectrumScratch.length !== barCount) {
+      this.spectrumScratch = new Array(barCount).fill(0.08);
+    }
+    return this.spectrumScratch;
+  }
+
   public getSpectrumLevels(barCount = 14): number[] {
-    if (!this.isPlaying) return Array.from({ length: barCount }, () => 0.08);
+    const out = this.scratchLevels(barCount);
+    if (!this.isPlaying) {
+      for (let i = 0; i < barCount; i += 1) out[i] = 0.08;
+      return out;
+    }
     if (this.analyser && this.playbackMode === 'webaudio_stream') {
       this.analyser.getByteFrequencyData(this.freqBins);
       const usableBins = Math.min(this.freqBins.length, 48);
-      const vals = Array.from({ length: barCount }, (_, i) => {
+      let hasSignal = false;
+      for (let i = 0; i < barCount; i += 1) {
         const binIdx = Math.min(usableBins - 1, Math.floor((i / Math.max(1, barCount)) * usableBins) + 1);
         const nextIdx = Math.min(usableBins - 1, binIdx + 1);
         const avg = ((this.freqBins[binIdx] || 0) + (this.freqBins[nextIdx] || 0)) * 0.5;
         const bandGain = 1 + (i / Math.max(1, barCount)) * 0.35;
-        return Math.max(0.1, Math.min(1, (avg / 195) * bandGain));
-      });
-      if (vals.some((v) => v > 0.14)) return vals;
+        const level = Math.max(0.1, Math.min(1, (avg / 195) * bandGain));
+        out[i] = level;
+        if (level > 0.14) hasSignal = true;
+      }
+      if (hasSignal) return out;
     }
 
     // Beat-synchronized multi-band kinetic model for YouTube IFrame full audio (locked to track currentTime + BPM)
@@ -1487,15 +1508,16 @@ export class KovaAudioEngine {
     const hihatEnv = Math.pow(0.5 + 0.5 * Math.sin(beatPos * Math.PI * 4), 2);
     const phraseSway = 0.72 + 0.28 * Math.sin(songTime * 0.85);
 
-    return Array.from({ length: barCount }, (_, i) => {
+    for (let i = 0; i < barCount; i += 1) {
       const norm = i / Math.max(1, barCount - 1);
       const bassWeight = Math.max(0, 1 - norm * 2.4) * kickEnv * 0.85;
       const midWeight = Math.exp(-Math.pow((norm - 0.45) / 0.28, 2)) * (0.42 + snareEnv * 0.58);
       const airWeight = Math.max(0, (norm - 0.55) * 2.1) * (0.3 + hihatEnv * 0.55);
       const harmonic = 0.16 * Math.sin(beatPos * Math.PI * 2 + i * 0.72) + 0.1 * Math.cos(songTime * 4.2 - i * 0.48);
       const level = (0.18 + bassWeight + midWeight * 0.68 + airWeight * 0.55 + harmonic) * phraseSway;
-      return Math.max(0.1, Math.min(0.98, level));
-    });
+      out[i] = Math.max(0.1, Math.min(0.98, level));
+    }
+    return out;
   }
 
   public dispose(): void {

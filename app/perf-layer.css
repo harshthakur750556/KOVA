@@ -1,0 +1,89 @@
+/* ============================================================
+   Adaptive performance layer
+   ------------------------------------------------------------
+   `data-kova-perf` is written on <html> before first paint by the
+   bootstrap script in app/layout.tsx. The rules below let a weak
+   machine keep KOVA's look while dropping the expensive parts of
+   it: backdrop-filter compositing, glow layers and decorative
+   infinite animation.
+
+   Deliberately NOT touched: box-shadow and focus rings (they cost
+   little and removing the latter breaks keyboard accessibility),
+   and state transitions (hover, press, route change), which still
+   carry meaning on a slow device.
+   ============================================================ */
+
+/* --- Low-end profile --------------------------------------------------- */
+
+html[data-kova-perf='low'] {
+  /* Glow tokens become transparent: the paint is identical to a small
+     shadow but never triggers a separate compositing layer. */
+  --kova-glow-a: transparent;
+  --kova-glow-b: transparent;
+}
+
+/* Backdrop blur is the single most expensive CSS effect on low-end GPUs:
+   every blurred plane forces a full-screen recomposite while scrolling. */
+html[data-kova-perf='low'] [class*='backdrop-blur'] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  /* Slightly more opaque glass so panels stay legible without the blur. */
+  background-color: var(--kova-glass-strong);
+}
+
+/* --- Mid profile ------------------------------------------------------- */
+
+/* Keep blur where it frames small floating controls, drop it on big planes. */
+html[data-kova-perf='mid'] [class*='backdrop-blur-2xl'],
+html[data-kova-perf='mid'] [class*='backdrop-blur-3xl'] {
+  -webkit-backdrop-filter: blur(6px) !important;
+  backdrop-filter: blur(6px) !important;
+}
+
+/* --- Decorative animation (low tier) ----------------------------------- */
+
+html[data-kova-perf='low'] .kova-ice-crystal,
+html[data-kova-perf='low'] .kova-rv-focus {
+  animation: none !important;
+}
+
+html[data-kova-perf='low'] .kova-ice-crystal {
+  opacity: 0.4;
+}
+
+/* Trim transition length, never remove it: the UI must still respond. */
+html[data-kova-perf='low'] * {
+  transition-duration: 100ms !important;
+}
+
+/* --- Off-screen containment (all tiers) -------------------------------- */
+
+/* Repeated cards are the bulk of the DOM on long lists. Skipping layout and
+   paint for the ones outside the viewport keeps scrolling smooth. */
+.kova-cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 88px;
+}
+
+.kova-cv-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 220px;
+}
+
+/* --- Reduced motion ---------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .kova-cv-card,
+  .kova-cv-auto {
+    content-visibility: visible;
+  }
+}

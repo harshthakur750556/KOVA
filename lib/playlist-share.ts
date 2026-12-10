@@ -110,7 +110,7 @@ export function decodeSharedPlaylist(token: string): { playlist: Playlist; track
       id: plId,
       name: parsed.n.trim() || 'Shared Playlist',
       description: parsed.d || 'Shared via KOVA link',
-      coverUrl: parsed.c || tracks[0]?.coverUrl || '/covers/solstice-drift.jpg',
+      coverUrl: parsed.c || tracks[0]?.coverUrl || '/covers/solstice-drift.webp',
       trackIds: tracks.map((t) => t.id),
       createdAt: now,
       updatedAt: now,

@@ -156,7 +156,7 @@ export function Sidebar({
                   >
                     <div className="relative w-8 h-8 rounded-lg overflow-hidden border border-[var(--kova-glass-border)] shrink-0">
                       <AlbumArt
-                        src={pl.coverUrl || '/covers/solstice-drift.jpg'}
+                        src={pl.coverUrl || '/covers/solstice-drift.webp'}
                         alt={pl.name}
                         sizes="32px"
                       />

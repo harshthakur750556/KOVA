@@ -1,5 +1,5 @@
-const CACHE_NAME = 'kova-audio-vault-v2';
-const APP_SHELL = ['/', '/manifest.webmanifest', '/icon.svg', '/pwa-192x192.png', '/pwa-512x512.png', '/covers/solstice-drift.jpg', '/covers/chrome-nocturne.jpg', '/covers/velvet-static.jpg', '/covers/mineral-echoes.jpg', '/covers/glass-meridian.jpg', '/covers/tape-study.jpg'];
+const CACHE_NAME = 'kova-audio-vault-v3';
+const APP_SHELL = ['/', '/manifest.webmanifest', '/icon.svg', '/pwa-192x192.png', '/pwa-512x512.png', '/covers/solstice-drift.webp', '/covers/chrome-nocturne.webp', '/covers/velvet-static.webp', '/covers/mineral-echoes.webp', '/covers/glass-meridian.webp', '/covers/tape-study.webp'];
 
 let bgSession = { isPlaying: false, backgroundEnabled: true, trackTitle: null, trackArtist: null };
 

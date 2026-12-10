@@ -96,7 +96,7 @@ export function buildRecentlyPlayedTracks(
         bitDepth: 24,
         sampleRateKhz: 96,
         fileSizeBytes: 12_000_000,
-        coverUrl: ev.coverUrl || '/covers/solstice-drift.jpg',
+        coverUrl: ev.coverUrl || '/covers/solstice-drift.webp',
         source: 'backend',
         genre: ev.genre || 'Pop',
         synthPreset: 'chrome',
@@ -208,7 +208,7 @@ export function buildHomeMixes(params: {
     seedQuery: m.seedQuery,
     mode: m.mode,
     accentHex: m.accentHex,
-    coverUrl: m.tracks[0]?.coverUrl || '/covers/solstice-drift.jpg',
+    coverUrl: m.tracks[0]?.coverUrl || '/covers/solstice-drift.webp',
     seedTracks: m.tracks,
   }));
 }

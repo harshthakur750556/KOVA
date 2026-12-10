@@ -13,7 +13,12 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     webpackMemoryOptimizations: true,
+    // Lucide ships ~1600 icon modules and `motion` re-exports its whole runtime;
+    // rewriting imports to per-file paths lets the bundler drop everything unused.
+    optimizePackageImports: ['lucide-react', 'motion', '@google/genai'],
   },
+  // Smaller HTML/JS payload on first load; Next compresses responses by default.
+  compress: true,
   images: {
     ...(isMobileStaticExport ? { unoptimized: true } : {}),
     remotePatterns: [

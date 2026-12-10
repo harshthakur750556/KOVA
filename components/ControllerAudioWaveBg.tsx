@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef } from 'react';
+import { startFrameLoop } from '@/lib/perf-profile';
 
 interface ControllerAudioWaveBgProps {
   isPlaying: boolean;
@@ -64,8 +65,8 @@ export function ControllerAudioWaveBg({
     const smoothed = new Float32Array(BAND_COUNT);
     let smoothEnergy = 0;
     let phase = 0;
-    let rafId = 0;
     let lastTime = performance.now();
+    let lastIdleDraw = 0;
 
     let width = 0;
     let height = 0;
@@ -167,6 +168,10 @@ export function ControllerAudioWaveBg({
     };
 
     const render = (now: number) => {
+      // Paused wave only breathes slowly: ~10fps is visually identical and far cheaper.
+      if (!isPlayingRef.current && now - lastIdleDraw < 96) return;
+      lastIdleDraw = now;
+
       const dt = Math.min(0.05, Math.max(0.004, (now - lastTime) / 1000));
       lastTime = now;
 
@@ -265,12 +270,13 @@ export function ControllerAudioWaveBg({
         );
       }
 
-      rafId = window.requestAnimationFrame(render);
     };
 
-    rafId = window.requestAnimationFrame(render);
+    // 30fps is plenty for a slowly moving spectrum ribbon; the governor also stops
+    // the loop entirely while the tab is hidden or the player scrolls off screen.
+    const loop = startFrameLoop({ fps: 30, element: canvas, onFrame: render });
     return () => {
-      window.cancelAnimationFrame(rafId);
+      loop.stop();
       ro?.disconnect();
     };
   }, [compact]);

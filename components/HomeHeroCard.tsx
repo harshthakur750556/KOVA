@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
+import { startFrameLoop } from '@/lib/perf-profile';
 import { Play, Pause, Disc3 } from 'lucide-react';
 import type { SeasonId, ThemeMode, Track } from '@/lib/types';
 import {
@@ -138,14 +139,20 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
 
     const heights = Array.from({ length: WAVE_COLS }, (_, i) => 2 + Math.sin(i * 0.45) * 1.2);
     let tick = 0;
-    let rafId = 0;
-    let standbyTimer: ReturnType<typeof setTimeout> | null = null;
     let lastDraw = 0;
+    let lastIdleDraw = 0;
+    let lastSignalCheck = 0;
     let cachedSignal = '#ff6229';
 
     const drawStep = () => {
-      const val = getComputedStyle(document.documentElement).getPropertyValue('--kova-signal').trim();
-      if (val) cachedSignal = val;
+      // getComputedStyle forces a style recalculation; reading it on every frame
+      // was pure waste because the accent colour only changes on theme switch.
+      const now = performance.now();
+      if (now - lastSignalCheck > 800) {
+        lastSignalCheck = now;
+        const val = getComputedStyle(document.documentElement).getPropertyValue('--kova-signal').trim();
+        if (val) cachedSignal = val;
+      }
 
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const cssW = 120;
@@ -203,32 +210,21 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
       ctx.globalAlpha = 1;
     };
 
-    const scheduleNext = () => {
-      if (isPlayingRef.current) {
-        rafId = window.requestAnimationFrame(loop);
-      } else {
-        standbyTimer = setTimeout(() => {
-          if (!document.hidden) drawStep();
-          scheduleNext();
-        }, 420);
-      }
-    };
-
     const loop = (now: number) => {
-      if (now - lastDraw >= 36) {
-        lastDraw = now;
-        drawStep();
+      if (!isPlayingRef.current) {
+        // Idle: a slow shimmer every half second is the same picture, ~12x cheaper.
+        if (now - lastIdleDraw < 500) return;
+        lastIdleDraw = now;
+      } else if (now - lastDraw < 36) {
+        return;
       }
-      scheduleNext();
+      lastDraw = now;
+      drawStep();
     };
 
     drawStep();
-    scheduleNext();
-
-    return () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
-      if (standbyTimer) clearTimeout(standbyTimer);
-    };
+    const handle = startFrameLoop({ fps: 30, element: canvas, onFrame: loop });
+    return () => handle.stop();
   }, [isPlaying]);
 
   return (

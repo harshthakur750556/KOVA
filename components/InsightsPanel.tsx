@@ -188,7 +188,7 @@ export function InsightsPanel({
                     {idx + 1}
                   </span>
                   <div className="relative w-10 h-10 rounded-lg overflow-hidden border border-[var(--kova-line)] shrink-0 bg-[var(--kova-bg)]">
-                    <AlbumArt src={item.coverUrl || '/covers/solstice-drift.jpg'} alt={item.title} sizes="40px" />
+                    <AlbumArt src={item.coverUrl || '/covers/solstice-drift.webp'} alt={item.title} sizes="40px" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-medium text-[var(--kova-text)] truncate group-hover:text-[var(--kova-signal)] transition">
@@ -284,7 +284,7 @@ export function InsightsPanel({
                   className="flex items-center gap-3 min-w-0 flex-1 text-left group cursor-pointer"
                 >
                   <div className="relative w-9 h-9 rounded-lg overflow-hidden border border-[var(--kova-line)] shrink-0 bg-[var(--kova-bg)]">
-                    <AlbumArt src={ev.coverUrl || '/covers/solstice-drift.jpg'} alt={ev.title} sizes="36px" />
+                    <AlbumArt src={ev.coverUrl || '/covers/solstice-drift.webp'} alt={ev.title} sizes="36px" />
                   </div>
                   <div className="min-w-0">
                     <div className="text-sm font-medium text-[var(--kova-text)] truncate group-hover:text-[var(--kova-signal)] transition">

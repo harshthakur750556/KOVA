@@ -316,7 +316,7 @@ export function VipLoungeView({
                         >
                           <div className="relative w-11 h-11 rounded-xl overflow-hidden border border-[var(--kova-glass-border)] shrink-0">
                             <AlbumArt
-                              src={msg.sharedTrackCover || '/covers/solstice-drift.jpg'}
+                              src={msg.sharedTrackCover || '/covers/solstice-drift.webp'}
                               alt={msg.sharedTrackTitle}
                               sizes="44px"
                             />
@@ -565,7 +565,7 @@ export function VipLoungeView({
                       >
                         <div className="relative w-11 h-11 rounded-lg overflow-hidden border border-[var(--kova-glass-border)] shrink-0">
                           <AlbumArt
-                            src={member.currentlyPlayingCover || '/covers/solstice-drift.jpg'}
+                            src={member.currentlyPlayingCover || '/covers/solstice-drift.webp'}
                             alt={member.currentlyPlayingTitle}
                             sizes="44px"
                           />
