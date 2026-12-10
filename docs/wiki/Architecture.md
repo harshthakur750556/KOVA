@@ -30,7 +30,7 @@ handler; routes import `lib/` for shared validation only.
   scripts that decide theme, skin and performance flags before the first pixel.
 - `page.tsx` is four lines: an `ErrorBoundary` around `KovaApp`. All navigation after that is
   component state, not history — KOVA is an app, not a site.
-- `api/**/route.ts` — 24 handlers. They are stateless: no session store, no cache of their own beyond
+- `api/**/route.ts` — 25 handlers. They are stateless: no session store, no cache of their own beyond
   in-process memoisation. Each one either calls a third-party API or verifies a Firebase token.
 
 ### 2. `components/` — the shell and its views

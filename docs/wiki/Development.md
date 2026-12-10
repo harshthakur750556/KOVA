@@ -21,7 +21,7 @@ Node 20 or newer. `npm install` is enough for every feature that works offline; 
 | `npm run start` | Serve the production build on port 3000 |
 | `npm run lint` | ESLint (flat config) |
 | `npm run clean` | Clear the Next cache |
-| `npx tsx --test lib/*.test.ts` | Unit suite — 77 tests, `node:test` |
+| `npx tsx --test lib/*.test.ts` | Unit suite — 88 tests, `node:test` |
 
 ### Tests
 

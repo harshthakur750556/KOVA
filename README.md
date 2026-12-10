@@ -98,11 +98,11 @@ verifying Firebase sessions, and sending mail.
 
 | Metric | Now |
 |:--|:--|
-| First load JS, `/` | **418 kB** (was 590 kB) |
-| Route chunk, `/` | **74.4 kB** (was 249 kB) |
+| First load JS, `/` | **423 kB** (was 590 kB) |
+| Route chunk, `/` | **83.4 kB** (was 249 kB) |
 | Long tasks, 8 s idle, 2-core profile | **0** (was 6, 563 ms) |
 | Cover art shipped | **101 kB** WebP (was 4.2 MB JPEG) |
-| Unit tests | **77 passing** across 19 files |
+| Unit tests | **88 passing** across 22 files |
 
 ---
 
@@ -211,15 +211,15 @@ with an empty `.env.local`. Add keys only for the features you want:
 | `npm run build` | Production build (`.next/standalone`) |
 | `npm run start` | Serve the production build |
 | `npm run lint` | ESLint |
-| `npx tsx --test lib/*.test.ts` | Unit suite (node:test) — 77 tests |
+| `npx tsx --test lib/*.test.ts` | Unit suite (node:test) — 88 tests |
 
 ### Project layout
 
 ```text
 app/                 routes, layout, global CSS, route handlers
-  api/               24 route handlers — audio, catalog, auth, admin, lounge, feedback
+  api/               25 route handlers — audio, catalog, auth, admin, lounge, downloads
   lounge/ admin/     role-gated pages behind Firebase auth
-components/          47 components — shell, views, panels, visualisers
+components/          48 components — shell, views, panels, visualisers
 lib/                 domain logic: audio engine, backends, queue, ranking, RBAC, settings
 hooks/               PWA install and mobile helpers
 electron/            desktop shell (main + preload)
@@ -243,7 +243,10 @@ The same source ships three ways.
   Capacitor packages the APK.
 
 `.github/workflows/build-executables.yml` runs all three on every tag and attaches the artefacts to
-the GitHub release.
+the GitHub release. The in-app downloads panel does not hard-code release URLs: `lib/release-links.ts`
+matches whatever assets a release actually contains, and `/api/github-release/download?target=` either
+serves a bundled file from `public/releases/` or redirects on to the GitHub asset, so a renamed
+installer degrades to the canonical latest-release URL instead of a 404.
 
 ---
 
