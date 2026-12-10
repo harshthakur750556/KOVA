@@ -7,6 +7,13 @@ import {
   serializeSourcesQueryParams,
 } from './sources-config';
 import { resolveApiUrl } from './api-url';
+import {
+  buildClockSyncedWaveFrame,
+  computeTimeDomainAmplitude,
+  resampleBands,
+  sampleNormalizedWaveform,
+  type AudioWaveFrame,
+} from './audio-wave';
 
 export interface YTPlayerInstance {
   loadVideoById: (opts: { videoId: string; startSeconds?: number; suggestedQuality?: string } | string) => void;
@@ -177,11 +184,16 @@ export class KovaAudioEngine {
   private qualityMode: QualityMode = 'original';
   private eqEnabled = true;
   private eqBands: EqBands = { sub: 0, low: 0, mid: 0, presence: 0, air: 0 };
-  private freqBins = new Uint8Array(64);
+  private freqBins = new Uint8Array(128);
+  private timeDomainBins = new Uint8Array(256);
+  private cachedWaveFrame: { ts: number; frame: AudioWaveFrame } | null = null;
   private tickTimer: ReturnType<typeof setInterval> | null = null;
+  private stallRecoveryTimer: ReturnType<typeof setTimeout> | null = null;
+  private pauseFadeTimer: ReturnType<typeof setTimeout> | null = null;
 
   private onEndedCallback: (() => void) | null = null;
   private onPlayStateCallback: ((playing: boolean) => void) | null = null;
+  private onBufferingCallback: ((buffering: boolean) => void) | null = null;
   private onDurationCallback: ((durationSec: number) => void) | null = null;
   private onSourceResolvedCallback: ((sourceLabel: string | null, trackId: string) => void) | null = null;
   private onPlaybackErrorCallback: ((message: string, trackId: string) => void) | null = null;
@@ -191,6 +203,7 @@ export class KovaAudioEngine {
   private directCandidates: DirectAudioCandidate[] = [];
   private directCandidateIdx = 0;
   private activeSourceLabel: string | null = null;
+  private inFlightApiFetches = new Map<string, Promise<FullAudioApiPayload | null>>();
   private prefetchedAudio = new Map<
     string,
     {
@@ -237,6 +250,10 @@ export class KovaAudioEngine {
 
   public setOnPlayState(cb: (playing: boolean) => void): void {
     this.onPlayStateCallback = cb;
+  }
+
+  public setOnBuffering(cb: (buffering: boolean) => void): void {
+    this.onBufferingCallback = cb;
   }
 
   public setOnDuration(cb: (durationSec: number) => void): void {
@@ -328,13 +345,29 @@ export class KovaAudioEngine {
       params.set('order', buildPreferredSourceOrder(this.sourceConfig, preferredSource).join(','));
     }
     if (bypassCache) params.set('bypassCache', '1');
-    try {
-      const res = await fetch(`/api/full-audio?${params.toString()}`);
-      if (!res.ok) return null;
-      return (await res.json()) as FullAudioApiPayload;
-    } catch {
-      return null;
+    const qs = params.toString();
+
+    if (!bypassCache) {
+      const existing = this.inFlightApiFetches.get(qs);
+      if (existing) return existing;
     }
+
+    const reqPromise = (async (): Promise<FullAudioApiPayload | null> => {
+      try {
+        const res = await fetch(`/api/full-audio?${qs}`);
+        if (!res.ok) return null;
+        return (await res.json()) as FullAudioApiPayload;
+      } catch {
+        return null;
+      }
+    })().finally(() => {
+      this.inFlightApiFetches.delete(qs);
+    });
+
+    if (!bypassCache) {
+      this.inFlightApiFetches.set(qs, reqPromise);
+    }
+    return reqPromise;
   }
 
   private normalizeDirectCandidates(data: FullAudioApiPayload | null): DirectAudioCandidate[] {
@@ -395,9 +428,10 @@ export class KovaAudioEngine {
       this.spatialWetGain.gain.value = 0;
 
       this.analyser = this.ctx.createAnalyser();
-      this.analyser.fftSize = 128;
-      this.analyser.smoothingTimeConstant = 0.78;
+      this.analyser.fftSize = 256;
+      this.analyser.smoothingTimeConstant = 0.72;
       this.freqBins = new Uint8Array(this.analyser.frequencyBinCount);
+      this.timeDomainBins = new Uint8Array(this.analyser.fftSize);
 
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.effectiveGain();
@@ -457,6 +491,14 @@ export class KovaAudioEngine {
       clearTimeout(this.htmlWatchdogTimer);
       this.htmlWatchdogTimer = null;
     }
+    if (this.stallRecoveryTimer) {
+      clearTimeout(this.stallRecoveryTimer);
+      this.stallRecoveryTimer = null;
+    }
+    if (this.pauseFadeTimer) {
+      clearTimeout(this.pauseFadeTimer);
+      this.pauseFadeTimer = null;
+    }
   }
 
   /**
@@ -472,6 +514,9 @@ export class KovaAudioEngine {
       this.htmlAudio.onloadedmetadata = null;
       this.htmlAudio.ondurationchange = null;
       this.htmlAudio.onplaying = null;
+      this.htmlAudio.onwaiting = null;
+      this.htmlAudio.onstalled = null;
+      this.htmlAudio.oncanplay = null;
       this.htmlAudio.onerror = null;
       try {
         if (!this.htmlAudio.paused) this.htmlAudio.pause();
@@ -770,6 +815,7 @@ export class KovaAudioEngine {
     this.stopAllOutputs(true);
 
     this.isResolvingTrack = true;
+    this.onBufferingCallback?.(autoPlay);
     this.playbackMode = 'idle';
     this.currentTrack = track;
     this.currentTimeSec = Math.max(0, startTimeSec || 0);
@@ -1176,12 +1222,62 @@ export class KovaAudioEngine {
 
     audio.onloadedmetadata = verifyDurationAndApplySeek;
     audio.ondurationchange = verifyDurationAndApplySeek;
+    audio.oncanplay = () => {
+      if (seq !== this.loadSeq || attemptId !== this.activeAttemptId || this.disposed) return;
+      if (this.stallRecoveryTimer) {
+        clearTimeout(this.stallRecoveryTimer);
+        this.stallRecoveryTimer = null;
+      }
+      this.onBufferingCallback?.(false);
+    };
     audio.onplaying = () => {
       if (seq !== this.loadSeq || attemptId !== this.activeAttemptId || this.disposed) return;
       this.clearAllWatchdogs();
       this.isPlaying = true;
+      this.onBufferingCallback?.(false);
       this.onPlayStateCallback?.(true);
     };
+
+    const scheduleMidStreamRecovery = () => {
+      if (
+        seq !== this.loadSeq ||
+        attemptId !== this.activeAttemptId ||
+        this.disposed ||
+        this.playbackMode !== 'webaudio_stream' ||
+        !this.isPlaying
+      ) {
+        return;
+      }
+      this.onBufferingCallback?.(true);
+      if (this.stallRecoveryTimer) return;
+      const stalledAt = Number.isFinite(audio.currentTime) ? audio.currentTime : this.currentTimeSec;
+      this.stallRecoveryTimer = setTimeout(() => {
+        this.stallRecoveryTimer = null;
+        if (
+          seq !== this.loadSeq ||
+          attemptId !== this.activeAttemptId ||
+          this.disposed ||
+          this.playbackMode !== 'webaudio_stream' ||
+          !this.isPlaying
+        ) {
+          return;
+        }
+        // Only recover if playback truly stopped advancing
+        if (audio.currentTime > stalledAt + 0.18 && audio.readyState >= 3) {
+          this.onBufferingCallback?.(false);
+          return;
+        }
+        // Preserve exact timestamp so mid-song recovery never jumps back to 0:00!
+        this.pendingSeekSec = Math.max(stalledAt, this.currentTimeSec);
+        this.activeAttemptId += 1;
+        if (enforceFullLength) {
+          void this.failoverNextDirectOrYouTube(true, seq);
+        }
+      }, 4200);
+    };
+
+    audio.onwaiting = scheduleMidStreamRecovery;
+    audio.onstalled = scheduleMidStreamRecovery;
 
     audio.onerror = () => {
       if (
@@ -1191,6 +1287,10 @@ export class KovaAudioEngine {
         this.playbackMode !== 'webaudio_stream'
       ) {
         return;
+      }
+      const resumeAt = Number.isFinite(audio.currentTime) && audio.currentTime > 1.5 ? audio.currentTime : this.pendingSeekSec;
+      if (resumeAt && resumeAt > 1.5) {
+        this.pendingSeekSec = resumeAt;
       }
       // Atomically claim failover so play().catch() CANNOT trigger a second concurrent failover!
       this.activeAttemptId += 1;
@@ -1315,6 +1415,7 @@ export class KovaAudioEngine {
     this.isResolvingTrack = false;
     this.isPlaying = false;
     this.ytAutoPlayPending = false;
+    this.onBufferingCallback?.(false);
     this.clearAllWatchdogs();
     this.stopProgressTick();
 
@@ -1326,10 +1427,31 @@ export class KovaAudioEngine {
       }
     }
     if (this.htmlAudio && !this.htmlAudio.paused) {
-      try {
-        this.htmlAudio.pause();
-      } catch {
-        /* ignore */
+      const audio = this.htmlAudio;
+      if (this.masterGain && this.ctx && this.ctx.state === 'running') {
+        const now = this.ctx.currentTime;
+        this.masterGain.gain.cancelScheduledValues(now);
+        this.masterGain.gain.setValueAtTime(Math.max(0.0001, this.masterGain.gain.value), now);
+        this.masterGain.gain.linearRampToValueAtTime(0.0001, now + 0.085);
+        this.pauseFadeTimer = setTimeout(() => {
+          this.pauseFadeTimer = null;
+          if (!this.isPlaying) {
+            try {
+              audio.pause();
+            } catch {
+              /* ignore */
+            }
+          }
+          if (this.masterGain && this.ctx) {
+            this.masterGain.gain.setValueAtTime(this.effectiveGain(), this.ctx.currentTime);
+          }
+        }, 90);
+      } else {
+        try {
+          audio.pause();
+        } catch {
+          /* ignore */
+        }
       }
     }
   }
@@ -1462,62 +1584,82 @@ export class KovaAudioEngine {
   }
 
   /**
-   * Scratch buffer reused between frames. Visualisers call this at 30fps and the
-   * previous implementation allocated a fresh array each time, which is pure GC
-   * pressure on low-memory devices. Callers must read, never retain, the result.
+   * Returns a single frame-cached, amplitude- and phase-synchronized wave frame
+   * shared across Hero Banner, Extended Music Control Page, and Transport Deck.
    */
-  private spectrumScratch: number[] = [];
-
-  private scratchLevels(barCount: number): number[] {
-    if (this.spectrumScratch.length !== barCount) {
-      this.spectrumScratch = new Array(barCount).fill(0.08);
+  public getAudioWaveFrame(barCount = 32): AudioWaveFrame {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (this.cachedWaveFrame && now - this.cachedWaveFrame.ts < 12) {
+      const cached = this.cachedWaveFrame.frame;
+      return cached.bands.length === barCount
+        ? cached
+        : { ...cached, bands: resampleBands(cached.bands, barCount) };
     }
-    return this.spectrumScratch;
+
+    const songTime = this.getCurrentTime();
+    let frame: AudioWaveFrame;
+
+    if (this.isPlaying && this.analyser && this.playbackMode === 'webaudio_stream') {
+      this.analyser.getByteFrequencyData(this.freqBins);
+      this.analyser.getByteTimeDomainData(this.timeDomainBins);
+
+      const { amplitude, peak } = computeTimeDomainAmplitude(this.timeDomainBins);
+      const usableBins = Math.min(this.freqBins.length, 88);
+      const baseBands = Array.from({ length: 32 }, (_, i) => {
+        const binIdx = Math.min(usableBins - 1, Math.floor((i / 32) * usableBins) + 1);
+        const nextIdx = Math.min(usableBins - 1, binIdx + 1);
+        const avg = ((this.freqBins[binIdx] || 0) + (this.freqBins[nextIdx] || 0)) * 0.5;
+        const bandGain = 1 + (i / 32) * 0.35;
+        return Math.max(0.06, Math.min(1, (avg / 192) * bandGain));
+      });
+
+      const hasRealSignal = amplitude > 0.025 || baseBands.some((v) => v > 0.14);
+      if (hasRealSignal) {
+        const bass = baseBands.slice(0, 8).reduce((a, b) => a + b, 0) / 8;
+        const mid = baseBands.slice(8, 22).reduce((a, b) => a + b, 0) / 14;
+        const treble = baseBands.slice(22).reduce((a, b) => a + b, 0) / 10;
+        const bpm = this.currentTrack?.bpm && this.currentTrack.bpm > 60 ? this.currentTrack.bpm : 114;
+        frame = {
+          isPlaying: true,
+          isLiveAnalyser: true,
+          amplitude: Math.max(amplitude, bass * 0.5 + mid * 0.35),
+          peak: Math.max(peak, amplitude),
+          bass,
+          mid,
+          treble,
+          phase: ((songTime * bpm) / 60) * Math.PI * 2,
+          songTimeSec: songTime,
+          bands: baseBands,
+          waveform: sampleNormalizedWaveform(this.timeDomainBins, 48),
+        };
+      } else {
+        frame = buildClockSyncedWaveFrame({
+          isPlaying: true,
+          songTimeSec: songTime,
+          bpm: this.currentTrack?.bpm,
+          barCount: 32,
+          waveformCount: 48,
+        });
+      }
+    } else {
+      frame = buildClockSyncedWaveFrame({
+        isPlaying: this.isPlaying,
+        songTimeSec: songTime,
+        bpm: this.currentTrack?.bpm,
+        barCount: 32,
+        waveformCount: 48,
+        idleClockSec: now / 1000,
+      });
+    }
+
+    this.cachedWaveFrame = { ts: now, frame };
+    return frame.bands.length === barCount
+      ? frame
+      : { ...frame, bands: resampleBands(frame.bands, barCount) };
   }
 
   public getSpectrumLevels(barCount = 14): number[] {
-    const out = this.scratchLevels(barCount);
-    if (!this.isPlaying) {
-      for (let i = 0; i < barCount; i += 1) out[i] = 0.08;
-      return out;
-    }
-    if (this.analyser && this.playbackMode === 'webaudio_stream') {
-      this.analyser.getByteFrequencyData(this.freqBins);
-      const usableBins = Math.min(this.freqBins.length, 48);
-      let hasSignal = false;
-      for (let i = 0; i < barCount; i += 1) {
-        const binIdx = Math.min(usableBins - 1, Math.floor((i / Math.max(1, barCount)) * usableBins) + 1);
-        const nextIdx = Math.min(usableBins - 1, binIdx + 1);
-        const avg = ((this.freqBins[binIdx] || 0) + (this.freqBins[nextIdx] || 0)) * 0.5;
-        const bandGain = 1 + (i / Math.max(1, barCount)) * 0.35;
-        const level = Math.max(0.1, Math.min(1, (avg / 195) * bandGain));
-        out[i] = level;
-        if (level > 0.14) hasSignal = true;
-      }
-      if (hasSignal) return out;
-    }
-
-    // Beat-synchronized multi-band kinetic model for YouTube IFrame full audio (locked to track currentTime + BPM)
-    const songTime = this.getCurrentTime();
-    const bpm = this.currentTrack?.bpm && this.currentTrack.bpm > 60 ? this.currentTrack.bpm : 114;
-    const beatPos = (songTime * bpm) / 60;
-    const beatFrac = beatPos - Math.floor(beatPos);
-    const kickEnv = Math.exp(-beatFrac * 5.2);
-    const snareFrac = (beatPos * 0.5 + 0.5) - Math.floor(beatPos * 0.5 + 0.5);
-    const snareEnv = Math.exp(-snareFrac * 6.5);
-    const hihatEnv = Math.pow(0.5 + 0.5 * Math.sin(beatPos * Math.PI * 4), 2);
-    const phraseSway = 0.72 + 0.28 * Math.sin(songTime * 0.85);
-
-    for (let i = 0; i < barCount; i += 1) {
-      const norm = i / Math.max(1, barCount - 1);
-      const bassWeight = Math.max(0, 1 - norm * 2.4) * kickEnv * 0.85;
-      const midWeight = Math.exp(-Math.pow((norm - 0.45) / 0.28, 2)) * (0.42 + snareEnv * 0.58);
-      const airWeight = Math.max(0, (norm - 0.55) * 2.1) * (0.3 + hihatEnv * 0.55);
-      const harmonic = 0.16 * Math.sin(beatPos * Math.PI * 2 + i * 0.72) + 0.1 * Math.cos(songTime * 4.2 - i * 0.48);
-      const level = (0.18 + bassWeight + midWeight * 0.68 + airWeight * 0.55 + harmonic) * phraseSway;
-      out[i] = Math.max(0.1, Math.min(0.98, level));
-    }
-    return out;
+    return this.getAudioWaveFrame(barCount).bands;
   }
 
   public dispose(): void {

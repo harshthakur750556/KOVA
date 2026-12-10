@@ -22,8 +22,11 @@ import {
 import type { AudioSourceConfig, AudioSourceId, LyricLine, QueueSourceInfo, Track } from '@/lib/types';
 import { formatTime } from '@/lib/audio-utils';
 import { getActiveLyricIndex } from '@/lib/lyrics-engine';
+import type { AudioWaveFrame } from '@/lib/audio-wave';
 import { AlbumArt } from './AlbumArt';
+import { ControllerAudioWaveBg } from './ControllerAudioWaveBg';
 import { SpotifyQueuePanel } from './SpotifyQueuePanel';
+import { SyncedStudioWave } from './SyncedStudioWave';
 import { TrackSourceSwitcher } from './TrackSourceSwitcher';
 
 interface MobileNowPlayingSheetProps {
@@ -69,6 +72,7 @@ interface MobileNowPlayingSheetProps {
   switchingSource?: boolean;
   onSwitchSource?: (target: AudioSourceId | 'next_match') => void;
   onOpenSourceSettings?: () => void;
+  getWaveFrame?: (bars?: number) => AudioWaveFrame;
 }
 
 export function MobileNowPlayingSheet({
@@ -114,6 +118,7 @@ export function MobileNowPlayingSheet({
   switchingSource = false,
   onSwitchSource,
   onOpenSourceSettings,
+  getWaveFrame,
 }: MobileNowPlayingSheetProps) {
   const [mode, setMode] = useState<'player' | 'lyrics'>('player');
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
@@ -155,6 +160,9 @@ export function MobileNowPlayingSheet({
             />
             <div className="absolute inset-0 bg-gradient-to-b from-[var(--kova-bg)]/55 via-[var(--kova-bg)]/80 to-[var(--kova-bg)]" />
           </div>
+
+          {/* Synchronized Full-Screen Ambient Music Wave Backdrop */}
+          <ControllerAudioWaveBg isPlaying={isPlaying} getWaveFrame={getWaveFrame} variant="sheet" />
 
           {/* Top Bar */}
           <div className="relative z-10 flex items-center justify-between px-4 pt-4 pb-3 border-b border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-xl shrink-0">
@@ -335,6 +343,13 @@ export function MobileNowPlayingSheet({
                     />
                   </div>
                 )}
+
+                {/* Live Amplitude- & Waveform-Synced Studio Wave */}
+                <SyncedStudioWave
+                  isPlaying={isPlaying}
+                  getWaveFrame={getWaveFrame}
+                  height={74}
+                />
 
                 {/* Progress Scrubber */}
                 <div className="space-y-1.5">

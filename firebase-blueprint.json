@@ -92,13 +92,13 @@
     },
     "UserRoleAssignment": {
       "title": "UserRoleAssignment",
-      "description": "Creator-managed RBAC assignment granting admin or VIP lounge access to a user UID.",
+      "description": "Creator-managed RBAC assignment granting VIP Lounge access to a user UID.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "email": { "type": "string", "format": "email", "maxLength": 160 },
         "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "role": { "type": "string", "enum": ["admin", "vip", "user"] },
+        "role": { "type": "string", "enum": ["vip", "user"] },
         "grantedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "grantedAt": { "type": "string", "format": "date-time", "minLength": 10, "maxLength": 40 },
         "updatedAt": { "type": "string", "format": "date-time", "minLength": 10, "maxLength": 40 }
@@ -107,13 +107,13 @@
     },
     "VipInvite": {
       "title": "VipInvite",
-      "description": "Creator-managed email invite granting VIP or admin access upon Google sign-in.",
+      "description": "Creator-managed email invite granting VIP Lounge access upon Google sign-in.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 160 },
         "note": { "type": "string", "maxLength": 140 },
-        "role": { "type": "string", "enum": ["vip", "admin"] },
+        "role": { "type": "string", "enum": ["vip"] },
         "grantedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time", "minLength": 10, "maxLength": 40 },
         "updatedAt": { "type": "string", "format": "date-time", "minLength": 10, "maxLength": 40 }

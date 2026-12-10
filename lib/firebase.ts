@@ -1,13 +1,36 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import { GoogleAuthProvider, getAuth, onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { collection, deleteDoc, doc, getDocFromServer, getFirestore, limit, onSnapshot, orderBy, query, setDoc, type Unsubscribe } from 'firebase/firestore';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocFromServer,
+  getFirestore,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  setDoc,
+  updateDoc,
+  type Unsubscribe,
+} from 'firebase/firestore';
 import firebaseConfig from '@/firebase-applet-config.json';
 import type { ListeningEvent, Playlist, QualityMode, ThemeMode, Track } from './types';
 import {
+  canAccessAdmin,
+  canAccessVipLounge,
+  computeAdminAnalytics,
+  emailToDocKey,
   formatUtcDayKey,
+  resolveEffectiveRole,
+  type ActivityLogRecord,
+  type AdminAnalyticsSummary,
   type LoungeMessageRecord,
   type LoungeProfileRecord,
+  type PresenceRecord,
+  type RoleRecord,
   type UserRole,
+  type VipInviteRecord,
 } from './rbac';
 
 export enum OperationType {
@@ -369,6 +392,95 @@ export async function fetchVerifiedUserRole(user: User | null): Promise<Verified
   }
 }
 
+/**
+ * Live role subscription combining creator verification + real-time Firestore listeners
+ * on `roles/{uid}` and `vipInvites/{emailKey}` so Admin grant/revoke syncs immediately.
+ */
+export function subscribeMyEffectiveRole(
+  user: User,
+  onRole: (info: VerifiedRoleResponse) => void,
+): Unsubscribe {
+  let active = true;
+  let uidRole: UserRole | null = null;
+  let inviteRole: UserRole | null = null;
+
+  const emit = () => {
+    if (!active) return;
+    const role = resolveEffectiveRole({
+      email: user.email,
+      emailVerified: user.emailVerified,
+      uidRole,
+      inviteRole,
+    });
+    onRole({
+      authenticated: true,
+      uid: user.uid,
+      email: user.email || undefined,
+      displayName: user.displayName || undefined,
+      avatarUrl: user.photoURL || null,
+      role,
+      isAdmin: canAccessAdmin(role),
+      isVip: canAccessVipLounge(role),
+    });
+  };
+
+  // Emit immediate baseline + hydrate from server API for authoritative token check
+  emit();
+  void fetchVerifiedUserRole(user).then((serverInfo) => {
+    if (!active || !serverInfo.authenticated) return;
+    if (serverInfo.role === 'vip' && !uidRole && !inviteRole) {
+      inviteRole = 'vip';
+      emit();
+    }
+  });
+
+  const unsubs: Unsubscribe[] = [];
+
+  unsubs.push(
+    onSnapshot(
+      doc(db, 'roles', user.uid),
+      (snap) => {
+        const rawRole = snap.exists() ? String(snap.data()?.role || '') : '';
+        uidRole = rawRole === 'vip' || rawRole === 'admin' || rawRole === 'user' ? (rawRole as UserRole) : null;
+        emit();
+      },
+      () => {
+        uidRole = null;
+        emit();
+      },
+    ),
+  );
+
+  const emailKey = user.email ? emailToDocKey(user.email) : '';
+  if (emailKey) {
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'vipInvites', emailKey),
+        (snap) => {
+          const rawRole = snap.exists() ? String(snap.data()?.role || '') : '';
+          inviteRole = rawRole === 'vip' ? 'vip' : null;
+          emit();
+        },
+        () => {
+          inviteRole = null;
+          emit();
+        },
+      ),
+    );
+  }
+
+  return () => {
+    active = false;
+    for (const u of unsubs) {
+      try {
+        u();
+      } catch {
+        /* ignore */
+      }
+    }
+  };
+}
+
 const SESSION_ID_STORAGE_KEY = 'kova.analytics.sessionId';
 
 export function getOrCreateClientSessionId(): string {
@@ -498,7 +610,7 @@ export async function upsertLoungeProfile(profile: {
   displayName: string;
   avatarUrl?: string;
   badge: string;
-  statusText: string;
+  statusText?: string;
   currentlyPlayingTitle?: string;
   currentlyPlayingArtist?: string;
   currentlyPlayingCover?: string;
@@ -506,31 +618,56 @@ export async function upsertLoungeProfile(profile: {
   topTrackTitle?: string;
   topTrackArtist?: string;
   topGenre?: string;
-  totalMinutes: number;
+  totalMinutes?: number;
   isOnline: boolean;
 }): Promise<void> {
   const payload: Record<string, unknown> = {
     uid: profile.uid,
-    displayName: profile.displayName.trim().slice(0, 64) || 'Special Consumer',
-    badge: profile.badge.trim().slice(0, 40) || 'Special Consumer',
-    statusText: profile.statusText.trim().slice(0, 140),
-    totalMinutes: Math.max(0, Math.min(5_000_000, Math.round(profile.totalMinutes))),
+    displayName: profile.displayName.trim().slice(0, 64) || 'VIP Member',
+    badge: profile.badge.trim().slice(0, 40) || 'VIP Member',
+    statusText: (profile.statusText ?? '').trim().slice(0, 140),
+    totalMinutes: Math.max(0, Math.min(5_000_000, Math.round(profile.totalMinutes ?? 0))),
     isOnline: Boolean(profile.isOnline),
+    currentlyPlayingTitle: (profile.currentlyPlayingTitle ?? '').trim().slice(0, 180),
+    currentlyPlayingArtist: (profile.currentlyPlayingArtist ?? '').trim().slice(0, 140),
+    currentlyPlayingCover: (profile.currentlyPlayingCover ?? '').trim().slice(0, 600),
+    currentlyPlayingGenre: (profile.currentlyPlayingGenre ?? '').trim().slice(0, 80),
     updatedAt: new Date().toISOString(),
   };
   if (profile.avatarUrl) payload.avatarUrl = profile.avatarUrl.slice(0, 600);
-  if (profile.currentlyPlayingTitle) payload.currentlyPlayingTitle = profile.currentlyPlayingTitle.slice(0, 180);
-  if (profile.currentlyPlayingArtist) payload.currentlyPlayingArtist = profile.currentlyPlayingArtist.slice(0, 140);
-  if (profile.currentlyPlayingCover) payload.currentlyPlayingCover = profile.currentlyPlayingCover.slice(0, 600);
-  if (profile.currentlyPlayingGenre) payload.currentlyPlayingGenre = profile.currentlyPlayingGenre.slice(0, 80);
   if (profile.topTrackTitle) payload.topTrackTitle = profile.topTrackTitle.slice(0, 180);
   if (profile.topTrackArtist) payload.topTrackArtist = profile.topTrackArtist.slice(0, 140);
   if (profile.topGenre) payload.topGenre = profile.topGenre.slice(0, 80);
 
   try {
-    await setDoc(doc(db, 'loungeProfiles', profile.uid), payload);
+    await setDoc(doc(db, 'loungeProfiles', profile.uid), payload, { merge: true });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `loungeProfiles/${profile.uid}`);
+  }
+}
+
+export async function markLoungeProfileOffline(uid: string): Promise<void> {
+  if (!uid) return;
+  try {
+    await updateDoc(doc(db, 'loungeProfiles', uid), {
+      isOnline: false,
+      currentlyPlayingTitle: '',
+      currentlyPlayingArtist: '',
+      currentlyPlayingCover: '',
+      currentlyPlayingGenre: '',
+      updatedAt: new Date().toISOString(),
+    });
+  } catch {
+    // Doc may not exist yet or access was revoked — safe to ignore on exit
+  }
+}
+
+export async function deleteLoungeProfile(uid: string): Promise<void> {
+  if (!uid) return;
+  try {
+    await deleteDoc(doc(db, 'loungeProfiles', uid));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `loungeProfiles/${uid}`);
   }
 }
 
@@ -610,5 +747,220 @@ export async function deleteLoungeMessage(messageId: string): Promise<void> {
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `loungeMessages/${messageId}`);
   }
+}
+
+export interface AdminRealtimeSnapshot {
+  analytics: AdminAnalyticsSummary;
+  roles: RoleRecord[];
+  invites: VipInviteRecord[];
+  users: Array<{
+    uid: string;
+    displayName: string;
+    email: string;
+    theme?: string;
+    qualityMode?: string;
+    updatedAt?: string;
+  }>;
+  feedback: Array<{
+    id: string;
+    rating: number;
+    category: string;
+    message: string;
+    senderAlias: string;
+    createdAt: string;
+  }>;
+  loungeProfiles: LoungeProfileRecord[];
+  loungeMessages: LoungeMessageRecord[];
+  updatedAt: string;
+}
+
+/**
+ * Creator-only real-time Firestore stream bundle keeping Admin Console and VIP Lounge
+ * synchronized instantaneously without manual refresh or stale state.
+ */
+export function subscribeAdminRealtimeData(
+  onData: (snap: AdminRealtimeSnapshot) => void,
+): Unsubscribe {
+  let presence: PresenceRecord[] = [];
+  let activityLogs: ActivityLogRecord[] = [];
+  let roles: RoleRecord[] = [];
+  let invites: VipInviteRecord[] = [];
+  let users: AdminRealtimeSnapshot['users'] = [];
+  let feedback: AdminRealtimeSnapshot['feedback'] = [];
+  let loungeProfiles: LoungeProfileRecord[] = [];
+  let loungeMessages: LoungeMessageRecord[] = [];
+
+  let emitTimer: ReturnType<typeof setTimeout> | null = null;
+  let disposed = false;
+
+  const scheduleEmit = () => {
+    if (disposed || emitTimer) return;
+    emitTimer = setTimeout(() => {
+      emitTimer = null;
+      if (disposed) return;
+      const analytics = computeAdminAnalytics({
+        presence,
+        logs: activityLogs,
+        nowMs: Date.now(),
+      });
+      onData({
+        analytics,
+        roles,
+        invites,
+        users,
+        feedback,
+        loungeProfiles,
+        loungeMessages,
+        updatedAt: new Date().toISOString(),
+      });
+    }, 60);
+  };
+
+  const unsubs: Unsubscribe[] = [
+    onSnapshot(
+      query(collection(db, 'presence'), orderBy('lastSeenAt', 'desc'), limit(200)),
+      (snap) => {
+        presence = snap.docs.map((d) => {
+          const x = d.data();
+          return {
+            sessionId: String(x.sessionId || d.id),
+            uid: x.uid ? String(x.uid) : undefined,
+            displayName: String(x.displayName || 'Listener'),
+            status: x.status === 'listening' ? 'listening' : 'browsing',
+            trackTitle: x.trackTitle ? String(x.trackTitle) : undefined,
+            trackArtist: x.trackArtist ? String(x.trackArtist) : undefined,
+            trackAlbum: x.trackAlbum ? String(x.trackAlbum) : undefined,
+            trackCoverUrl: x.trackCoverUrl ? String(x.trackCoverUrl) : undefined,
+            genre: x.genre ? String(x.genre) : undefined,
+            dayKey: String(x.dayKey || formatUtcDayKey()),
+            hourUtc: Number(x.hourUtc || 0),
+            lastSeenAt: String(x.lastSeenAt || x.updatedAt || new Date().toISOString()),
+            updatedAt: String(x.updatedAt || x.lastSeenAt || new Date().toISOString()),
+          };
+        });
+        scheduleEmit();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'presence'),
+    ),
+    onSnapshot(
+      query(collection(db, 'activityLogs'), orderBy('createdAt', 'desc'), limit(350)),
+      (snap) => {
+        activityLogs = snap.docs.map((d) => {
+          const x = d.data();
+          return {
+            id: String(x.id || d.id),
+            type: x.type === 'play' ? 'play' : 'visit',
+            sessionId: String(x.sessionId || ''),
+            uid: x.uid ? String(x.uid) : undefined,
+            displayName: x.displayName ? String(x.displayName) : undefined,
+            trackTitle: x.trackTitle ? String(x.trackTitle) : undefined,
+            trackArtist: x.trackArtist ? String(x.trackArtist) : undefined,
+            genre: x.genre ? String(x.genre) : undefined,
+            dayKey: String(x.dayKey || formatUtcDayKey()),
+            hourUtc: Number(x.hourUtc || 0),
+            createdAt: String(x.createdAt || new Date().toISOString()),
+          };
+        });
+        scheduleEmit();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'activityLogs'),
+    ),
+    onSnapshot(
+      query(collection(db, 'roles'), limit(150)),
+      (snap) => {
+        roles = snap.docs.map((d) => {
+          const x = d.data();
+          const r = String(x.role || 'user');
+          return {
+            uid: String(x.uid || d.id),
+            email: String(x.email || ''),
+            displayName: x.displayName ? String(x.displayName) : undefined,
+            role: (r === 'admin' || r === 'vip' ? r : 'user') as UserRole,
+            note: x.note ? String(x.note) : undefined,
+            grantedBy: x.grantedBy ? String(x.grantedBy) : undefined,
+            grantedAt: x.grantedAt ? String(x.grantedAt) : undefined,
+            updatedAt: String(x.updatedAt || new Date().toISOString()),
+          };
+        });
+        scheduleEmit();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'roles'),
+    ),
+    onSnapshot(
+      query(collection(db, 'vipInvites'), limit(150)),
+      (snap) => {
+        invites = snap.docs.map((d) => {
+          const x = d.data();
+          return {
+            emailKey: String(x.emailKey || d.id),
+            email: String(x.email || ''),
+            role: 'vip',
+            note: x.note ? String(x.note) : undefined,
+            grantedBy: String(x.grantedBy || ''),
+            grantedAt: String(x.grantedAt || x.updatedAt || new Date().toISOString()),
+            updatedAt: String(x.updatedAt || x.grantedAt || new Date().toISOString()),
+          };
+        });
+        scheduleEmit();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'vipInvites'),
+    ),
+    onSnapshot(
+      query(collection(db, 'users'), limit(200)),
+      (snap) => {
+        users = snap.docs.map((d) => {
+          const x = d.data();
+          return {
+            uid: String(x.uid || d.id),
+            displayName: String(x.displayName || 'Listener'),
+            email: String(x.email || ''),
+            theme: x.theme ? String(x.theme) : undefined,
+            qualityMode: x.qualityMode ? String(x.qualityMode) : undefined,
+            updatedAt: x.updatedAt ? String(x.updatedAt) : undefined,
+          };
+        });
+        scheduleEmit();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'users'),
+    ),
+    onSnapshot(
+      query(collection(db, 'feedback'), orderBy('createdAt', 'desc'), limit(60)),
+      (snap) => {
+        feedback = snap.docs.map((d) => {
+          const x = d.data();
+          return {
+            id: String(x.id || d.id),
+            rating: Number(x.rating || 5),
+            category: String(x.category || 'general'),
+            message: String(x.message || ''),
+            senderAlias: String(x.senderAlias || 'Listener'),
+            createdAt: String(x.createdAt || new Date().toISOString()),
+          };
+        });
+        scheduleEmit();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'feedback'),
+    ),
+    subscribeLoungeProfiles((profiles) => {
+      loungeProfiles = profiles;
+      scheduleEmit();
+    }),
+    subscribeLoungeMessages((msgs) => {
+      loungeMessages = msgs;
+      scheduleEmit();
+    }),
+  ];
+
+  return () => {
+    disposed = true;
+    if (emitTimer) clearTimeout(emitTimer);
+    for (const u of unsubs) {
+      try {
+        u();
+      } catch {
+        /* ignore */
+      }
+    }
+  };
 }
 

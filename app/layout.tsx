@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { Silkscreen, Oswald, DM_Sans, JetBrains_Mono } from 'next/font/google';
+import { Silkscreen, Oswald, DM_Sans, JetBrains_Mono, Great_Vibes } from 'next/font/google';
 import { ApiOriginBridge } from '@/components/ApiOriginBridge';
 import { PERF_BOOTSTRAP_SCRIPT } from '@/lib/perf-profile';
 import { PerfProvider } from '@/components/PerfProvider';
@@ -15,6 +15,13 @@ const doto = Silkscreen({
   variable: '--font-doto',
   display: 'swap',
   preload: false,
+});
+
+const calligraphy = Great_Vibes({
+  subsets: ['latin'],
+  weight: ['400'],
+  variable: '--font-calligraphy',
+  display: 'swap',
 });
 
 const bigShoulders = Oswald({
@@ -83,7 +90,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="en"
-      className={`${doto.variable} ${bigShoulders.variable} ${dmSans.variable} ${jetbrainsMono.variable}`}
+      className={`${doto.variable} ${calligraphy.variable} ${bigShoulders.variable} ${dmSans.variable} ${jetbrainsMono.variable}`}
       suppressHydrationWarning
     >
       <head>

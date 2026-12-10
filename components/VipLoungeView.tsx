@@ -2,623 +2,632 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { motion } from 'motion/react';
 import {
   ArrowLeft,
-  Clock,
+  Check,
   Crown,
   Disc3,
-  Edit3,
-  Headphones,
-  MessageCircle,
+  MessageSquare,
+  Moon,
   Music2,
-  Play,
+  Pencil,
+  Radio,
   Send,
-  Sparkles,
+  ShieldCheck,
+  Sun,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
-import type { LoungeMessageRecord, LoungeProfileRecord } from '@/lib/rbac';
+import {
+  deriveLoungeMemberStatus,
+  formatRelativeLastSeen,
+  type LoungeMessageRecord,
+  type LoungeProfileRecord,
+  type UserRole,
+} from '@/lib/rbac';
 import { KovaLogo } from './KovaLogo';
-import { AlbumArt } from './AlbumArt';
 
-export interface LocalNowPlayingSnapshot {
+export interface ActiveTrackSnapshot {
   title: string;
   artist: string;
   album?: string;
   coverUrl?: string;
   genre?: string;
-  topTrackTitle?: string;
-  topTrackArtist?: string;
-  topGenre?: string;
-  totalMinutes?: number;
+  isPlaying?: boolean;
+  updatedAt?: string;
 }
 
 interface VipLoungeViewProps {
-  currentUser: {
-    uid: string;
-    displayName: string;
-    email: string;
-    avatarUrl?: string | null;
-    role: 'admin' | 'vip';
-  };
-  messages: LoungeMessageRecord[];
+  currentUid: string;
+  currentName: string;
+  currentRole: UserRole;
+  theme: 'light' | 'dark';
+  onToggleTheme: () => void;
   profiles: LoungeProfileRecord[];
-  localNowPlaying: LocalNowPlayingSnapshot | null;
-  onSendMessage: (text: string, attachNowPlaying: boolean) => Promise<void>;
+  messages: LoungeMessageRecord[];
+  activeTrack: ActiveTrackSnapshot | null;
+  onSendMessage: (text: string, includeCurrentTrack: boolean) => Promise<void>;
   onDeleteMessage: (messageId: string) => Promise<void>;
-  onUpdateMyCard: (updates: {
-    statusText: string;
-    badge: string;
-    topTrackTitle?: string;
-    topTrackArtist?: string;
-    topGenre?: string;
-  }) => Promise<void>;
+  onUpdateStatusText: (statusText: string) => Promise<void>;
 }
 
-function formatChatTime(iso: string): string {
-  const ts = Date.parse(iso);
-  if (!Number.isFinite(ts)) return '';
-  return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const LEGACY_FAKE_STATUS_RX =
+  /^(listening in lossless mode|in the vip lounge|spinning .+)$/i;
+
+function sanitizeUserNote(raw: string | undefined): string {
+  const cleaned = (raw || '').trim();
+  if (!cleaned || LEGACY_FAKE_STATUS_RX.test(cleaned)) return '';
+  return cleaned;
 }
 
 function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  return ((parts[0]?.[0] || '') + (parts[1]?.[0] || '')).toUpperCase() || 'K';
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'K';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
 export function VipLoungeView({
-  currentUser,
-  messages,
+  currentUid,
+  currentName,
+  currentRole,
+  theme,
+  onToggleTheme,
   profiles,
-  localNowPlaying,
+  messages,
+  activeTrack,
   onSendMessage,
   onDeleteMessage,
-  onUpdateMyCard,
+  onUpdateStatusText,
 }: VipLoungeViewProps) {
-  const [mobileTab, setMobileTab] = useState<'chat' | 'insights'>('chat');
   const [draft, setDraft] = useState('');
   const [attachTrack, setAttachTrack] = useState(false);
   const [sending, setSending] = useState(false);
-  const [sendError, setSendError] = useState<string | null>(null);
-
-  const myProfile = useMemo(
-    () => profiles.find((p) => p.uid === currentUser.uid) || null,
-    [profiles, currentUser.uid],
-  );
-
-  const [editingCard, setEditingCard] = useState(false);
-  const [statusInput, setStatusInput] = useState(myProfile?.statusText || 'Listening in lossless mode');
-  const [badgeInput, setBadgeInput] = useState(
-    myProfile?.badge || (currentUser.role === 'admin' ? 'Creator' : 'Special Consumer'),
-  );
-  const [topTrackInput, setTopTrackInput] = useState(
-    myProfile?.topTrackTitle || localNowPlaying?.topTrackTitle || '',
-  );
-  const [topArtistInput, setTopArtistInput] = useState(
-    myProfile?.topTrackArtist || localNowPlaying?.topTrackArtist || '',
-  );
-  const [topGenreInput, setTopGenreInput] = useState(
-    myProfile?.topGenre || localNowPlaying?.topGenre || '',
-  );
-  const [savingCard, setSavingCard] = useState(false);
-
+  const [mobileTab, setMobileTab] = useState<'chat' | 'members'>('chat');
+  const [editingNote, setEditingNote] = useState(false);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const iv = window.setInterval(() => setNowMs(Date.now()), 20_000);
+    return () => window.clearInterval(iv);
+  }, []);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages.length]);
 
-  const handleOpenEditor = () => {
-    setStatusInput(myProfile?.statusText || 'Exploring new mixes');
-    setBadgeInput(myProfile?.badge || (currentUser.role === 'admin' ? 'Creator' : 'Special Consumer'));
-    setTopTrackInput(myProfile?.topTrackTitle || localNowPlaying?.topTrackTitle || '');
-    setTopArtistInput(myProfile?.topTrackArtist || localNowPlaying?.topTrackArtist || '');
-    setTopGenreInput(myProfile?.topGenre || localNowPlaying?.topGenre || '');
-    setEditingCard(true);
-  };
+  const myProfile = useMemo(
+    () => profiles.find((p) => p.uid === currentUid) || null,
+    [profiles, currentUid],
+  );
+  const myCustomNote = sanitizeUserNote(myProfile?.statusText);
 
-  const handleSaveCard = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingCard(true);
-    try {
-      await onUpdateMyCard({
-        statusText: statusInput.trim(),
-        badge: badgeInput.trim() || 'Special Consumer',
-        topTrackTitle: topTrackInput.trim() || undefined,
-        topTrackArtist: topArtistInput.trim() || undefined,
-        topGenre: topGenreInput.trim() || undefined,
+  const enrichedMembers = useMemo(() => {
+    return profiles
+      .map((profile) => {
+        const derived = deriveLoungeMemberStatus(profile, nowMs);
+        const customNote = sanitizeUserNote(profile.statusText);
+        return { profile, derived, customNote };
+      })
+      .sort((a, b) => {
+        const rank = (s: 'listening' | 'online' | 'offline') =>
+          s === 'listening' ? 0 : s === 'online' ? 1 : 2;
+        const diff = rank(a.derived.state) - rank(b.derived.state);
+        if (diff !== 0) return diff;
+        return Date.parse(b.profile.updatedAt || '') - Date.parse(a.profile.updatedAt || '');
       });
-      setEditingCard(false);
-    } finally {
-      setSavingCard(false);
-    }
-  };
+  }, [profiles, nowMs]);
 
-  const handleSubmitMessage = async (e: React.FormEvent) => {
+  const onlineCount = enrichedMembers.filter((m) => m.derived.isOnline).length;
+  const listeningCount = enrichedMembers.filter((m) => m.derived.isListening).length;
+  const canAttachActiveTrack = Boolean(activeTrack?.title && activeTrack.isPlaying);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = draft.trim();
-    if (!cleaned || sending) return;
+    const trimmed = draft.trim();
+    if ((!trimmed && !(attachTrack && canAttachActiveTrack)) || sending) return;
     setSending(true);
-    setSendError(null);
     try {
-      await onSendMessage(cleaned, attachTrack);
+      await onSendMessage(trimmed || `Sharing ${activeTrack?.title || 'a track'}`, attachTrack && canAttachActiveTrack);
       setDraft('');
       setAttachTrack(false);
-    } catch {
-      setSendError('Message could not be sent. Please try again.');
     } finally {
       setSending(false);
     }
   };
 
-  const onlineCount = useMemo(() => {
-    const cutoff = Date.now() - 10 * 60 * 1000;
-    return profiles.filter((p) => p.isOnline && Date.parse(p.updatedAt) >= cutoff).length;
-  }, [profiles]);
+  const handleSaveNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await onUpdateStatusText(noteDraft.trim());
+    setEditingNote(false);
+  };
 
   return (
-    <div className="min-h-screen bg-[var(--kova-bg)] text-[var(--kova-text)] flex flex-col">
-      {/* Top Exclusive Header */}
-      <header className="sticky top-0 z-30 border-b border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <Link
-              href="/"
-              className="w-9 h-9 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] flex items-center justify-center text-[var(--kova-text)] transition shrink-0"
-              title="Back to KOVA"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </Link>
-            <KovaLogo size={24} className="text-[var(--kova-text)] shrink-0" />
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="font-doto text-sm sm:text-base font-bold tracking-[0.18em] truncate">
-                  SPECIAL CONSUMERS LOUNGE
-                </h1>
-                <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--kova-signal)]/12 border border-[var(--kova-signal)]/30 text-[10px] font-semibold uppercase tracking-wider text-[var(--kova-signal-text)]">
-                  <Crown className="w-3 h-3" /> Invite Only
-                </span>
-              </div>
-              <p className="text-[11px] text-[var(--kova-muted)] truncate">
-                {profiles.length} member{profiles.length === 1 ? '' : 's'} · {Math.max(1, onlineCount)} active now
-              </p>
-            </div>
-          </div>
+    <div
+      data-testid="vip-lounge-page"
+      className="relative h-dvh flex flex-col bg-[var(--kova-bg)] text-[var(--kova-text)] overflow-hidden"
+    >
+      {/* Ambient KOVA Glass Glows */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden z-0">
+        <div
+          className="absolute -top-32 -left-24 w-[520px] h-[520px] rounded-full blur-3xl opacity-70"
+          style={{ background: 'radial-gradient(circle, var(--kova-glow-a), transparent 70%)' }}
+        />
+        <div
+          className="absolute -bottom-36 -right-24 w-[540px] h-[540px] rounded-full blur-3xl opacity-60"
+          style={{ background: 'radial-gradient(circle, var(--kova-glow-b), transparent 70%)' }}
+        />
+      </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleOpenEditor}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] text-xs font-semibold text-[var(--kova-text)] transition cursor-pointer"
+      {/* Unified Frosted-Glass KOVA Header */}
+      <header className="relative z-20 h-15 px-4 sm:px-6 border-b border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl flex items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <Link
+            href="/"
+            className="h-9 px-3 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] text-xs font-medium text-[var(--kova-text)] inline-flex items-center gap-1.5 transition shrink-0"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Player</span>
+          </Link>
+
+          <div className="flex items-center gap-2 min-w-0">
+            <KovaLogo size={22} className="text-[var(--kova-text)] shrink-0" />
+            <span
+              data-testid="lounge-brand-wordmark"
+              className="font-calligraphy text-[28px] leading-none text-[var(--kova-text)] pt-0.5 shrink-0"
             >
-              <Edit3 className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
-              <span className="hidden sm:inline">My Insights Card</span>
-            </button>
+              Kova
+            </span>
+            <span className="text-xs font-semibold text-[var(--kova-muted)] border-l border-[var(--kova-glass-border)] pl-2.5 truncate">
+              VIP Lounge
+            </span>
           </div>
         </div>
 
-        {/* Mobile Tab Switcher */}
-        <div className="lg:hidden border-t border-[var(--kova-glass-border)] px-4 py-2 flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="hidden md:flex items-center gap-3 px-3.5 h-9 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-xs text-[var(--kova-muted)]">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+              <strong className="text-[var(--kova-text)] font-semibold tabular-nums">{onlineCount}</strong> online
+            </span>
+            {listeningCount > 0 && (
+              <span className="inline-flex items-center gap-1.5 border-l border-[var(--kova-glass-border)] pl-3">
+                <Radio className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
+                <strong className="text-[var(--kova-text)] font-semibold tabular-nums">{listeningCount}</strong> listening
+              </span>
+            )}
+          </div>
+
+          {currentRole === 'admin' && (
+            <Link
+              href="/admin"
+              data-testid="lounge-to-admin-link"
+              className="h-9 px-3.5 rounded-full border border-[var(--kova-signal)]/35 bg-[var(--kova-signal)]/10 text-[var(--kova-signal-text)] hover:bg-[var(--kova-signal)] hover:text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-1.5 transition"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Admin</span>
+            </Link>
+          )}
+
           <button
             type="button"
-            onClick={() => setMobileTab('chat')}
-            className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
-              mobileTab === 'chat'
-                ? 'bg-[var(--kova-signal)] text-[var(--kova-on-signal)]'
-                : 'bg-[var(--kova-glass)] text-[var(--kova-muted)]'
-            }`}
+            onClick={onToggleTheme}
+            aria-label="Toggle theme"
+            className="w-9 h-9 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] flex items-center justify-center text-[var(--kova-text)] transition cursor-pointer"
           >
-            <MessageCircle className="w-3.5 h-3.5" />
-            Lounge Chat ({messages.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobileTab('insights')}
-            className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
-              mobileTab === 'insights'
-                ? 'bg-[var(--kova-signal)] text-[var(--kova-on-signal)]'
-                : 'bg-[var(--kova-glass)] text-[var(--kova-muted)]'
-            }`}
-          >
-            <Headphones className="w-3.5 h-3.5" />
-            Song Insights ({profiles.length})
+            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
         </div>
       </header>
 
-      {/* Main Responsive Workspace */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 grid grid-cols-1 lg:grid-cols-12 gap-6 min-h-0">
-        {/* Persistent Real-Time Lounge Chat */}
-        <section
-          className={`lg:col-span-7 flex flex-col rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] shadow-xs overflow-hidden min-h-[540px] max-h-[calc(100vh-148px)] ${
-            mobileTab === 'chat' ? 'flex' : 'hidden lg:flex'
+      {/* Mobile View Switcher (Chat vs Members) */}
+      <div className="lg:hidden relative z-10 px-4 py-2 border-b border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-xl flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={() => setMobileTab('chat')}
+          className={`flex-1 h-9 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+            mobileTab === 'chat'
+              ? 'bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-xs'
+              : 'bg-[var(--kova-surface-alt)] text-[var(--kova-muted)]'
           }`}
         >
-          <div className="px-5 py-4 border-b border-[var(--kova-glass-border)] flex items-center justify-between gap-2 shrink-0">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-[var(--kova-signal)]/12 text-[var(--kova-signal)] flex items-center justify-center">
-                <MessageCircle className="w-4 h-4" />
-              </div>
-              <div>
-                <h2 className="text-sm font-bold text-[var(--kova-text)]">Member Lounge Chat</h2>
-                <p className="text-[11px] text-[var(--kova-muted)]">
-                  Real-time persistent feed · Share tracks and listening notes
-                </p>
-              </div>
+          <MessageSquare className="w-3.5 h-3.5" />
+          Lounge Chat
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileTab('members')}
+          className={`flex-1 h-9 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+            mobileTab === 'members'
+              ? 'bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-xs'
+              : 'bg-[var(--kova-surface-alt)] text-[var(--kova-muted)]'
+          }`}
+        >
+          <Users className="w-3.5 h-3.5" />
+          Members ({onlineCount}/{enrichedMembers.length})
+        </button>
+      </div>
+
+      {/* Main Split Workspace: Truthful Member Roster + Frosted Glass Chat Stage */}
+      <div className="relative z-10 flex-1 min-h-0 flex max-w-7xl w-full mx-auto lg:p-4 lg:gap-4 overflow-hidden">
+        {/* LEFT RAIL: Real-Time Member Presence Roster */}
+        <aside
+          data-testid="lounge-members-panel"
+          className={`${
+            mobileTab === 'members' ? 'flex' : 'hidden'
+          } lg:flex flex-col w-full lg:w-[320px] xl:w-[350px] shrink-0 lg:rounded-3xl lg:border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl overflow-hidden shadow-[0_12px_36px_rgba(15,23,42,0.06)] dark:shadow-[0_18px_48px_rgba(0,0,0,0.3)]`}
+        >
+          <div className="px-4 py-3.5 border-b border-[var(--kova-glass-border)] flex items-center justify-between gap-2 shrink-0">
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--kova-text)] flex items-center gap-2">
+                <Crown className="w-4 h-4 text-[var(--kova-signal)]" />
+                Members
+              </h2>
+              <p className="text-[11px] text-[var(--kova-muted)] mt-0.5">
+                {onlineCount} active now · {enrichedMembers.length} synced
+              </p>
             </div>
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              Synced
-            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setNoteDraft(myCustomNote);
+                setEditingNote((v) => !v);
+              }}
+              className="h-8 px-2.5 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:border-[var(--kova-signal)]/50 text-[11px] font-medium text-[var(--kova-text)] inline-flex items-center gap-1 cursor-pointer transition"
+            >
+              <Pencil className="w-3 h-3 text-[var(--kova-signal)]" />
+              {myCustomNote ? 'Edit Note' : 'Set Note'}
+            </button>
           </div>
 
-          {/* Message Feed */}
-          <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-4">
-            {messages.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-center py-12 px-4">
-                <Sparkles className="w-8 h-8 text-[var(--kova-signal)] mb-3" />
-                <h3 className="text-sm font-bold text-[var(--kova-text)]">Welcome to the VIP Lounge</h3>
-                <p className="text-xs text-[var(--kova-muted)] max-w-xs mt-1 leading-relaxed">
-                  Start the conversation or share what you are listening to right now. All messages are saved across sessions.
-                </p>
+          {/* Optional User-Authored Note Editor (Empty by Default — Zero Fake Status Text) */}
+          {editingNote && (
+            <form
+              onSubmit={(e) => void handleSaveNote(e)}
+              className="px-4 py-3 border-b border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)]/60 space-y-2 shrink-0"
+            >
+              <label className="block text-[11px] font-medium text-[var(--kova-muted)]">
+                Optional custom note (leave blank to clear)
+              </label>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={noteDraft}
+                  onChange={(e) => setNoteDraft(e.target.value)}
+                  maxLength={100}
+                  placeholder="e.g. Working on a late-night playlist..."
+                  className="flex-1 h-9 px-3 rounded-xl bg-[var(--kova-surface)] border border-[var(--kova-glass-border)] focus:border-[var(--kova-signal)] outline-none text-xs text-[var(--kova-text)]"
+                />
+                <button
+                  type="submit"
+                  aria-label="Save note"
+                  className="w-9 h-9 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] flex items-center justify-center cursor-pointer"
+                >
+                  <Check className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingNote(false)}
+                  aria-label="Cancel"
+                  className="w-9 h-9 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] text-[var(--kova-muted)] flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Member Cards */}
+          <div className="flex-1 overflow-y-auto p-3 space-y-2">
+            {enrichedMembers.length === 0 ? (
+              <div className="py-12 text-center text-xs text-[var(--kova-muted)]">
+                Connecting live member presence...
               </div>
             ) : (
-              messages.map((msg) => {
-                const isOwn = msg.authorUid === currentUser.uid;
-                const canDelete = isOwn || currentUser.role === 'admin';
+              enrichedMembers.map(({ profile, derived, customNote }) => {
+                const isMe = profile.uid === currentUid;
+                const isCreatorBadge = profile.badge.toLowerCase() === 'creator';
                 return (
-                  <motion.div
-                    key={msg.id}
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className={`flex gap-3 ${isOwn ? 'flex-row-reverse' : 'flex-row'}`}
+                  <div
+                    key={profile.uid}
+                    data-testid={`lounge-member-${profile.uid}`}
+                    className={`rounded-2xl border p-3 transition ${
+                      derived.isListening
+                        ? 'border-[var(--kova-signal)]/30 bg-[var(--kova-glass-strong)]'
+                        : 'border-[var(--kova-glass-border)] bg-[var(--kova-glass)]'
+                    }`}
                   >
-                    <div className="w-8 h-8 rounded-full bg-[var(--kova-glass-strong)] border border-[var(--kova-glass-border)] flex items-center justify-center text-[11px] font-bold text-[var(--kova-text)] shrink-0 mt-0.5">
-                      {getInitials(msg.authorName)}
+                    <div className="flex items-center gap-2.5">
+                      <div className="relative shrink-0">
+                        {profile.avatarUrl ? (
+                          <img
+                            src={profile.avatarUrl}
+                            alt={profile.displayName}
+                            className="w-10 h-10 rounded-full object-cover border border-[var(--kova-glass-border)]"
+                          />
+                        ) : (
+                          <div className="w-10 h-10 rounded-full bg-[var(--kova-surface-alt)] border border-[var(--kova-glass-border)] flex items-center justify-center text-xs font-bold text-[var(--kova-text)]">
+                            {getInitials(profile.displayName)}
+                          </div>
+                        )}
+                        <span
+                          title={
+                            derived.state === 'listening'
+                              ? 'Listening now'
+                              : derived.state === 'online'
+                                ? 'Online'
+                                : 'Offline'
+                          }
+                          className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-[var(--kova-surface)] ${
+                            derived.state === 'listening'
+                              ? 'bg-[var(--kova-signal)]'
+                              : derived.state === 'online'
+                                ? 'bg-emerald-500'
+                                : 'bg-slate-400/70'
+                          }`}
+                        />
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[13px] font-semibold text-[var(--kova-text)] truncate">
+                            {profile.displayName}
+                          </span>
+                          {isMe && (
+                            <span className="text-[10px] font-medium text-[var(--kova-muted)]">(You)</span>
+                          )}
+                          {isCreatorBadge && (
+                            <span className="text-[10px] font-semibold text-[var(--kova-signal-text)] bg-[var(--kova-signal)]/12 px-1.5 py-0.5 rounded-md">
+                              Creator
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-[var(--kova-muted)] truncate mt-0.5">
+                          {derived.state === 'listening'
+                            ? 'Listening live'
+                            : derived.state === 'online'
+                              ? 'Online now'
+                              : derived.lastSeenLabel}
+                        </div>
+                      </div>
                     </div>
 
-                    <div className={`max-w-[82%] space-y-1.5 ${isOwn ? 'items-end' : 'items-start'} flex flex-col`}>
-                      <div className={`flex items-center gap-2 text-[11px] ${isOwn ? 'flex-row-reverse' : ''}`}>
-                        <span className="font-semibold text-[var(--kova-text)]">{msg.authorName}</span>
-                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-[var(--kova-signal)]/12 text-[var(--kova-signal-text)]">
-                          {msg.authorRole === 'admin' ? 'Creator' : 'VIP'}
+                    {/* Real Currently Playing Track Card (Only when genuinely playing + fresh heartbeat) */}
+                    {derived.activeTrack && (
+                      <div className="mt-2.5 flex items-center gap-2.5 p-2 rounded-xl bg-[var(--kova-surface-alt)]/80 border border-[var(--kova-glass-border)]">
+                        {derived.activeTrack.coverUrl ? (
+                          <img
+                            src={derived.activeTrack.coverUrl}
+                            alt={derived.activeTrack.title}
+                            className="w-8 h-8 rounded-lg object-cover shrink-0"
+                          />
+                        ) : (
+                          <div className="w-8 h-8 rounded-lg bg-[var(--kova-signal)]/15 flex items-center justify-center shrink-0">
+                            <Disc3 className="w-4 h-4 text-[var(--kova-signal)] animate-spin" />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-[var(--kova-text)] truncate">
+                            {derived.activeTrack.title}
+                          </div>
+                          <div className="text-[11px] text-[var(--kova-muted)] truncate">
+                            {derived.activeTrack.artist}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Optional User-Set Custom Note (Hidden when empty) */}
+                    {customNote && (
+                      <p className="mt-2 text-xs text-[var(--kova-muted)] italic leading-snug line-clamp-2">
+                        &ldquo;{customNote}&rdquo;
+                      </p>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </aside>
+
+        {/* RIGHT MAIN STAGE: KOVA Frosted-Glass Lounge Chat */}
+        <section
+          data-testid="lounge-chat-panel"
+          className={`${
+            mobileTab === 'chat' ? 'flex' : 'hidden'
+          } lg:flex flex-1 min-w-0 flex-col lg:rounded-3xl lg:border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl overflow-hidden shadow-[0_12px_36px_rgba(15,23,42,0.06)] dark:shadow-[0_18px_48px_rgba(0,0,0,0.3)]`}
+        >
+          {/* Chat Stage Header */}
+          <div className="px-5 py-3.5 border-b border-[var(--kova-glass-border)] flex items-center justify-between gap-3 shrink-0">
+            <div className="min-w-0">
+              <h1 className="text-sm font-semibold text-[var(--kova-text)] truncate">
+                Studio Listening Room
+              </h1>
+              <p className="text-[11px] text-[var(--kova-muted)] truncate">
+                Real-time chat &amp; live track sharing for invited Kova members
+              </p>
+            </div>
+            <div className="text-[11px] font-mono text-[var(--kova-muted)] tabular-nums shrink-0">
+              {messages.length} messages
+            </div>
+          </div>
+
+          {/* Messages Stream */}
+          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-4">
+            {messages.length === 0 ? (
+              <div className="h-full flex flex-col items-center justify-center text-center max-w-sm mx-auto py-12 space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-[var(--kova-signal)]/12 border border-[var(--kova-signal)]/25 flex items-center justify-center">
+                  <Music2 className="w-6 h-6 text-[var(--kova-signal)]" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-sm font-semibold text-[var(--kova-text)]">
+                    Start the conversation
+                  </h3>
+                  <p className="text-xs text-[var(--kova-muted)] leading-relaxed">
+                    Welcome, {currentName}. Drop a message or share what you are currently playing in Kova.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              messages.map((msg, idx) => {
+                const isMine = msg.authorUid === currentUid;
+                const canDelete = isMine || currentRole === 'admin';
+                const prev = idx > 0 ? messages[idx - 1] : null;
+                const groupedWithPrev =
+                  prev &&
+                  prev.authorUid === msg.authorUid &&
+                  Date.parse(msg.createdAt) - Date.parse(prev.createdAt) < 120_000;
+
+                return (
+                  <div
+                    key={msg.id}
+                    className={`flex flex-col ${isMine ? 'items-end' : 'items-start'} ${
+                      groupedWithPrev ? '-mt-2.5' : ''
+                    }`}
+                  >
+                    {!groupedWithPrev && (
+                      <div
+                        className={`flex items-center gap-2 mb-1 px-1 ${
+                          isMine ? 'flex-row-reverse' : ''
+                        }`}
+                      >
+                        <span className="text-xs font-semibold text-[var(--kova-text)]">
+                          {msg.authorName}
                         </span>
-                        <span className="text-[var(--kova-muted)] tabular-nums">{formatChatTime(msg.createdAt)}</span>
-                        {canDelete && (
-                          <button
-                            type="button"
-                            onClick={() => void onDeleteMessage(msg.id)}
-                            className="text-[var(--kova-muted)] hover:text-red-500 transition cursor-pointer"
-                            title="Delete message"
+                        {msg.authorRole === 'admin' && (
+                          <span className="text-[10px] font-semibold text-[var(--kova-signal-text)] bg-[var(--kova-signal)]/12 px-1.5 py-0.5 rounded-md">
+                            Creator
+                          </span>
+                        )}
+                        <span className="text-[10px] text-[var(--kova-muted)]">
+                          {formatRelativeLastSeen(msg.createdAt, nowMs)}
+                        </span>
+                      </div>
+                    )}
+
+                    <div
+                      className={`group flex items-end gap-2 max-w-[85%] sm:max-w-[74%] ${
+                        isMine ? 'flex-row-reverse' : ''
+                      }`}
+                    >
+                      <div
+                        className={`rounded-2xl px-4 py-2.5 text-[13px] leading-relaxed shadow-xs ${
+                          isMine
+                            ? 'bg-[var(--kova-signal)] text-[var(--kova-on-signal)] rounded-br-md'
+                            : 'bg-[var(--kova-surface)] border border-[var(--kova-glass-border)] text-[var(--kova-text)] rounded-bl-md'
+                        }`}
+                      >
+                        {msg.text && <p className="whitespace-pre-wrap break-words">{msg.text}</p>}
+
+                        {msg.sharedTrackTitle && (
+                          <div
+                            className={`mt-2 flex items-center gap-2.5 p-2 rounded-xl border ${
+                              isMine
+                                ? 'bg-black/15 border-white/20'
+                                : 'bg-[var(--kova-surface-alt)] border-[var(--kova-glass-border)]'
+                            }`}
                           >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
+                            {msg.sharedTrackCover ? (
+                              <img
+                                src={msg.sharedTrackCover}
+                                alt={msg.sharedTrackTitle}
+                                className="w-9 h-9 rounded-lg object-cover shrink-0"
+                              />
+                            ) : (
+                              <div className="w-9 h-9 rounded-lg bg-[var(--kova-signal)]/20 flex items-center justify-center shrink-0">
+                                <Music2 className="w-4 h-4" />
+                              </div>
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-semibold truncate">{msg.sharedTrackTitle}</div>
+                              <div
+                                className={`text-[11px] truncate ${
+                                  isMine ? 'opacity-85' : 'text-[var(--kova-muted)]'
+                                }`}
+                              >
+                                {msg.sharedTrackArtist || 'Unknown Artist'}
+                              </div>
+                            </div>
+                          </div>
                         )}
                       </div>
 
-                      <div
-                        className={`rounded-2xl px-4 py-2.5 text-sm leading-relaxed border ${
-                          isOwn
-                            ? 'bg-[var(--kova-signal)] text-[var(--kova-on-signal)] border-transparent rounded-tr-sm'
-                            : 'bg-[var(--kova-glass)] text-[var(--kova-text)] border-[var(--kova-glass-border)] rounded-tl-sm'
-                        }`}
-                      >
-                        <p className="whitespace-pre-wrap break-words">{msg.text}</p>
-                      </div>
-
-                      {/* Interactive Shared Song Card */}
-                      {msg.sharedTrackTitle && (
-                        <Link
-                          href={`/?play=${encodeURIComponent(`${msg.sharedTrackTitle} ${msg.sharedTrackArtist || ''}`.trim())}`}
-                          className="w-full max-w-sm flex items-center gap-3 p-2.5 rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:border-[var(--kova-signal)]/60 hover:bg-[var(--kova-glass-strong)] transition group"
+                      {canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => void onDeleteMessage(msg.id)}
+                          aria-label="Delete message"
+                          title="Delete message"
+                          className="opacity-0 group-hover:opacity-100 focus:opacity-100 w-7 h-7 rounded-full hover:bg-rose-500/12 text-[var(--kova-muted)] hover:text-rose-500 flex items-center justify-center transition cursor-pointer shrink-0"
                         >
-                          <div className="relative w-11 h-11 rounded-xl overflow-hidden border border-[var(--kova-glass-border)] shrink-0">
-                            <AlbumArt
-                              src={msg.sharedTrackCover || '/covers/solstice-drift.webp'}
-                              alt={msg.sharedTrackTitle}
-                              sizes="44px"
-                            />
-                          </div>
-                          <div className="min-w-0 flex-1 text-left">
-                            <div className="text-xs font-bold text-[var(--kova-text)] truncate">
-                              {msg.sharedTrackTitle}
-                            </div>
-                            <div className="text-[11px] text-[var(--kova-muted)] truncate">
-                              {msg.sharedTrackArtist || 'Unknown Artist'}
-                              {msg.sharedTrackGenre ? ` · ${msg.sharedTrackGenre}` : ''}
-                            </div>
-                          </div>
-                          <div className="w-8 h-8 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] flex items-center justify-center shrink-0 group-hover:scale-105 transition">
-                            <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-                          </div>
-                        </Link>
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       )}
                     </div>
-                  </motion.div>
+                  </div>
                 );
               })
             )}
             <div ref={chatEndRef} />
           </div>
 
-          {/* Message Composer */}
+          {/* Frosted-Glass Composer Bar */}
           <form
-            onSubmit={handleSubmitMessage}
-            className="p-3.5 sm:p-4 border-t border-[var(--kova-glass-border)] bg-[var(--kova-glass)] space-y-2.5 shrink-0"
+            onSubmit={(e) => void handleSubmit(e)}
+            className="p-3 sm:p-4 border-t border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-2xl shrink-0 space-y-2.5"
           >
-            {localNowPlaying && (
-              <div className="flex items-center justify-between gap-2">
+            {canAttachActiveTrack && activeTrack && (
+              <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[var(--kova-surface-alt)]/80 border border-[var(--kova-glass-border)]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Disc3 className="w-3.5 h-3.5 text-[var(--kova-signal)] animate-spin shrink-0" />
+                  <span className="text-[11px] text-[var(--kova-muted)] truncate">
+                    Playing now:{' '}
+                    <strong className="text-[var(--kova-text)] font-medium">
+                      {activeTrack.title}
+                    </strong>{' '}
+                    · {activeTrack.artist}
+                  </span>
+                </div>
                 <button
                   type="button"
-                  onClick={() => setAttachTrack((prev) => !prev)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition cursor-pointer ${
+                  onClick={() => setAttachTrack((v) => !v)}
+                  className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold transition cursor-pointer shrink-0 ${
                     attachTrack
-                      ? 'bg-[var(--kova-signal)]/15 border-[var(--kova-signal)]/50 text-[var(--kova-signal-text)]'
-                      : 'bg-[var(--kova-surface)] border-[var(--kova-glass-border)] text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
+                      ? 'bg-[var(--kova-signal)] text-[var(--kova-on-signal)]'
+                      : 'border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] text-[var(--kova-text)] hover:border-[var(--kova-signal)]/50'
                   }`}
                 >
-                  <Music2 className="w-3.5 h-3.5" />
-                  {attachTrack ? 'Sharing Now Playing:' : 'Share Now Playing:'} {localNowPlaying.title}
+                  {attachTrack ? 'Track Attached' : 'Attach Track'}
                 </button>
-                {attachTrack && (
-                  <button
-                    type="button"
-                    onClick={() => setAttachTrack(false)}
-                    className="p-1 text-[var(--kova-muted)] hover:text-[var(--kova-text)] cursor-pointer"
-                    aria-label="Remove attached track"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
               </div>
             )}
-
-            {sendError && <p className="text-xs text-red-500">{sendError}</p>}
 
             <div className="flex items-center gap-2">
               <input
                 type="text"
+                data-testid="lounge-chat-input"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder="Write a message to the VIP Lounge…"
+                placeholder="Write a message to the VIP Lounge..."
                 maxLength={1000}
-                className="flex-1 px-4 py-2.5 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] text-sm text-[var(--kova-text)] placeholder:text-[var(--kova-muted)] focus:outline-none focus:border-[var(--kova-signal)]"
+                className="flex-1 h-11 px-4 rounded-2xl bg-[var(--kova-surface)] border border-[var(--kova-glass-border)] focus:border-[var(--kova-signal)] outline-none text-sm text-[var(--kova-text)] placeholder:text-[var(--kova-muted)] transition"
               />
               <button
                 type="submit"
-                disabled={sending || !draft.trim()}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold hover:opacity-90 transition cursor-pointer disabled:opacity-40"
+                data-testid="lounge-chat-send"
+                disabled={sending || (!draft.trim() && !(attachTrack && canAttachActiveTrack))}
+                className="h-11 px-5 rounded-2xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_6px_18px_var(--kova-glow-a)] text-xs font-semibold inline-flex items-center gap-1.5 hover:brightness-105 active:scale-95 disabled:opacity-45 transition cursor-pointer shrink-0"
               >
-                <Send className="w-3.5 h-3.5" />
+                <Send className="w-4 h-4" />
                 <span className="hidden sm:inline">Send</span>
               </button>
             </div>
           </form>
         </section>
-
-        {/* Member Song Insights Cards */}
-        <section
-          className={`lg:col-span-5 space-y-4 ${
-            mobileTab === 'insights' ? 'block' : 'hidden lg:block'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Users className="w-4 h-4 text-[var(--kova-signal)]" />
-              <h2 className="text-sm font-bold text-[var(--kova-text)]">Member Song Insights</h2>
-            </div>
-            <span className="text-[11px] text-[var(--kova-muted)]">Live listening cards</span>
-          </div>
-
-          {/* Inline Editor for Own Song Insights Card */}
-          {editingCard && (
-            <form
-              onSubmit={handleSaveCard}
-              className="rounded-2xl border border-[var(--kova-signal)]/40 bg-[var(--kova-surface)] p-4 space-y-3 shadow-xs"
-            >
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--kova-signal-text)]">
-                  Update My Insights Card
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setEditingCard(false)}
-                  className="p-1 text-[var(--kova-muted)] hover:text-[var(--kova-text)] cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <div className="space-y-2.5">
-                <input
-                  type="text"
-                  value={statusInput}
-                  onChange={(e) => setStatusInput(e.target.value)}
-                  maxLength={140}
-                  placeholder="Listening note or mood…"
-                  className="w-full px-3 py-2 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-xs text-[var(--kova-text)] focus:outline-none focus:border-[var(--kova-signal)]"
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={topTrackInput}
-                    onChange={(e) => setTopTrackInput(e.target.value)}
-                    maxLength={180}
-                    placeholder="Pinned Top Track"
-                    className="px-3 py-2 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-xs text-[var(--kova-text)] focus:outline-none focus:border-[var(--kova-signal)]"
-                  />
-                  <input
-                    type="text"
-                    value={topArtistInput}
-                    onChange={(e) => setTopArtistInput(e.target.value)}
-                    maxLength={140}
-                    placeholder="Pinned Artist"
-                    className="px-3 py-2 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-xs text-[var(--kova-text)] focus:outline-none focus:border-[var(--kova-signal)]"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={topGenreInput}
-                    onChange={(e) => setTopGenreInput(e.target.value)}
-                    maxLength={80}
-                    placeholder="Favorite Genre"
-                    className="px-3 py-2 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-xs text-[var(--kova-text)] focus:outline-none focus:border-[var(--kova-signal)]"
-                  />
-                  <input
-                    type="text"
-                    value={badgeInput}
-                    onChange={(e) => setBadgeInput(e.target.value)}
-                    maxLength={40}
-                    placeholder="Member Badge"
-                    className="px-3 py-2 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-xs text-[var(--kova-text)] focus:outline-none focus:border-[var(--kova-signal)]"
-                  />
-                </div>
-              </div>
-              <div className="flex justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setEditingCard(false)}
-                  className="px-3 py-1.5 rounded-xl border border-[var(--kova-glass-border)] text-xs font-semibold text-[var(--kova-muted)] cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingCard}
-                  className="px-4 py-1.5 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold hover:opacity-90 transition cursor-pointer disabled:opacity-50"
-                >
-                  {savingCard ? 'Saving…' : 'Save Card'}
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* Member Cards List */}
-          <div className="space-y-3 max-h-[calc(100vh-210px)] overflow-y-auto pr-1">
-            {profiles.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-6 text-center">
-                <Disc3 className="w-6 h-6 text-[var(--kova-muted)] mx-auto mb-2" />
-                <p className="text-xs font-semibold text-[var(--kova-text)]">No listening cards synced yet</p>
-                <p className="text-[11px] text-[var(--kova-muted)] mt-1">
-                  Play any track in KOVA or click “My Insights Card” to publish your listening card.
-                </p>
-              </div>
-            ) : (
-              profiles.map((member) => {
-                const isSelf = member.uid === currentUser.uid;
-                const recentlyActive =
-                  member.isOnline && Date.parse(member.updatedAt) >= Date.now() - 10 * 60 * 1000;
-                return (
-                  <motion.div
-                    key={member.uid}
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className={`rounded-2xl border p-4 shadow-xs space-y-3 bg-[var(--kova-surface)] ${
-                      isSelf ? 'border-[var(--kova-signal)]/45' : 'border-[var(--kova-glass-border)]'
-                    }`}
-                  >
-                    {/* Member Identity */}
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="relative w-10 h-10 rounded-full bg-[var(--kova-glass-strong)] border border-[var(--kova-glass-border)] flex items-center justify-center text-xs font-bold text-[var(--kova-text)] shrink-0">
-                          {getInitials(member.displayName)}
-                          <span
-                            className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-[var(--kova-surface)] ${
-                              recentlyActive ? 'bg-emerald-500' : 'bg-[var(--kova-muted)]/50'
-                            }`}
-                          />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-sm font-bold text-[var(--kova-text)] truncate">
-                              {member.displayName}
-                            </span>
-                            {isSelf && (
-                              <span className="text-[10px] font-semibold text-[var(--kova-muted)]">(You)</span>
-                            )}
-                          </div>
-                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--kova-signal-text)]">
-                            <Crown className="w-2.5 h-2.5" /> {member.badge}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="inline-flex items-center gap-1 text-[11px] font-mono text-[var(--kova-muted)] shrink-0">
-                        <Clock className="w-3 h-3" />
-                        {member.totalMinutes}m
-                      </div>
-                    </div>
-
-                    {member.statusText && (
-                      <p className="text-xs text-[var(--kova-muted)] italic">“{member.statusText}”</p>
-                    )}
-
-                    {/* Currently Playing Mini-Card */}
-                    {member.currentlyPlayingTitle ? (
-                      <Link
-                        href={`/?play=${encodeURIComponent(
-                          `${member.currentlyPlayingTitle} ${member.currentlyPlayingArtist || ''}`.trim(),
-                        )}`}
-                        className="flex items-center gap-3 p-2.5 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:border-[var(--kova-signal)]/50 transition group"
-                      >
-                        <div className="relative w-11 h-11 rounded-lg overflow-hidden border border-[var(--kova-glass-border)] shrink-0">
-                          <AlbumArt
-                            src={member.currentlyPlayingCover || '/covers/solstice-drift.webp'}
-                            alt={member.currentlyPlayingTitle}
-                            sizes="44px"
-                          />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                            Now Listening
-                          </div>
-                          <div className="text-xs font-bold text-[var(--kova-text)] truncate">
-                            {member.currentlyPlayingTitle}
-                          </div>
-                          <div className="text-[11px] text-[var(--kova-muted)] truncate">
-                            {member.currentlyPlayingArtist || 'Unknown Artist'}
-                          </div>
-                        </div>
-                        <div className="w-7 h-7 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] flex items-center justify-center shrink-0 group-hover:scale-105 transition">
-                          <Play className="w-3 h-3 fill-current ml-0.5" />
-                        </div>
-                      </Link>
-                    ) : (
-                      <div className="px-3 py-2 rounded-xl border border-dashed border-[var(--kova-glass-border)] text-[11px] text-[var(--kova-muted)]">
-                        Idle · Not currently streaming
-                      </div>
-                    )}
-
-                    {/* Member Listening Stats Footer */}
-                    {(member.topTrackTitle || member.topGenre) && (
-                      <div className="grid grid-cols-2 gap-2 pt-1 border-t border-[var(--kova-glass-border)] text-[11px]">
-                        <div className="min-w-0">
-                          <span className="block text-[10px] uppercase tracking-wider text-[var(--kova-muted)]">
-                            Top Track
-                          </span>
-                          <span className="block font-semibold text-[var(--kova-text)] truncate">
-                            {member.topTrackTitle || '—'}
-                          </span>
-                        </div>
-                        <div className="min-w-0">
-                          <span className="block text-[10px] uppercase tracking-wider text-[var(--kova-muted)]">
-                            Top Genre
-                          </span>
-                          <span className="block font-semibold text-[var(--kova-text)] truncate">
-                            {member.topGenre || '—'}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-                  </motion.div>
-                );
-              })
-            )}
-          </div>
-        </section>
-      </main>
+      </div>
     </div>
   );
 }

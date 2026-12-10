@@ -1,14 +1,16 @@
 'use client';
 
 import React, { useEffect, useRef } from 'react';
-import { startFrameLoop } from '@/lib/perf-profile';
-import { usePerfFlags } from './PerfProvider';
+import { buildClockSyncedWaveFrame, type AudioWaveFrame } from '@/lib/audio-wave';
 
 interface ControllerAudioWaveBgProps {
   isPlaying: boolean;
   getAudioBands?: (bars: number) => number[];
+  getWaveFrame?: (bars?: number) => AudioWaveFrame;
   /** Compact variant for the mobile mini-player bar */
   compact?: boolean;
+  /** Surface identifier so Hero Banner, Transport Deck, and Extended Player Sheet stay distinguishable */
+  variant?: 'deck' | 'hero' | 'sheet';
 }
 
 const BAND_COUNT = 32;
@@ -42,12 +44,15 @@ function parseHexToRgb(color: string): [number, number, number] {
 export function ControllerAudioWaveBg({
   isPlaying,
   getAudioBands,
+  getWaveFrame,
   compact = false,
+  variant = 'deck',
 }: ControllerAudioWaveBgProps) {
   const { visualizers, capFps } = usePerfFlags();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const isPlayingRef = useRef(isPlaying);
   const getAudioBandsRef = useRef(getAudioBands);
+  const getWaveFrameRef = useRef(getWaveFrame);
 
   useEffect(() => {
     isPlayingRef.current = isPlaying;
@@ -58,17 +63,19 @@ export function ControllerAudioWaveBg({
   }, [getAudioBands]);
 
   useEffect(() => {
+    getWaveFrameRef.current = getWaveFrame;
+  }, [getWaveFrame]);
+
+  useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || typeof window === 'undefined') return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-    const smoothed = new Float32Array(BAND_COUNT);
-    let smoothEnergy = 0;
-    let phase = 0;
-    let lastTime = performance.now();
-    let lastIdleDraw = 0;
+    const smoothed = new Float32Array(BAND_COUNT).fill(0.06);
+    let smoothEnergy = 0.06;
+    let rafId = 0;
 
     let width = 0;
     let height = 0;
@@ -115,26 +122,31 @@ export function ControllerAudioWaveBg({
       strokeAlpha: number,
       lineWidth: number,
       baseYRatio: number,
+      syncedPhase: number,
+      waveform: readonly number[],
     ) => {
       const [r, g, b] = cachedRgb;
       const baseY = height * baseYRatio;
-      const maxAmp = height * (compact ? 0.38 : 0.42) * ampScale;
+      const heightFactor = variant === 'hero' ? 0.34 : variant === 'sheet' ? 0.24 : compact ? 0.38 : 0.42;
+      const maxAmp = height * heightFactor * ampScale;
       const pts: Array<{ x: number; y: number }> = [];
 
       for (let i = 0; i < BAND_COUNT; i++) {
         const t = i / (BAND_COUNT - 1);
         const x = t * width;
-        // Edge envelope tapers waves cleanly toward left/right rounded corners
         const edgeFade = Math.sin(t * Math.PI);
         const bandVal = smoothed[i];
+        const wfIdx = Math.min(waveform.length - 1, Math.floor(t * waveform.length));
+        const wfSample = waveform.length > 0 ? waveform[wfIdx] : 0;
+
         const carrier =
-          Math.sin(t * Math.PI * (3.2 * freqScale) + phase * (1 + layerOffset * 0.35) + layerOffset * 1.9) *
-          0.55 +
-          Math.cos(t * Math.PI * (6.1 * freqScale) - phase * 1.35 + layerOffset * 2.4) * 0.45;
+          Math.sin(t * Math.PI * (3.0 * freqScale) + syncedPhase * (0.55 + layerOffset * 0.18) + layerOffset * 1.9) *
+            0.52 +
+          wfSample * 0.48;
 
         const displacement =
-          (bandVal * 0.85 + smoothEnergy * 0.25) * carrier * maxAmp * (0.35 + 0.65 * edgeFade);
-        const lift = bandVal * maxAmp * 0.26 * edgeFade;
+          (bandVal * 0.72 + smoothEnergy * 0.42) * carrier * maxAmp * (0.35 + 0.65 * edgeFade);
+        const lift = bandVal * maxAmp * 0.28 * edgeFade;
         pts.push({
           x,
           y: Math.max(4, Math.min(height - 3, baseY - lift + displacement)),
@@ -143,7 +155,6 @@ export function ControllerAudioWaveBg({
 
       if (pts.length < 2) return;
 
-      // Smooth quadratic curve fill down to bottom edge
       ctx.beginPath();
       ctx.moveTo(0, height);
       ctx.lineTo(pts[0].x, pts[0].y);
@@ -163,7 +174,6 @@ export function ControllerAudioWaveBg({
       ctx.fillStyle = grad;
       ctx.fill();
 
-      // Luminous top crest line
       ctx.beginPath();
       ctx.moveTo(pts[0].x, pts[0].y);
       for (let i = 0; i < pts.length - 1; i++) {
@@ -178,76 +188,51 @@ export function ControllerAudioWaveBg({
     };
 
     const render = (now: number) => {
-      // Paused wave only breathes slowly: ~10fps is visually identical and far cheaper.
-      if (!isPlayingRef.current && now - lastIdleDraw < 96) return;
-      lastIdleDraw = now;
-
-      const dt = Math.min(0.05, Math.max(0.004, (now - lastTime) / 1000));
-      lastTime = now;
-
       if (now - lastThemeCheck > 600) {
         lastThemeCheck = now;
         refreshThemeColors();
       }
 
       const playing = isPlayingRef.current;
-      const rawBands = playing ? getAudioBandsRef.current?.(BAND_COUNT) : null;
+      const syncedFrame =
+        getWaveFrameRef.current?.(BAND_COUNT) ??
+        (() => {
+          const fallback = buildClockSyncedWaveFrame({
+            isPlaying: playing,
+            songTimeSec: now / 1000,
+            barCount: BAND_COUNT,
+            idleClockSec: now / 1000,
+          });
+          const legacyBands = playing ? getAudioBandsRef.current?.(BAND_COUNT) : null;
+          if (legacyBands && legacyBands.length === BAND_COUNT) {
+            const avg = legacyBands.reduce((a, b) => a + b, 0) / BAND_COUNT;
+            return { ...fallback, bands: legacyBands, amplitude: Math.max(0.08, Math.min(1, avg * 1.4)) };
+          }
+          return fallback;
+        })();
 
-      let rawMax = 0;
-      let rawSum = 0;
-      if (rawBands && rawBands.length === BAND_COUNT) {
-        for (let i = 0; i < BAND_COUNT; i++) {
-          const v = Number.isFinite(rawBands[i]) ? Math.max(0, Math.min(1, rawBands[i])) : 0;
-          if (v > rawMax) rawMax = v;
-          rawSum += v;
-        }
-      }
+      const syncedPhase = reducedMotion ? 0 : syncedFrame.phase;
 
-      // If Web Audio analyser reports real live FFT sound energy, sync directly to it;
-      // if an external CORS stream returns flat 0s while playing, blend a subtle harmonic pulse.
-      const hasLiveFft = playing && rawMax > 0.035;
-      const speed = playing ? 1.8 + smoothEnergy * 3.4 : 0.42;
-      if (!reducedMotion) {
-        phase += dt * speed;
-      }
-
-      let energyAccum = 0;
       for (let i = 0; i < BAND_COUNT; i++) {
-        let target = 0.04;
-        if (hasLiveFft && rawBands) {
-          // Mirror low-to-high spectrum symmetrically around center for balanced aesthetic motion
-          const distFromCenter = Math.abs(i - (BAND_COUNT - 1) / 2) / ((BAND_COUNT - 1) / 2);
-          const mappedIdx = Math.min(BAND_COUNT - 1, Math.floor(distFromCenter * (BAND_COUNT - 1)));
-          const fftVal = Math.max(0, Math.min(1, rawBands[mappedIdx] ?? 0));
-          target = Math.pow(fftVal, 0.85) * 0.96 + 0.06;
-        } else if (playing) {
-          const t = i / (BAND_COUNT - 1);
-          const pulse =
-            0.34 +
-            0.26 * Math.sin(t * Math.PI * 3.4 + phase * 1.4) +
-            0.18 * Math.cos(t * Math.PI * 7.2 - phase * 2.1);
-          target = Math.max(0.1, Math.min(0.82, pulse));
-        } else {
-          // Gentle calm breathing wave when paused
-          const t = i / (BAND_COUNT - 1);
-          target = 0.055 + 0.025 * Math.sin(t * Math.PI * 2 + phase * 0.7);
-        }
-
-        const rate = target > smoothed[i] ? 0.34 : 0.13;
+        const distFromCenter = Math.abs(i - (BAND_COUNT - 1) / 2) / ((BAND_COUNT - 1) / 2);
+        const mappedIdx = Math.min(syncedFrame.bands.length - 1, Math.floor(distFromCenter * (syncedFrame.bands.length - 1)));
+        const bandSample = Math.max(0, Math.min(1, syncedFrame.bands[mappedIdx] ?? 0.06));
+        const target = playing
+          ? Math.pow(bandSample, 0.85) * (0.68 + syncedFrame.amplitude * 0.42) + 0.06
+          : 0.055 + 0.025 * Math.sin((i / (BAND_COUNT - 1)) * Math.PI * 2 + syncedPhase * 0.7);
+        const rate = target > smoothed[i] ? 0.36 : 0.14;
         smoothed[i] += (target - smoothed[i]) * rate;
-        energyAccum += smoothed[i];
       }
 
-      const avgEnergy = energyAccum / BAND_COUNT;
-      const targetEnergy = hasLiveFft ? Math.min(1, (rawSum / BAND_COUNT) * 1.5) : avgEnergy;
-      smoothEnergy += (targetEnergy - smoothEnergy) * 0.18;
+      const targetEnergy = playing ? Math.max(0.1, syncedFrame.amplitude) : 0.06;
+      smoothEnergy += (targetEnergy - smoothEnergy) * (targetEnergy > smoothEnergy ? 0.32 : 0.15);
 
       ctx.clearRect(0, 0, width, height);
 
       const themeBoost = isDarkTheme ? 1.2 : 1.0;
-      const activeBoost = playing ? 1.0 : 0.42;
+      const surfaceScale = variant === 'hero' ? 0.78 : variant === 'sheet' ? 0.85 : 1.0;
+      const activeBoost = (playing ? 1.0 : 0.42) * surfaceScale;
 
-      // Back wide bass ribbon
       drawRibbonWave(
         0,
         0.85,
@@ -255,9 +240,10 @@ export function ControllerAudioWaveBg({
         0.11 * themeBoost * activeBoost,
         0.16 * themeBoost * activeBoost,
         1.1,
-        0.74,
+        variant === 'hero' ? 0.82 : variant === 'sheet' ? 0.86 : 0.74,
+        syncedPhase,
+        syncedFrame.waveform,
       );
-      // Mid harmonic spectrum ribbon
       drawRibbonWave(
         1,
         1.2,
@@ -265,9 +251,10 @@ export function ControllerAudioWaveBg({
         0.14 * themeBoost * activeBoost,
         0.26 * themeBoost * activeBoost,
         1.35,
-        0.79,
+        variant === 'hero' ? 0.87 : variant === 'sheet' ? 0.90 : 0.79,
+        syncedPhase,
+        syncedFrame.waveform,
       );
-      // Front crisp beat-reactive wave crest
       if (!compact) {
         drawRibbonWave(
           2,
@@ -276,7 +263,9 @@ export function ControllerAudioWaveBg({
           0.08 * themeBoost * activeBoost,
           0.34 * themeBoost * activeBoost,
           1.5,
-          0.83,
+          variant === 'hero' ? 0.91 : variant === 'sheet' ? 0.93 : 0.83,
+          syncedPhase,
+          syncedFrame.waveform,
         );
       }
 
@@ -301,7 +290,7 @@ export function ControllerAudioWaveBg({
       loop.stop();
       ro?.disconnect();
     };
-  }, [compact, visualizers, capFps]);
+  }, [compact, variant]);
 
   return (
     <div
@@ -310,8 +299,7 @@ export function ControllerAudioWaveBg({
     >
       <canvas
         ref={canvasRef}
-        data-testid="controller-audio-wave"
-        data-live={visualizers ? 'on' : 'static'}
+        data-testid={variant === 'deck' ? 'controller-audio-wave' : `controller-audio-wave-${variant}`}
         className="block w-full h-full opacity-95"
       />
     </div>

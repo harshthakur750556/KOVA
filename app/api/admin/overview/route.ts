@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   canAccessAdmin,
   computeAdminAnalytics,
+  isCreatorAccount,
   type ActivityLogRecord,
+  type LoungeMessageRecord,
+  type LoungeProfileRecord,
   type PresenceRecord,
   type RoleRecord,
   type VipInviteRecord,
@@ -34,18 +37,21 @@ export async function GET(req: NextRequest) {
   if (!session) {
     return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
   }
-  if (!canAccessAdmin(session.role)) {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  if (!canAccessAdmin(session.role) || !isCreatorAccount(session.email, session.emailVerified)) {
+    return NextResponse.json({ error: 'Forbidden — Creator access only' }, { status: 403 });
   }
 
-  const [presence, logs, roles, invites, users, feedback] = await Promise.all([
-    firestoreListCollection<PresenceRecord>('presence', session.idToken, 200),
-    firestoreListCollection<ActivityLogRecord>('activityLogs', session.idToken, 400),
-    firestoreListCollection<RoleRecord>('roles', session.idToken, 200),
-    firestoreListCollection<VipInviteRecord>('vipInvites', session.idToken, 200),
-    firestoreListCollection<UserSummaryRecord>('users', session.idToken, 200),
-    firestoreListCollection<FeedbackSummaryRecord>('feedback', session.idToken, 50),
-  ]);
+  const [presence, logs, roles, invites, users, feedback, loungeProfiles, loungeMessages] =
+    await Promise.all([
+      firestoreListCollection<PresenceRecord>('presence', session.idToken, 200),
+      firestoreListCollection<ActivityLogRecord>('activityLogs', session.idToken, 400),
+      firestoreListCollection<RoleRecord>('roles', session.idToken, 200),
+      firestoreListCollection<VipInviteRecord>('vipInvites', session.idToken, 200),
+      firestoreListCollection<UserSummaryRecord>('users', session.idToken, 200),
+      firestoreListCollection<FeedbackSummaryRecord>('feedback', session.idToken, 50),
+      firestoreListCollection<LoungeProfileRecord>('loungeProfiles', session.idToken, 100),
+      firestoreListCollection<LoungeMessageRecord>('loungeMessages', session.idToken, 100),
+    ]);
 
   const analytics = computeAdminAnalytics({ presence, logs });
 
@@ -60,6 +66,14 @@ export async function GET(req: NextRequest) {
   const sortedRoles = [...roles].sort(
     (a, b) => Date.parse(b.updatedAt || b.grantedAt || '') - Date.parse(a.updatedAt || a.grantedAt || ''),
   );
+
+  const sortedProfiles = [...loungeProfiles].sort(
+    (a, b) => Date.parse(b.updatedAt || '') - Date.parse(a.updatedAt || ''),
+  );
+
+  const sortedMessages = [...loungeMessages]
+    .sort((a, b) => Date.parse(a.createdAt || '') - Date.parse(b.createdAt || ''))
+    .slice(-100);
 
   return NextResponse.json(
     {
@@ -78,6 +92,8 @@ export async function GET(req: NextRequest) {
         updatedAt: u.updatedAt || '',
       })),
       feedback: sortedFeedback,
+      loungeProfiles: sortedProfiles,
+      loungeMessages: sortedMessages,
       generatedAt: new Date().toISOString(),
     },
     { status: 200, headers: { 'Cache-Control': 'no-store' } },

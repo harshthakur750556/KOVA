@@ -1,285 +1,345 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { User } from 'firebase/auth';
-import { ArrowLeft, Crown, Lock, LogIn } from 'lucide-react';
+import { ArrowLeft, Crown, Lock, Loader2, LogIn, Moon, Sun } from 'lucide-react';
 import {
   deleteLoungeMessage,
+  markLoungeProfileOffline,
   sendLoungeMessage,
   signInWithGoogleVault,
-  signOutVault,
   subscribeAuth,
   subscribeLoungeMessages,
   subscribeLoungeProfiles,
+  subscribeMyEffectiveRole,
   upsertLoungeProfile,
+  type VerifiedRoleResponse,
 } from '@/lib/firebase';
-import type { LoungeMessageRecord, LoungeProfileRecord } from '@/lib/rbac';
-import { VipLoungeView, type LocalNowPlayingSnapshot } from '@/components/VipLoungeView';
+import {
+  canAccessVipLounge,
+  LOUNGE_ONLINE_WINDOW_MS,
+  type LoungeMessageRecord,
+  type LoungeProfileRecord,
+} from '@/lib/rbac';
+import { VipLoungeView, type ActiveTrackSnapshot } from '@/components/VipLoungeView';
+import { KovaLogo } from '@/components/KovaLogo';
 
-type LoungeGuardState = 'checking' | 'signed_out' | 'forbidden' | 'authorized';
+const STORAGE_THEME_KEY = 'kova_theme_v2';
 
-interface VerifiedLoungeUser {
-  uid: string;
-  email: string;
-  displayName: string;
-  avatarUrl?: string | null;
-  role: 'admin' | 'vip';
-}
-
-function readLocalNowPlaying(): LocalNowPlayingSnapshot | null {
-  if (typeof window === 'undefined') return null;
+function readFreshNowPlayingFromStorage(): ActiveTrackSnapshot | null {
   try {
     const raw = window.localStorage.getItem('kova.lounge.nowPlaying');
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as LocalNowPlayingSnapshot;
-    if (parsed && typeof parsed.title === 'string' && parsed.title.trim()) {
-      return parsed;
+    const parsed = JSON.parse(raw) as ActiveTrackSnapshot;
+    if (!parsed || !parsed.title || !parsed.isPlaying) return null;
+    const updatedMs = parsed.updatedAt ? Date.parse(parsed.updatedAt) : NaN;
+    if (!Number.isFinite(updatedMs) || Date.now() - updatedMs > LOUNGE_ONLINE_WINDOW_MS) {
+      return null;
     }
-    return null;
+    return parsed;
   } catch {
     return null;
   }
 }
 
 export default function VipLoungePage() {
-  const [authUser, setAuthUser] = useState<User | null>(null);
-  const [guardState, setGuardState] = useState<LoungeGuardState>('checking');
-  const [verifiedMember, setVerifiedMember] = useState<VerifiedLoungeUser | null>(null);
-  const [messages, setMessages] = useState<LoungeMessageRecord[]>([]);
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [roleInfo, setRoleInfo] = useState<VerifiedRoleResponse | null>(null);
   const [profiles, setProfiles] = useState<LoungeProfileRecord[]>([]);
-  const [localNowPlaying, setLocalNowPlaying] = useState<LocalNowPlayingSnapshot | null>(null);
-  const [authError, setAuthError] = useState<string | null>(null);
+  const [messages, setMessages] = useState<LoungeMessageRecord[]>([]);
+  const [activeTrack, setActiveTrack] = useState<ActiveTrackSnapshot | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    if (typeof window === 'undefined') return 'light';
+    try {
+      return window.localStorage.getItem(STORAGE_THEME_KEY) === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+  const noteRef = useRef<string>('');
+  const activeTrackRef = useRef<ActiveTrackSnapshot | null>(null);
 
   useEffect(() => {
-    setLocalNowPlaying(readLocalNowPlaying());
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+  }, [theme]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      document.documentElement.classList.toggle('dark', next === 'dark');
+      try {
+        window.localStorage.setItem(STORAGE_THEME_KEY, next);
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
   }, []);
 
+  // Auth + real-time role listener (instantly locks if creator revokes VIP access)
   useEffect(() => {
-    const unsub = subscribeAuth(async (nextUser) => {
-      setAuthUser(nextUser);
-      if (!nextUser) {
-        setVerifiedMember(null);
-        setGuardState('signed_out');
+    let unsubRole: (() => void) | null = null;
+    const unsubAuth = subscribeAuth((u) => {
+      setUser(u);
+      setAuthReady(true);
+      if (unsubRole) {
+        unsubRole();
+        unsubRole = null;
+      }
+      if (!u) {
+        setRoleInfo(null);
+        setProfiles([]);
+        setMessages([]);
         return;
       }
-
-      setGuardState('checking');
-      try {
-        const idToken = await nextUser.getIdToken();
-        const res = await fetch('/api/lounge/access', {
-          method: 'GET',
-          headers: { Authorization: `Bearer ${idToken}` },
-          cache: 'no-store',
-        });
-
-        if (res.status === 401) {
-          setVerifiedMember(null);
-          setGuardState('signed_out');
-          return;
-        }
-        if (!res.ok) {
-          setVerifiedMember(null);
-          setGuardState('forbidden');
-          return;
-        }
-
-        const data = (await res.json()) as {
-          allowed: boolean;
-          uid: string;
-          email: string;
-          displayName: string;
-          avatarUrl?: string | null;
-          role: 'admin' | 'vip';
-        };
-
-        if (!data.allowed) {
-          setVerifiedMember(null);
-          setGuardState('forbidden');
-          return;
-        }
-
-        setVerifiedMember({
-          uid: data.uid,
-          email: data.email,
-          displayName: data.displayName,
-          avatarUrl: data.avatarUrl,
-          role: data.role === 'admin' ? 'admin' : 'vip',
-        });
-        setGuardState('authorized');
-      } catch {
-        setVerifiedMember(null);
-        setGuardState('forbidden');
-      }
-    });
-    return unsub;
-  }, []);
-
-  // Attach real-time Firestore listeners ONLY after server-verified VIP/Admin authorization
-  useEffect(() => {
-    if (guardState !== 'authorized' || !verifiedMember) return;
-
-    const unsubMsgs = subscribeLoungeMessages(setMessages);
-    const unsubProfiles = subscribeLoungeProfiles(setProfiles);
-
-    const snap = readLocalNowPlaying();
-    setLocalNowPlaying(snap);
-
-    void upsertLoungeProfile({
-      uid: verifiedMember.uid,
-      displayName: verifiedMember.displayName,
-      avatarUrl: verifiedMember.avatarUrl || undefined,
-      badge: verifiedMember.role === 'admin' ? 'Creator' : 'Special Consumer',
-      statusText: snap?.title ? `Listening to ${snap.title}` : 'In the VIP Lounge',
-      currentlyPlayingTitle: snap?.title,
-      currentlyPlayingArtist: snap?.artist,
-      currentlyPlayingCover: snap?.coverUrl,
-      currentlyPlayingGenre: snap?.genre,
-      topTrackTitle: snap?.topTrackTitle,
-      topTrackArtist: snap?.topTrackArtist,
-      topGenre: snap?.topGenre,
-      totalMinutes: snap?.totalMinutes ?? 0,
-      isOnline: true,
+      unsubRole = subscribeMyEffectiveRole(u, (info) => {
+        setRoleInfo(info);
+      });
     });
 
     return () => {
-      unsubMsgs();
-      unsubProfiles();
+      unsubAuth();
+      if (unsubRole) unsubRole();
     };
-  }, [guardState, verifiedMember]);
+  }, []);
+
+  const hasAccess = Boolean(user && roleInfo && canAccessVipLounge(roleInfo.role));
+
+  // Real-time Firestore Lounge streams + truthful presence heartbeat + cross-tab playback sync
+  useEffect(() => {
+    if (!hasAccess || !user || !roleInfo) return;
+
+    const displayName = user.displayName || user.email?.split('@')[0] || 'VIP Member';
+    const badge = roleInfo.role === 'admin' ? 'Creator' : 'VIP Member';
+
+    const syncOwnPresence = (online: boolean) => {
+      const track = online ? readFreshNowPlayingFromStorage() : null;
+      activeTrackRef.current = track;
+      setActiveTrack(track);
+      void upsertLoungeProfile({
+        uid: user.uid,
+        displayName,
+        avatarUrl: user.photoURL || undefined,
+        badge,
+        statusText: noteRef.current,
+        currentlyPlayingTitle: track?.title || '',
+        currentlyPlayingArtist: track?.artist || '',
+        currentlyPlayingCover: track?.coverUrl || '',
+        currentlyPlayingGenre: track?.genre || '',
+        totalMinutes: 0,
+        isOnline: online,
+      });
+    };
+
+    syncOwnPresence(true);
+
+    const unsubProfiles = subscribeLoungeProfiles((nextProfiles) => {
+      setProfiles(nextProfiles);
+      const mine = nextProfiles.find((p) => p.uid === user.uid);
+      if (mine && typeof mine.statusText === 'string') {
+        noteRef.current = mine.statusText;
+      }
+    });
+    const unsubMessages = subscribeLoungeMessages(setMessages);
+
+    const heartbeat = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        syncOwnPresence(true);
+      }
+    }, 45_000);
+
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'kova.lounge.nowPlaying') {
+        syncOwnPresence(true);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncOwnPresence(true);
+      }
+    };
+    const onLeave = () => {
+      void markLoungeProfileOffline(user.uid);
+    };
+
+    window.addEventListener('storage', onStorage);
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onLeave);
+
+    return () => {
+      window.clearInterval(heartbeat);
+      window.removeEventListener('storage', onStorage);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onLeave);
+      unsubProfiles();
+      unsubMessages();
+      void markLoungeProfileOffline(user.uid);
+    };
+  }, [hasAccess, user, roleInfo]);
 
   const handleSignIn = async () => {
-    setAuthError(null);
+    setSigningIn(true);
     try {
       await signInWithGoogleVault();
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Unable to complete sign-in.');
+    } finally {
+      setSigningIn(false);
     }
   };
 
-  if (guardState === 'checking') {
+  if (!authReady || (user && !roleInfo)) {
     return (
-      <div className="min-h-screen bg-[var(--kova-bg)] text-[var(--kova-text)] flex items-center justify-center p-6">
-        <div className="flex items-center gap-3 text-sm text-[var(--kova-muted)]">
-          <span className="w-4 h-4 rounded-full border-2 border-[var(--kova-signal)] border-t-transparent animate-spin" />
-          Checking lounge invitation…
-        </div>
+      <div className="min-h-dvh bg-[var(--kova-bg)] text-[var(--kova-text)] flex flex-col items-center justify-center gap-3 p-6">
+        <Loader2 className="w-6 h-6 text-[var(--kova-signal)] animate-spin" />
+        <p className="text-xs text-[var(--kova-muted)]">Syncing Kova VIP Lounge...</p>
       </div>
     );
   }
 
-  if (guardState === 'signed_out') {
+  if (!user || !hasAccess) {
     return (
-      <div className="min-h-screen bg-[var(--kova-bg)] text-[var(--kova-text)] flex items-center justify-center p-6">
-        <div className="w-full max-w-md rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-7 sm:p-8 shadow-sm text-center space-y-5">
-          <div className="w-12 h-12 rounded-2xl bg-[var(--kova-signal)]/12 border border-[var(--kova-signal)]/30 flex items-center justify-center mx-auto">
-            <Crown className="w-5 h-5 text-[var(--kova-signal)]" />
-          </div>
-          <div className="space-y-1.5">
-            <h1 className="text-lg font-bold tracking-tight">VIP / Special Consumers Lounge</h1>
-            <p className="text-xs text-[var(--kova-muted)] leading-relaxed">
-              This space is reserved for creator-approved Special Consumers. Sign in with your invited account to enter.
-            </p>
-          </div>
-          {authError && (
-            <p className="text-xs text-red-600 dark:text-red-400 bg-red-500/10 border border-red-500/20 rounded-xl px-3 py-2">
-              {authError}
-            </p>
-          )}
-          <div className="flex flex-col gap-2.5 pt-1">
-            <button
-              type="button"
-              onClick={handleSignIn}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-sm font-semibold hover:opacity-90 transition cursor-pointer"
-            >
-              <LogIn className="w-4 h-4" />
-              Sign In to Verify Invite
-            </button>
+      <div className="relative min-h-dvh bg-[var(--kova-bg)] text-[var(--kova-text)] flex flex-col overflow-hidden">
+        <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden z-0">
+          <div
+            className="absolute -top-32 -left-24 w-[480px] h-[480px] rounded-full blur-3xl opacity-70"
+            style={{ background: 'radial-gradient(circle, var(--kova-glow-a), transparent 70%)' }}
+          />
+          <div
+            className="absolute -bottom-32 -right-24 w-[480px] h-[480px] rounded-full blur-3xl opacity-60"
+            style={{ background: 'radial-gradient(circle, var(--kova-glow-b), transparent 70%)' }}
+          />
+        </div>
+
+        <header className="relative z-10 h-15 px-4 sm:px-6 border-b border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl flex items-center justify-between">
+          <div className="flex items-center gap-3">
             <Link
               href="/"
-              className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-xs font-semibold text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition"
+              className="h-9 px-3 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] text-xs font-medium inline-flex items-center gap-1.5 transition"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              Back to KOVA
+              Back to Player
             </Link>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (guardState === 'forbidden' || !verifiedMember) {
-    return (
-      <div className="min-h-screen bg-[var(--kova-bg)] text-[var(--kova-text)] flex items-center justify-center p-6">
-        <div className="w-full max-w-md rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-7 sm:p-8 shadow-sm text-center space-y-5">
-          <div className="w-12 h-12 rounded-2xl bg-[var(--kova-glass)] border border-[var(--kova-glass-border)] flex items-center justify-center mx-auto">
-            <Lock className="w-5 h-5 text-[var(--kova-muted)]" />
-          </div>
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-[var(--kova-muted)]">
-              403 · Invite Required
+            <div className="flex items-center gap-2">
+              <KovaLogo size={20} className="text-[var(--kova-text)]" />
+              <span
+                data-testid="lounge-brand-wordmark"
+                className="font-calligraphy text-[26px] leading-none pt-0.5"
+              >
+                Kova
+              </span>
             </div>
-            <h1 className="text-lg font-bold tracking-tight">Special Consumer Access Only</h1>
-            <p className="text-xs text-[var(--kova-muted)] leading-relaxed">
-              Your account ({authUser?.email || 'signed in'}) has not been granted VIP Lounge access by the creator yet.
-            </p>
           </div>
-          <div className="flex flex-col gap-2.5 pt-1">
-            <Link
-              href="/"
-              className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-sm font-semibold hover:opacity-90 transition"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              Return to KOVA Player
-            </Link>
-            <button
-              type="button"
-              onClick={() => void signOutVault()}
-              className="w-full px-4 py-2 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-xs font-semibold text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition cursor-pointer"
-            >
-              Switch Account
-            </button>
+
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label="Toggle theme"
+            className="w-9 h-9 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] flex items-center justify-center cursor-pointer"
+          >
+            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+        </header>
+
+        <main className="relative z-10 flex-1 flex items-center justify-center p-6">
+          <div
+            data-testid="lounge-access-gate"
+            className="w-full max-w-md rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl p-8 text-center space-y-5 shadow-[0_18px_50px_rgba(15,23,42,0.08)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.4)]"
+          >
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-[var(--kova-signal)]/12 border border-[var(--kova-signal)]/25 flex items-center justify-center">
+              {user ? (
+                <Lock className="w-6 h-6 text-[var(--kova-signal)]" />
+              ) : (
+                <Crown className="w-6 h-6 text-[var(--kova-signal)]" />
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--kova-signal-text)]">
+                Members Only
+              </div>
+              <h1 className="text-2xl font-bold tracking-tight text-[var(--kova-text)]">
+                {user ? 'VIP Invite Required' : 'Sign in to VIP Lounge'}
+              </h1>
+              <p className="text-xs sm:text-sm text-[var(--kova-muted)] leading-relaxed">
+                {user
+                  ? `${user.email || 'Your account'} is not currently on the VIP Lounge guest list. Ask xeno to invite your email from the Admin Console.`
+                  : 'Sign in with your invited Google account to join real-time listening sessions and member chat.'}
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
+              {!user && (
+                <button
+                  type="button"
+                  onClick={() => void handleSignIn()}
+                  disabled={signingIn}
+                  className="w-full sm:w-auto h-11 px-6 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_8px_22px_var(--kova-glow-a)] text-xs font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 transition cursor-pointer"
+                >
+                  {signingIn ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogIn className="w-4 h-4" />}
+                  Continue with Google
+                </button>
+              )}
+              <Link
+                href="/"
+                className="w-full sm:w-auto h-11 px-6 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] text-xs font-semibold inline-flex items-center justify-center transition"
+              >
+                Return to Kova
+              </Link>
+            </div>
           </div>
-        </div>
+        </main>
       </div>
     );
   }
 
   return (
     <VipLoungeView
-      currentUser={verifiedMember}
-      messages={messages}
+      currentUid={user.uid}
+      currentName={user.displayName || user.email?.split('@')[0] || 'VIP Member'}
+      currentRole={roleInfo!.role}
+      theme={theme}
+      onToggleTheme={toggleTheme}
       profiles={profiles}
-      localNowPlaying={localNowPlaying}
-      onSendMessage={async (text, attachNowPlaying) => {
+      messages={messages}
+      activeTrack={activeTrack}
+      onSendMessage={async (text, includeCurrentTrack) => {
+        const track = includeCurrentTrack ? activeTrackRef.current : null;
         await sendLoungeMessage({
-          authorUid: verifiedMember.uid,
-          authorName: verifiedMember.displayName,
-          authorAvatar: verifiedMember.avatarUrl,
-          authorRole: verifiedMember.role,
+          authorUid: user.uid,
+          authorName: user.displayName || user.email?.split('@')[0] || 'VIP Member',
+          authorAvatar: user.photoURL,
+          authorRole: roleInfo!.role === 'admin' ? 'admin' : 'vip',
           text,
-          sharedTrack: attachNowPlaying && localNowPlaying ? localNowPlaying : null,
+          sharedTrack: track
+            ? {
+                title: track.title,
+                artist: track.artist,
+                album: track.album,
+                coverUrl: track.coverUrl,
+                genre: track.genre,
+              }
+            : null,
         });
       }}
       onDeleteMessage={async (messageId) => {
         await deleteLoungeMessage(messageId);
       }}
-      onUpdateMyCard={async (updates) => {
-        const existing = profiles.find((p) => p.uid === verifiedMember.uid);
+      onUpdateStatusText={async (statusText) => {
+        noteRef.current = statusText;
+        const track = activeTrackRef.current;
         await upsertLoungeProfile({
-          uid: verifiedMember.uid,
-          displayName: verifiedMember.displayName,
-          avatarUrl: verifiedMember.avatarUrl || undefined,
-          badge: updates.badge,
-          statusText: updates.statusText,
-          currentlyPlayingTitle: localNowPlaying?.title || existing?.currentlyPlayingTitle,
-          currentlyPlayingArtist: localNowPlaying?.artist || existing?.currentlyPlayingArtist,
-          currentlyPlayingCover: localNowPlaying?.coverUrl || existing?.currentlyPlayingCover,
-          currentlyPlayingGenre: localNowPlaying?.genre || existing?.currentlyPlayingGenre,
-          topTrackTitle: updates.topTrackTitle,
-          topTrackArtist: updates.topTrackArtist,
-          topGenre: updates.topGenre,
-          totalMinutes: localNowPlaying?.totalMinutes ?? existing?.totalMinutes ?? 0,
+          uid: user.uid,
+          displayName: user.displayName || user.email?.split('@')[0] || 'VIP Member',
+          avatarUrl: user.photoURL || undefined,
+          badge: roleInfo!.role === 'admin' ? 'Creator' : 'VIP Member',
+          statusText,
+          currentlyPlayingTitle: track?.title || '',
+          currentlyPlayingArtist: track?.artist || '',
+          currentlyPlayingCover: track?.coverUrl || '',
+          currentlyPlayingGenre: track?.genre || '',
+          totalMinutes: 0,
           isOnline: true,
         });
       }}

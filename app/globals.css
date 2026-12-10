@@ -72,6 +72,10 @@
   font-family: var(--font-doto), var(--font-mono), monospace;
 }
 
+.font-calligraphy {
+  font-family: var(--font-calligraphy), cursive;
+}
+
 .font-shoulders {
   font-family: var(--font-shoulders), var(--font-sans), sans-serif;
 }

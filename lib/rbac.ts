@@ -16,7 +16,7 @@ export interface VipInviteRecord {
   id: string;
   email: string;
   note?: string;
-  role: 'vip' | 'admin';
+  role: 'vip';
   grantedByUid: string;
   createdAt: string;
   updatedAt: string;
@@ -120,6 +120,15 @@ export function isPrimaryAdminEmail(email: string | null | undefined, emailVerif
   return Boolean(emailVerified) && normalizeEmail(email) === PRIMARY_ADMIN_EMAIL;
 }
 
+export function isCreatorAccount(email: string | null | undefined, emailVerified: boolean): boolean {
+  return isPrimaryAdminEmail(email, emailVerified);
+}
+
+/**
+ * Resolves the effective RBAC role.
+ * Admin Console access ('admin') is strictly restricted to the verified creator account.
+ * Non-creator accounts can hold at most 'vip' (even if a legacy 'admin' role/invite doc existed).
+ */
 export function resolveEffectiveRole(params: {
   email?: string | null;
   emailVerified?: boolean;
@@ -129,10 +138,12 @@ export function resolveEffectiveRole(params: {
   if (isPrimaryAdminEmail(params.email, Boolean(params.emailVerified))) {
     return 'admin';
   }
-  if (params.uidRole === 'admin' || params.inviteRole === 'admin') {
-    return 'admin';
-  }
-  if (params.uidRole === 'vip' || params.inviteRole === 'vip') {
+  if (
+    params.uidRole === 'vip' ||
+    params.inviteRole === 'vip' ||
+    params.uidRole === 'admin' ||
+    params.inviteRole === 'admin'
+  ) {
     return 'vip';
   }
   return 'user';
@@ -146,6 +157,62 @@ export function canAccessVipLounge(role: UserRole): boolean {
   return role === 'admin' || role === 'vip';
 }
 
+export const LOUNGE_ONLINE_WINDOW_MS = 2 * 60 * 1000;
+
+export interface DerivedLoungeMemberStatus {
+  state: 'listening' | 'online' | 'offline';
+  isOnline: boolean;
+  isListening: boolean;
+  lastSeenLabel: string;
+  activeTrack: {
+    title: string;
+    artist: string;
+    coverUrl?: string;
+    genre?: string;
+  } | null;
+}
+
+export function formatRelativeLastSeen(iso: string | null | undefined, nowMs: number = Date.now()): string {
+  const ts = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(ts)) return 'Offline';
+  const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
+  if (diffSec < 45) return 'Just now';
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86_400) return `${Math.floor(diffSec / 3600)}h ago`;
+  return `${Math.floor(diffSec / 86_400)}d ago`;
+}
+
+/**
+ * Derives truthful live status for a VIP Lounge member from heartbeat freshness
+ * and actual playback state — never fabricating status text or stale "listening" flags.
+ */
+export function deriveLoungeMemberStatus(
+  profile: LoungeProfileRecord,
+  nowMs: number = Date.now(),
+): DerivedLoungeMemberStatus {
+  const updatedMs = Date.parse(profile.updatedAt || '');
+  const isFresh = Number.isFinite(updatedMs) && nowMs - updatedMs <= LOUNGE_ONLINE_WINDOW_MS;
+  const isOnline = Boolean(profile.isOnline) && isFresh;
+  const title = (profile.currentlyPlayingTitle || '').trim();
+  const artist = (profile.currentlyPlayingArtist || '').trim();
+  const isListening = isOnline && title.length > 0;
+
+  return {
+    state: isListening ? 'listening' : isOnline ? 'online' : 'offline',
+    isOnline,
+    isListening,
+    lastSeenLabel: isOnline ? 'Active now' : `Last seen ${formatRelativeLastSeen(profile.updatedAt, nowMs)}`,
+    activeTrack: isListening
+      ? {
+          title,
+          artist: artist || 'Unknown Artist',
+          coverUrl: profile.currentlyPlayingCover,
+          genre: profile.currentlyPlayingGenre,
+        }
+      : null,
+  };
+}
+
 export function formatUtcDayKey(date: Date = new Date()): string {
   return date.toISOString().slice(0, 10);
 }
@@ -156,7 +223,7 @@ export function computeAdminAnalytics(params: {
   nowMs?: number;
 }): AdminAnalyticsSummary {
   const nowMs = params.nowMs ?? Date.now();
-  const activeCutoffMs = nowMs - 5 * 60 * 1000; // Active within last 5 minutes
+  const activeCutoffMs = nowMs - 5 * 60 * 1000;
 
   const activePresence = params.presence
     .filter((p) => {
@@ -167,7 +234,6 @@ export function computeAdminAnalytics(params: {
 
   const liveListening = activePresence.filter((p) => p.status === 'listening' && Boolean(p.trackTitle));
 
-  // Build 7-day rolling bucket map
   const dayBuckets: Array<{ dayKey: string; label: string; sessionSet: Set<string>; plays: number }> = [];
   const dayMap = new Map<string, (typeof dayBuckets)[number]>();
   for (let i = 6; i >= 0; i--) {
@@ -216,7 +282,6 @@ export function computeAdminAnalytics(params: {
     }
   }
 
-  // Also include active presence sessions in visitor count so brand-new live traffic is reflected immediately
   for (const p of activePresence) {
     const visitorId = p.uid || p.sessionId;
     const todayBucket = dayMap.get(p.dayKey);

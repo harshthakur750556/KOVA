@@ -757,15 +757,16 @@ export function isKnownPreviewClipUrl(url: string | null | undefined): boolean {
 async function verifyFullAudioStreamUrl(url: string): Promise<boolean> {
   if (!url || !url.startsWith('https://') || isKnownPreviewClipUrl(url)) return false;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4200);
+  const timer = setTimeout(() => controller.abort(), 2200);
   try {
     let res = await fetch(url, {
       method: 'GET',
       signal: controller.signal,
       redirect: 'follow',
+      cache: 'no-store',
       headers: {
-        Range: 'bytes=0-1023',
-        'User-Agent': 'Mozilla/5.0 KOVA-Verifier/2.1',
+        Range: 'bytes=0-1',
+        'User-Agent': 'Mozilla/5.0 KOVA-Verifier/2.2',
       },
     });
     if (!res.ok && res.status !== 206) {
@@ -773,12 +774,18 @@ async function verifyFullAudioStreamUrl(url: string): Promise<boolean> {
         method: 'HEAD',
         signal: controller.signal,
         redirect: 'follow',
-        headers: { 'User-Agent': 'Mozilla/5.0 KOVA-Verifier/2.1' },
+        cache: 'no-store',
+        headers: { 'User-Agent': 'Mozilla/5.0 KOVA-Verifier/2.2' },
       });
     }
     clearTimeout(timer);
     if (!res.ok && res.status !== 206) return false;
     if (isKnownPreviewClipUrl(res.url)) return false;
+    try {
+      await res.body?.cancel();
+    } catch {
+      /* ignore */
+    }
     const ct = (res.headers.get('content-type') || '').toLowerCase();
     if (
       ct &&
@@ -1278,13 +1285,17 @@ export async function resolveFullAudioCandidates(
     }
   }
 
-  // Run enabled direct full-song sources AND strict full-length YouTube Music master search in parallel!
+  // Fast-first parallel resolution: launch all enabled sources simultaneously,
+  // resolve immediately when the top direct source lands, or within a 360ms grace
+  // window after any verified direct hit (hard cap 3200ms) so playback starts smoothly without blocking!
   const wantJio = sourceOrder.includes('jiosaavn');
   const wantSaavnMirror = sourceOrder.includes('saavn_mirror');
   const wantAudius = sourceOrder.includes('audius');
   const wantInvidious = sourceOrder.includes('invidious');
   const wantPiped = sourceOrder.includes('piped');
   const wantJamendo = sourceOrder.includes('jamendo');
+  const youtubeForcedFirst = preferredSource === 'youtube_music';
+  const topPriorityDirectSource = sourceOrder.find((id) => id !== 'youtube_music') ?? null;
 
   const ytQueryA = broad
     ? `${primaryArtist} ${cleanTitle} song`
@@ -1293,63 +1304,166 @@ export async function resolveFullAudioCandidates(
     ? `${cleanTitle} ${primaryArtist} full`
     : `${primaryArtist} ${cleanTitle} lyrics full song`;
 
-  const [jioRes, saavnMirrorRes, audiusRes, invidiousRes, pipedRes, jamendoRes, addonResults, audioHtml, lyricsHtml] =
-    await Promise.all([
-      wantJio
-        ? resolveDirectFullAudioStream(cleanTitle, primaryArtist, expectedDurationSec, broad)
-        : Promise.resolve({ directAudioUrl: null, durationSec: null }),
-      wantSaavnMirror
-        ? resolveSaavnMirrorFullAudio(cleanTitle, primaryArtist, expectedDurationSec, broad)
-        : Promise.resolve(null),
-      wantAudius
-        ? resolveAudiusFullAudio(cleanTitle, primaryArtist, expectedDurationSec, broad)
-        : Promise.resolve(null),
-      wantInvidious
-        ? resolveInvidiousFullAudio(cleanTitle, primaryArtist, expectedDurationSec)
-        : Promise.resolve(null),
-      wantPiped ? resolvePipedFullAudio(cleanTitle, primaryArtist, expectedDurationSec) : Promise.resolve(null),
-      wantJamendo
-        ? resolveJamendoFullAudio(cleanTitle, primaryArtist, expectedDurationSec)
-        : Promise.resolve(null),
-      addonUrls.length > 0
-        ? Promise.all(addonUrls.map((u) => resolveCustomAddonFullAudio(u, cleanTitle, primaryArtist, expectedDurationSec)))
-        : Promise.resolve([]),
+  const directBySource = new Map<AudioSourceId, VerifiedDirectCandidate>();
+  const addonResults: VerifiedDirectCandidate[] = [];
+  let audioHtml: string | null = null;
+  let lyricsHtml: string | null = null;
+
+  await new Promise<void>((resolveRace) => {
+    let settled = false;
+    let remaining = 0;
+    let graceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (graceTimer) clearTimeout(graceTimer);
+      clearTimeout(hardCapTimer);
+      resolveRace();
+    };
+
+    const hardCapTimer = setTimeout(finish, 3200);
+
+    const onDirectHit = (sourceId: AudioSourceId | null) => {
+      if (settled || youtubeForcedFirst) return;
+      if (sourceId && sourceId === topPriorityDirectSource) {
+        finish();
+        return;
+      }
+      if (!graceTimer) {
+        graceTimer = setTimeout(finish, 360);
+      }
+    };
+
+    const trackTask = <T,>(promise: Promise<T>, onValue: (val: T) => void) => {
+      remaining += 1;
+      promise
+        .then((val) => {
+          onValue(val);
+        })
+        .catch(() => {
+          /* ignore individual source failure */
+        })
+        .finally(() => {
+          remaining -= 1;
+          if (remaining <= 0) finish();
+        });
+    };
+
+    if (wantJio) {
+      trackTask(
+        resolveDirectFullAudioStream(cleanTitle, primaryArtist, expectedDurationSec, broad),
+        (jioRes) => {
+          if (jioRes?.directAudioUrl) {
+            directBySource.set('jiosaavn', {
+              url: jioRes.directAudioUrl,
+              sourceId: 'jiosaavn',
+              sourceLabel: 'JioSaavn HD 320K',
+              durationSec: jioRes.durationSec,
+            });
+            onDirectHit('jiosaavn');
+          }
+        },
+      );
+    }
+    if (wantSaavnMirror) {
+      trackTask(
+        resolveSaavnMirrorFullAudio(cleanTitle, primaryArtist, expectedDurationSec, broad),
+        (hit) => {
+          if (hit) {
+            directBySource.set('saavn_mirror', hit);
+            onDirectHit('saavn_mirror');
+          }
+        },
+      );
+    }
+    if (wantAudius) {
+      trackTask(
+        resolveAudiusFullAudio(cleanTitle, primaryArtist, expectedDurationSec, broad),
+        (hit) => {
+          if (hit) {
+            directBySource.set('audius', hit);
+            onDirectHit('audius');
+          }
+        },
+      );
+    }
+    if (wantInvidious) {
+      trackTask(
+        resolveInvidiousFullAudio(cleanTitle, primaryArtist, expectedDurationSec),
+        (hit) => {
+          if (hit) {
+            directBySource.set('invidious', hit);
+            onDirectHit('invidious');
+          }
+        },
+      );
+    }
+    if (wantPiped) {
+      trackTask(
+        resolvePipedFullAudio(cleanTitle, primaryArtist, expectedDurationSec),
+        (hit) => {
+          if (hit) {
+            directBySource.set('piped', hit);
+            onDirectHit('piped');
+          }
+        },
+      );
+    }
+    if (wantJamendo) {
+      trackTask(
+        resolveJamendoFullAudio(cleanTitle, primaryArtist, expectedDurationSec),
+        (hit) => {
+          if (hit) {
+            directBySource.set('jamendo', hit);
+            onDirectHit('jamendo');
+          }
+        },
+      );
+    }
+    for (const u of addonUrls) {
+      trackTask(
+        resolveCustomAddonFullAudio(u, cleanTitle, primaryArtist, expectedDurationSec),
+        (hit) => {
+          if (hit) {
+            addonResults.push(hit);
+            onDirectHit(null);
+          }
+        },
+      );
+    }
+
+    trackTask(
       fetchTextWithTimeout(
         `https://www.youtube.com/results?search_query=${encodeURIComponent(ytQueryA)}&hl=en&gl=US`,
-        3800,
+        2600,
       ),
+      (html) => {
+        audioHtml = html;
+        if (youtubeForcedFirst && html) finish();
+      },
+    );
+    trackTask(
       fetchTextWithTimeout(
         `https://www.youtube.com/results?search_query=${encodeURIComponent(ytQueryB)}&hl=en&gl=US`,
-        3600,
+        2500,
       ),
-    ]);
+      (html) => {
+        lyricsHtml = html;
+      },
+    );
 
-  // Assemble verified direct candidates strictly in the user's prioritized source order!
-  const directBySource = new Map<AudioSourceId, VerifiedDirectCandidate>();
-  if (jioRes.directAudioUrl) {
-    directBySource.set('jiosaavn', {
-      url: jioRes.directAudioUrl,
-      sourceId: 'jiosaavn',
-      sourceLabel: 'JioSaavn HD 320K',
-      durationSec: jioRes.durationSec,
-    });
-  }
-  if (saavnMirrorRes) directBySource.set('saavn_mirror', saavnMirrorRes);
-  if (audiusRes) directBySource.set('audius', audiusRes);
-  if (invidiousRes) directBySource.set('invidious', invidiousRes);
-  if (pipedRes) directBySource.set('piped', pipedRes);
-  if (jamendoRes) directBySource.set('jamendo', jamendoRes);
+    if (remaining === 0) finish();
+  });
 
   const orderedDirectCandidates: VerifiedDirectCandidate[] = [];
-  // If user explicitly chose YouTube Music, keep direct candidates AFTER YouTube by letting client know
-  const youtubeForcedFirst = preferredSource === 'youtube_music';
   if (!youtubeForcedFirst) {
     for (const id of sourceOrder) {
       const hit = directBySource.get(id);
       if (hit) orderedDirectCandidates.push(hit);
     }
     for (const addonHit of addonResults) {
-      if (addonHit) orderedDirectCandidates.push(addonHit);
+      orderedDirectCandidates.push(addonHit);
     }
   }
 

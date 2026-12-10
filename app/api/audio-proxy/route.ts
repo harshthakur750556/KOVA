@@ -49,6 +49,9 @@ function isAllowedMediaHost(hostname: string): boolean {
   return false;
 }
 
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
 async function handleProxyRequest(req: NextRequest, method: 'GET' | 'HEAD') {
   const rawUrl = (req.nextUrl.searchParams.get('url') || '').trim();
   if (!rawUrl || rawUrl.length > 2000) {
@@ -66,25 +69,32 @@ async function handleProxyRequest(req: NextRequest, method: 'GET' | 'HEAD') {
     return NextResponse.json({ error: 'Unsupported media host.' }, { status: 403 });
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 25000);
+  // Connect-only abort timer: cleared immediately once response headers arrive so streaming never cuts mid-track!
+  const connectController = new AbortController();
+  const connectTimer = setTimeout(() => connectController.abort(), 12000);
   try {
     const reqHeaders: Record<string, string> = {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 KOVA-Audio-Engine/2.1',
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 KOVA-Audio-Engine/2.2',
       Accept: '*/*',
+      Connection: 'keep-alive',
     };
     const rangeHeader = req.headers.get('range');
     if (rangeHeader) {
       reqHeaders.Range = rangeHeader;
     }
+    const ifRangeHeader = req.headers.get('if-range');
+    if (ifRangeHeader) {
+      reqHeaders['If-Range'] = ifRangeHeader;
+    }
 
     const upstream = await fetch(parsed.toString(), {
       method,
-      signal: controller.signal,
+      signal: connectController.signal,
       headers: reqHeaders,
       redirect: 'follow',
+      cache: 'no-store',
     });
-    clearTimeout(timer);
+    clearTimeout(connectTimer);
 
     if (!upstream.ok && upstream.status !== 206) {
       return NextResponse.json({ error: 'Upstream stream unavailable.' }, { status: 502 });
@@ -104,20 +114,23 @@ async function handleProxyRequest(req: NextRequest, method: 'GET' | 'HEAD') {
     headers.set('Content-Type', upstream.headers.get('content-type') || 'audio/mp4');
     headers.set('Accept-Ranges', upstream.headers.get('accept-ranges') || 'bytes');
     headers.set('Cache-Control', 'public, max-age=3600');
+    headers.set('X-Accel-Buffering', 'no');
     headers.set('Access-Control-Allow-Origin', '*');
-    headers.set('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges, Content-Type');
+    headers.set('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges, Content-Type, ETag');
 
     const contentRange = upstream.headers.get('content-range');
     if (contentRange) headers.set('Content-Range', contentRange);
     const contentLength = upstream.headers.get('content-length');
     if (contentLength) headers.set('Content-Length', contentLength);
+    const etag = upstream.headers.get('etag');
+    if (etag) headers.set('ETag', etag);
 
     return new NextResponse(method === 'HEAD' ? null : upstream.body, {
       status: upstream.status === 206 ? 206 : 200,
       headers,
     });
   } catch {
-    clearTimeout(timer);
+    clearTimeout(connectTimer);
     return NextResponse.json({ error: 'Failed to proxy media stream.' }, { status: 502 });
   }
 }

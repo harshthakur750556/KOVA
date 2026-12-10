@@ -4,14 +4,18 @@ import {
   canAccessAdmin,
   canAccessVipLounge,
   computeAdminAnalytics,
+  deriveLoungeMemberStatus,
   emailToDocKey,
+  isCreatorAccount,
+  LOUNGE_ONLINE_WINDOW_MS,
   resolveEffectiveRole,
   type ActivityLogRecord,
+  type LoungeProfileRecord,
   type PresenceRecord,
 } from './rbac';
 
 describe('rbac & admin analytics', () => {
-  it('verifies primary admin strictly requires emailVerified === true', () => {
+  it('verifies primary admin strictly requires emailVerified === true and restricts admin strictly to creator', () => {
     assert.equal(
       resolveEffectiveRole({ email: 'harshthakur750556@gmail.com', emailVerified: false }),
       'user',
@@ -24,6 +28,19 @@ describe('rbac & admin analytics', () => {
       resolveEffectiveRole({ email: 'HARSHTHAKUR750556@GMAIL.COM', emailVerified: true }),
       'admin',
     );
+    assert.equal(isCreatorAccount('harshthakur750556@gmail.com', true), true);
+    assert.equal(isCreatorAccount('other@example.com', true), false);
+
+    // Non-creator accounts can NEVER obtain admin role even if a legacy admin doc existed
+    const legacyNonCreator = resolveEffectiveRole({
+      email: 'friend@example.com',
+      emailVerified: true,
+      uidRole: 'admin',
+      inviteRole: 'admin',
+    });
+    assert.equal(legacyNonCreator, 'vip');
+    assert.equal(canAccessAdmin(legacyNonCreator), false);
+    assert.equal(canAccessVipLounge(legacyNonCreator), true);
   });
 
   it('enforces strict role gates for Admin Console and VIP Lounge', () => {
@@ -42,6 +59,47 @@ describe('rbac & admin analytics', () => {
     assert.equal(admin, 'admin');
     assert.equal(canAccessAdmin(admin), true);
     assert.equal(canAccessVipLounge(admin), true);
+  });
+
+  it('derives truthful VIP Lounge member status and expires stale online flags', () => {
+    const nowMs = Date.parse('2026-12-09T18:00:00Z');
+    const freshListening: LoungeProfileRecord = {
+      uid: 'u1',
+      displayName: 'Aria',
+      badge: 'VIP Member',
+      statusText: '',
+      currentlyPlayingTitle: 'Blinding Lights',
+      currentlyPlayingArtist: 'The Weeknd',
+      totalMinutes: 42,
+      isOnline: true,
+      updatedAt: new Date(nowMs - 20_000).toISOString(),
+    };
+    const staleProfile: LoungeProfileRecord = {
+      ...freshListening,
+      uid: 'u2',
+      updatedAt: new Date(nowMs - LOUNGE_ONLINE_WINDOW_MS - 30_000).toISOString(),
+    };
+    const idleOnline: LoungeProfileRecord = {
+      ...freshListening,
+      uid: 'u3',
+      currentlyPlayingTitle: '',
+      currentlyPlayingArtist: '',
+    };
+
+    const s1 = deriveLoungeMemberStatus(freshListening, nowMs);
+    assert.equal(s1.state, 'listening');
+    assert.equal(s1.isOnline, true);
+    assert.equal(s1.activeTrack?.title, 'Blinding Lights');
+
+    const s2 = deriveLoungeMemberStatus(staleProfile, nowMs);
+    assert.equal(s2.state, 'offline');
+    assert.equal(s2.isOnline, false);
+    assert.equal(s2.activeTrack, null);
+
+    const s3 = deriveLoungeMemberStatus(idleOnline, nowMs);
+    assert.equal(s3.state, 'online');
+    assert.equal(s3.isListening, false);
+    assert.equal(s3.activeTrack, null);
   });
 
   it('produces Firestore-safe document keys from emails', () => {

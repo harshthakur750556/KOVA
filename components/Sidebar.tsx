@@ -36,6 +36,7 @@ interface SidebarProps {
   canInstallPwa: boolean;
   onInstallPwa: () => void;
   canAccessLounge?: boolean;
+  hideAppsNav?: boolean;
 }
 
 const EXPLORE_ITEMS: Array<{ id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }> = [
@@ -66,7 +67,12 @@ export function Sidebar({
   canInstallPwa,
   onInstallPwa,
   canAccessLounge = false,
+  hideAppsNav = false,
 }: SidebarProps) {
+  const visibleMoreItems = hideAppsNav
+    ? MORE_ITEMS.filter((item) => item.id !== 'platforms')
+    : MORE_ITEMS;
+
   return (
     <aside className="kova-nav hidden lg:flex lg:flex-col lg:w-[244px] lg:shrink-0 border-r border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl h-full select-none">
       {/* Brand Header */}
@@ -78,8 +84,11 @@ export function Sidebar({
         >
           <KovaLogo size={24} className="text-[var(--kova-text)] shrink-0" />
           <div className="leading-none min-w-0">
-            <span className="block font-doto text-[15px] font-bold tracking-[0.22em] text-[var(--kova-text)]">
-              KOVA
+            <span
+              data-testid="brand-wordmark"
+              className="block font-calligraphy text-[28px] font-normal leading-[0.9] tracking-wide text-[var(--kova-text)] pt-0.5"
+            >
+              Kova
             </span>
             <span className="block text-[10px] font-medium text-[var(--kova-muted)] mt-0.5 whitespace-nowrap">
               Music · by xeno
@@ -187,7 +196,7 @@ export function Sidebar({
           <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--kova-muted)]">
             Preferences
           </div>
-          {MORE_ITEMS.map((item) => {
+          {visibleMoreItems.map((item) => {
             const Icon = item.icon;
             const active = activeNav === item.id;
             return (
@@ -226,13 +235,10 @@ export function Sidebar({
             <Link
               href="/lounge"
               data-testid="nav-vip-lounge"
-              className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl border border-[var(--kova-signal)]/35 bg-[var(--kova-signal)]/10 text-[var(--kova-signal-text)] hover:bg-[var(--kova-signal)] hover:text-[var(--kova-on-signal)] text-[13px] font-semibold transition"
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-[var(--kova-text)] hover:border-[var(--kova-signal)]/50 hover:bg-[var(--kova-glass-strong)] text-[13px] font-medium transition"
             >
-              <span className="flex items-center gap-2.5">
-                <Crown className="w-4 h-4" />
-                <span>VIP Lounge</span>
-              </span>
-              <span className="text-[10px] font-bold uppercase tracking-wider opacity-85">Live</span>
+              <Crown className="w-4 h-4 text-[var(--kova-signal)] shrink-0" />
+              <span>VIP Lounge</span>
             </Link>
           </div>
         )}
