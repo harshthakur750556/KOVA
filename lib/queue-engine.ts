@@ -39,18 +39,21 @@ export function getTrackDedupeKey(track: Pick<Track, 'title' | 'artist'>): strin
  * Merges incoming tracks onto a base list while strictly preventing duplicates by BOTH
  * track ID and normalized title+artist signature. Preserves original order.
  */
-export function mergeUniqueTracks(base: Track[], incoming: Track[]): Track[] {
+export function mergeUniqueTracks(...lists: Array<Track[] | undefined | null>): Track[] {
   const out: Track[] = [];
   const seenIds = new Set<string>();
   const seenKeys = new Set<string>();
 
-  for (const t of [...base, ...incoming]) {
-    if (!t || !t.id) continue;
-    const key = getTrackDedupeKey(t);
-    if (seenIds.has(t.id) || (key !== '::' && seenKeys.has(key))) continue;
-    seenIds.add(t.id);
-    if (key !== '::') seenKeys.add(key);
-    out.push(t);
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    for (const t of list) {
+      if (!t || !t.id) continue;
+      const key = getTrackDedupeKey(t);
+      if (seenIds.has(t.id) || (key !== '::' && seenKeys.has(key))) continue;
+      seenIds.add(t.id);
+      if (key !== '::') seenKeys.add(key);
+      out.push(t);
+    }
   }
   return out;
 }

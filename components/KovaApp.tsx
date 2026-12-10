@@ -1280,11 +1280,11 @@ export function KovaApp() {
     () =>
       buildHomeMixes({
         trending: homeHub.trending.length > 0 ? homeHub.trending : trendingTracks,
-        latestReleases: homeHub.latestReleases,
-        libraryTracks: tracks,
-        listeningEvents,
+        latest: homeHub.latestReleases,
+        library: tracks,
+        recent: recentlyPlayedTracks,
       }),
-    [homeHub.trending, homeHub.latestReleases, trendingTracks, tracks, listeningEvents],
+    [homeHub.trending, homeHub.latestReleases, trendingTracks, tracks, recentlyPlayedTracks],
   );
 
   const recommendedHomeTracks = useMemo(() => {
@@ -1307,13 +1307,22 @@ export function KovaApp() {
         tracksRef.current.find((t) => t.id === currentTrackIdRef.current) ||
         activeQueueRef.current[0] ||
         null;
-      const seedQuery = pickNextInfiniteBatchQuery({
+      const recentArtists = Array.from(
+        new Set(
+          [
+            curTrack?.artist,
+            ...listeningEventsRef.current.slice(0, 8).map((e) => e.artist),
+            ...activeQueueRef.current.slice(-6).map((t) => t.artist),
+          ].filter((a): a is string => Boolean(a)),
+        ),
+      );
+      const batchPlan = pickNextInfiniteBatchQuery({
+        step: page,
         mode,
-        pageIndex: page,
-        seedArtist: curTrack?.artist,
-        seedGenre: curTrack?.genre,
-        baseSeed: remixSeedRef.current,
+        recentArtists,
+        currentTrack: curTrack,
       });
+      const seedQuery = page === 0 && remixSeedRef.current ? remixSeedRef.current : batchPlan.query;
 
       const existingIds = activeQueueRef.current.map((t) => t.id);
       const existingKeys = activeQueueRef.current.map(
@@ -1328,7 +1337,7 @@ export function KovaApp() {
           body: JSON.stringify({
             mode,
             seedQuery,
-            offset: (page % 6) * 16,
+            offset: batchPlan.offset,
             playlistTracks: activeQueueRef.current.slice(-20),
             listeningHistory: listeningEventsRef.current.slice(0, 40),
             likedTracks: tracksRef.current.filter((t) => t.liked).slice(0, 20),
@@ -1352,7 +1361,7 @@ export function KovaApp() {
             genreId: '0',
             genreLabel: seedQuery,
             vibe: seedQuery,
-            offset: String((page % 5) * 18),
+            offset: String(batchPlan.offset),
             limit: '18',
           });
           const catRes = await fetch(`/api/catalog?${qs.toString()}`);
@@ -1371,10 +1380,10 @@ export function KovaApp() {
 
       let addedTracks: Track[] = [];
       setActiveQueue((prev) => {
-        const extended = appendUniqueInfiniteTracks(prev, incoming);
-        addedTracks = extended.slice(prev.length);
+        const { queue: extended, addedCount } = appendUniqueInfiniteTracks(prev, incoming);
+        addedTracks = addedCount > 0 ? extended.slice(-addedCount) : [];
         activeQueueRef.current = extended;
-        basePlaylistQueueRef.current = appendUniqueInfiniteTracks(basePlaylistQueueRef.current, incoming);
+        basePlaylistQueueRef.current = appendUniqueInfiniteTracks(basePlaylistQueueRef.current, incoming).queue;
         return extended;
       });
       setTracks((prev) => {
@@ -1383,7 +1392,7 @@ export function KovaApp() {
         return fresh.length > 0 ? [...prev, ...fresh] : prev;
       });
       if (mode === 'mix') {
-        setHomeInfiniteTracks((prev) => appendUniqueInfiniteTracks(prev, incoming));
+        setHomeInfiniteTracks((prev) => appendUniqueInfiniteTracks(prev, incoming).queue);
       }
       return addedTracks;
     } finally {
@@ -1402,13 +1411,17 @@ export function KovaApp() {
     setHomeInfiniteLoading(true);
     try {
       const pageIndex = Math.floor(homeInfiniteOffset / 18);
-      const vibe = pickNextInfiniteBatchQuery({ mode: 'mix', pageIndex });
+      const batchPlan = pickNextInfiniteBatchQuery({
+        step: pageIndex,
+        mode: 'mix',
+        recentArtists: listeningEventsRef.current.slice(0, 6).map((e) => e.artist),
+      });
       const qs = new URLSearchParams({
         category: 'discover',
         genreId: '0',
-        genreLabel: vibe || 'Global Top',
-        vibe: pageIndex >= 1 ? vibe : '',
-        offset: String((pageIndex % 4) * 18),
+        genreLabel: batchPlan.query || 'Global Top',
+        vibe: pageIndex >= 1 ? batchPlan.query : '',
+        offset: String(batchPlan.offset),
         limit: '18',
       });
       const res = await fetch(`/api/catalog?${qs.toString()}`);
@@ -1416,7 +1429,7 @@ export function KovaApp() {
       const data = (await res.json()) as { tracks?: Track[]; hasMore?: boolean };
       const incoming = data.tracks || [];
       if (incoming.length > 0) {
-        setHomeInfiniteTracks((prev) => appendUniqueInfiniteTracks(prev, incoming));
+        setHomeInfiniteTracks((prev) => appendUniqueInfiniteTracks(prev, incoming).queue);
         setTracks((prev) => {
           const seen = new Set(prev.map((t) => t.id));
           const additions = incoming.filter((t) => !seen.has(t.id));
@@ -1425,9 +1438,9 @@ export function KovaApp() {
         // Non-interrupted playback: seamlessly extend active Endless Mix queue without restarting current track!
         if (queueSourceRef.current.type === 'endless_mix') {
           setActiveQueue((prev) => {
-            const extended = appendUniqueInfiniteTracks(prev, incoming);
+            const extended = appendUniqueInfiniteTracks(prev, incoming).queue;
             activeQueueRef.current = extended;
-            basePlaylistQueueRef.current = appendUniqueInfiniteTracks(basePlaylistQueueRef.current, incoming);
+            basePlaylistQueueRef.current = appendUniqueInfiniteTracks(basePlaylistQueueRef.current, incoming).queue;
             return extended;
           });
         }
@@ -2163,7 +2176,11 @@ export function KovaApp() {
             ? 'mix'
             : null;
 
-      if (dir === 1 && infiniteMode && shouldPrefetchInfiniteQueue(curIdx, list.length, 4)) {
+      if (
+        dir === 1 &&
+        infiniteMode &&
+        shouldPrefetchInfiniteQueue({ queueLength: list.length, currentIndex: curIdx, threshold: 4 })
+      ) {
         if (curIdx >= list.length - 1) {
           // User reached end of infinite queue: fetch fresh tracks synchronously before advancing so it never stalls!
           void loadMoreInfiniteMixBatchRef.current(infiniteMode).then((added) => {
@@ -2940,8 +2957,8 @@ export function KovaApp() {
       remixSeedRef.current = mix.seedQuery;
       remixPageRef.current = 0;
       const modeType = mix.mode === 'remix' ? 'remix' : 'endless_mix';
-      if (mix.tracks.length > 0) {
-        void playTrack(mix.tracks[0], mix.tracks, {
+      if (mix.seedTracks.length > 0) {
+        void playTrack(mix.seedTracks[0], mix.seedTracks, {
           type: modeType,
           label: mix.title,
         });
@@ -3358,7 +3375,10 @@ export function KovaApp() {
                             className="group relative w-[220px] sm:w-[238px] shrink-0 snap-start rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/70 p-3.5 text-left transition shadow-xs hover:shadow-md cursor-pointer flex flex-col gap-3"
                           >
                             <div
-                              className={`relative w-full aspect-[16/10] rounded-xl overflow-hidden bg-gradient-to-br ${mix.accentClass} p-3 flex items-end justify-between`}
+                              className="relative w-full aspect-[16/10] rounded-xl overflow-hidden p-3 flex items-end justify-between"
+                              style={{
+                                background: `linear-gradient(135deg, ${mix.accentHex}e6, ${mix.accentHex}75)`,
+                              }}
                             >
                               <div className="relative w-16 h-16 rounded-xl overflow-hidden border border-white/25 shadow-lg shrink-0">
                                 <AlbumArt src={mix.coverUrl} alt={mix.title} sizes="64px" />

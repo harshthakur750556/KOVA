@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 interface HomeCategoryShelfProps {
   title: string;
   subtitle?: string;
+  icon?: React.ReactNode;
   testId?: string;
   action?: React.ReactNode;
   children: React.ReactNode;
@@ -14,6 +15,7 @@ interface HomeCategoryShelfProps {
 export function HomeCategoryShelf({
   title,
   subtitle,
+  icon,
   testId,
   action,
   children,
@@ -31,9 +33,12 @@ export function HomeCategoryShelf({
     <section data-testid={testId} className="space-y-3.5 min-w-0">
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[var(--kova-text)] truncate">
-            {title}
-          </h2>
+          <div className="flex items-center gap-2">
+            {icon && <span className="text-[var(--kova-signal)] shrink-0">{icon}</span>}
+            <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[var(--kova-text)] truncate">
+              {title}
+            </h2>
+          </div>
           {subtitle && (
             <p className="text-xs text-[var(--kova-muted)] mt-0.5 truncate">{subtitle}</p>
           )}
