@@ -845,14 +845,14 @@ export function subscribeAdminRealtimeData(
     onSnapshot(
       query(collection(db, 'activityLogs'), orderBy('createdAt', 'desc'), limit(350)),
       (snap) => {
-        activityLogs = snap.docs.map((d) => {
+        activityLogs = snap.docs.map((d): ActivityLogRecord => {
           const x = d.data();
           return {
             id: String(x.id || d.id),
             type: x.type === 'play' ? 'play' : 'visit',
             sessionId: String(x.sessionId || ''),
             uid: x.uid ? String(x.uid) : undefined,
-            displayName: x.displayName ? String(x.displayName) : undefined,
+            displayName: String(x.displayName || 'Listener'),
             trackTitle: x.trackTitle ? String(x.trackTitle) : undefined,
             trackArtist: x.trackArtist ? String(x.trackArtist) : undefined,
             genre: x.genre ? String(x.genre) : undefined,
@@ -868,20 +868,26 @@ export function subscribeAdminRealtimeData(
     onSnapshot(
       query(collection(db, 'roles'), limit(150)),
       (snap) => {
-        roles = snap.docs.map((d) => {
-          const x = d.data();
-          const r = String(x.role || 'user');
-          return {
-            uid: String(x.uid || d.id),
-            email: String(x.email || ''),
-            displayName: x.displayName ? String(x.displayName) : undefined,
-            role: (r === 'admin' || r === 'vip' ? r : 'user') as UserRole,
-            note: x.note ? String(x.note) : undefined,
-            grantedBy: x.grantedBy ? String(x.grantedBy) : undefined,
-            grantedAt: x.grantedAt ? String(x.grantedAt) : undefined,
-            updatedAt: String(x.updatedAt || new Date().toISOString()),
-          };
-        });
+        const fallbackNow = new Date().toISOString();
+        roles = snap.docs
+          .map((d): RoleRecord => {
+            const x = d.data();
+            const r = String(x.role || 'user');
+            return {
+              uid: String(x.uid || d.id),
+              email: String(x.email || ''),
+              displayName: String(x.displayName || 'Listener'),
+              role: (r === 'admin' || r === 'vip' ? r : 'user') as UserRole,
+              grantedByUid: String(x.grantedByUid || x.grantedBy || ''),
+              grantedAt: String(x.grantedAt || x.updatedAt || fallbackNow),
+              updatedAt: String(x.updatedAt || x.grantedAt || fallbackNow),
+            };
+          })
+          .sort(
+            (a, b) =>
+              Date.parse(b.updatedAt || b.grantedAt || '') -
+              Date.parse(a.updatedAt || a.grantedAt || ''),
+          );
         scheduleEmit();
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'roles'),
@@ -889,18 +895,25 @@ export function subscribeAdminRealtimeData(
     onSnapshot(
       query(collection(db, 'vipInvites'), limit(150)),
       (snap) => {
-        invites = snap.docs.map((d) => {
-          const x = d.data();
-          return {
-            emailKey: String(x.emailKey || d.id),
-            email: String(x.email || ''),
-            role: 'vip',
-            note: x.note ? String(x.note) : undefined,
-            grantedBy: String(x.grantedBy || ''),
-            grantedAt: String(x.grantedAt || x.updatedAt || new Date().toISOString()),
-            updatedAt: String(x.updatedAt || x.grantedAt || new Date().toISOString()),
-          };
-        });
+        const fallbackNow = new Date().toISOString();
+        invites = snap.docs
+          .map((d): VipInviteRecord => {
+            const x = d.data();
+            return {
+              id: String(x.id || x.emailKey || d.id),
+              email: String(x.email || ''),
+              note: x.note ? String(x.note) : undefined,
+              role: 'vip',
+              grantedByUid: String(x.grantedByUid || x.grantedBy || ''),
+              createdAt: String(x.createdAt || x.grantedAt || x.updatedAt || fallbackNow),
+              updatedAt: String(x.updatedAt || x.createdAt || x.grantedAt || fallbackNow),
+            };
+          })
+          .sort(
+            (a, b) =>
+              Date.parse(b.updatedAt || b.createdAt || '') -
+              Date.parse(a.updatedAt || a.createdAt || ''),
+          );
         scheduleEmit();
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'vipInvites'),

@@ -173,8 +173,46 @@ function renderKovaIconRgba(width, height, options = {}) {
   return rgba;
 }
 
-function buildMultiResIco(pngEntries) {
-  const count = pngEntries.length;
+function encodeIcoBmpDib(width, height, rgba) {
+  const headerSize = 40;
+  const pixelBytes = width * height * 4;
+  const maskRowStride = Math.ceil(width / 32) * 4;
+  const maskBytes = maskRowStride * height;
+  const buf = Buffer.alloc(headerSize + pixelBytes + maskBytes);
+
+  // BITMAPINFOHEADER
+  buf.writeUInt32LE(headerSize, 0);
+  buf.writeInt32LE(width, 4);
+  buf.writeInt32LE(height * 2, 8); // ICO DIB height includes XOR + AND masks
+  buf.writeUInt16LE(1, 12); // planes
+  buf.writeUInt16LE(32, 14); // bpp
+  buf.writeUInt32LE(0, 16); // BI_RGB (uncompressed)
+  buf.writeUInt32LE(pixelBytes + maskBytes, 20);
+
+  // Bottom-up BGRA pixel data + 1-bit AND transparency mask
+  for (let y = 0; y < height; y++) {
+    const srcRow = (height - 1 - y) * width * 4;
+    const dstRow = headerSize + y * width * 4;
+    const maskRow = headerSize + pixelBytes + y * maskRowStride;
+    for (let x = 0; x < width; x++) {
+      const r = rgba[srcRow + x * 4];
+      const g = rgba[srcRow + x * 4 + 1];
+      const b = rgba[srcRow + x * 4 + 2];
+      const a = rgba[srcRow + x * 4 + 3];
+      buf[dstRow + x * 4] = b;
+      buf[dstRow + x * 4 + 1] = g;
+      buf[dstRow + x * 4 + 2] = r;
+      buf[dstRow + x * 4 + 3] = a;
+      if (a < 128) {
+        buf[maskRow + (x >> 3)] |= 0x80 >> (x & 7);
+      }
+    }
+  }
+  return buf;
+}
+
+function buildMultiResIco(entries) {
+  const count = entries.length;
   const header = Buffer.alloc(6);
   header.writeUInt16LE(0, 0); // reserved
   header.writeUInt16LE(1, 2); // type: ICO
@@ -183,7 +221,7 @@ function buildMultiResIco(pngEntries) {
   const dirEntries = [];
   let offset = 6 + count * 16;
 
-  for (const { size, png } of pngEntries) {
+  for (const { size, payload } of entries) {
     const entry = Buffer.alloc(16);
     entry[0] = size >= 256 ? 0 : size;
     entry[1] = size >= 256 ? 0 : size;
@@ -191,13 +229,13 @@ function buildMultiResIco(pngEntries) {
     entry[3] = 0; // reserved
     entry.writeUInt16LE(1, 4); // planes
     entry.writeUInt16LE(32, 6); // bpp
-    entry.writeUInt32LE(png.length, 8);
+    entry.writeUInt32LE(payload.length, 8);
     entry.writeUInt32LE(offset, 12);
     dirEntries.push(entry);
-    offset += png.length;
+    offset += payload.length;
   }
 
-  return Buffer.concat([header, ...dirEntries, ...pngEntries.map((e) => e.png)]);
+  return Buffer.concat([header, ...dirEntries, ...entries.map((e) => e.payload)]);
 }
 
 function writePng(filePath, width, height, options) {
@@ -205,10 +243,10 @@ function writePng(filePath, width, height, options) {
   const rgba = renderKovaIconRgba(width, height, options);
   const png = encodePngRgba(width, height, rgba);
   fs.writeFileSync(filePath, png);
-  return png;
+  return { png, rgba };
 }
 
-// 1. Desktop Master PNG + Multi-Res Windows ICO (16..256px)
+// 1. Desktop Master PNG + Multi-Res Windows ICO (16..128px DIB BMP + 256px PNG for NSIS & Windows Explorer)
 fs.mkdirSync(iconsDir, { recursive: true });
 fs.mkdirSync(linuxDir, { recursive: true });
 
@@ -217,7 +255,7 @@ const icoSizes = new Set([16, 32, 48, 64, 128, 256]);
 const icoEntries = [];
 
 for (const size of linuxSizes) {
-  const png = writePng(path.join(linuxDir, `${size}x${size}.png`), size, size, {
+  const { png, rgba } = writePng(path.join(linuxDir, `${size}x${size}.png`), size, size, {
     shape: 'square',
     paddingRatio: 0.13,
   });
@@ -225,7 +263,10 @@ for (const size of linuxSizes) {
     fs.writeFileSync(path.join(iconsDir, 'icon.png'), png);
   }
   if (icoSizes.has(size)) {
-    icoEntries.push({ size, png });
+    icoEntries.push({
+      size,
+      payload: size >= 256 ? png : encodeIcoBmpDib(size, size, rgba),
+    });
   }
 }
 

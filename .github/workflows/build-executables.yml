@@ -45,11 +45,15 @@ jobs:
       - name: Install dependencies & Electron packager
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           npm install --no-audit --no-fund
           npm install --no-save --no-audit --no-fund "electron@$env:ELECTRON_VERSION" "electron-builder@$env:ELECTRON_BUILDER_VERSION"
       - name: Build embedded standalone Next.js backend & UI
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           npm run build
           node scripts/prepare-standalone-desktop.mjs
       - name: Package Standalone Windows NSIS Installer & Portable EXE
@@ -57,8 +61,10 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           node scripts/prepare-app-icons.mjs
-          npx electron-builder --win nsis portable --x64 --config electron-builder.yml --publish never
+          npx electron-builder --win nsis portable --x64 --config electron-builder.yml "-c.electronVersion=$env:ELECTRON_VERSION" --publish never
           Get-ChildItem dist-desktop
       - uses: actions/upload-artifact@v4
         with:
@@ -78,16 +84,19 @@ jobs:
           node-version: 22
       - name: Install dependencies & Electron packager
         run: |
+          set -euo pipefail
           npm install --no-audit --no-fund
           npm install --no-save --no-audit --no-fund "electron@${ELECTRON_VERSION}" "electron-builder@${ELECTRON_BUILDER_VERSION}"
       - name: Build embedded standalone Next.js backend & UI
         run: |
+          set -euo pipefail
           npm run build
           node scripts/prepare-standalone-desktop.mjs
       - name: Package Standalone Linux Debian (.deb)
         run: |
+          set -euo pipefail
           node scripts/prepare-app-icons.mjs
-          npx electron-builder --linux deb --x64 --config electron-builder.yml --publish never
+          npx electron-builder --linux deb --x64 --config electron-builder.yml "-c.electronVersion=${ELECTRON_VERSION}" --publish never
           ls -lh dist-desktop/
       - uses: actions/upload-artifact@v4
         with:
@@ -106,15 +115,17 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
+          java-version: '17'
       - name: Install dependencies & Capacitor Android toolchain
         run: |
+          set -euo pipefail
           npm install --no-audit --no-fund
           npm install --no-save --no-audit --no-fund "@capacitor/core@${CAPACITOR_VERSION}" "@capacitor/cli@${CAPACITOR_VERSION}" "@capacitor/android@${CAPACITOR_VERSION}"
       - name: Build locally bundled KOVA mobile web bundle
         env:
           NEXT_PUBLIC_KOVA_API_ORIGIN: ${{ github.event.inputs.api_origin || vars.KOVA_APP_URL || 'https://xeno-kova.vercel.app' }}
         run: |
+          set -euo pipefail
           node scripts/prepare-android-web.mjs
       - name: Configure Android project with sharp adaptive icons & release signing
         env:
@@ -125,13 +136,16 @@ jobs:
           KOVA_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'kova' }}
           KOVA_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || 'kovaStudioRelease2026' }}
         run: |
+          set -euo pipefail
+          rm -rf android
           rm -f capacitor.config.ts
           node scripts/prepare-app-icons.mjs
           npx cap add android
           npx cap sync android
           node scripts/configure-android-project.mjs
+          rm -f android/app/kova-release.keystore
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/kova-release.keystore
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > android/app/kova-release.keystore
           else
             keytool -genkeypair -v -storetype PKCS12 \
               -keystore android/app/kova-release.keystore \
@@ -148,10 +162,16 @@ jobs:
           KOVA_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'kova' }}
           KOVA_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || 'kovaStudioRelease2026' }}
         run: |
+          set -euo pipefail
           cd android
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
-          APK_FILE=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          APK_FILE=$(find app/build/outputs/apk/release -name "*.apk" ! -name "*-unsigned.apk" | head -n 1)
+          if [ -z "$APK_FILE" ]; then
+            echo "Error: Signed release APK was not produced in app/build/outputs/apk/release"
+            ls -la app/build/outputs/apk/release || true
+            exit 1
+          fi
           echo "Built Signed Release APK: $APK_FILE"
           cp "$APK_FILE" ../KOVA-android-latest.apk
           ls -lh ../KOVA-android-latest.apk
@@ -172,10 +192,13 @@ jobs:
           path: release-assets
           merge-multiple: true
       - name: Verify built release binaries
-        run: ls -lh release-assets/
+        run: |
+          set -euo pipefail
+          ls -lh release-assets/
       - name: Determine Release Tag
         id: tag
         run: |
+          set -euo pipefail
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             echo "name=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
           elif [[ -n "${{ github.event.release.tag_name }}" ]]; then

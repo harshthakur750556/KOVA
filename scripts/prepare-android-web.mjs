@@ -26,6 +26,7 @@ try {
   }
 
   fs.rmSync(path.join(rootDir, '.next'), { recursive: true, force: true });
+  fs.rmSync(path.join(rootDir, 'tsconfig.tsbuildinfo'), { force: true });
   fs.rmSync(outDir, { recursive: true, force: true });
   fs.rmSync(mobileOutDir, { recursive: true, force: true });
 

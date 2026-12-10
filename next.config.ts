@@ -13,6 +13,8 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     webpackMemoryOptimizations: true,
+    webpackBuildWorker: false,
+    cpus: 1,
   },
   images: {
     ...(isMobileStaticExport ? { unoptimized: true } : {}),

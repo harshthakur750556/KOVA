@@ -2,6 +2,9 @@ appId: com.xeno.kova
 productName: KOVA
 copyright: Copyright © 2026 xeno
 asar: true
+npmRebuild: false
+nodeGypRebuild: false
+buildDependenciesFromSource: false
 publish: null
 directories:
   output: dist-desktop
@@ -23,6 +26,9 @@ files:
   - "!.next/**/*"
   - "!dist-standalone/**/*"
   - "!dist-mobile/**/*"
+  - "!out/**/*"
+  - "!android/**/*"
+  - "!.playwright-cli/**/*"
 extraResources:
   - from: dist-standalone
     to: standalone

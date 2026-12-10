@@ -119,11 +119,17 @@ if (fs.existsSync(appGradlePath)) {
         }
     }
     buildTypes {`;
-    gradle = gradle.replace(/(\s*)buildTypes\s*\{/, `\n${signingBlock}`);
+    gradle = gradle.replace(/[ \t]*buildTypes\s*\{/, signingBlock);
+  }
+  if (!gradle.includes('signingConfig signingConfigs.release')) {
     gradle = gradle.replace(
-      /(buildTypes\s*\{\s*(?:\r?\n)+\s*release\s*\{)/,
+      /(buildTypes\s*\{[\s\S]*?release\s*\{)/,
       '$1\n            signingConfig signingConfigs.release',
     );
+  }
+  if (!gradle.includes('signingConfig signingConfigs.release')) {
+    console.error('Failed to inject signingConfig into android/app/build.gradle release block.');
+    process.exit(1);
   }
   fs.writeFileSync(appGradlePath, gradle);
 }
