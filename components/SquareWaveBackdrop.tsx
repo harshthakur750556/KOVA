@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef } from 'react';
 import { startFrameLoop } from '@/lib/perf-profile';
+import { usePerfFlags } from './PerfProvider';
 
 interface SquareWaveBackdropProps {
   spectrum: number[];
@@ -25,6 +26,7 @@ export const SquareWaveBackdrop = React.memo(function SquareWaveBackdrop({
   rows = 6,
   className = '',
 }: SquareWaveBackdropProps) {
+  const { visualizers, capFps } = usePerfFlags();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const spectrumRef = useRef<number[]>(spectrum);
   const getSpectrumRef = useRef(getSpectrum);
@@ -158,9 +160,12 @@ export const SquareWaveBackdrop = React.memo(function SquareWaveBackdrop({
       drawStep(now);
     };
 
+    // Static mode paints the current spectrum once instead of animating it.
     drawStep(performance.now());
+    if (!visualizers) return;
+
     const handle = startFrameLoop({
-      fps: 30,
+      fps: capFps ? 30 : 60,
       element: canvas,
       onFrame: loop,
     });
@@ -168,7 +173,7 @@ export const SquareWaveBackdrop = React.memo(function SquareWaveBackdrop({
     return () => {
       handle.stop();
     };
-  }, [cols, rows, isPlaying]);
+  }, [cols, rows, isPlaying, visualizers, capFps]);
 
   return (
     <div
@@ -176,7 +181,11 @@ export const SquareWaveBackdrop = React.memo(function SquareWaveBackdrop({
       data-testid="music-controls-square-wave"
       className={`pointer-events-none select-none overflow-hidden ${className}`}
     >
-      <canvas ref={canvasRef} className="w-full h-full block" />
+      <canvas
+        ref={canvasRef}
+        data-live={visualizers ? 'on' : 'static'}
+        className="w-full h-full block"
+      />
     </div>
   );
 });

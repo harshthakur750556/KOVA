@@ -70,21 +70,13 @@ export function isLowEnd(): boolean {
 }
 
 /**
- * Blocking bootstrap executed in <head>. Runs before first paint so the glass
- * fallback and animation budget are already decided — no flash, no reflow.
+ * Blocking bootstrap executed in <head> (re-exported for convenience).
+ *
+ * The real implementation lives in `perf-settings.ts`, because the pre-paint
+ * profile has to account for the user's power-saving switches as well as the
+ * device tier. Kept exported here so existing imports keep working.
  */
-export const PERF_BOOTSTRAP_SCRIPT = `(function(){try{
-var o=localStorage.getItem('kova_perf');
-if(o==='low'||o==='mid'||o==='high'){document.documentElement.setAttribute('${PERF_ATTR}',o);return;}
-var n=navigator||{},c=n.connection||{},m=n.deviceMemory||4,h=n.hardwareConcurrency||4,s=0;
-if(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches){s=99}
-if(c.saveData||c.effectiveType==='slow-2g'||c.effectiveType==='2g'){s+=3}
-if(m<=2){s+=3}else if(m<=4){s+=2}else if(m<=8){s+=1}
-if(h<=2){s+=3}else if(h<=4){s+=2}else if(h<=6){s+=1}
-if(window.innerWidth<=480){s+=1}
-var t=s>=4?'low':(s>=2?'mid':'high');
-document.documentElement.setAttribute('${PERF_ATTR}',t);
-}catch(e){document.documentElement.setAttribute('${PERF_ATTR}','high')}})();`;
+export { PERF_BOOTSTRAP_SCRIPT } from './perf-settings';
 
 export interface FrameLoopHandle {
   stop: () => void;

@@ -3,6 +3,7 @@
 import React from 'react';
 import dynamic from 'next/dynamic';
 import type { SeasonId, ThemeMode } from '@/lib/types';
+import { usePerfFlags } from './PerfProvider';
 
 /**
  * three.js is ~140kB of gzipped JS and the seasonal scene is purely decorative.
@@ -19,13 +20,16 @@ const ThreeSeasonalScene = dynamic(
  * report a low-end profile or ask for reduced motion.
  */
 function DeferredSeasonalScene({ season, theme }: { season: SeasonId; theme: ThemeMode }) {
+  const { backgroundFx } = usePerfFlags();
   const [enabled, setEnabled] = React.useState(false);
 
   React.useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const tier = document.documentElement.getAttribute('data-kova-perf') || 'high';
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-    if (tier === 'low' || reduced) return;
+    if (typeof window === 'undefined' || !backgroundFx) {
+      setEnabled(false);
+      return;
+    }
+    // No tier check here: the switch above already carries the automatic
+    // decision, so an explicit "Full effects" choice is always honoured.
 
     const idle = window.requestIdleCallback
       ? window.requestIdleCallback.bind(window)
@@ -36,9 +40,9 @@ function DeferredSeasonalScene({ season, theme }: { season: SeasonId; theme: The
 
     const handle = idle(() => setEnabled(true));
     return () => cancel(handle as number);
-  }, []);
+  }, [backgroundFx]);
 
-  if (!enabled) return null;
+  if (!enabled || !backgroundFx) return null;
   return <ThreeSeasonalScene season={season} theme={theme} />;
 }
 

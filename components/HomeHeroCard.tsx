@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { startFrameLoop } from '@/lib/perf-profile';
+import { usePerfFlags } from './PerfProvider';
 import { Play, Pause, Disc3 } from 'lucide-react';
 import type { SeasonId, ThemeMode, Track } from '@/lib/types';
 import {
@@ -116,6 +117,7 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
   spectrum: number[];
   getSpectrum?: (cols: number) => number[];
 }) {
+  const { visualizers, capFps } = usePerfFlags();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const isPlayingRef = useRef(isPlaying);
   const spectrumRef = useRef(spectrum);
@@ -144,7 +146,7 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
     let lastSignalCheck = 0;
     let cachedSignal = '#ff6229';
 
-    const drawStep = () => {
+    const drawStep = (staticFrame = false) => {
       // getComputedStyle forces a style recalculation; reading it on every frame
       // was pure waste because the accent colour only changes on theme switch.
       const now = performance.now();
@@ -178,7 +180,12 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
 
       for (let col = 0; col < WAVE_COLS; col++) {
         let target: number;
-        if (playing && spec.length > 0) {
+        if (staticFrame) {
+          // Frozen meters get a symmetric idle envelope rather than whatever
+          // random phase the animation happened to be at when it was stopped.
+          const env = 0.3 + 0.7 * Math.sin(((col + 0.5) / WAVE_COLS) * Math.PI);
+          target = Math.max(1.4, Math.min(WAVE_ROWS - 1, env * WAVE_ROWS * 0.9));
+        } else if (playing && spec.length > 0) {
           const s = spec[col % spec.length] ?? 0.3;
           target = Math.max(1.2, Math.min(WAVE_ROWS, s * WAVE_ROWS * 1.05));
         } else {
@@ -186,7 +193,7 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
           const env = 0.35 + 0.65 * Math.sin(((col + 0.5) / WAVE_COLS) * Math.PI);
           target = Math.max(1.2, Math.min(WAVE_ROWS - 2, wave * env * WAVE_ROWS));
         }
-        heights[col] += (target - heights[col]) * 0.35;
+        heights[col] = staticFrame ? target : heights[col] + (target - heights[col]) * 0.35;
         const level = Math.max(1, Math.min(WAVE_ROWS, Math.round(heights[col])));
         const x = col * stepX;
 
@@ -222,14 +229,19 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
       drawStep();
     };
 
+    // Static mode: paint one settled frame and stop — no rAF, same silhouette.
+    if (!visualizers) {
+      drawStep(true);
+      return;
+    }
     drawStep();
-    const handle = startFrameLoop({ fps: 30, element: canvas, onFrame: loop });
+    const handle = startFrameLoop({ fps: capFps ? 30 : 60, element: canvas, onFrame: loop });
     return () => handle.stop();
-  }, [isPlaying]);
+  }, [isPlaying, visualizers, capFps]);
 
   return (
     <div data-testid="square-wave-visualizer" className="w-[120px] h-[56px]" aria-hidden="true">
-      <canvas ref={canvasRef} className="w-full h-full block" />
+      <canvas ref={canvasRef} data-live={visualizers ? 'on' : 'static'} className="w-full h-full block" />
     </div>
   );
 });

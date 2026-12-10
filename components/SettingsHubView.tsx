@@ -24,6 +24,7 @@ import { CreatorProfileCard } from './CreatorProfileCard';
 import { FeedbackSectionCard } from './FeedbackSectionCard';
 import { AudioSourcesPanel } from './AudioSourcesPanel';
 import { ScrollReveal } from './ScrollReveal';
+import { PerformanceSettingsCard } from './PerformanceSettingsCard';
 
 interface SettingsHubViewProps {
   theme: ThemeMode;
@@ -286,6 +287,11 @@ export function SettingsHubView({
             />
           </div>
         </div>
+      </ScrollReveal>
+
+      {/* Performance & Power — presets plus per-effect switches */}
+      <ScrollReveal y={18}>
+        <PerformanceSettingsCard />
       </ScrollReveal>
 
       {/* Creator Card ("About xeno" with live GitHub Profile) */}
