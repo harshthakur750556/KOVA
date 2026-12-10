@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import type { User } from 'firebase/auth';
 import { motion, AnimatePresence } from 'motion/react';
 import {

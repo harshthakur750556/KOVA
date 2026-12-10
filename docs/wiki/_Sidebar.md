@@ -25,4 +25,4 @@
 
 ---
 
-<sub>77 unit tests · 24 route handlers · 6 skins</sub>
+<sub>88 unit tests · 25 route handlers · 6 skins</sub>

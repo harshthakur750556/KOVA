@@ -1,6 +1,6 @@
 # API Reference
 
-24 route handlers under `app/api/`. All of them:
+25 route handlers under `app/api/`. All of them:
 
 - return JSON (`{ ok, ... }` on success, `{ ok: false, error: '…' }` or `{ error }` on failure);
 - clamp and validate every input (`title` ≤ 180 chars, `artist` ≤ 140, numeric params defaulted);
@@ -55,8 +55,13 @@ quick answer is needed (e.g. pre-warming a video id for the widget).
 ### `GET /api/audio-proxy`
 
 Streams audio bytes. `?url=` must pass the host allow-list and the private-network guard, then the
-response is forwarded with `Range`, `Content-Range`, `206`, `Accept-Ranges` preserved. Returns `403`
-for a disallowed host, `502` if the upstream fails.
+response is forwarded with `Range`, `If-Range`, `Content-Range`, `ETag`, `206` and `Accept-Ranges`
+preserved. Returns `403` for a disallowed host, `502` if the upstream fails.
+
+The abort timer guards *connection setup only*: 12 s, cleared the moment response headers arrive.
+Aborting the body would cut playback mid-track on a slow link, which is exactly the bug an earlier
+25 s whole-request timer caused. `X-Accel-Buffering: no` keeps proxies from buffering the stream, and
+`runtime = 'nodejs'` with `dynamic = 'force-dynamic'` keeps the handler from being cached.
 
 ### `GET /api/video`
 
@@ -167,7 +172,8 @@ closes itself.
 |---|---|---|
 | `POST /api/feedback` | POST | `POST /api/feedback` validates the submission (`validateFeedbackPayload`), escapes HTML (`escapeHtml`) and sends mail via SMTP, Gmail app password or Resend — whichever is configured. Recipient identity stays server-side |
 | `GET /api/creator-avatar` | GET | Resolves the maintainer's GitHub avatar (cached) for the About card |
-| `GET /api/github-release` | GET | Latest release plus assets and download counts; `?user=&profile=` override the repo |
+| `GET /api/github-release` | GET | Latest release plus resolved download targets; `?profile=1&user=<handle>` switches it to the maintainer-profile payload |
+| `GET /api/github-release/download?target=` | GET | Serves `public/releases/<default file>` when the repo ships one, otherwise `302`s to the matching GitHub release asset, otherwise to the canonical `releases/latest/download` URL. `400` on an unknown target |
 
 ---
 

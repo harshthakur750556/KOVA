@@ -757,9 +757,7 @@ export interface AdminRealtimeSnapshot {
     uid: string;
     displayName: string;
     email: string;
-    theme?: string;
-    qualityMode?: string;
-    updatedAt?: string;
+    updatedAt: string;
   }>;
   feedback: Array<{
     id: string;
@@ -852,7 +850,7 @@ export function subscribeAdminRealtimeData(
             type: x.type === 'play' ? 'play' : 'visit',
             sessionId: String(x.sessionId || ''),
             uid: x.uid ? String(x.uid) : undefined,
-            displayName: x.displayName ? String(x.displayName) : undefined,
+            displayName: String(x.displayName || 'Listener'),
             trackTitle: x.trackTitle ? String(x.trackTitle) : undefined,
             trackArtist: x.trackArtist ? String(x.trackArtist) : undefined,
             genre: x.genre ? String(x.genre) : undefined,
@@ -874,12 +872,11 @@ export function subscribeAdminRealtimeData(
           return {
             uid: String(x.uid || d.id),
             email: String(x.email || ''),
-            displayName: x.displayName ? String(x.displayName) : undefined,
+            displayName: String(x.displayName || 'Listener'),
             role: (r === 'admin' || r === 'vip' ? r : 'user') as UserRole,
-            note: x.note ? String(x.note) : undefined,
-            grantedBy: x.grantedBy ? String(x.grantedBy) : undefined,
-            grantedAt: x.grantedAt ? String(x.grantedAt) : undefined,
-            updatedAt: String(x.updatedAt || new Date().toISOString()),
+            grantedByUid: String(x.grantedByUid || x.grantedBy || ''),
+            grantedAt: String(x.grantedAt || x.updatedAt || new Date().toISOString()),
+            updatedAt: String(x.updatedAt || x.grantedAt || new Date().toISOString()),
           };
         });
         scheduleEmit();
@@ -892,13 +889,13 @@ export function subscribeAdminRealtimeData(
         invites = snap.docs.map((d) => {
           const x = d.data();
           return {
-            emailKey: String(x.emailKey || d.id),
+            id: String(x.id || x.emailKey || d.id),
             email: String(x.email || ''),
             role: 'vip',
             note: x.note ? String(x.note) : undefined,
-            grantedBy: String(x.grantedBy || ''),
-            grantedAt: String(x.grantedAt || x.updatedAt || new Date().toISOString()),
-            updatedAt: String(x.updatedAt || x.grantedAt || new Date().toISOString()),
+            grantedByUid: String(x.grantedByUid || x.grantedBy || ''),
+            createdAt: String(x.createdAt || x.grantedAt || x.updatedAt || new Date().toISOString()),
+            updatedAt: String(x.updatedAt || x.grantedAt || x.createdAt || new Date().toISOString()),
           };
         });
         scheduleEmit();
@@ -914,9 +911,7 @@ export function subscribeAdminRealtimeData(
             uid: String(x.uid || d.id),
             displayName: String(x.displayName || 'Listener'),
             email: String(x.email || ''),
-            theme: x.theme ? String(x.theme) : undefined,
-            qualityMode: x.qualityMode ? String(x.qualityMode) : undefined,
-            updatedAt: x.updatedAt ? String(x.updatedAt) : undefined,
+            updatedAt: String(x.updatedAt || ''),
           };
         });
         scheduleEmit();

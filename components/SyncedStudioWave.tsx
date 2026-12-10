@@ -2,6 +2,8 @@
 
 import React, { useEffect, useRef } from 'react';
 import { buildClockSyncedWaveFrame, type AudioWaveFrame } from '@/lib/audio-wave';
+import { startFrameLoop } from '@/lib/perf-profile';
+import { usePerfFlags } from './PerfProvider';
 
 interface SyncedStudioWaveProps {
   isPlaying: boolean;
@@ -42,6 +44,7 @@ export function SyncedStudioWave({
   height = 72,
   className = '',
 }: SyncedStudioWaveProps) {
+  const { visualizers, capFps } = usePerfFlags();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const isPlayingRef = useRef(isPlaying);
   const getWaveFrameRef = useRef(getWaveFrame);
@@ -62,12 +65,12 @@ export function SyncedStudioWave({
 
     const smoothedBands = new Float32Array(BAR_COUNT).fill(0.08);
     let smoothAmp = 0.08;
-    let rafId = 0;
     let width = 320;
     let canvasH = height;
     let cachedRgb: [number, number, number] = [229, 83, 26];
     let isDark = false;
     let lastThemeCheck = 0;
+    let lastIdleDraw = 0;
 
     const refreshTheme = () => {
       const style = window.getComputedStyle(document.documentElement);
@@ -92,6 +95,10 @@ export function SyncedStudioWave({
     ro?.observe(canvas);
 
     const draw = (now: number) => {
+      // Paused waveform only breathes: ~10fps looks the same and costs a tenth.
+      if (!isPlayingRef.current && now - lastIdleDraw < 96) return;
+      lastIdleDraw = now;
+
       if (now - lastThemeCheck > 600) {
         lastThemeCheck = now;
         refreshTheme();
@@ -171,15 +178,23 @@ export function SyncedStudioWave({
         ctx.stroke();
       }
 
-      rafId = window.requestAnimationFrame(draw);
     };
 
-    rafId = window.requestAnimationFrame(draw);
+    // Goes through the governor like every other canvas: cap at 30fps when the
+    // device or the user asks for it, and stop while the tab is hidden.
+    if (!visualizers) {
+      draw(performance.now());
+      return () => {
+        ro?.disconnect();
+      };
+    }
+
+    const loop = startFrameLoop({ fps: capFps ? 30 : 60, element: canvas, onFrame: draw });
     return () => {
-      window.cancelAnimationFrame(rafId);
+      loop.stop();
       ro?.disconnect();
     };
-  }, [height]);
+  }, [height, visualizers, capFps]);
 
   return (
     <div

@@ -87,6 +87,7 @@ export function SettingsHubView({
   onOpenShortcuts,
   onPersistFeedback,
 }: SettingsHubViewProps) {
+  const { def: activeSkin, forcedMode: skinMode } = useSkin();
   const showAdminAccess = canAccessAdmin(userRole);
   const showLoungeAccess = canAccessVipLounge(userRole);
 

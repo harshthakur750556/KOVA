@@ -130,13 +130,27 @@ export function OledTransportDeck({
     let raf = 0;
     let lastTs = 0;
     const loop = (ts: number) => {
-      if (ts - lastTs >= 65) {
+      // 9fps is visually smooth for a 12px bar meter and thirds the re-render cost
+      // of this deck. Hidden tabs stop sampling entirely.
+      if (!document.hidden && ts - lastTs >= 110) {
         lastTs = ts;
         const frame = getWaveFrameRef.current?.(WAVE_BAR_COUNT);
         const sampled = frame ? frame.bands : getAudioBandsRef.current?.(WAVE_BAR_COUNT);
         if (sampled && sampled.length === WAVE_BAR_COUNT) {
           const boost = frame ? 0.78 + frame.amplitude * 0.42 : 1;
-          setWaveBars(sampled.map((v) => Math.max(0.16, Math.min(1, v * boost))));
+          const next = sampled.map((v) => Math.max(0.16, Math.min(1, v * boost)));
+          // Skip the re-render when nothing moved by a visible amount: a beat-aligned
+          // meter is often identical between two samples a frame apart.
+          setWaveBars((prev) => {
+            let changed = false;
+            for (let i = 0; i < next.length; i += 1) {
+              if (Math.abs(next[i] - (prev[i] ?? 0)) > 0.02) {
+                changed = true;
+                break;
+              }
+            }
+            return changed ? next : prev;
+          });
         }
       }
       raf = window.requestAnimationFrame(loop);

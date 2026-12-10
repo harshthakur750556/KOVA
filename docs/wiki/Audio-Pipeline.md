@@ -72,9 +72,15 @@ The proxy is deliberately narrow. It exists so the browser can play bytes from h
   `*.dzcdn.net`, `*.saavncdn.com`, `*.saavncdn.net`, `*.audius.co`, `*.audius.org`.
 - **SSRF guard** — `localhost`, `127.0.0.1`, `0.0.0.0`, `::1`, `*.local`, `*.internal`, `10/8`,
   `192.168/16`, `169.254/16`, `172.16/12`, `fc00::/7` and `fd00::/8` are rejected before any fetch.
-- **Range support** — `Range` is forwarded and `206` / `Content-Range` are passed back, so seeking works
-  on large FLAC files.
+- **Range support** — `Range` and `If-Range` are forwarded and `206`, `Content-Range`, `ETag` are passed
+  back, so seeking works on large FLAC files and a resumed request can be validated instead of
+  re-downloaded.
 - **No credentials** — the proxy never attaches cookies or auth headers to the upstream request.
+- **Connect-only timeout** — the 12 s abort covers connection setup and is cleared as soon as response
+  headers arrive. It never aborts the body: an earlier 25 s whole-request timer cut long tracks
+  mid-stream, which looked like a random skip.
+- **No buffering** — `X-Accel-Buffering: no` plus `runtime = 'nodejs'` and `dynamic = 'force-dynamic'`
+  keep the response streaming through a proxy instead of being collected first.
 
 ## Playback modes
 
@@ -102,18 +108,28 @@ File") in the deck and in `TrackSourceSwitcher`.
 ```
 source → MediaElementSource → [sub → low → mid → presence → air] → destination
                                         ↓
-                                   AnalyserNode ──→ getSpectrumLevels(barCount)
+                                   AnalyserNode ──→ getAudioWaveFrame(barCount) ──→ getSpectrumLevels()
+                                                          ↑
+                                             12 ms shared frame cache
 ```
 
 - **EQ** — five `BiquadFilterNode`s, gains from `EqBands` (−12…+12 dB). Disabling the EQ bypasses the
   chain rather than flattening it, so a disabled EQ costs no CPU.
 - **Headphone profiles** — `HEADPHONE_PROFILE_EQ` provides starting gains for `flat`, `planar`,
   `open_back`, `iem`, `club_bass`, `vocal`.
-- **Spectrum** — `getSpectrumLevels()` writes into a **reused `freqBins` buffer and scratch output
-  array**; it must never allocate per frame, because it is called from canvas render loops. It has two
-  sources: real `AnalyserNode` data when a Web Audio graph exists, and a **BPM-synced kinetic model**
-  (kick / snare / hi-hat envelopes from `track.bpm`) for the YouTube path where the opaque iframe
-  cannot be tapped. The model is what makes the bars still land on the beat.
+- **Spectrum** — one call to `getAudioWaveFrame(barCount)` returns an `AudioWaveFrame`
+  (`lib/audio-wave.ts`): `bands`, `waveform`, `amplitude`, `peak`, `bass/mid/treble`, `phase`. Three
+  things make that cheap enough to drive every visualiser:
+  - the frame is cached for **12 ms**, so the hero card, transport deck and player sheet all read the
+    same object instead of each computing its own;
+  - `freqBins` and `timeDomainBins` are reused arrays, filled by the analyser, never reallocated;
+  - the deterministic path (`buildClockSyncedWaveFrame`) is clock-locked to `songTimeSec`, so a cached
+    frame is still phase-correct for every consumer.
+
+  Data comes from the real `AnalyserNode` when a Web Audio graph exists, and from a **BPM-synced
+  kinetic model** (kick / snare / hi-hat envelopes from `track.bpm`) for the YouTube path where the
+  opaque iframe cannot be tapped. The model is what makes the bars still land on the beat.
+  `getSpectrumLevels()` is now a thin alias that returns `frame.bands`.
 - **Crossfade** — `fadeOutAndPause(ms)` ramps gain to zero over the tail of a track before the next
   `loadTrack` starts.
 

@@ -25,7 +25,7 @@ without a network.
 ## Map of the territory
 
 ```text
-app/            routing, layout, 24 route handlers, global CSS
+app/            routing, layout, 25 route handlers, global CSS
 components/     47 React components: shell, views, panels, visualisers
 lib/            31 domain modules: audio, backends, ranking, RBAC, settings
 hooks/          PWA install, mobile detection
