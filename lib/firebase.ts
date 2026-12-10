@@ -759,7 +759,7 @@ export interface AdminRealtimeSnapshot {
     email: string;
     theme?: string;
     qualityMode?: string;
-    updatedAt?: string;
+    updatedAt: string;
   }>;
   feedback: Array<{
     id: string;
@@ -916,7 +916,7 @@ export function subscribeAdminRealtimeData(
             email: String(x.email || ''),
             theme: x.theme ? String(x.theme) : undefined,
             qualityMode: x.qualityMode ? String(x.qualityMode) : undefined,
-            updatedAt: x.updatedAt ? String(x.updatedAt) : undefined,
+            updatedAt: String(x.updatedAt || ''),
           };
         });
         scheduleEmit();
