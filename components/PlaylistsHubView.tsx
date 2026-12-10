@@ -2,18 +2,15 @@
 
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { Plus, ListMusic, Play, RefreshCw, Share2, Disc3, Music2 } from 'lucide-react';
-import type { NavSection, Playlist, Track } from '@/lib/types';
+import { Plus, ListMusic, Play, RefreshCw, Share2 } from 'lucide-react';
+import type { Playlist, Track } from '@/lib/types';
 import { formatTotalDuration } from '@/lib/audio-utils';
 import { AlbumArt } from './AlbumArt';
 
 interface PlaylistsHubViewProps {
   playlists: Playlist[];
   allTracks: Track[];
-  albumCount: number;
-  activeSubView: 'playlists' | 'albums' | 'songs';
   syncingLive: boolean;
-  onSelectSubView: (nav: NavSection) => void;
   onOpenPlaylist: (playlistId: string) => void;
   onPlayPlaylist: (playlistId: string) => void;
   onCreatePlaylist: (name: string) => void;
@@ -24,10 +21,7 @@ interface PlaylistsHubViewProps {
 export function PlaylistsHubView({
   playlists,
   allTracks,
-  albumCount,
-  activeSubView,
   syncingLive,
-  onSelectSubView,
   onOpenPlaylist,
   onPlayPlaylist,
   onCreatePlaylist,
@@ -47,95 +41,51 @@ export function PlaylistsHubView({
 
   return (
     <div className="space-y-6 max-w-6xl" data-testid="playlists-hub-view">
-      {/* Header + Library Sub-Navigation (Playlists | Albums | All Songs) */}
-      <header className="space-y-4 border-b border-[var(--kova-line)] pb-5">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div className="space-y-1">
-            <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--kova-signal-text)]">
-              Your Library
-            </div>
-            <h1 className="font-shoulders text-4xl sm:text-5xl uppercase tracking-tight text-[var(--kova-text)] leading-none">
-              Playlists
-            </h1>
-            <p className="text-xs sm:text-sm text-[var(--kova-muted)]">
-              {playlists.length} {playlists.length === 1 ? 'playlist' : 'playlists'} · {albumCount} albums · {allTracks.length} songs
-            </p>
-          </div>
-
-          <form onSubmit={handleSubmit} className="flex items-center gap-2 w-full sm:w-auto">
-            <input
-              type="text"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="New playlist name..."
-              aria-label="New playlist name"
-              className="flex-1 sm:w-52 h-10 px-3.5 rounded-xl bg-[var(--kova-surface)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none text-xs sm:text-sm text-[var(--kova-text)] placeholder:text-[var(--kova-muted)]"
-            />
-            <button
-              type="submit"
-              disabled={!newName.trim()}
-              className="h-10 px-4 rounded-xl bg-[var(--kova-signal)] text-[#050505] font-mono text-xs font-semibold uppercase tracking-[0.08em] inline-flex items-center gap-1.5 hover:brightness-110 active:scale-95 transition cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              Create
-            </button>
-          </form>
+      {/* Clean Library Header — Playlists Only (All Songs & Albums removed) */}
+      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[var(--kova-line)] pb-5">
+        <div className="space-y-1">
+          <div className="text-xs font-medium text-[var(--kova-signal-text)]">Your Library</div>
+          <h1 className="font-shoulders text-4xl sm:text-5xl uppercase tracking-tight text-[var(--kova-text)] leading-none">
+            Playlists
+          </h1>
+          <p className="text-xs sm:text-sm text-[var(--kova-muted)] tabular-nums">
+            {playlists.length} {playlists.length === 1 ? 'playlist' : 'playlists'} saved in your library
+          </p>
         </div>
 
-        {/* Clean Collection Switcher: Playlists | Albums | All Songs */}
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--kova-surface)] border border-[var(--kova-line)]">
+        <form onSubmit={handleSubmit} className="flex items-center gap-2 w-full sm:w-auto">
+          <input
+            type="text"
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            placeholder="New playlist name..."
+            aria-label="New playlist name"
+            className="flex-1 sm:w-56 h-10 px-3.5 rounded-xl bg-[var(--kova-surface)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none text-xs sm:text-sm text-[var(--kova-text)] placeholder:text-[var(--kova-muted)]"
+          />
           <button
-            type="button"
-            data-testid="library-tab-playlists"
-            onClick={() => onSelectSubView('playlists')}
-            className={`h-8 px-3.5 rounded-lg font-mono text-[11px] uppercase tracking-[0.06em] inline-flex items-center gap-1.5 transition cursor-pointer ${
-              activeSubView === 'playlists'
-                ? 'bg-[var(--kova-signal)] text-[#050505] font-semibold'
-                : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
-            }`}
+            type="submit"
+            disabled={!newName.trim()}
+            className="h-10 px-4 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-1.5 hover:brightness-105 active:scale-95 transition cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0"
           >
-            <ListMusic className="w-3.5 h-3.5" />
-            Playlists ({playlists.length})
+            <Plus className="w-4 h-4" />
+            Create
           </button>
-          <button
-            type="button"
-            data-testid="library-tab-albums"
-            onClick={() => onSelectSubView('albums')}
-            className={`h-8 px-3.5 rounded-lg font-mono text-[11px] uppercase tracking-[0.06em] inline-flex items-center gap-1.5 transition cursor-pointer ${
-              activeSubView === 'albums'
-                ? 'bg-[var(--kova-signal)] text-[#050505] font-semibold'
-                : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
-            }`}
-          >
-            <Disc3 className="w-3.5 h-3.5" />
-            Albums ({albumCount})
-          </button>
-          <button
-            type="button"
-            data-testid="library-tab-songs"
-            onClick={() => onSelectSubView('songs')}
-            className={`h-8 px-3.5 rounded-lg font-mono text-[11px] uppercase tracking-[0.06em] inline-flex items-center gap-1.5 transition cursor-pointer ${
-              activeSubView === 'songs'
-                ? 'bg-[var(--kova-signal)] text-[#050505] font-semibold'
-                : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
-            }`}
-          >
-            <Music2 className="w-3.5 h-3.5" />
-            All Songs ({allTracks.length})
-          </button>
-        </div>
+        </form>
       </header>
 
-      {/* Restored Clean Editorial Square-Cover Playlist Cards */}
+      {/* Square-Cover Playlist Cards */}
       {playlists.length === 0 ? (
-        <div className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-10 text-center space-y-3">
+        <div className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-10 text-center space-y-3">
           <ListMusic className="w-8 h-8 text-[var(--kova-signal)] mx-auto opacity-80" />
-          <div className="text-sm font-medium text-[var(--kova-text)]">Loading your playlists...</div>
+          <div className="text-sm font-medium text-[var(--kova-text)]">No playlists yet</div>
+          <p className="text-xs text-[var(--kova-muted)] max-w-sm mx-auto">
+            Create a new playlist above or sync your default Spotify set to get started.
+          </p>
           <button
             type="button"
             onClick={onSyncDefault}
             disabled={syncingLive}
-            className="h-9 px-4 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)] font-mono text-xs uppercase inline-flex items-center gap-2 cursor-pointer"
+            className="h-9 px-4 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)] text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-2 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 text-[var(--kova-signal)] ${syncingLive ? 'animate-spin' : ''}`} />
             Sync XenoSong
@@ -161,7 +111,6 @@ export function PlaylistsHubView({
                 data-testid={isXeno ? 'playlist-card-xenosong' : `playlist-card-${pl.id}`}
                 className="group relative flex flex-col gap-2.5 select-none"
               >
-                {/* 1:1 Square Editorial Cover with Hover Scrim + Floating Orange Play FAB & Share */}
                 <div className="relative aspect-square w-full rounded-2xl overflow-hidden border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] shadow-md">
                   <button
                     type="button"
@@ -201,20 +150,19 @@ export function PlaylistsHubView({
                     }}
                     disabled={plTracks.length === 0}
                     aria-label={`Play ${pl.name}`}
-                    className="absolute bottom-2.5 right-2.5 w-10 h-10 rounded-xl bg-[var(--kova-signal)] text-[#050505] shadow-xl flex items-center justify-center opacity-0 translate-y-1.5 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer disabled:opacity-40"
+                    className="absolute bottom-2.5 right-2.5 w-10 h-10 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-xl flex items-center justify-center opacity-0 translate-y-1.5 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer disabled:opacity-40"
                   >
                     <Play className="w-4 h-4 fill-current translate-x-[1px]" />
                   </button>
                 </div>
 
-                {/* Unboxed Clean Editorial Metadata */}
                 <button
                   type="button"
                   onClick={() => onOpenPlaylist(pl.id)}
                   className="text-left min-w-0 space-y-0.5 cursor-pointer px-0.5"
                 >
-                  <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--kova-signal-text)] truncate">
-                    {isXeno ? 'Synced Spotify Set' : 'Custom Playlist'}
+                  <div className="text-[11px] font-medium text-[var(--kova-signal-text)] truncate">
+                    {isXeno ? 'Synced Spotify Set' : 'Playlist'}
                   </div>
                   <h2 className="text-sm sm:text-[15px] font-semibold text-[var(--kova-text)] truncate leading-snug group-hover:text-[var(--kova-signal)] transition">
                     {pl.name}

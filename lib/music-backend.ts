@@ -1054,11 +1054,193 @@ async function resolveCustomAddonFullAudio(
   };
 }
 
+async function resolveSaavnMirrorFullAudio(
+  cleanTitle: string,
+  primaryArtist: string,
+  expectedDurationSec?: number,
+  broad = false,
+): Promise<VerifiedDirectCandidate | null> {
+  const query = cleanSpaces(`${cleanTitle} ${primaryArtist}`);
+  if (!query) return null;
+  const endpoints = [
+    `https://saavn.dev/api/search/songs?query=${encodeURIComponent(query)}&limit=8`,
+    `https://jiosaavn-api-privatecvc2.vercel.app/api/search/songs?query=${encodeURIComponent(`${cleanTitle} ${primaryArtist} original`)}&limit=8`,
+  ];
+
+  for (const endpoint of endpoints) {
+    const data = await fetchJsonWithTimeout<{ data?: { results?: JioSaavnSearchSong[] } }>(endpoint, 2800);
+    const results = data?.data?.results || [];
+    if (results.length === 0) continue;
+
+    const ranked: Array<{ score: number; url: string; durationSec: number }> = [];
+    for (const s of results) {
+      const rawTitle = cleanSpaces(
+        (s.name || s.title || '').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&#039;/g, "'"),
+      );
+      const rawArtist = cleanSpaces(
+        s.artists?.primary?.map((a) => a.name).filter(Boolean).join(', ') || s.primaryArtists || '',
+      );
+      const dur = Number(s.duration || 0);
+      if (!rawTitle || !isFullLengthDuration(dur, expectedDurationSec)) continue;
+      const match = scoreTrackMatch(
+        { title: cleanTitle, artist: primaryArtist, durationSec: expectedDurationSec },
+        { title: rawTitle, channelOrArtist: rawArtist, durationSec: dur, isLive: false },
+      );
+      if (!match.accepted || match.score < (broad ? 50 : 58)) continue;
+      const dl = (s.downloadUrl || []).filter((d) => Boolean(d.url || d.link));
+      const best =
+        dl.find((d) => /320/i.test(d.quality || '')) ||
+        dl.find((d) => /160/i.test(d.quality || '')) ||
+        dl[dl.length - 1];
+      const streamUrl = (best?.url || best?.link || '').trim();
+      if (!streamUrl.startsWith('https://')) continue;
+      ranked.push({ score: match.score, url: streamUrl, durationSec: Math.round(dur) });
+    }
+
+    ranked.sort((a, b) => b.score - a.score);
+    // Pick the 2nd-best high-confidence studio copy if available on mirror so switching gives an alternate file
+    const pick = ranked.length > 1 && ranked[1].score >= ranked[0].score - 12 ? ranked[1] : ranked[0];
+    if (pick) {
+      const ok = await verifyFullAudioStreamUrl(pick.url);
+      if (ok) {
+        return {
+          url: pick.url,
+          sourceId: 'saavn_mirror',
+          sourceLabel: 'Saavn Edge Mirror 320K',
+          durationSec: pick.durationSec,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+interface InvidiousSearchItemRaw {
+  videoId?: string;
+  title?: string;
+  author?: string;
+  lengthSeconds?: number;
+  liveNow?: boolean;
+}
+
+interface InvidiousVideoResponseRaw {
+  lengthSeconds?: number;
+  adaptiveFormats?: Array<{ url?: string; type?: string; bitrate?: string | number }>;
+}
+
+async function resolveInvidiousFullAudio(
+  cleanTitle: string,
+  primaryArtist: string,
+  expectedDurationSec?: number,
+): Promise<VerifiedDirectCandidate | null> {
+  const query = cleanSpaces(`${primaryArtist} ${cleanTitle} audio`);
+  if (!query) return null;
+  const instances = ['https://inv.nadeko.net', 'https://invidious.nerdvpn.de'];
+
+  for (const host of instances) {
+    const items = await fetchJsonWithTimeout<InvidiousSearchItemRaw[]>(
+      `${host}/api/v1/search?q=${encodeURIComponent(query)}&type=video`,
+      2200,
+    );
+    if (!Array.isArray(items) || items.length === 0) continue;
+
+    let bestId: string | null = null;
+    let bestScore = -Infinity;
+    let bestDur: number | null = null;
+
+    for (const item of items.slice(0, 8)) {
+      if (!item.videoId || !item.title || item.liveNow) continue;
+      const dur = Number(item.lengthSeconds || 0);
+      if (!isFullLengthDuration(dur, expectedDurationSec)) continue;
+      const match = scoreTrackMatch(
+        { title: cleanTitle, artist: primaryArtist, durationSec: expectedDurationSec },
+        { title: item.title, channelOrArtist: item.author || '', durationSec: dur, isLive: false },
+      );
+      if (!match.accepted || match.score < 56) continue;
+      if (match.score > bestScore) {
+        bestScore = match.score;
+        bestId = item.videoId;
+        bestDur = Math.round(dur);
+      }
+    }
+
+    if (!bestId) continue;
+    const vid = await fetchJsonWithTimeout<InvidiousVideoResponseRaw>(
+      `${host}/api/v1/videos/${encodeURIComponent(bestId)}?fields=lengthSeconds,adaptiveFormats`,
+      2400,
+    );
+    const formats = (vid?.adaptiveFormats || [])
+      .filter((f) => Boolean(f.url && f.url.startsWith('https://') && /^audio\//i.test(f.type || '')))
+      .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
+    const preferred = formats.find((f) => /audio\/mp4/i.test(f.type || '')) || formats[0];
+    if (preferred?.url) {
+      const ok = await verifyFullAudioStreamUrl(preferred.url);
+      if (ok) {
+        return {
+          url: preferred.url,
+          sourceId: 'invidious',
+          sourceLabel: 'Invidious Direct M4A',
+          durationSec: vid?.lengthSeconds && vid.lengthSeconds >= 65 ? Math.round(vid.lengthSeconds) : bestDur,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+interface JamendoTrackRaw {
+  id?: string;
+  name?: string;
+  artist_name?: string;
+  duration?: number;
+  audio?: string;
+}
+
+async function resolveJamendoFullAudio(
+  cleanTitle: string,
+  primaryArtist: string,
+  expectedDurationSec?: number,
+): Promise<VerifiedDirectCandidate | null> {
+  const query = cleanSpaces(`${cleanTitle} ${primaryArtist}`);
+  if (!query) return null;
+  const data = await fetchJsonWithTimeout<{ results?: JamendoTrackRaw[] }>(
+    `https://api.jamendo.com/v3.0/tracks/?client_id=56d30c95&format=json&limit=8&namesearch=${encodeURIComponent(cleanTitle)}&audioformat=mp32`,
+    2500,
+  );
+  const items = Array.isArray(data?.results) ? data.results : [];
+  for (const item of items) {
+    if (!item.audio || !item.audio.startsWith('https://') || !item.name) continue;
+    const dur = Number(item.duration || 0);
+    if (!isFullLengthDuration(dur, expectedDurationSec)) continue;
+    const match = scoreTrackMatch(
+      { title: cleanTitle, artist: primaryArtist, durationSec: expectedDurationSec },
+      { title: item.name, channelOrArtist: item.artist_name || '', durationSec: dur, isLive: false },
+    );
+    if (!match.accepted || match.score < 58) continue;
+    const ok = await verifyFullAudioStreamUrl(item.audio);
+    if (ok) {
+      return {
+        url: item.audio,
+        sourceId: 'jamendo',
+        sourceLabel: 'Jamendo Open Full',
+        durationSec: Math.round(dur),
+      };
+    }
+  }
+  return null;
+}
+
 export async function resolveFullAudioCandidates(
   title: string,
   artist: string,
   expectedDurationSec?: number,
-  options?: { sourceOrder?: AudioSourceId[]; addonUrls?: string[]; broad?: boolean },
+  options?: {
+    sourceOrder?: AudioSourceId[];
+    addonUrls?: string[];
+    broad?: boolean;
+    preferredSource?: AudioSourceId;
+    bypassCache?: boolean;
+  },
 ): Promise<FullAudioResolution> {
   const cleanTitle =
     cleanSpaces(
@@ -1068,30 +1250,41 @@ export async function resolveFullAudioCandidates(
     ) || cleanSpaces(title);
   const primaryArtist = cleanSpaces(artist.split(',')[0] || artist);
   const broad = Boolean(options?.broad);
+  const preferredSource = options?.preferredSource;
 
-  const sourceOrder: AudioSourceId[] =
+  const baseOrder: AudioSourceId[] =
     options?.sourceOrder && options.sourceOrder.length > 0
       ? options.sourceOrder
-      : ['jiosaavn', 'audius', 'piped', 'youtube_music'];
+      : ['jiosaavn', 'saavn_mirror', 'audius', 'invidious', 'piped', 'jamendo', 'youtube_music'];
+
+  const sourceOrder: AudioSourceId[] = preferredSource
+    ? [preferredSource, ...baseOrder.filter((id) => id !== preferredSource)]
+    : baseOrder;
+
   const addonUrls = (options?.addonUrls || []).slice(0, 4);
-  const orderKey = `${sourceOrder.join(',')}::${addonUrls.join(',')}::${broad ? 'broad' : 'strict'}`;
+  const orderKey = `${sourceOrder.join(',')}::${addonUrls.join(',')}::${broad ? 'broad' : 'strict'}::${preferredSource || 'auto'}`;
   const cacheKey = `${primaryArtist.toLowerCase()}::${cleanTitle.toLowerCase()}::${expectedDurationSec || 0}::${orderKey}`;
-  const cached = fullAudioCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) {
-    return {
-      directAudioUrl: cached.directAudioUrl,
-      directAudioCandidates: cached.directAudioCandidates,
-      sourceId: cached.sourceId,
-      sourceLabel: cached.sourceLabel,
-      videoIds: cached.videoIds,
-      durationSec: cached.durationSec,
-    };
+  if (!options?.bypassCache) {
+    const cached = fullAudioCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return {
+        directAudioUrl: cached.directAudioUrl,
+        directAudioCandidates: cached.directAudioCandidates,
+        sourceId: cached.sourceId,
+        sourceLabel: cached.sourceLabel,
+        videoIds: cached.videoIds,
+        durationSec: cached.durationSec,
+      };
+    }
   }
 
   // Run enabled direct full-song sources AND strict full-length YouTube Music master search in parallel!
   const wantJio = sourceOrder.includes('jiosaavn');
+  const wantSaavnMirror = sourceOrder.includes('saavn_mirror');
   const wantAudius = sourceOrder.includes('audius');
+  const wantInvidious = sourceOrder.includes('invidious');
   const wantPiped = sourceOrder.includes('piped');
+  const wantJamendo = sourceOrder.includes('jamendo');
 
   const ytQueryA = broad
     ? `${primaryArtist} ${cleanTitle} song`
@@ -1100,26 +1293,36 @@ export async function resolveFullAudioCandidates(
     ? `${cleanTitle} ${primaryArtist} full`
     : `${primaryArtist} ${cleanTitle} lyrics full song`;
 
-  const [jioRes, audiusRes, pipedRes, addonResults, audioHtml, lyricsHtml] = await Promise.all([
-    wantJio
-      ? resolveDirectFullAudioStream(cleanTitle, primaryArtist, expectedDurationSec, broad)
-      : Promise.resolve({ directAudioUrl: null, durationSec: null }),
-    wantAudius
-      ? resolveAudiusFullAudio(cleanTitle, primaryArtist, expectedDurationSec, broad)
-      : Promise.resolve(null),
-    wantPiped ? resolvePipedFullAudio(cleanTitle, primaryArtist, expectedDurationSec) : Promise.resolve(null),
-    addonUrls.length > 0
-      ? Promise.all(addonUrls.map((u) => resolveCustomAddonFullAudio(u, cleanTitle, primaryArtist, expectedDurationSec)))
-      : Promise.resolve([]),
-    fetchTextWithTimeout(
-      `https://www.youtube.com/results?search_query=${encodeURIComponent(ytQueryA)}&hl=en&gl=US`,
-      3800,
-    ),
-    fetchTextWithTimeout(
-      `https://www.youtube.com/results?search_query=${encodeURIComponent(ytQueryB)}&hl=en&gl=US`,
-      3600,
-    ),
-  ]);
+  const [jioRes, saavnMirrorRes, audiusRes, invidiousRes, pipedRes, jamendoRes, addonResults, audioHtml, lyricsHtml] =
+    await Promise.all([
+      wantJio
+        ? resolveDirectFullAudioStream(cleanTitle, primaryArtist, expectedDurationSec, broad)
+        : Promise.resolve({ directAudioUrl: null, durationSec: null }),
+      wantSaavnMirror
+        ? resolveSaavnMirrorFullAudio(cleanTitle, primaryArtist, expectedDurationSec, broad)
+        : Promise.resolve(null),
+      wantAudius
+        ? resolveAudiusFullAudio(cleanTitle, primaryArtist, expectedDurationSec, broad)
+        : Promise.resolve(null),
+      wantInvidious
+        ? resolveInvidiousFullAudio(cleanTitle, primaryArtist, expectedDurationSec)
+        : Promise.resolve(null),
+      wantPiped ? resolvePipedFullAudio(cleanTitle, primaryArtist, expectedDurationSec) : Promise.resolve(null),
+      wantJamendo
+        ? resolveJamendoFullAudio(cleanTitle, primaryArtist, expectedDurationSec)
+        : Promise.resolve(null),
+      addonUrls.length > 0
+        ? Promise.all(addonUrls.map((u) => resolveCustomAddonFullAudio(u, cleanTitle, primaryArtist, expectedDurationSec)))
+        : Promise.resolve([]),
+      fetchTextWithTimeout(
+        `https://www.youtube.com/results?search_query=${encodeURIComponent(ytQueryA)}&hl=en&gl=US`,
+        3800,
+      ),
+      fetchTextWithTimeout(
+        `https://www.youtube.com/results?search_query=${encodeURIComponent(ytQueryB)}&hl=en&gl=US`,
+        3600,
+      ),
+    ]);
 
   // Assemble verified direct candidates strictly in the user's prioritized source order!
   const directBySource = new Map<AudioSourceId, VerifiedDirectCandidate>();
@@ -1127,20 +1330,27 @@ export async function resolveFullAudioCandidates(
     directBySource.set('jiosaavn', {
       url: jioRes.directAudioUrl,
       sourceId: 'jiosaavn',
-      sourceLabel: 'JioSaavn 320K AAC',
+      sourceLabel: 'JioSaavn HD 320K',
       durationSec: jioRes.durationSec,
     });
   }
+  if (saavnMirrorRes) directBySource.set('saavn_mirror', saavnMirrorRes);
   if (audiusRes) directBySource.set('audius', audiusRes);
+  if (invidiousRes) directBySource.set('invidious', invidiousRes);
   if (pipedRes) directBySource.set('piped', pipedRes);
+  if (jamendoRes) directBySource.set('jamendo', jamendoRes);
 
   const orderedDirectCandidates: VerifiedDirectCandidate[] = [];
-  for (const id of sourceOrder) {
-    const hit = directBySource.get(id);
-    if (hit) orderedDirectCandidates.push(hit);
-  }
-  for (const addonHit of addonResults) {
-    if (addonHit) orderedDirectCandidates.push(addonHit);
+  // If user explicitly chose YouTube Music, keep direct candidates AFTER YouTube by letting client know
+  const youtubeForcedFirst = preferredSource === 'youtube_music';
+  if (!youtubeForcedFirst) {
+    for (const id of sourceOrder) {
+      const hit = directBySource.get(id);
+      if (hit) orderedDirectCandidates.push(hit);
+    }
+    for (const addonHit of addonResults) {
+      if (addonHit) orderedDirectCandidates.push(addonHit);
+    }
   }
 
   // Strictly deduplicate by videoId & filter YouTube Music candidates so ONLY verified full-length songs (>=65s) pass
@@ -1176,7 +1386,6 @@ export async function resolveFullAudioCandidates(
     durationSec: matchedDur,
   };
 
-  // Only cache verified full-length hits; never cache transient empty misses for 45 minutes!
   if (orderedDirectCandidates.length > 0 || videoIds.length > 0) {
     fullAudioCache.set(cacheKey, { expiresAt: Date.now() + 1000 * 60 * 45, ...result });
   }
@@ -2570,19 +2779,59 @@ let discoverRankingsInFlight: Promise<RankedArtistEntry[]> | null = null;
 
 async function buildDiscoverTopArtistsRanking(limit = 10): Promise<RankedArtistEntry[]> {
   const currentYear = new Date().getFullYear();
-  const [dzArtists, spGlobalTracks, dzGlobalTracks] = await Promise.all([
-    fetchDeezerTopArtists(16),
-    fetchSpotifyPathfinderPlaylistRealTracks(SPOTIFY_TOP_GLOBAL_PLAYLIST, 28),
-    fetchDeezerGlobalCharts(24),
+  const [spGlobalTracks, dzArtists, dzGlobalTracks] = await Promise.all([
+    fetchSpotifyPathfinderPlaylistRealTracks(SPOTIFY_TOP_GLOBAL_PLAYLIST, 34),
+    fetchDeezerTopArtists(18),
+    fetchDeezerGlobalCharts(28),
   ]);
 
-  const artistMap = new Map<string, ArtistProfile>();
+  const dzByName = new Map<string, ArtistProfile>();
   for (const a of dzArtists) {
+    const key = a.name.trim().toLowerCase();
+    if (key && !dzByName.has(key)) dzByName.set(key, a);
+  }
+
+  // Prioritize live Spotify Global Top 50 chart artists first (enriched with Deezer portraits & fan reach when matched)
+  const artistMap = new Map<string, ArtistProfile>();
+  const spotifyTrackHints = new Map<string, Track[]>();
+
+  for (const t of spGlobalTracks) {
+    const primary = cleanSpaces((t.artist || '').split(',')[0] || t.artist || '');
+    const key = primary.toLowerCase();
+    if (!primary) continue;
+    const list = spotifyTrackHints.get(key) || [];
+    list.push(t);
+    spotifyTrackHints.set(key, list);
+
+    if (!artistMap.has(key)) {
+      const matchedDz = dzByName.get(key);
+      if (matchedDz) {
+        artistMap.set(key, {
+          ...matchedDz,
+          source: 'spotify',
+          monthlyLabel: 'Spotify Global Live',
+        });
+      } else if (hasRealRemoteImage(t.coverUrl)) {
+        artistMap.set(key, {
+          id: `art-sp-${deterministicHash(key)}`,
+          name: primary,
+          imageUrl: t.coverUrl,
+          genre: t.genre || 'Global Chart',
+          monthlyLabel: 'Spotify Global Live',
+          source: 'spotify',
+        });
+      }
+    }
+  }
+
+  // Fill remaining slots with live Deezer & Global Web Top Artists
+  for (const a of dzArtists) {
+    if (artistMap.size >= limit + 6) break;
     const key = a.name.trim().toLowerCase();
     if (key && !artistMap.has(key)) artistMap.set(key, a);
   }
 
-  for (const t of [...spGlobalTracks, ...dzGlobalTracks]) {
+  for (const t of dzGlobalTracks) {
     if (artistMap.size >= limit + 6) break;
     const primary = cleanSpaces((t.artist || '').split(',')[0] || t.artist || '');
     const key = primary.toLowerCase();
@@ -2593,7 +2842,7 @@ async function buildDiscoverTopArtistsRanking(limit = 10): Promise<RankedArtistE
       imageUrl: t.coverUrl,
       genre: t.genre || 'Global Chart',
       monthlyLabel: 'World Chart',
-      source: t.source === 'youtube' ? 'youtube_music' : 'spotify',
+      source: 'deezer',
     });
   }
 
@@ -2603,7 +2852,7 @@ async function buildDiscoverTopArtistsRanking(limit = 10): Promise<RankedArtistE
   await Promise.all(
     candidates.map(async (artist) => {
       const key = artist.name.trim().toLowerCase();
-      let songs: Track[] = [];
+      let songs: Track[] = [...(spotifyTrackHints.get(key) || [])];
 
       if (artist.id.startsWith('art-dz-')) {
         const dzId = artist.id.replace(/^art-dz-/, '');
@@ -2611,15 +2860,19 @@ async function buildDiscoverTopArtistsRanking(limit = 10): Promise<RankedArtistE
           `https://api.deezer.com/artist/${encodeURIComponent(dzId)}/top?limit=6`,
           2600,
         );
-        songs = (topRes?.data || [])
+        const dzTop = (topRes?.data || [])
           .filter((t) => Boolean(t.id && t.title && hasRealRemoteImage(t.album?.cover_big || t.album?.cover_medium)))
-          .map((t) => normalizeDeezerTrack(t, 'Global Top'))
+          .map((t) => normalizeDeezerTrack(t, artist.genre || 'Global Top'))
           .filter((t): t is Track => Boolean(t));
+        songs = dedupeTracks([...songs, ...dzTop], 5);
       }
 
-      if (songs.length < 3) {
-        const itSongs = await searchItunesBackend(artist.name, 6, 'Global Top');
-        songs = dedupeTracks([...songs, ...itSongs], 5);
+      if (songs.length < 5) {
+        const [dzSearch, itSongs] = await Promise.all([
+          searchDeezerBackend(artist.name, 5, artist.genre || 'Global Top'),
+          searchItunesBackend(artist.name, 6, artist.genre || 'Global Top'),
+        ]);
+        songs = dedupeTracks([...songs, ...dzSearch, ...itSongs], 5);
       }
 
       if (songs.length > 0) {
@@ -2629,7 +2882,7 @@ async function buildDiscoverTopArtistsRanking(limit = 10): Promise<RankedArtistE
   );
 
   const sourceLabel =
-    spGlobalTracks.length > 0 ? 'Spotify Global · Deezer World Charts' : 'Deezer · Apple Global Charts';
+    spGlobalTracks.length > 0 ? 'Live Spotify Global · Web Charts' : 'Live Global Web Charts';
 
   const rankings = buildYearArtistRankings({
     year: currentYear,

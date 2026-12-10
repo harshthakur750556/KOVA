@@ -5,11 +5,14 @@ import {
   AudioWaveform,
   ChevronDown,
   ChevronUp,
+  Compass,
+  Disc3,
   Globe,
   PlayCircle,
   Plus,
   Puzzle,
   Radio,
+  Server,
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
@@ -26,8 +29,11 @@ interface AudioSourcesPanelProps {
 
 function SourceIcon({ id }: { id: AudioSourceId }) {
   if (id === 'jiosaavn') return <AudioWaveform className="w-5 h-5" />;
+  if (id === 'saavn_mirror') return <Server className="w-5 h-5" />;
   if (id === 'audius') return <Radio className="w-5 h-5" />;
+  if (id === 'invidious') return <Compass className="w-5 h-5" />;
   if (id === 'piped') return <Globe className="w-5 h-5" />;
+  if (id === 'jamendo') return <Disc3 className="w-5 h-5" />;
   return <PlayCircle className="w-5 h-5" />;
 }
 

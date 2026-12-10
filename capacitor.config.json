@@ -1,18 +1,36 @@
 {
   "appId": "com.xeno.kova",
   "appName": "KOVA",
-  "webDir": "public",
+  "webDir": "dist-mobile",
   "bundledWebRuntime": false,
   "server": {
     "androidScheme": "https",
-    "cleartext": true
+    "cleartext": false,
+    "allowNavigation": [
+      "xeno-kova.vercel.app",
+      "*.firebaseapp.com",
+      "*.googleapis.com",
+      "accounts.google.com",
+      "accounts.spotify.com"
+    ]
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    },
+    "SplashScreen": {
+      "launchShowDuration": 1200,
+      "launchAutoHide": true,
+      "backgroundColor": "#000000",
+      "androidSplashResourceName": "splash",
+      "androidScaleType": "CENTER_CROP",
+      "showSpinner": false
+    }
   },
   "android": {
-    "allowMixedContent": true,
+    "allowMixedContent": false,
     "captureInput": true,
-    "webContentsDebuggingEnabled": false
-  },
-  "ios": {
-    "contentInset": "automatic"
+    "webContentsDebuggingEnabled": false,
+    "backgroundColor": "#000000"
   }
 }

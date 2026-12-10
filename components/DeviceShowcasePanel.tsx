@@ -30,7 +30,6 @@ const TARGET_ICONS: Record<ReleaseTargetId, React.ComponentType<{ className?: st
   windows_exe: Monitor,
   linux_deb: Terminal,
   android_apk: Smartphone,
-  ios_ipa: Smartphone,
 };
 
 export function DeviceShowcasePanel({
@@ -98,7 +97,7 @@ export function DeviceShowcasePanel({
             Download KOVA
           </h1>
           <p className="text-xs sm:text-sm text-[var(--kova-muted)] max-w-2xl">
-            Native installers for Windows, Linux Debian, Android, and iOS — plus instant zero-install Web App (PWA) mode.
+            Standalone native builds for Windows, Linux Debian, and Android — plus instant zero-install Web App (PWA) mode.
           </p>
         </div>
 
@@ -138,11 +137,10 @@ export function DeviceShowcasePanel({
               Automated Multi-Platform Release Builder Ready
             </div>
             <p className="text-xs text-[var(--kova-muted)] leading-relaxed max-w-2xl">
-              Your GitHub Actions workflow builds and attaches{' '}
+              Your GitHub Actions workflow automatically builds and attaches standalone{' '}
               <strong className="text-[var(--kova-text)]">Windows (.exe)</strong>,{' '}
-              <strong className="text-[var(--kova-text)]">Linux Debian (.deb)</strong>,{' '}
-              <strong className="text-[var(--kova-text)]">Android (.apk)</strong>, and{' '}
-              <strong className="text-[var(--kova-text)]">iOS (.ipa)</strong> automatically whenever you push a release tag or run the workflow manually.
+              <strong className="text-[var(--kova-text)]">Linux Debian (.deb)</strong>, and{' '}
+              <strong className="text-[var(--kova-text)]">Android (.apk)</strong> packages on every commit and release tag.
             </p>
           </div>
           {release?.actionsUrl && (
@@ -159,8 +157,8 @@ export function DeviceShowcasePanel({
         </ScrollReveal>
       )}
 
-      {/* 4 Dedicated Platform Cards: Windows EXE, Linux Debian DEB, Android APK, iOS IPA */}
-      <ScrollReveal as="section" y={18} className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4" data-testid="release-targets-grid">
+      {/* 3 Dedicated Platform Cards: Windows EXE, Linux Debian DEB, Android APK */}
+      <ScrollReveal as="section" y={18} className="grid grid-cols-1 md:grid-cols-3 gap-4" data-testid="release-targets-grid">
         {(release?.targets || []).map((target) => {
           const Icon = TARGET_ICONS[target.id] || Monitor;
           const isLinuxDeb = target.id === 'linux_deb';

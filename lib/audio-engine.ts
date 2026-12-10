@@ -1,6 +1,12 @@
-import type { AudioSourcesState, EqBands, HeadphoneProfile, QualityMode, Track } from './types';
+import type { AudioSourceId, AudioSourcesState, EqBands, HeadphoneProfile, QualityMode, Track } from './types';
 import { getOfflineAudioBlob } from './offline-vault';
-import { getDefaultSourcesState, isFullLengthDuration, serializeSourcesQueryParams } from './sources-config';
+import {
+  buildPreferredSourceOrder,
+  getDefaultSourcesState,
+  isFullLengthDuration,
+  serializeSourcesQueryParams,
+} from './sources-config';
+import { resolveApiUrl } from './api-url';
 
 export interface YTPlayerInstance {
   loadVideoById: (opts: { videoId: string; startSeconds?: number; suggestedQuality?: string } | string) => void;
@@ -305,11 +311,25 @@ export class KovaAudioEngine {
     }
   }
 
-  private async fetchFullAudioFromApi(track: Track, broad: boolean): Promise<FullAudioApiPayload | null> {
-    const sourceQs = serializeSourcesQueryParams(this.sourceConfig);
-    const qs = `title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}&duration=${track.durationSec || 0}${sourceQs ? `&${sourceQs}` : ''}${broad ? '&broad=1' : ''}`;
+  private async fetchFullAudioFromApi(
+    track: Track,
+    broad: boolean,
+    preferredSource?: AudioSourceId,
+    bypassCache = false,
+  ): Promise<FullAudioApiPayload | null> {
+    const baseSourceQs = serializeSourcesQueryParams(this.sourceConfig);
+    const params = new URLSearchParams(baseSourceQs);
+    params.set('title', track.title);
+    params.set('artist', track.artist);
+    params.set('duration', String(track.durationSec || 0));
+    if (broad) params.set('broad', '1');
+    if (preferredSource) {
+      params.set('preferredSource', preferredSource);
+      params.set('order', buildPreferredSourceOrder(this.sourceConfig, preferredSource).join(','));
+    }
+    if (bypassCache) params.set('bypassCache', '1');
     try {
-      const res = await fetch(`/api/full-audio?${qs}`);
+      const res = await fetch(`/api/full-audio?${params.toString()}`);
       if (!res.ok) return null;
       return (await res.json()) as FullAudioApiPayload;
     } catch {
@@ -856,7 +876,7 @@ export class KovaAudioEngine {
           this.activeSourceLabel = firstDirect.sourceLabel;
           this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
           await this.loadHtmlAudioUrl(
-            `/api/audio-proxy?url=${encodeURIComponent(firstDirect.url)}`,
+            resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(firstDirect.url)}`),
             shouldPlayNow,
             seq,
             true,
@@ -895,7 +915,7 @@ export class KovaAudioEngine {
       this.activeSourceLabel = nextCand.sourceLabel;
       this.onSourceResolvedCallback?.(this.activeSourceLabel, this.currentTrack.id);
       await this.loadHtmlAudioUrl(
-        `/api/audio-proxy?url=${encodeURIComponent(nextCand.url)}`,
+        resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(nextCand.url)}`),
         autoPlay,
         seq,
         true,
@@ -913,6 +933,150 @@ export class KovaAudioEngine {
 
     // 3. No verified full-length sources remain -> cleanly notify instead of playing 30s clips
     this.handleFullSongUnavailable(seq);
+  }
+
+  /**
+   * Immediately switch the active audio source for the current track (e.g. if a source played
+   * the wrong version/remix or stalled). Supports targeting a specific source ID or cycling to
+   * the next available verified match ('next_match').
+   */
+  public async switchTrackSource(
+    target: AudioSourceId | 'next_match',
+  ): Promise<{ ok: boolean; sourceLabel: string | null }> {
+    const track = this.currentTrack;
+    if (!track || this.disposed || typeof window === 'undefined') {
+      return { ok: false, sourceLabel: this.activeSourceLabel };
+    }
+
+    this.prepareForUserGesture();
+    const resumeAt = this.getCurrentTime();
+    const shouldPlay = true;
+
+    // Fast path: cycle to next already-resolved candidate without extra network latency
+    if (target === 'next_match') {
+      if (this.playbackMode === 'webaudio_stream' && this.directCandidateIdx + 1 < this.directCandidates.length) {
+        const seq = ++this.loadSeq;
+        this.activeAttemptId += 1;
+        this.stopAllOutputs(true);
+        this.pendingSeekSec = resumeAt > 5 ? resumeAt : 0;
+        this.directCandidateIdx += 1;
+        const nextCand = this.directCandidates[this.directCandidateIdx];
+        this.activeSourceLabel = nextCand.sourceLabel;
+        this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
+        await this.loadHtmlAudioUrl(
+          resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(nextCand.url)}`),
+          shouldPlay,
+          seq,
+          true,
+        );
+        return { ok: true, sourceLabel: this.activeSourceLabel };
+      }
+
+      if (this.playbackMode === 'webaudio_stream' && this.ytCandidates.length > 0) {
+        const seq = ++this.loadSeq;
+        this.activeAttemptId += 1;
+        this.pendingSeekSec = resumeAt > 5 ? resumeAt : 0;
+        this.activeSourceLabel = 'YouTube Music · Match #1';
+        this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
+        await this.startYouTubeCandidatesPlayback(track, this.ytCandidates, shouldPlay, seq);
+        return { ok: true, sourceLabel: this.activeSourceLabel };
+      }
+
+      if (this.playbackMode === 'youtube_full' && this.ytCandidates.length > 1) {
+        const nextIdx = (this.ytCandidateIdx + 1) % this.ytCandidates.length;
+        const rotated = [...this.ytCandidates.slice(nextIdx), ...this.ytCandidates.slice(0, nextIdx)];
+        const seq = ++this.loadSeq;
+        this.activeAttemptId += 1;
+        this.pendingSeekSec = 0;
+        this.activeSourceLabel = `YouTube Music · Match #${nextIdx + 1}`;
+        this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
+        await this.startYouTubeCandidatesPlayback(track, rotated, shouldPlay, seq);
+        return { ok: true, sourceLabel: this.activeSourceLabel };
+      }
+    }
+
+    // Specific source requested (or broad re-fetch needed)
+    const seq = ++this.loadSeq;
+    this.activeAttemptId += 1;
+    this.stopAllOutputs(true);
+    this.isResolvingTrack = true;
+    this.pendingSeekSec = 0;
+
+    try {
+      const preferred = target === 'next_match' ? undefined : target;
+      const audioRes = await this.fetchFullAudioFromApi(track, true, preferred, true);
+      if (seq !== this.loadSeq || this.disposed) {
+        return { ok: false, sourceLabel: this.activeSourceLabel };
+      }
+
+      const directList = this.normalizeDirectCandidates(audioRes);
+      const ytList = Array.isArray(audioRes?.videoIds) ? Array.from(new Set(audioRes.videoIds)) : [];
+      this.isResolvingTrack = false;
+
+      if (preferred === 'youtube_music') {
+        if (ytList.length > 0) {
+          this.directCandidates = directList;
+          this.directCandidateIdx = 0;
+          this.ytCandidates = ytList;
+          this.ytCandidateIdx = 0;
+          this.activeSourceLabel = 'YouTube Music Full';
+          this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
+          await this.startYouTubeCandidatesPlayback(track, ytList, shouldPlay, seq);
+          return { ok: true, sourceLabel: this.activeSourceLabel };
+        }
+        return { ok: false, sourceLabel: this.activeSourceLabel };
+      }
+
+      if (preferred) {
+        const exactMatch = directList.find((c) => c.sourceId === preferred);
+        if (exactMatch) {
+          this.directCandidates = [exactMatch, ...directList.filter((c) => c.url !== exactMatch.url)];
+          this.directCandidateIdx = 0;
+          this.ytCandidates = ytList;
+          this.ytCandidateIdx = 0;
+          this.activeSourceLabel = exactMatch.sourceLabel;
+          this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
+          await this.loadHtmlAudioUrl(
+            resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(exactMatch.url)}`),
+            shouldPlay,
+            seq,
+            true,
+          );
+          return { ok: true, sourceLabel: this.activeSourceLabel };
+        }
+      }
+
+      // Fallback if requested source didn't have this exact track: use next best verified match
+      if (directList.length > 0) {
+        this.directCandidates = directList;
+        this.directCandidateIdx = 0;
+        this.ytCandidates = ytList;
+        this.ytCandidateIdx = 0;
+        const first = directList[0];
+        this.activeSourceLabel = first.sourceLabel;
+        this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
+        await this.loadHtmlAudioUrl(
+          resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(first.url)}`),
+          shouldPlay,
+          seq,
+          true,
+        );
+        return { ok: true, sourceLabel: this.activeSourceLabel };
+      }
+
+      if (ytList.length > 0) {
+        this.ytCandidates = ytList;
+        this.ytCandidateIdx = 0;
+        this.activeSourceLabel = 'YouTube Music Full';
+        this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
+        await this.startYouTubeCandidatesPlayback(track, ytList, shouldPlay, seq);
+        return { ok: true, sourceLabel: this.activeSourceLabel };
+      }
+
+      return { ok: false, sourceLabel: this.activeSourceLabel };
+    } finally {
+      if (seq === this.loadSeq) this.isResolvingTrack = false;
+    }
   }
 
   private async startYouTubeCandidatesPlayback(

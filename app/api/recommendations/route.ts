@@ -67,7 +67,7 @@ export async function POST(req: NextRequest) {
         const discoverFallback = await fetchDiscoverFeed({
           genreId: '0',
           genreLabel: mode === 'remix' ? 'Electronic Dance' : 'Global Top',
-          vibe: effectiveQuery,
+          vibeQuery: effectiveQuery,
           offset,
           limit: 20,
         }).catch(() => ({ tracks: [] as Track[] }));

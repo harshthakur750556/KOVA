@@ -19,11 +19,12 @@ import {
   SkipBack,
   SkipForward,
 } from 'lucide-react';
-import type { LyricLine, QueueSourceInfo, Track } from '@/lib/types';
+import type { AudioSourceConfig, AudioSourceId, LyricLine, QueueSourceInfo, Track } from '@/lib/types';
 import { formatTime } from '@/lib/audio-utils';
 import { getActiveLyricIndex } from '@/lib/lyrics-engine';
 import { AlbumArt } from './AlbumArt';
 import { SpotifyQueuePanel } from './SpotifyQueuePanel';
+import { TrackSourceSwitcher } from './TrackSourceSwitcher';
 
 interface MobileNowPlayingSheetProps {
   open: boolean;
@@ -64,6 +65,10 @@ interface MobileNowPlayingSheetProps {
   onAddToUserQueue: (track: Track) => void;
   onOpenArtist?: (artistName: string) => void;
   streamSourceLabel?: string | null;
+  audioSources?: AudioSourceConfig[];
+  switchingSource?: boolean;
+  onSwitchSource?: (target: AudioSourceId | 'next_match') => void;
+  onOpenSourceSettings?: () => void;
 }
 
 export function MobileNowPlayingSheet({
@@ -105,6 +110,10 @@ export function MobileNowPlayingSheet({
   onAddToUserQueue,
   onOpenArtist,
   streamSourceLabel,
+  audioSources = [],
+  switchingSource = false,
+  onSwitchSource,
+  onOpenSourceSettings,
 }: MobileNowPlayingSheetProps) {
   const [mode, setMode] = useState<'player' | 'lyrics'>('player');
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
@@ -298,6 +307,34 @@ export function MobileNowPlayingSheet({
                     </button>
                   </div>
                 </div>
+
+                {/* Active Audio Source Switcher Bar */}
+                {onSwitchSource && audioSources.length > 0 && (
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)]">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-medium text-[var(--kova-muted)]">Playing via</div>
+                      <div className="text-xs font-semibold text-[var(--kova-text)] truncate">
+                        {streamSourceLabel || 'Auto Full-Track Source'}
+                      </div>
+                    </div>
+                    <TrackSourceSwitcher
+                      sources={audioSources}
+                      activeSourceLabel={streamSourceLabel || null}
+                      switching={switchingSource}
+                      placement="bottom"
+                      compact
+                      onSwitchSource={onSwitchSource}
+                      onOpenSettings={
+                        onOpenSourceSettings
+                          ? () => {
+                              onClose();
+                              onOpenSourceSettings();
+                            }
+                          : undefined
+                      }
+                    />
+                  </div>
+                )}
 
                 {/* Progress Scrubber */}
                 <div className="space-y-1.5">

@@ -3,7 +3,15 @@ import { resolveFullAudioCandidates } from '@/lib/music-backend';
 import { sanitizeAddonUrl } from '@/lib/sources-config';
 import type { AudioSourceId } from '@/lib/types';
 
-const ALLOWED_SOURCE_IDS = new Set<AudioSourceId>(['jiosaavn', 'audius', 'piped', 'youtube_music']);
+const ALLOWED_SOURCE_IDS = new Set<AudioSourceId>([
+  'jiosaavn',
+  'saavn_mirror',
+  'audius',
+  'invidious',
+  'piped',
+  'jamendo',
+  'youtube_music',
+]);
 
 export async function GET(req: NextRequest) {
   const title = (req.nextUrl.searchParams.get('title') || '').trim().slice(0, 180);
@@ -18,6 +26,10 @@ export async function GET(req: NextRequest) {
         .map((s) => s.trim() as AudioSourceId)
         .filter((s) => ALLOWED_SOURCE_IDS.has(s))
     : undefined;
+
+  const preferredRaw = (req.nextUrl.searchParams.get('preferredSource') || '').trim() as AudioSourceId;
+  const preferredSource = ALLOWED_SOURCE_IDS.has(preferredRaw) ? preferredRaw : undefined;
+  const bypassCache = req.nextUrl.searchParams.get('bypassCache') === '1';
 
   const addonsRaw = (req.nextUrl.searchParams.get('addons') || '').trim();
   const addonUrls = addonsRaw
@@ -39,6 +51,8 @@ export async function GET(req: NextRequest) {
       sourceOrder,
       addonUrls,
       broad,
+      preferredSource,
+      bypassCache,
     });
     return NextResponse.json({
       ok: true,

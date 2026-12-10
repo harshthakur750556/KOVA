@@ -7,7 +7,6 @@ import { motion, AnimatePresence } from 'motion/react';
 import {
   Search,
   Play,
-  Download,
   RefreshCw,
   Sun,
   Moon,
@@ -16,7 +15,6 @@ import {
   ListMusic,
   Loader2,
   X,
-  Clock,
   Disc3,
   UserRound,
   Flame,
@@ -55,15 +53,7 @@ import type {
 import {
   computeStorageStats,
   formatCodecBadge,
-  formatTime,
-  groupTracksIntoAlbums,
 } from '@/lib/audio-utils';
-import {
-  filterAndSortPlaylistTracks,
-  formatShortDate,
-  type PlaylistFilterOption,
-  type PlaylistSortOption,
-} from '@/lib/playlist-filters';
 import { decodeSharedPlaylist } from '@/lib/playlist-share';
 import { HEADPHONE_PROFILE_EQ, KovaAudioEngine } from '@/lib/audio-engine';
 import {
@@ -129,7 +119,7 @@ import { AddToPlaylistModal } from './AddToPlaylistModal';
 import { SharePlaylistModal } from './SharePlaylistModal';
 import { ArtistDetailView } from './ArtistDetailView';
 import { DiscoverRankingSection } from './DiscoverRankingSection';
-import { SortRadioDropdown } from './SortRadioDropdown';
+import { DiscoverLiveCharts } from './DiscoverLiveCharts';
 import { SeasonalViewportOverlay } from './SeasonalAtmosphere';
 import {
   detectSeasonForDate,
@@ -214,6 +204,7 @@ export function KovaApp() {
   const [discoverLoadingMore, setDiscoverLoadingMore] = useState<boolean>(false);
   const [discoverRankings, setDiscoverRankings] = useState<RankedArtistEntry[]>([]);
   const [discoverRankingsLoading, setDiscoverRankingsLoading] = useState<boolean>(false);
+  const [discoverSelectedRank, setDiscoverSelectedRank] = useState<number>(1);
   const [catalogLoading, setCatalogLoading] = useState<boolean>(true);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [activePlaylistId, setActivePlaylistId] = useState<string | null>(null);
@@ -233,9 +224,6 @@ export function KovaApp() {
   const [searchAlbums, setSearchAlbums] = useState<LiveAlbumCard[]>([]);
   const [searchingGlobal, setSearchingGlobal] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
-  const [vaultSearch, setVaultSearch] = useState('');
-  const [vaultFilter, setVaultFilter] = useState<PlaylistFilterOption>('all');
-  const [vaultSort, setVaultSort] = useState<PlaylistSortOption>('date_desc');
 
   // Add to Playlist & Share Playlist modals
   const [addToPlaylistTrack, setAddToPlaylistTrack] = useState<Track | null>(null);
@@ -269,6 +257,7 @@ export function KovaApp() {
   const [activeSeason, setActiveSeason] = useState<SeasonId | null>(null);
   const [sourcesState, setSourcesState] = useState<AudioSourcesState>(() => getDefaultSourcesState());
   const [activeSourceLabel, setActiveSourceLabel] = useState<string | null>(null);
+  const [switchingSource, setSwitchingSource] = useState<boolean>(false);
   const [qualityMode, setQualityMode] = useState<QualityMode>('original');
   const [spatialAudio, setSpatialAudio] = useState(false);
   const [headphoneProfile, setHeadphoneProfile] = useState<HeadphoneProfile>('flat');
@@ -439,7 +428,31 @@ export function KovaApp() {
     () => (activePlaylistId ? playlists.find((p) => p.id === activePlaylistId) || null : null),
     [playlists, activePlaylistId],
   );
-  const albums = useMemo(() => groupTracksIntoAlbums(tracks), [tracks]);
+  const curatedDiscoverGenres = useMemo<DiscoverGenreTab[]>(() => {
+    const base: DiscoverGenreTab[] = [{ id: '0', label: 'Global Live' }];
+    const preferredPatterns = [
+      { test: /\bpop\b/i, label: 'Pop' },
+      { test: /hip[\s-]?hop|rap/i, label: 'Hip-Hop' },
+      { test: /electro|dance|house/i, label: 'Electronic' },
+      { test: /indie|alternative|rock/i, label: 'Indie & Rock' },
+    ];
+    const usedIds = new Set<string>(['0']);
+    for (const pref of preferredPatterns) {
+      const match = discoverGenres.find((g) => !usedIds.has(g.id) && pref.test(g.label));
+      if (match) {
+        usedIds.add(match.id);
+        base.push({ id: match.id, label: pref.label });
+      }
+    }
+    for (const g of discoverGenres) {
+      if (base.length >= 5) break;
+      if (!usedIds.has(g.id)) {
+        usedIds.add(g.id);
+        base.push(g);
+      }
+    }
+    return base.slice(0, 5);
+  }, [discoverGenres]);
   const storageStats = useMemo(() => computeStorageStats(tracks, STORAGE_QUOTA_BYTES), [tracks]);
   const offlineCount = useMemo(() => tracks.filter((t) => t.offlineCached).length, [tracks]);
 
@@ -1578,6 +1591,32 @@ export function KovaApp() {
     [discoverGenreId, discoverGenreLabel, discoverActiveVibe, saveDiscoverCache],
   );
 
+  const fetchDiscoverRankings = useCallback(
+    async (forceFresh = false) => {
+      if (discoverRankingsInFlightRef.current) return;
+      discoverRankingsInFlightRef.current = true;
+      setDiscoverRankingsLoading(true);
+      try {
+        const res = await fetch(
+          `/api/catalog?category=discover_rankings&limit=10${forceFresh ? '&fresh=1' : ''}`,
+        );
+        const data = res.ok ? ((await res.json()) as { rankings?: RankedArtistEntry[] }) : null;
+        if (Array.isArray(data?.rankings) && data.rankings.length > 0) {
+          discoverRankingsLoadedRef.current = true;
+          setDiscoverRankings(data.rankings);
+          saveDiscoverCache({ rankings: data.rankings });
+          if (forceFresh) showToast('Refreshed live global artist rankings.');
+        }
+      } catch {
+        if (forceFresh) showToast('Could not refresh global charts right now.');
+      } finally {
+        discoverRankingsInFlightRef.current = false;
+        setDiscoverRankingsLoading(false);
+      }
+    },
+    [saveDiscoverCache, showToast],
+  );
+
   // Hydrate live Discover genres, year top artists rankings, & initial feed cleanly without self-cancelling
   useEffect(() => {
     if (activeNav !== 'discover') return;
@@ -1597,22 +1636,7 @@ export function KovaApp() {
     }
 
     if (!discoverRankingsLoadedRef.current && !discoverRankingsInFlightRef.current) {
-      discoverRankingsInFlightRef.current = true;
-      setDiscoverRankingsLoading(true);
-      fetch('/api/catalog?category=discover_rankings&limit=10')
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data: { rankings?: RankedArtistEntry[] } | null) => {
-          if (!cancelled && Array.isArray(data?.rankings) && data.rankings.length > 0) {
-            discoverRankingsLoadedRef.current = true;
-            setDiscoverRankings(data.rankings);
-            saveDiscoverCache({ rankings: data.rankings });
-          }
-        })
-        .catch(() => {})
-        .finally(() => {
-          discoverRankingsInFlightRef.current = false;
-          if (!cancelled) setDiscoverRankingsLoading(false);
-        });
+      void fetchDiscoverRankings(false);
     }
 
     if (!discoverFeedLoadedRef.current && !discoverFeedInFlightRef.current) {
@@ -1631,7 +1655,7 @@ export function KovaApp() {
     return () => {
       cancelled = true;
     };
-  }, [activeNav, discoverGenreId, discoverGenreLabel, discoverActiveVibe, fetchDiscoverPage, saveDiscoverCache]);
+  }, [activeNav, discoverGenreId, discoverGenreLabel, discoverActiveVibe, fetchDiscoverPage, fetchDiscoverRankings, saveDiscoverCache]);
 
   // Spotify-Style Smart Autoplay Recommendation Engine Request
   const requestSmartAutoplay = useCallback(async (seedTracks: Track[], excludeIds: string[]) => {
@@ -2388,6 +2412,24 @@ export function KovaApp() {
     setSourcesState((prev) => removeAddonServer(prev, id));
   }, []);
 
+  const handleSwitchTrackSource = useCallback(
+    async (target: AudioSourceId | 'next_match') => {
+      if (!engineRef.current || !currentTrackIdRef.current) return;
+      setSwitchingSource(true);
+      try {
+        const res = await engineRef.current.switchTrackSource(target);
+        if (res.ok && res.sourceLabel) {
+          showToast(`Switched audio source to ${res.sourceLabel}.`);
+        } else {
+          showToast('No alternate stream available on that source for this track.');
+        }
+      } finally {
+        setSwitchingSource(false);
+      }
+    },
+    [showToast],
+  );
+
   // Sync Audio Engine DSP parameters & Background Running
   useEffect(() => {
     engineRef.current?.setVolume(muted ? 0 : volume);
@@ -2754,16 +2796,6 @@ export function KovaApp() {
   }, [playlists]);
 
   const isCurrentTrackInPlaylist = currentTrack ? playlistTrackIdSet.has(currentTrack.id) : true;
-
-  const filteredVaultTracks = useMemo(
-    () =>
-      filterAndSortPlaylistTracks(tracks, {
-        query: vaultSearch,
-        filter: vaultFilter,
-        sort: vaultSort,
-      }),
-    [tracks, vaultSearch, vaultFilter, vaultSort],
-  );
 
   const effectiveQueue = useMemo(
     () =>
@@ -3792,8 +3824,8 @@ export function KovaApp() {
                   </>
                 )}
               </div>
-            ) : activeNav === 'playlists' ? (
-              /* PLAYLISTS HUB (XenoSong + custom playlists + Albums/Songs sub-tabs) OR SELECTED PLAYLIST DETAIL VIEW */
+            ) : activeNav === 'playlists' || activeNav === 'albums' || activeNav === 'songs' ? (
+              /* PLAYLISTS LIBRARY (Playlists Only — All Songs & Albums Removed) */
               selectedPlaylist ? (
                 <PlaylistDetailView
                   playlist={selectedPlaylist}
@@ -3834,13 +3866,7 @@ export function KovaApp() {
                 <PlaylistsHubView
                   playlists={playlists}
                   allTracks={tracks}
-                  albumCount={albums.length}
-                  activeSubView="playlists"
                   syncingLive={syncingLive}
-                  onSelectSubView={(nav) => {
-                    setActivePlaylistId(null);
-                    setActiveNav(nav);
-                  }}
                   onOpenPlaylist={(id) => setActivePlaylistId(id)}
                   onPlayPlaylist={handlePlayPlaylistById}
                   onCreatePlaylist={handleCreatePlaylist}
@@ -3849,19 +3875,23 @@ export function KovaApp() {
                 />
               )
             ) : activeNav === 'discover' ? (
-              /* UNLIMITED LIVE DISCOVER — Dynamic Genres, Vibe Explorer, Artists, Albums & Paginated Tracks */
-              <div className="space-y-6 max-w-6xl" data-testid="discover-view">
-                <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[var(--kova-line)] pb-5">
-                  <div className="space-y-1">
-                    <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[var(--kova-signal-text)]">
-                      Unlimited Live Scraper · Dynamic Catalog
+              /* REDESIGNED LIVE DISCOVER — Live Telemetry Charts, Master-Detail Spotify & Web Artist Stage, Minimal Filters */
+              <div className="space-y-8 max-w-6xl" data-testid="discover-view">
+                <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 border-b border-[var(--kova-line)] pb-6">
+                  <div className="space-y-2">
+                    <div className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-[var(--kova-signal-text)]">
+                      <span className="w-2 h-2 rounded-full bg-[var(--kova-signal)] animate-pulse" />
+                      Global Live Radar · Spotify &amp; Web Charts
                     </div>
                     <h1 className="font-shoulders text-4xl sm:text-5xl uppercase tracking-tight text-[var(--kova-text)] leading-none">
                       Discover
                     </h1>
+                    <p className="text-xs sm:text-sm text-[var(--kova-muted)] max-w-xl">
+                      Real-time chart momentum, spotlight top artists with their top 5 global tracks, and instant vibe discovery.
+                    </p>
                   </div>
 
-                  {/* Unlimited Custom Vibe / Mood / Era Search */}
+                  {/* Clean Single Vibe Search */}
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
@@ -3869,18 +3899,18 @@ export function KovaApp() {
                       setDiscoverActiveVibe(v);
                       void fetchDiscoverPage({ genreId: discoverGenreId, genreLabel: discoverGenreLabel, vibe: v, offset: 0, append: false });
                     }}
-                    className="flex items-center gap-2 w-full md:w-auto"
+                    className="flex items-center gap-2 w-full lg:w-auto"
                   >
-                    <div className="relative flex-1 md:w-64">
-                      <Search className="w-3.5 h-3.5 text-[var(--kova-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <div className="relative flex-1 lg:w-72">
+                      <Search className="w-4 h-4 text-[var(--kova-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         type="search"
                         data-testid="discover-vibe-input"
                         value={discoverVibeInput}
                         onChange={(e) => setDiscoverVibeInput(e.target.value)}
-                        placeholder="Any vibe, genre, language, or era..."
+                        placeholder="Search any mood, era, or sound..."
                         aria-label="Explore any genre or vibe"
-                        className="w-full h-10 pl-9 pr-3 rounded-xl bg-[var(--kova-surface)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none text-xs text-[var(--kova-text)] placeholder:text-[var(--kova-muted)]"
+                        className="w-full h-10 pl-10 pr-3 rounded-xl bg-[var(--kova-surface)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none text-xs sm:text-sm text-[var(--kova-text)] placeholder:text-[var(--kova-muted)] transition"
                       />
                     </div>
                     <button
@@ -3905,57 +3935,84 @@ export function KovaApp() {
                   </form>
                 </header>
 
-                {/* Dynamic Live Genre Tabs */}
-                <div className="flex flex-wrap gap-2" data-testid="discover-genre-tabs">
-                  {discoverGenres.map((ch) => {
-                    const selected = !discoverActiveVibe && discoverGenreId === ch.id;
-                    return (
-                      <button
-                        key={ch.id}
-                        type="button"
-                        onClick={() => {
-                          setDiscoverGenreId(ch.id);
-                          setDiscoverGenreLabel(ch.label);
-                          setDiscoverVibeInput('');
-                          setDiscoverActiveVibe('');
-                          void fetchDiscoverPage({ genreId: ch.id, genreLabel: ch.label, vibe: '', offset: 0, append: false });
-                        }}
-                        className={`h-9 px-3.5 rounded-lg border text-xs font-medium transition cursor-pointer ${
-                          selected
-                            ? 'border-[var(--kova-signal)] bg-[var(--kova-signal)] text-[var(--kova-on-signal)] font-semibold'
-                            : 'border-[var(--kova-line)] bg-[var(--kova-surface)] text-[var(--kova-text)] hover:border-[var(--kova-signal)]'
-                        }`}
-                      >
-                        {ch.label}
-                      </button>
-                    );
-                  })}
+                {/* Minimal 5-Tab Segmented Filter Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div
+                    className="inline-flex flex-wrap items-center gap-1 p-1 rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)]"
+                    data-testid="discover-genre-tabs"
+                    role="tablist"
+                    aria-label="Discover channels"
+                  >
+                    {curatedDiscoverGenres.map((ch) => {
+                      const selected = !discoverActiveVibe && discoverGenreId === ch.id;
+                      return (
+                        <button
+                          key={ch.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={selected}
+                          onClick={() => {
+                            setDiscoverGenreId(ch.id);
+                            setDiscoverGenreLabel(ch.label);
+                            setDiscoverVibeInput('');
+                            setDiscoverActiveVibe('');
+                            void fetchDiscoverPage({ genreId: ch.id, genreLabel: ch.label, vibe: '', offset: 0, append: false });
+                          }}
+                          className={`relative h-9 px-4 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                            selected
+                              ? 'bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-sm'
+                              : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface-alt)]/70'
+                          }`}
+                        >
+                          {ch.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {discoverActiveVibe && (
+                    <span className="font-mono text-[11px] text-[var(--kova-signal-text)]">
+                      Active Vibe: &ldquo;{discoverActiveVibe}&rdquo;
+                    </span>
+                  )}
                 </div>
 
-                {/* Live Year Top Artists Ranking + Top 5 World Songs Each */}
+                {/* Live Animated Charts & Master-Detail Spotlight Artist Stage */}
                 {!discoverActiveVibe && discoverGenreId === '0' && (
-                  <DiscoverRankingSection
-                    rankings={discoverRankings}
-                    loading={discoverRankingsLoading}
-                    currentTrackId={currentTrackId}
-                    isPlaying={isPlaying}
-                    onPlayTrack={(t, list) =>
-                      void playTrack(t, list, {
-                        type: 'general',
-                        label: `${new Date().getFullYear()} World Top 5`,
-                      })
-                    }
-                    onOpenArtist={(artistName, hintCover) =>
-                      void openArtistPage({
-                        id: `art-rank-${artistName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
-                        name: artistName,
-                        imageUrl: hintCover || '',
-                        genre: 'Global Chart',
-                        source: 'deezer',
-                      })
-                    }
-                    onAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
-                  />
+                  <div className="space-y-7">
+                    <DiscoverLiveCharts
+                      rankings={discoverRankings}
+                      tracks={discoverTracks}
+                      selectedRank={discoverSelectedRank}
+                      onSelectRank={setDiscoverSelectedRank}
+                      sourceLabel={discoverRankings[0]?.sourceLabel}
+                    />
+
+                    <DiscoverRankingSection
+                      rankings={discoverRankings}
+                      loading={discoverRankingsLoading}
+                      selectedRank={discoverSelectedRank}
+                      onSelectRank={setDiscoverSelectedRank}
+                      onRefreshRankings={() => void fetchDiscoverRankings(true)}
+                      currentTrackId={currentTrackId}
+                      isPlaying={isPlaying}
+                      onPlayTrack={(t, list) =>
+                        void playTrack(t, list, {
+                          type: 'general',
+                          label: `${new Date().getFullYear()} World Top 5`,
+                        })
+                      }
+                      onOpenArtist={(artistName, hintCover) =>
+                        void openArtistPage({
+                          id: `art-rank-${artistName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+                          name: artistName,
+                          imageUrl: hintCover || '',
+                          genre: 'Global Chart',
+                          source: 'deezer',
+                        })
+                      }
+                      onAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
+                    />
+                  </div>
                 )}
 
                 {discoverLoading ? (
@@ -3964,23 +4021,23 @@ export function KovaApp() {
                     Exploring {discoverActiveVibe || discoverGenreLabel}...
                   </div>
                 ) : (
-                  <div className="space-y-8">
+                  <div className="space-y-9">
                     {/* Genre/Vibe Featured Artists */}
-                    {discoverArtists.length > 0 && (
-                      <section className="space-y-3">
+                    {discoverArtists.length > 0 && (discoverActiveVibe || discoverGenreId !== '0') && (
+                      <ScrollReveal className="space-y-3.5">
                         <div className="flex items-center gap-2">
                           <UserRound className="w-4 h-4 text-[var(--kova-signal)]" />
                           <h2 className="text-base font-semibold text-[var(--kova-text)]">
                             Artists in {discoverActiveVibe || discoverGenreLabel}
                           </h2>
                         </div>
-                        <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3.5">
                           {discoverArtists.slice(0, 6).map((artist) => (
                             <button
                               key={artist.id}
                               type="button"
                               onClick={() => void openArtistPage(artist)}
-                              className="group rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/70 p-3 text-center transition cursor-pointer space-y-2"
+                              className="group rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/70 p-3.5 text-center transition cursor-pointer space-y-2.5"
                             >
                               <div className="relative w-20 h-20 mx-auto rounded-full overflow-hidden border border-[var(--kova-line)] bg-[var(--kova-bg)]">
                                 <AlbumArt src={artist.imageUrl} alt={artist.name} sizes="80px" />
@@ -3991,15 +4048,17 @@ export function KovaApp() {
                             </button>
                           ))}
                         </div>
-                      </section>
+                      </ScrollReveal>
                     )}
 
                     {/* Genre/Vibe Top Albums */}
                     {discoverAlbums.length > 0 && (
-                      <section className="space-y-3">
+                      <ScrollReveal className="space-y-3.5">
                         <div className="flex items-center gap-2">
                           <Disc3 className="w-4 h-4 text-[var(--kova-signal)]" />
-                          <h2 className="text-base font-semibold text-[var(--kova-text)]">Featured Albums</h2>
+                          <h2 className="text-base font-semibold text-[var(--kova-text)]">
+                            Featured Releases
+                          </h2>
                         </div>
                         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3.5">
                           {discoverAlbums.slice(0, 5).map((al) => (
@@ -4019,17 +4078,17 @@ export function KovaApp() {
                             </button>
                           ))}
                         </div>
-                      </section>
+                      </ScrollReveal>
                     )}
 
                     {/* Live Tracks Grid + Pagination */}
-                    <section className="space-y-3.5">
+                    <ScrollReveal className="space-y-4">
                       <div className="flex items-center justify-between">
                         <h2 className="text-base font-semibold text-[var(--kova-text)]">
-                          {discoverActiveVibe ? `Tracks for "${discoverActiveVibe}"` : `${discoverGenreLabel} Tracks`}
+                          {discoverActiveVibe ? `Tracks for "${discoverActiveVibe}"` : `${discoverGenreLabel} Stream`}
                         </h2>
                         <span className="font-mono text-[11px] text-[var(--kova-muted)] tabular-nums">
-                          {discoverTracks.length} loaded
+                          {discoverTracks.length} live tracks
                         </span>
                       </div>
 
@@ -4083,7 +4142,7 @@ export function KovaApp() {
                           </button>
                         </div>
                       )}
-                    </section>
+                    </ScrollReveal>
                   </div>
                 )}
               </div>
@@ -4103,255 +4162,6 @@ export function KovaApp() {
                 }}
                 onClearHistory={handleClearListeningHistory}
               />
-            ) : activeNav === 'albums' ? (
-              <div className="space-y-6 max-w-6xl" data-testid="library-albums-view">
-                <header className="space-y-4 border-b border-[var(--kova-line)] pb-5">
-                  <div>
-                    <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--kova-signal-text)]">
-                      Your Library
-                    </div>
-                    <h1 className="font-shoulders text-4xl sm:text-5xl uppercase tracking-tight text-[var(--kova-text)] leading-none">
-                      Albums ({albums.length})
-                    </h1>
-                  </div>
-                  <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--kova-surface)] border border-[var(--kova-line)]">
-                    <button
-                      type="button"
-                      onClick={() => setActiveNav('playlists')}
-                      className="h-8 px-3.5 rounded-lg font-mono text-[11px] uppercase tracking-[0.06em] inline-flex items-center gap-1.5 text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition cursor-pointer"
-                    >
-                      <ListMusic className="w-3.5 h-3.5" />
-                      Playlists ({playlists.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveNav('albums')}
-                      className="h-8 px-3.5 rounded-lg font-mono text-[11px] uppercase tracking-[0.06em] inline-flex items-center gap-1.5 bg-[var(--kova-signal)] text-[var(--kova-on-signal)] font-semibold transition cursor-pointer"
-                    >
-                      <Disc3 className="w-3.5 h-3.5" />
-                      Albums ({albums.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveNav('songs')}
-                      className="h-8 px-3.5 rounded-lg font-mono text-[11px] uppercase tracking-[0.06em] inline-flex items-center gap-1.5 text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition cursor-pointer"
-                    >
-                      <Music2 className="w-3.5 h-3.5" />
-                      All Songs ({tracks.length})
-                    </button>
-                  </div>
-                </header>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-4">
-                  {albums.map((al) => (
-                    <button
-                      key={al.id}
-                      type="button"
-                      onClick={() => {
-                        if (al.tracks[0]) {
-                          void playTrack(al.tracks[0], al.tracks, {
-                            type: 'album',
-                            label: `${al.album} · ${al.artist}`,
-                          });
-                        }
-                      }}
-                      className="group rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:bg-[var(--kova-surface-alt)] p-3 text-left transition cursor-pointer"
-                    >
-                      <div className="relative w-full aspect-square rounded-xl overflow-hidden mb-2.5">
-                        <AlbumArt src={al.coverUrl} alt={al.album} sizes="180px" />
-                      </div>
-                      <div className="text-sm font-medium text-[var(--kova-text)] truncate">{al.album}</div>
-                      <div className="text-xs text-[var(--kova-muted)] truncate">{al.artist}</div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : activeNav === 'songs' ? (
-              <div className="space-y-5 max-w-6xl" data-testid="library-songs-view">
-                <header className="space-y-4 border-b border-[var(--kova-line)] pb-5">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--kova-signal-text)]">
-                        Your Library
-                      </div>
-                      <h1 className="font-shoulders text-4xl sm:text-5xl uppercase tracking-tight text-[var(--kova-text)] leading-none">
-                        All Songs ({tracks.length})
-                      </h1>
-                      <p className="text-xs text-[var(--kova-muted)] mt-1">
-                        Showing {filteredVaultTracks.length} of {tracks.length} songs in your library
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void handleDownloadAllOffline(tracks)}
-                      className="h-9 px-3.5 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)] font-mono text-xs uppercase inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
-                      Cache All Offline
-                    </button>
-                  </div>
-                  <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--kova-surface)] border border-[var(--kova-line)]">
-                    <button
-                      type="button"
-                      onClick={() => setActiveNav('playlists')}
-                      className="h-8 px-3.5 rounded-lg font-mono text-[11px] uppercase tracking-[0.06em] inline-flex items-center gap-1.5 text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition cursor-pointer"
-                    >
-                      <ListMusic className="w-3.5 h-3.5" />
-                      Playlists ({playlists.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveNav('albums')}
-                      className="h-8 px-3.5 rounded-lg font-mono text-[11px] uppercase tracking-[0.06em] inline-flex items-center gap-1.5 text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition cursor-pointer"
-                    >
-                      <Disc3 className="w-3.5 h-3.5" />
-                      Albums ({albums.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveNav('songs')}
-                      className="h-8 px-3.5 rounded-lg font-mono text-[11px] uppercase tracking-[0.06em] inline-flex items-center gap-1.5 bg-[var(--kova-signal)] text-[var(--kova-on-signal)] font-semibold transition cursor-pointer"
-                    >
-                      <Music2 className="w-3.5 h-3.5" />
-                      All Songs ({tracks.length})
-                    </button>
-                  </div>
-                </header>
-
-                {/* In-Library Search, Filter & Sort Toolbar */}
-                <div className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-3 flex flex-col lg:flex-row lg:items-center gap-2.5">
-                  <div className="relative flex-1 min-w-0">
-                    <Search className="w-4 h-4 text-[var(--kova-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="search"
-                      value={vaultSearch}
-                      onChange={(e) => setVaultSearch(e.target.value)}
-                      placeholder="Filter songs in your vault..."
-                      aria-label="Filter songs in vault"
-                      className="w-full h-10 pl-10 pr-9 rounded-xl bg-[var(--kova-bg)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none text-xs sm:text-sm text-[var(--kova-text)] placeholder:text-[var(--kova-muted)]"
-                    />
-                    {vaultSearch && (
-                      <button
-                        type="button"
-                        onClick={() => setVaultSearch('')}
-                        aria-label="Clear vault filter"
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--kova-muted)] hover:text-[var(--kova-text)] cursor-pointer"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--kova-bg)] border border-[var(--kova-line)]">
-                      {(
-                        [
-                          ['all', 'All'],
-                          ['liked', 'Liked'],
-                          ['offline', 'Offline'],
-                          ['hires', 'Hi-Res'],
-                        ] as Array<[PlaylistFilterOption, string]>
-                      ).map(([id, label]) => (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => setVaultFilter(id)}
-                          className={`h-8 px-2.5 rounded-lg font-mono text-[10px] uppercase tracking-[0.06em] transition cursor-pointer ${
-                            vaultFilter === id
-                              ? 'bg-[var(--kova-signal)] text-[var(--kova-on-signal)] font-semibold'
-                              : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-
-                    <SortRadioDropdown
-                      value={vaultSort}
-                      onChange={setVaultSort}
-                      testId="vault-sort-select"
-                      ariaLabel="Sort vault songs"
-                    />
-                  </div>
-                </div>
-
-                {/* Clean Uncluttered Song List */}
-                <div className="space-y-1.5">
-                  <div className="hidden md:grid grid-cols-[44px_minmax(0,2.4fr)_minmax(0,1.4fr)_110px_68px] gap-4 px-4 py-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--kova-muted)]">
-                    <span className="text-center">#</span>
-                    <span>Title</span>
-                    <span>Album</span>
-                    <span>Added</span>
-                    <span className="flex justify-end items-center">
-                      <Clock className="w-3.5 h-3.5" />
-                    </span>
-                  </div>
-
-                  {filteredVaultTracks.map((t, idx) => {
-                    const active = t.id === currentTrackId;
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => void playTrack(t, filteredVaultTracks)}
-                        className={`group w-full text-left rounded-2xl border transition grid grid-cols-[32px_minmax(0,1fr)_54px] md:grid-cols-[44px_minmax(0,2.4fr)_minmax(0,1.4fr)_110px_68px] gap-3 md:gap-4 items-center px-3 md:px-4 py-2.5 cursor-pointer ${
-                          active
-                            ? 'border-[var(--kova-signal)]/50 bg-[var(--kova-signal)]/[0.07]'
-                            : 'border-transparent hover:border-[var(--kova-line)] bg-[var(--kova-surface)]/80 hover:bg-[var(--kova-surface-alt)]/75'
-                        }`}
-                      >
-                        <div className="flex items-center justify-center">
-                          {active && isPlaying ? (
-                            <div className="flex items-end gap-[2px] h-3.5" aria-hidden="true">
-                              <span className="w-[3px] h-2.5 bg-[var(--kova-signal)] rounded-full animate-pulse" />
-                              <span className="w-[3px] h-3.5 bg-[var(--kova-signal)] rounded-full animate-pulse" />
-                              <span className="w-[3px] h-2 bg-[var(--kova-signal)] rounded-full animate-pulse" />
-                            </div>
-                          ) : (
-                            <span
-                              className={`font-mono text-xs tabular-nums ${
-                                active ? 'text-[var(--kova-signal)] font-semibold' : 'text-[var(--kova-muted)]'
-                              }`}
-                            >
-                              {String(idx + 1).padStart(2, '0')}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-3.5 min-w-0">
-                          <div className="relative w-12 h-12 rounded-xl overflow-hidden border border-[var(--kova-line)]/80 shrink-0 bg-[var(--kova-surface-alt)]">
-                            <AlbumArt src={t.coverUrl} alt={t.album} sizes="48px" />
-                          </div>
-                          <div className="min-w-0">
-                            <div
-                              className={`text-sm font-medium truncate ${
-                                active ? 'text-[var(--kova-signal)]' : 'text-[var(--kova-text)]'
-                              }`}
-                            >
-                              {t.title}
-                            </div>
-                            <div className="text-xs text-[var(--kova-muted)] truncate mt-0.5">
-                              {t.artist} · {formatCodecBadge(t, qualityMode)}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="hidden md:block text-xs text-[var(--kova-muted)] truncate">
-                          {t.album}
-                        </div>
-
-                        <div className="hidden md:block font-mono text-[11px] text-[var(--kova-muted)] tabular-nums truncate">
-                          {formatShortDate(t.addedAt)}
-                        </div>
-
-                        <div className="text-right font-mono text-xs text-[var(--kova-muted)] tabular-nums">
-                          {formatTime(t.durationSec)}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
             ) : activeNav === 'harvest' ? (
               <HarvestPanel
                 accounts={accounts}
@@ -4365,6 +4175,11 @@ export function KovaApp() {
                 onHarvestedTrack={(track, autoPlay) => {
                   void handleInstallTrackToPlaylist(track, defaultPlaylist?.id);
                   if (autoPlay) void playTrack(track);
+                }}
+                onAddTrackToPlaylist={(track) => setAddToPlaylistTrack(track)}
+                onOpenImportedPlaylist={(playlistId) => {
+                  setActivePlaylistId(playlistId);
+                  setActiveNav('playlists');
                 }}
                 onSyncedExternalPlaylist={(playlist, syncedTracks) => {
                   setTracks((prev) => {
@@ -4531,6 +4346,11 @@ export function KovaApp() {
         onToggleWidget={() => setWidgetOpen((o) => !o)}
         onOpenPlaylistPicker={(t) => setAddToPlaylistTrack(t)}
         onOpenArtist={(name) => void openArtistPage({ name } as ArtistProfile)}
+        audioSources={sourcesState.sources}
+        activeSourceLabel={activeSourceLabel}
+        switchingSource={switchingSource}
+        onSwitchSource={(target) => void handleSwitchTrackSource(target)}
+        onOpenSourceSettings={() => setActiveNav('settings')}
       />
 
       {/* Native Mobile Floating Glass Mini-Player + 5-Tab Navigation */}
@@ -4629,6 +4449,13 @@ export function KovaApp() {
         onAddToUserQueue={handleAddToUserQueue}
         onOpenArtist={(name) => void openArtistPage({ name } as ArtistProfile)}
         streamSourceLabel={activeSourceLabel}
+        audioSources={sourcesState.sources}
+        switchingSource={switchingSource}
+        onSwitchSource={(target) => void handleSwitchTrackSource(target)}
+        onOpenSourceSettings={() => {
+          setMobileSheetOpen(false);
+          setActiveNav('settings');
+        }}
       />
 
       <AddToPlaylistModal

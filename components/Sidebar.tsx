@@ -45,7 +45,7 @@ const EXPLORE_ITEMS: Array<{ id: NavSection; label: string; icon: React.Componen
 
 const MORE_ITEMS: Array<{ id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'platforms', label: 'Apps & Downloads', icon: MonitorSmartphone },
-  { id: 'harvest', label: 'Import Playlists', icon: Radio },
+  { id: 'harvest', label: 'Services', icon: Radio },
   { id: 'sync', label: 'Cloud Sync', icon: Cloud },
   { id: 'settings', label: 'Settings', icon: Settings },
   { id: 'creator', label: 'About xeno', icon: UserRound },
@@ -102,11 +102,9 @@ export function Sidebar({
           {EXPLORE_ITEMS.map((item) => {
             const Icon = item.icon;
             const active =
-              item.id === 'playlists'
-                ? activeNav === 'playlists' || activeNav === 'albums' || activeNav === 'songs'
-                : item.id === 'home'
-                  ? activeNav === 'home' || activeNav === 'artist'
-                  : activeNav === item.id;
+              item.id === 'home'
+                ? activeNav === 'home' || activeNav === 'artist'
+                : activeNav === item.id;
             return (
               <button
                 key={item.id}

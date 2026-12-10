@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { Silkscreen, Oswald, DM_Sans, JetBrains_Mono } from 'next/font/google';
+import { ApiOriginBridge } from '@/components/ApiOriginBridge';
 import './globals.css';
 
 const doto = Silkscreen({
@@ -42,6 +43,7 @@ export const metadata: Metadata = {
   },
   icons: {
     icon: [
+      { url: '/favicon.ico', sizes: 'any' },
       { url: '/icon.svg', type: 'image/svg+xml' },
       { url: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' },
     ],
@@ -80,6 +82,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         className="font-sans antialiased bg-[var(--kova-bg)] text-[var(--kova-text)] selection:bg-[var(--kova-signal)]/20"
         suppressHydrationWarning
       >
+        <ApiOriginBridge />
         {children}
       </body>
     </html>

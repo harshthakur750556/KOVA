@@ -47,7 +47,6 @@ function buildBaseTargets(repo: string): GitHubReleaseTarget[] {
   const localExe = checkLocalPublicBinary('KOVA-Setup-latest.exe');
   const localDeb = checkLocalPublicBinary('KOVA-linux-amd64-latest.deb');
   const localApk = checkLocalPublicBinary('KOVA-android-latest.apk');
-  const localIpa = checkLocalPublicBinary('KOVA-ios-latest.ipa');
 
   return [
     {
@@ -59,7 +58,7 @@ function buildBaseTargets(repo: string): GitHubReleaseTarget[] {
       sizeBytes: localExe.sizeBytes,
       downloadCount: 0,
       available: localExe.exists,
-      notes: 'Windows 11 / 10 Desktop Installer (x64 · System Tray & Media Keys)',
+      notes: 'Standalone Windows 11 / 10 App (x64 · Embedded Studio Backend, Tray & Media Keys)',
     },
     {
       id: 'linux_deb',
@@ -70,7 +69,7 @@ function buildBaseTargets(repo: string): GitHubReleaseTarget[] {
       sizeBytes: localDeb.sizeBytes,
       downloadCount: 0,
       available: localDeb.exists,
-      notes: 'Debian / Ubuntu / Pop!_OS Package (amd64 · Desktop Entry & Tray)',
+      notes: 'Standalone Debian / Ubuntu Package (amd64 · Embedded Studio Backend & Native Icon)',
     },
     {
       id: 'android_apk',
@@ -81,18 +80,7 @@ function buildBaseTargets(repo: string): GitHubReleaseTarget[] {
       sizeBytes: localApk.sizeBytes,
       downloadCount: 0,
       available: localApk.exists,
-      notes: 'Direct Android Installer · Universal APK Package',
-    },
-    {
-      id: 'ios_ipa',
-      platform: 'iOS',
-      format: 'IPA',
-      fileName: 'KOVA-ios-latest.ipa',
-      downloadUrl: localIpa.exists ? localIpa.url : actionsUrl,
-      sizeBytes: localIpa.sizeBytes,
-      downloadCount: 0,
-      available: localIpa.exists,
-      notes: 'iOS Package · Sideload / AltStore / TestFlight',
+      notes: 'Signed Release Android App · Bundled Offline Shell & Adaptive KOVA Icon',
     },
   ];
 }
@@ -102,14 +90,12 @@ function mapAssetsToTargets(repo: string, assets: RawGitHubAsset[]): GitHubRelea
   const exe = findAsset(/\.(exe|msi)$/i);
   const deb = findAsset(/\.deb$/i);
   const apk = findAsset(/\.apk$/i);
-  const ipa = findAsset(/\.ipa$/i);
 
   const baseTargets = buildBaseTargets(repo);
   const lookup: Record<GitHubReleaseTarget['id'], RawGitHubAsset | undefined> = {
     windows_exe: exe,
     linux_deb: deb,
     android_apk: apk,
-    ios_ipa: ipa,
   };
 
   return baseTargets.map((baseTarget) => {
@@ -162,9 +148,9 @@ async function fetchGitHubReleaseObject(repo: string): Promise<RawGitHubRelease 
     if (res.ok) {
       const list = (await res.json()) as RawGitHubRelease[];
       if (Array.isArray(list) && list.length > 0) {
-        // Prefer the newest release that actually has binary assets (.exe / .deb / .apk / .ipa)
+        // Prefer the newest release that actually has binary assets (.exe / .deb / .apk)
         const withBinaries = list.find((r) =>
-          (r.assets || []).some((a) => /\.(exe|msi|deb|apk|ipa)$/i.test(a.name)),
+          (r.assets || []).some((a) => /\.(exe|msi|deb|apk)$/i.test(a.name)),
         );
         return withBinaries || list[0];
       }

@@ -1,0 +1,207 @@
+'use client';
+
+import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { Check, Loader2, Radio, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import type { AudioSourceConfig, AudioSourceId } from '@/lib/types';
+
+interface TrackSourceSwitcherProps {
+  sources: AudioSourceConfig[];
+  activeSourceLabel: string | null;
+  switching?: boolean;
+  disabled?: boolean;
+  placement?: 'top' | 'bottom';
+  compact?: boolean;
+  onSwitchSource: (target: AudioSourceId | 'next_match') => void;
+  onOpenSettings?: () => void;
+}
+
+function getShortSourceName(label: string | null): string {
+  if (!label) return 'Source';
+  if (/saavn edge|mirror/i.test(label)) return 'Saavn Mirror';
+  if (/jiosaavn/i.test(label)) return 'JioSaavn';
+  if (/audius/i.test(label)) return 'Audius';
+  if (/invidious/i.test(label)) return 'Invidious';
+  if (/piped/i.test(label)) return 'Piped';
+  if (/jamendo/i.test(label)) return 'Jamendo';
+  if (/youtube/i.test(label)) return 'YouTube';
+  if (/offline/i.test(label)) return 'Offline';
+  if (/local/i.test(label)) return 'Local';
+  return label.split('·')[0].trim().slice(0, 12) || 'Source';
+}
+
+function isSourceActive(src: AudioSourceConfig, activeLabel: string | null): boolean {
+  if (!activeLabel) return false;
+  const low = activeLabel.toLowerCase();
+  if (src.id === 'saavn_mirror') return low.includes('mirror');
+  if (src.id === 'jiosaavn') return low.includes('jiosaavn') && !low.includes('mirror');
+  if (src.id === 'audius') return low.includes('audius');
+  if (src.id === 'invidious') return low.includes('invidious');
+  if (src.id === 'piped') return low.includes('piped');
+  if (src.id === 'jamendo') return low.includes('jamendo');
+  if (src.id === 'youtube_music') return low.includes('youtube');
+  return false;
+}
+
+export function TrackSourceSwitcher({
+  sources,
+  activeSourceLabel,
+  switching = false,
+  disabled = false,
+  placement = 'top',
+  compact = false,
+  onSwitchSource,
+  onOpenSettings,
+}: TrackSourceSwitcherProps) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const shortLabel = getShortSourceName(activeSourceLabel);
+
+  return (
+    <div ref={rootRef} className="relative shrink-0">
+      <button
+        type="button"
+        disabled={disabled}
+        data-testid="player-source-switcher"
+        aria-label={`Switch audio source (${activeSourceLabel || 'Auto'})`}
+        aria-expanded={open}
+        title="Wrong song or low quality? Switch audio source"
+        onClick={() => setOpen((v) => !v)}
+        className={`h-8 rounded-xl border transition cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-40 disabled:cursor-default ${
+          compact ? 'px-2.5 text-[11px]' : 'px-2.5 text-xs'
+        } ${
+          open || switching
+            ? 'border-[var(--kova-signal)]/50 bg-[var(--kova-signal)]/14 text-[var(--kova-signal)] font-semibold'
+            : 'border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)]/70 text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:border-[var(--kova-signal)]/40'
+        }`}
+      >
+        {switching ? (
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--kova-signal)] shrink-0" />
+        ) : (
+          <Radio className="w-3.5 h-3.5 text-[var(--kova-signal)] shrink-0" />
+        )}
+        <span className="max-w-[82px] truncate font-medium">
+          {switching ? 'Switching…' : shortLabel}
+        </span>
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, y: placement === 'top' ? 8 : -8, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: placement === 'top' ? 6 : -6, scale: 0.97 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            data-testid="source-switcher-popover"
+            className={`absolute right-0 z-50 w-72 rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] shadow-[0_20px_56px_rgba(0,0,0,0.28)] dark:shadow-[0_24px_64px_rgba(0,0,0,0.65)] overflow-hidden ${
+              placement === 'top' ? 'bottom-full mb-2.5' : 'top-full mt-2'
+            }`}
+          >
+            {/* Header */}
+            <div className="px-3.5 py-3 border-b border-[var(--kova-line)] bg-[var(--kova-surface-alt)]/50">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[var(--kova-text)]">Audio Source</span>
+                <span className="text-[11px] font-mono text-[var(--kova-signal-text)] truncate max-w-[140px]">
+                  {activeSourceLabel || 'Auto Select'}
+                </span>
+              </div>
+              <p className="text-[11px] text-[var(--kova-muted)] mt-0.5 leading-snug">
+                Playing the wrong version? Try the next match or pick another source below.
+              </p>
+            </div>
+
+            {/* Instant Fix Action */}
+            <div className="p-2 border-b border-[var(--kova-line)]">
+              <button
+                type="button"
+                data-testid="source-switcher-next-match"
+                disabled={switching}
+                onClick={() => {
+                  onSwitchSource('next_match');
+                  setOpen(false);
+                }}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.98] transition cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${switching ? 'animate-spin' : ''}`} />
+                Wrong Song? Try Next Match
+              </button>
+            </div>
+
+            {/* All Audio Sources List */}
+            <div className="p-1.5 max-h-64 overflow-y-auto space-y-0.5">
+              {sources.map((src) => {
+                const active = isSourceActive(src, activeSourceLabel);
+                return (
+                  <button
+                    key={src.id}
+                    type="button"
+                    data-testid={`switch-source-${src.id}`}
+                    disabled={switching}
+                    onClick={() => {
+                      onSwitchSource(src.id);
+                      setOpen(false);
+                    }}
+                    className={`w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 text-left transition cursor-pointer disabled:opacity-50 ${
+                      active
+                        ? 'bg-[var(--kova-signal)]/12 text-[var(--kova-text)]'
+                        : 'hover:bg-[var(--kova-surface-alt)] text-[var(--kova-text)]'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-semibold truncate">{src.name}</span>
+                        <span className="text-[10px] font-mono text-[var(--kova-muted)] shrink-0">
+                          · {src.badge}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-[var(--kova-muted)] truncate">
+                        {src.enabled || src.alwaysOn ? 'Available' : 'Disabled in priority (click to force)'}
+                      </div>
+                    </div>
+                    {active && <Check className="w-3.5 h-3.5 text-[var(--kova-signal)] shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Footer Manage Link */}
+            {onOpenSettings && (
+              <div className="p-1.5 border-t border-[var(--kova-line)] bg-[var(--kova-surface-alt)]/30">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    onOpenSettings();
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface-alt)] inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+                >
+                  <SlidersHorizontal className="w-3 h-3" />
+                  Manage Sources & Priority in Settings
+                </button>
+              </div>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

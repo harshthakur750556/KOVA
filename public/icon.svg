@@ -1,18 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 40" width="80" height="40">
-  <rect x="10.8" y="0.8" width="8.4" height="8.4" rx="2.6" fill="#eeede6"/>
-  <rect x="20.8" y="0.8" width="8.4" height="8.4" rx="2.6" fill="#eeede6"/>
-  <rect x="0.8" y="10.8" width="8.4" height="8.4" rx="2.6" fill="#eeede6"/>
-  <rect x="30.8" y="10.8" width="8.4" height="8.4" rx="2.6" fill="#eeede6"/>
-  <rect x="0.8" y="20.8" width="8.4" height="8.4" rx="2.6" fill="#eeede6"/>
-  <rect x="40.8" y="20.8" width="8.4" height="8.4" rx="2.6" fill="#eeede6"/>
-  <rect x="10.8" y="30.8" width="8.4" height="8.4" rx="2.6" fill="#eeede6"/>
-  <rect x="20.8" y="30.8" width="8.4" height="8.4" rx="2.6" fill="#eeede6"/>
-  <rect x="50.8" y="0.8" width="8.4" height="8.4" rx="2.6" fill="#ff5a1f"/>
-  <rect x="60.8" y="0.8" width="8.4" height="8.4" rx="2.6" fill="#ff5a1f"/>
-  <rect x="40.8" y="10.8" width="8.4" height="8.4" rx="2.6" fill="#ff5a1f"/>
-  <rect x="70.8" y="10.8" width="8.4" height="8.4" rx="2.6" fill="#ff5a1f"/>
-  <rect x="30.8" y="20.8" width="8.4" height="8.4" rx="2.6" fill="#ff5a1f"/>
-  <rect x="70.8" y="20.8" width="8.4" height="8.4" rx="2.6" fill="#ff5a1f"/>
-  <rect x="50.8" y="30.8" width="8.4" height="8.4" rx="2.6" fill="#ff5a1f"/>
-  <rect x="60.8" y="30.8" width="8.4" height="8.4" rx="2.6" fill="#ff5a1f"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <rect width="512" height="512" rx="108" fill="#000000"/>
+  <!-- Top loop (white) -->
+  <rect x="208" y="56" width="44" height="44" rx="10" fill="#FFFFFF"/>
+  <rect x="260" y="56" width="44" height="44" rx="10" fill="#FFFFFF"/>
+  <rect x="156" y="108" width="44" height="44" rx="10" fill="#FFFFFF"/>
+  <rect x="312" y="108" width="44" height="44" rx="10" fill="#FFFFFF"/>
+  <rect x="156" y="160" width="44" height="44" rx="10" fill="#FFFFFF"/>
+  <rect x="312" y="160" width="44" height="44" rx="10" fill="#FFFFFF"/>
+  <!-- Center interlock -->
+  <rect x="208" y="212" width="44" height="44" rx="10" fill="#FFFFFF"/>
+  <rect x="260" y="212" width="44" height="44" rx="10" fill="#FF6200"/>
+  <rect x="208" y="264" width="44" height="44" rx="10" fill="#FF6200"/>
+  <rect x="260" y="264" width="44" height="44" rx="10" fill="#FFFFFF"/>
+  <!-- Bottom loop (signal orange) -->
+  <rect x="156" y="316" width="44" height="44" rx="10" fill="#FF6200"/>
+  <rect x="312" y="316" width="44" height="44" rx="10" fill="#FF6200"/>
+  <rect x="156" y="368" width="44" height="44" rx="10" fill="#FF6200"/>
+  <rect x="312" y="368" width="44" height="44" rx="10" fill="#FF6200"/>
+  <rect x="208" y="420" width="44" height="44" rx="10" fill="#FF6200"/>
+  <rect x="260" y="420" width="44" height="44" rx="10" fill="#FF6200"/>
 </svg>

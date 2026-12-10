@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addAddonServer,
+  buildPreferredSourceOrder,
   getDefaultSourcesState,
   isFullLengthByteSize,
   isFullLengthDuration,
@@ -14,11 +15,11 @@ import {
 } from './sources-config';
 import { isKnownPreviewClipUrl } from './music-backend';
 
-test('default sources include JioSaavn, Audius, Piped, and always-on YouTube Music', () => {
+test('default sources include all 7 full-track sources with always-on YouTube Music', () => {
   const state = getDefaultSourcesState();
   assert.deepEqual(
     state.sources.map((s) => s.id),
-    ['jiosaavn', 'audius', 'piped', 'youtube_music'],
+    ['jiosaavn', 'saavn_mirror', 'audius', 'invidious', 'piped', 'jamendo', 'youtube_music'],
   );
   const yt = state.sources.find((s) => s.id === 'youtube_music');
   assert.equal(yt?.alwaysOn, true);
@@ -35,11 +36,19 @@ test('toggleSourceEnabled toggles normal sources but keeps always-on YouTube Mus
 
 test('moveSourcePriority reorders sources cleanly and serializes order param', () => {
   let state = getDefaultSourcesState();
-  state = moveSourcePriority(state, 'audius', 'up');
-  assert.equal(state.sources[0].id, 'audius');
+  state = moveSourcePriority(state, 'saavn_mirror', 'up');
+  assert.equal(state.sources[0].id, 'saavn_mirror');
   assert.equal(state.sources[1].id, 'jiosaavn');
   const qs = serializeSourcesQueryParams(state);
-  assert.ok(qs.includes('order=audius%2Cjiosaavn%2Cpiped%2Cyoutube_music'));
+  assert.ok(qs.includes('order=saavn_mirror%2Cjiosaavn%2Caudius%2Cinvidious%2Cpiped%2Cjamendo%2Cyoutube_music'));
+});
+
+test('buildPreferredSourceOrder places chosen source strictly first for player source switching', () => {
+  const state = getDefaultSourcesState();
+  const order = buildPreferredSourceOrder(state, 'invidious');
+  assert.equal(order[0], 'invidious');
+  assert.equal(new Set(order).size, order.length);
+  assert.ok(order.includes('youtube_music'));
 });
 
 test('addon validation accepts public HTTPS URLs and rejects private/HTTP/localhost URLs', () => {
@@ -61,7 +70,7 @@ test('normalizeSourcesState preserves always-on defaults when restoring partial 
     sources: [{ id: 'piped', name: 'Piped', subtitle: '', badge: '', enabled: true }],
   });
   assert.equal(restored.sources[0].id, 'piped');
-  assert.equal(restored.sources.length, 4);
+  assert.equal(restored.sources.length, 7);
   assert.equal(restored.sources.find((s) => s.id === 'youtube_music')?.enabled, true);
 });
 

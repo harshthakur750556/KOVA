@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { detectHarvestProvider, parseArtistAndTitle, pickCoverForSeed } from '@/lib/audio-utils';
+import { detectHarvestProvider, parseArtistAndTitle } from '@/lib/audio-utils';
+import { searchRealMusicBackend } from '@/lib/music-backend';
 import type { AudioCodec, Track, TrackSource } from '@/lib/types';
 
 interface HarvestBody {
@@ -20,10 +21,11 @@ async function fetchOEmbedMetadata(provider: 'spotify' | 'youtube', targetUrl: s
         : `https://www.youtube.com/oembed?url=${encodeURIComponent(targetUrl)}&format=json`;
     const res = await fetch(endpoint, { signal: controller.signal });
     if (!res.ok) return null;
-    const data = (await res.json()) as { title?: string; author_name?: string };
+    const data = (await res.json()) as { title?: string; author_name?: string; thumbnail_url?: string };
     return {
       title: typeof data.title === 'string' ? data.title.trim() : '',
       author: typeof data.author_name === 'string' ? data.author_name.trim() : '',
+      thumbnailUrl: typeof data.thumbnail_url === 'string' ? data.thumbnail_url.trim() : '',
     };
   } catch {
     return null;
@@ -33,6 +35,7 @@ async function fetchOEmbedMetadata(provider: 'spotify' | 'youtube', targetUrl: s
 }
 
 export async function POST(req: NextRequest) {
+  const startedAt = Date.now();
   let body: HarvestBody;
   try {
     body = (await req.json()) as HarvestBody;
@@ -42,7 +45,10 @@ export async function POST(req: NextRequest) {
 
   const rawQuery = typeof body.query === 'string' ? body.query.trim() : '';
   if (!rawQuery || rawQuery.length > 320) {
-    return NextResponse.json({ error: 'Enter a Spotify URL, YouTube Music URL, or Artist - Track query.' }, { status: 400 });
+    return NextResponse.json(
+      { error: 'Enter a Spotify URL, YouTube Music URL, or Artist - Song title.' },
+      { status: 400 },
+    );
   }
 
   const detected = detectHarvestProvider(rawQuery);
@@ -55,72 +61,57 @@ export async function POST(req: NextRequest) {
           ? 'youtube'
           : 'spotify';
 
-  const codec: AudioCodec = body.targetCodec && ALLOWED_CODECS.has(body.targetCodec) ? body.targetCodec : 'FLAC';
-  const bitDepth = codec === 'DSD64' || codec === 'DSD128' ? 1 : codec === 'MP3' || codec === 'AAC' || codec === 'OPUS' ? 16 : 24;
-  const sampleRateKhz = codec === 'DSD128' ? 5644.8 : codec === 'DSD64' ? 2822.4 : bitDepth === 24 ? 96 : 44.1;
-  const bitrateKbps = codec === 'DSD64' ? 5644 : codec === 'WAV' || codec === 'AIFF' ? 4608 : bitDepth === 24 ? 2890 : 320;
-
-  let title = '';
-  let artist = '';
+  const codec: AudioCodec = body.targetCodec && ALLOWED_CODECS.has(body.targetCodec) ? body.targetCodec : 'AAC';
+  let searchQuery = rawQuery;
   let externalUrl: string | undefined;
 
-  if (detected === 'spotify' || detected === 'youtube') {
-    externalUrl = rawQuery.startsWith('http') ? rawQuery : undefined;
-    if (externalUrl) {
-      const oembed = await fetchOEmbedMetadata(detected, externalUrl);
-      if (oembed?.title) {
-        const parsed = parseArtistAndTitle(oembed.title);
-        title = parsed.title;
-        artist = oembed.author && parsed.artist === 'Local Master' ? oembed.author : parsed.artist;
-      }
-    }
-    if (!title) {
-      const slug = rawQuery.split('/').pop()?.split('?')[0] || 'Harvested Master';
-      title = `${resolvedSource === 'spotify' ? 'Spotify' : 'YouTube'} Master ${slug.slice(0, 12)}`;
-      artist = resolvedSource === 'spotify' ? 'Spotify Vault Bridge' : 'YouTube Music Bridge';
+  if ((detected === 'spotify' || detected === 'youtube') && /^https?:\/\//i.test(rawQuery)) {
+    externalUrl = rawQuery;
+    const oembed = await fetchOEmbedMetadata(detected, rawQuery);
+    if (oembed?.title) {
+      const parsed = parseArtistAndTitle(oembed.title);
+      const authorClean = (oembed.author || '').replace(/\s*-\s*Topic$/i, '').trim();
+      searchQuery =
+        parsed.artist && parsed.artist !== 'Local Master'
+          ? `${parsed.artist} ${parsed.title}`
+          : authorClean
+            ? `${authorClean} ${parsed.title}`
+            : parsed.title;
     }
   } else {
     const parsed = parseArtistAndTitle(rawQuery);
-    artist = parsed.artist === 'Local Master' ? (resolvedSource === 'spotify' ? 'Spotify Session' : 'YouTube Music Session') : parsed.artist;
-    title = parsed.title;
-    externalUrl =
-      resolvedSource === 'spotify'
-        ? `https://open.spotify.com/search/${encodeURIComponent(rawQuery)}`
-        : `https://music.youtube.com/search?q=${encodeURIComponent(rawQuery)}`;
+    searchQuery =
+      parsed.artist && parsed.artist !== 'Local Master' ? `${parsed.artist} ${parsed.title}` : rawQuery;
   }
 
-  const seed = `${artist}::${title}::${resolvedSource}`;
-  const { coverUrl, preset } = pickCoverForSeed(seed);
-  let hash = 0;
-  for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
-  const durationSec = 192 + (hash % 116);
-  const fileSizeBytes = Math.round(((bitrateKbps * 1000) / 8) * durationSec);
+  // Resolve real playable track(s) from KOVA's live multi-service catalog backend!
+  const hits = await searchRealMusicBackend(searchQuery, 5).catch(() => [] as Track[]);
+  if (hits.length === 0) {
+    return NextResponse.json(
+      { error: `No matching tracks found for "${searchQuery}". Try typing "Artist - Song Title".` },
+      { status: 404 },
+    );
+  }
 
-  const track: Track = {
-    id: `kova-hrv-${Date.now().toString(36)}-${(hash % 9999).toString(36)}`,
-    title,
-    artist,
-    album: `${resolvedSource === 'spotify' ? 'Spotify' : 'YouTube Music'} Harvest`,
-    year: new Date().getFullYear(),
-    durationSec,
+  const primaryTrack: Track = {
+    ...hits[0],
     codec,
-    bitDepth,
-    sampleRateKhz,
-    bitrateKbps,
-    fileSizeBytes,
-    coverUrl,
     source: resolvedSource,
-    externalUrl,
-    synthPreset: preset,
-    liked: false,
-    offlineCached: true,
+    externalUrl: externalUrl || hits[0].externalUrl,
+    offlineCached: false,
     addedAt: new Date().toISOString(),
   };
 
   return NextResponse.json({
     ok: true,
-    latencyMs: 14,
+    latencyMs: Math.max(12, Date.now() - startedAt),
     provider: resolvedSource,
-    track,
+    track: primaryTrack,
+    matches: hits.slice(0, 4).map((t) => ({
+      ...t,
+      codec,
+      source: resolvedSource,
+      offlineCached: false,
+    })),
   });
 }

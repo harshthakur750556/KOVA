@@ -11,7 +11,14 @@ export type MoodThemeId =
   | 'euphoria';
 export type SeasonId = 'winter' | 'spring' | 'summer' | 'autumn';
 export type SeasonMode = 'auto' | SeasonId | 'none';
-export type AudioSourceId = 'jiosaavn' | 'audius' | 'piped' | 'youtube_music';
+export type AudioSourceId =
+  | 'jiosaavn'
+  | 'saavn_mirror'
+  | 'audius'
+  | 'invidious'
+  | 'piped'
+  | 'jamendo'
+  | 'youtube_music';
 
 export interface AudioAddonServer {
   id: string;
@@ -217,7 +224,7 @@ export interface ListeningEvent {
   playedAt: string;
 }
 
-export type ReleaseTargetId = 'windows_exe' | 'linux_deb' | 'android_apk' | 'ios_ipa';
+export type ReleaseTargetId = 'windows_exe' | 'linux_deb' | 'android_apk';
 
 export interface RankedArtistEntry {
   rank: number;

@@ -108,21 +108,93 @@ export async function POST(req: NextRequest) {
     tracks = resolved;
     if (!body.customName?.trim()) playlistName = 'Imported External Playlist';
   } else {
-    const querySeed =
-      provider === 'youtube'
-        ? 'The Weeknd Daft Punk electronic hits'
-        : provider === 'tidal'
-          ? 'Daft Punk Random Access Memories Steely Dan'
-          : provider === 'apple_music'
-            ? 'Max Richter Olafur Arnalds Nils Frahm'
-            : 'Bicep Moderat Fred again';
-    const liveResults = await searchRealMusicBackend(querySeed, 10);
-    tracks = liveResults.map((t) => ({
-      ...t,
-      codec,
-      source: trackSource,
-      externalUrl: raw,
-    }));
+    let extractedQueries: string[] = [];
+
+    if (provider === 'youtube') {
+      try {
+        const listMatch = raw.match(/[?&]list=([A-Za-z0-9_-]+)/);
+        const playlistUrl = listMatch
+          ? `https://www.youtube.com/playlist?list=${listMatch[1]}`
+          : raw;
+        const pageRes = await fetch(playlistUrl, {
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+            'Accept-Language': 'en-US,en;q=0.9',
+          },
+          signal: AbortSignal.timeout(7000),
+        });
+        if (pageRes.ok) {
+          const html = await pageRes.text();
+          const titleMatch = html.match(/<title>([^<]+)<\/title>/i);
+          if (titleMatch?.[1] && !body.customName?.trim()) {
+            const cleaned = titleMatch[1].replace(/\s*-\s*YouTube\s*$/i, '').trim();
+            if (cleaned && cleaned.toLowerCase() !== 'youtube') {
+              playlistName = cleaned;
+            }
+          }
+          const videoTitleMatches = Array.from(
+            html.matchAll(/"playlistVideoRenderer":\{"videoId":"[^"]+","thumbnail":.*?"title":\{"runs":\[\{"text":"([^"]+)"\}/g),
+          );
+          const uniqueTitles = new Set<string>();
+          for (const m of videoTitleMatches) {
+            const cleanTitle = m[1]
+              .replace(/\\u0026/g, '&')
+              .replace(/\s*\((official|lyric|audio|music)\s*(video|audio|visualizer)?\)/gi, '')
+              .replace(/\s*\[(official|lyric|audio|music)\s*(video|audio|visualizer)?\]/gi, '')
+              .trim();
+            if (cleanTitle.length >= 3 && !uniqueTitles.has(cleanTitle.toLowerCase())) {
+              uniqueTitles.add(cleanTitle.toLowerCase());
+              extractedQueries.push(cleanTitle);
+            }
+            if (extractedQueries.length >= 16) break;
+          }
+        }
+      } catch {
+        // Fallback to oEmbed or curated seed below
+      }
+    }
+
+    if (extractedQueries.length > 0) {
+      const resolved = await Promise.all(
+        extractedQueries.map(async (q) => {
+          const hits = await searchRealMusicBackend(q, 1);
+          return hits[0] || null;
+        }),
+      );
+      const seenIds = new Set<string>();
+      tracks = resolved
+        .filter((t): t is Track => Boolean(t))
+        .filter((t) => {
+          if (seenIds.has(t.id)) return false;
+          seenIds.add(t.id);
+          return true;
+        })
+        .map((t) => ({
+          ...t,
+          codec,
+          source: trackSource,
+          externalUrl: raw,
+        }));
+    }
+
+    if (tracks.length === 0) {
+      const querySeed =
+        provider === 'youtube'
+          ? 'The Weeknd Daft Punk electronic hits'
+          : provider === 'tidal'
+            ? 'Daft Punk Random Access Memories Steely Dan'
+            : provider === 'apple_music'
+              ? 'Max Richter Olafur Arnalds Nils Frahm'
+              : 'Bicep Moderat Fred again';
+      const liveResults = await searchRealMusicBackend(querySeed, 10);
+      tracks = liveResults.map((t) => ({
+        ...t,
+        codec,
+        source: trackSource,
+        externalUrl: raw,
+      }));
+    }
   }
 
   if (tracks.length === 0) {

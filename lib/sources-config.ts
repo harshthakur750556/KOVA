@@ -5,34 +5,65 @@ export const STORAGE_SOURCES_KEY = 'kova_audio_sources_v1';
 export const DEFAULT_AUDIO_SOURCES: AudioSourceConfig[] = [
   {
     id: 'jiosaavn',
-    name: 'JioSaavn',
-    subtitle: '320kbps AAC · Full Tracks · Verified Length',
+    name: 'JioSaavn HD',
+    subtitle: '320kbps AAC · Primary Studio Match · Verified Full Length',
     badge: '320K AAC',
+    enabled: true,
+  },
+  {
+    id: 'saavn_mirror',
+    name: 'Saavn Edge Mirror',
+    subtitle: '320kbps AAC · Alternate Studio Index · Great when primary mismatches',
+    badge: 'ALT 320K',
     enabled: true,
   },
   {
     id: 'audius',
     name: 'Audius Open',
-    subtitle: '320kbps Stream · Full Independent & Global Mixes',
+    subtitle: '320kbps Stream · Independent, Electronic & Global Mixes',
     badge: '320K FULL',
     enabled: true,
   },
   {
+    id: 'invidious',
+    name: 'Invidious Direct',
+    subtitle: 'Direct M4A / Opus Full Audio · Independent Open Instances',
+    badge: 'M4A DIRECT',
+    enabled: true,
+  },
+  {
     id: 'piped',
-    name: 'Piped / Invidious',
-    subtitle: 'Opus & M4A · Direct Full Audio Streams · DSP EQ',
+    name: 'Piped Audio',
+    subtitle: 'Opus & M4A · Direct Full Audio Streams · DSP Ready',
     badge: 'DIRECT OPUS',
+    enabled: true,
+  },
+  {
+    id: 'jamendo',
+    name: 'Jamendo Open Web',
+    subtitle: 'Full-Length Open Catalog · MP3 & FLAC Independent Streams',
+    badge: 'OPEN WEB',
     enabled: true,
   },
   {
     id: 'youtube_music',
     name: 'YouTube Music',
-    subtitle: 'Full Catalogue · Verified Full-Song Fallback',
+    subtitle: 'Full Catalogue · Multi-Candidate Official Audio & Lyrics Fallback',
     badge: 'FULL CATALOG',
     enabled: true,
     alwaysOn: true,
   },
 ];
+
+export function buildPreferredSourceOrder(
+  state: AudioSourcesState,
+  preferredId: AudioSourceId,
+): AudioSourceId[] {
+  const rest = state.sources
+    .filter((s) => (s.enabled || s.alwaysOn) && s.id !== preferredId)
+    .map((s) => s.id);
+  return [preferredId, ...rest];
+}
 
 export function getDefaultSourcesState(): AudioSourcesState {
   return {

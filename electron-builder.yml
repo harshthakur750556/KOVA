@@ -2,22 +2,41 @@ appId: com.xeno.kova
 productName: KOVA
 copyright: Copyright © 2026 xeno
 asar: true
+publish: null
 directories:
   output: dist-desktop
 extraMetadata:
+  name: kova
   main: electron/main.cjs
-  description: KOVA Cross-Platform Studio Music Player by xeno
+  description: KOVA Standalone Studio Music Player by xeno
   author:
     name: xeno
     email: harshthakur750556@gmail.com
 files:
   - electron/**/*
+  - build/icons/icon.ico
+  - build/icons/icon.png
   - public/pwa-192x192.png
   - public/pwa-512x512.png
   - package.json
   - "!node_modules/**/*"
+  - "!.next/**/*"
+  - "!dist-standalone/**/*"
+  - "!dist-mobile/**/*"
+extraResources:
+  - from: dist-standalone
+    to: standalone
+    filter:
+      - "**/*"
+  - from: build/icons
+    to: icons
+    filter:
+      - icon.ico
+      - icon.png
 win:
-  icon: public/pwa-512x512.png
+  icon: build/icons/icon.ico
+  requestedExecutionLevel: asInvoker
+  publisherName: xeno
   target:
     - target: nsis
       arch:
@@ -27,16 +46,32 @@ win:
         - x64
 nsis:
   oneClick: false
+  perMachine: false
   allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: KOVA
+  installerIcon: build/icons/icon.ico
+  uninstallerIcon: build/icons/icon.ico
   artifactName: KOVA-Setup-latest.exe
 portable:
   artifactName: KOVA-Portable-latest.exe
 linux:
-  icon: public/pwa-512x512.png
-  category: Audio
+  icon: build/icons/linux
+  executableName: kova
+  category: AudioVideo;Audio;Player;
   maintainer: xeno <harshthakur750556@gmail.com>
-  synopsis: KOVA Cross-Platform Music Player
-  description: Cross-platform studio music player with streaming, synced lyrics, infinite mixes, and cloud sync.
+  vendor: xeno
+  synopsis: KOVA Standalone Music Player
+  description: Standalone cross-platform studio music player with embedded backend, streaming, synced lyrics, infinite mixes, and cloud sync.
+  desktop:
+    entry:
+      Name: KOVA
+      GenericName: Music Player
+      Comment: Standalone Studio Music Player by xeno
+      StartupWMClass: KOVA
+      Terminal: "false"
+      Categories: AudioVideo;Audio;Player;
   target:
     - target: deb
       arch:

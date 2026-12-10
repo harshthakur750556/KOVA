@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { ExternalLink, Github, Layers, Music2, Sparkles } from 'lucide-react';
+import { resolveApiUrl } from '@/lib/api-url';
 
 interface CreatorProfileCardProps {
   githubHandle?: string;
@@ -30,7 +31,7 @@ export function CreatorProfileCard({
     handle: cleanHandle,
     displayName: 'xeno',
     profileUrl: `https://github.com/${cleanHandle}`,
-    avatarUrl: '/api/creator-avatar',
+    avatarUrl: resolveApiUrl('/api/creator-avatar'),
     bio: 'Independent creator, systems builder, and interface designer crafting KOVA for effortless music discovery across every screen.',
     followers: null,
     publicRepos: null,
@@ -48,7 +49,7 @@ export function CreatorProfileCard({
           handle: data.handle || cleanHandle,
           displayName: data.displayName || 'xeno',
           profileUrl: data.profileUrl || `https://github.com/${data.handle || cleanHandle}`,
-          avatarUrl: '/api/creator-avatar',
+          avatarUrl: resolveApiUrl('/api/creator-avatar'),
           bio:
             data.bio ||
             'Independent creator, systems builder, and interface designer crafting KOVA for effortless music discovery across every screen.',

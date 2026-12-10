@@ -1,5 +1,7 @@
 import type { NextConfig } from 'next';
 
+const isMobileStaticExport = process.env.KOVA_MOBILE_EXPORT === '1';
+
 const nextConfig: NextConfig = {
   devIndicators: false,
   reactStrictMode: true,
@@ -10,6 +12,7 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: false,
   },
   images: {
+    ...(isMobileStaticExport ? { unoptimized: true } : {}),
     remotePatterns: [
       { protocol: 'https', hostname: 'picsum.photos', port: '', pathname: '/**' },
       { protocol: 'https', hostname: '**.mzstatic.com', port: '', pathname: '/**' },
@@ -24,7 +27,24 @@ const nextConfig: NextConfig = {
       { protocol: 'https', hostname: '**.audius.co', port: '', pathname: '/**' },
     ],
   },
-  output: 'standalone',
+  output: isMobileStaticExport ? 'export' : 'standalone',
+  ...(isMobileStaticExport ? { trailingSlash: true } : {}),
+  ...(!isMobileStaticExport
+    ? {
+        async headers() {
+          return [
+            {
+              source: '/api/:path*',
+              headers: [
+                { key: 'Access-Control-Allow-Origin', value: '*' },
+                { key: 'Access-Control-Allow-Methods', value: 'GET, POST, PUT, DELETE, OPTIONS' },
+                { key: 'Access-Control-Allow-Headers', value: 'Content-Type, Authorization' },
+              ],
+            },
+          ];
+        },
+      }
+    : {}),
   webpack: (config, { dev }) => {
     if (dev && process.env.DISABLE_HMR === 'true') {
       config.watchOptions = {

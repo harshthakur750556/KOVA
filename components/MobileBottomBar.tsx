@@ -42,7 +42,6 @@ const MOBILE_TABS: Array<{
     id: 'playlists',
     label: 'Library',
     icon: ListMusic,
-    matchGroup: ['playlists', 'albums', 'songs'],
   },
   { id: 'insights', label: 'Stats', icon: BarChart3 },
   {

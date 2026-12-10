@@ -20,10 +20,11 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { LyricLine, Track } from '@/lib/types';
+import type { AudioSourceConfig, AudioSourceId, LyricLine, Track } from '@/lib/types';
 import { formatTime } from '@/lib/audio-utils';
 import { getActiveLyricIndex } from '@/lib/lyrics-engine';
 import { AlbumArt } from './AlbumArt';
+import { TrackSourceSwitcher } from './TrackSourceSwitcher';
 
 interface OledTransportDeckProps {
   track: Track | null;
@@ -57,6 +58,11 @@ interface OledTransportDeckProps {
   onToggleWidget: () => void;
   onOpenPlaylistPicker: (track: Track) => void;
   onOpenArtist?: (artistName: string) => void;
+  audioSources?: AudioSourceConfig[];
+  activeSourceLabel?: string | null;
+  switchingSource?: boolean;
+  onSwitchSource?: (target: AudioSourceId | 'next_match') => void;
+  onOpenSourceSettings?: () => void;
 }
 
 const WAVE_BAR_COUNT = 28;
@@ -93,6 +99,11 @@ export function OledTransportDeck({
   onToggleWidget,
   onOpenPlaylistPicker,
   onOpenArtist,
+  audioSources = [],
+  activeSourceLabel = null,
+  switchingSource = false,
+  onSwitchSource,
+  onOpenSourceSettings,
 }: OledTransportDeckProps) {
   const [hoverInfo, setHoverInfo] = useState<{ sec: number; pct: number } | null>(null);
   const [waveBars, setWaveBars] = useState<number[]>(IDLE_WAVE_BARS);
@@ -363,8 +374,20 @@ export function OledTransportDeck({
             </div>
           </div>
 
-          {/* RIGHT: Lyrics, Queue, Mini Widget, Volume, Dock Toggle */}
+          {/* RIGHT: Source Switcher, Lyrics, Queue, Mini Widget, Volume, Dock Toggle */}
           <div className="flex items-center justify-end gap-1 min-w-0">
+            {onSwitchSource && audioSources.length > 0 && (
+              <TrackSourceSwitcher
+                sources={audioSources}
+                activeSourceLabel={activeSourceLabel}
+                switching={switchingSource}
+                disabled={!track}
+                placement="top"
+                onSwitchSource={onSwitchSource}
+                onOpenSettings={onOpenSourceSettings}
+              />
+            )}
+
             <button
               type="button"
               onClick={onToggleLyrics}

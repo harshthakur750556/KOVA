@@ -1,7 +1,17 @@
 'use client';
 
-import React from 'react';
-import { Play, Pause, Globe2, Trophy, ListPlus, ArrowUpRight, Loader2 } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import {
+  ArrowUpRight,
+  Globe2,
+  ListPlus,
+  Loader2,
+  Pause,
+  Play,
+  RefreshCw,
+  Trophy,
+} from 'lucide-react';
 import type { RankedArtistEntry, Track } from '@/lib/types';
 import { formatTime } from '@/lib/audio-utils';
 import { formatFansCompact } from '@/lib/discover-rankings';
@@ -11,22 +21,29 @@ import { ScrollReveal } from './ScrollReveal';
 interface DiscoverRankingSectionProps {
   rankings: RankedArtistEntry[];
   loading: boolean;
+  selectedRank: number;
+  onSelectRank: (rank: number) => void;
   currentTrackId: string | null;
   isPlaying: boolean;
   onPlayTrack: (track: Track, queue: Track[]) => void;
   onOpenArtist: (artistName: string, hintCover?: string) => void;
   onAddToPlaylist: (track: Track) => void;
+  onRefreshRankings?: () => void;
 }
 
 export function DiscoverRankingSection({
   rankings,
   loading,
+  selectedRank,
+  onSelectRank,
   currentTrackId,
   isPlaying,
   onPlayTrack,
   onOpenArtist,
   onAddToPlaylist,
+  onRefreshRankings,
 }: DiscoverRankingSectionProps) {
+  const reduceMotion = useReducedMotion();
   const clientYear = React.useSyncExternalStore(
     () => () => {},
     () => new Date().getFullYear(),
@@ -34,166 +51,298 @@ export function DiscoverRankingSection({
   );
   const year = rankings[0]?.year || clientYear;
 
+  const activeEntry = useMemo(
+    () => rankings.find((r) => r.rank === selectedRank) || rankings[0] || null,
+    [rankings, selectedRank],
+  );
+
+  const maxFans = useMemo(
+    () => Math.max(1, ...rankings.map((r) => r.artist.fansCount || 0)),
+    [rankings],
+  );
+
   return (
     <ScrollReveal
       as="section"
-      y={18}
+      y={16}
       data-testid="discover-year-rankings"
-      className="space-y-4 rounded-3xl border border-black/[0.08] dark:border-white/[0.12] bg-white/92 dark:bg-[#101017]/92 p-4 sm:p-6 shadow-[0_16px_44px_rgba(0,0,0,0.06),inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-[0_20px_54px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.08)]"
+      className="space-y-4"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.06] dark:border-white/[0.09] pb-4">
+      {/* Clean Editorial Header */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1">
-          <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--kova-signal-text)]">
+          <div className="flex items-center gap-2 text-xs font-medium text-[var(--kova-muted)]">
             <Trophy className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
-            <span>Global Year Chart · {year}</span>
+            <span>Global Top Artists · {year}</span>
+            <span aria-hidden="true">·</span>
+            <span>{rankings[0]?.sourceLabel || 'Live Spotify Global · Web Charts'}</span>
           </div>
-          <h2 className="font-shoulders text-2xl sm:text-3xl uppercase tracking-tight text-[var(--kova-text)]">
-            {year} Top Artists & World Top 5
+          <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--kova-text)]">
+            Spotlight Artists &amp; Live Top 5
           </h2>
         </div>
 
-        <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-white/60 dark:bg-white/[0.05] font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--kova-muted)]">
-          <Globe2 className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
-          <span>{rankings[0]?.sourceLabel || 'Live World Charts'}</span>
-        </div>
+        {onRefreshRankings && (
+          <button
+            type="button"
+            onClick={onRefreshRankings}
+            disabled={loading}
+            className="h-9 px-3.5 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)] text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-[var(--kova-signal)] ${loading ? 'animate-spin' : ''}`} />
+            Refresh Live Charts
+          </button>
+        )}
       </div>
 
       {loading && rankings.length === 0 ? (
-        <div className="py-12 flex items-center justify-center gap-2.5 text-sm text-[var(--kova-muted)]">
+        <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] py-16 flex items-center justify-center gap-2.5 text-sm text-[var(--kova-muted)]">
           <Loader2 className="w-4 h-4 animate-spin text-[var(--kova-signal)]" />
-          <span>Fetching live {year} global artist rankings and Top 5 songs...</span>
+          <span>Pulling live {year} Spotify &amp; Global Web top artists…</span>
         </div>
-      ) : rankings.length === 0 ? (
-        <div className="py-8 text-center text-xs text-[var(--kova-muted)]">
-          Unable to load live rankings right now.
+      ) : rankings.length === 0 || !activeEntry ? (
+        <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] py-10 text-center text-xs text-[var(--kova-muted)]">
+          Live rankings are temporarily unavailable. Try refreshing above.
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {rankings.map((entry) => (
-            <article
-              key={`${entry.rank}-${entry.artist.id}`}
-              data-testid={`ranked-artist-card-${entry.rank}`}
-              className="rounded-2xl border border-black/[0.08] dark:border-white/[0.1] bg-white/95 dark:bg-[#111118]/95 p-4 space-y-3 hover:border-[var(--kova-signal)]/50 transition"
-            >
-              {/* Artist Rank Header */}
-              <div className="flex items-center justify-between gap-3">
-                <button
-                  type="button"
-                  onClick={() => onOpenArtist(entry.artist.name, entry.artist.imageUrl)}
-                  className="flex items-center gap-3 min-w-0 flex-1 text-left group cursor-pointer"
-                >
-                  <div
-                    className={`w-9 h-9 rounded-xl font-mono text-sm font-bold flex items-center justify-center shrink-0 tabular-nums ${
-                      entry.rank <= 3
-                        ? 'bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_4px_14px_rgba(255,90,31,0.35)]'
-                        : 'bg-black/[0.06] dark:bg-white/[0.08] text-[var(--kova-text)]'
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)] gap-4 items-stretch">
+          {/* LEFT RAIL: Ranked Top Artists Selector */}
+          <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-2.5 space-y-1 flex flex-col">
+            <div className="px-2.5 py-2 flex items-center justify-between text-[11px] font-medium text-[var(--kova-muted)] border-b border-[var(--kova-line)] mb-1">
+              <span>Ranked #1–#{rankings.length}</span>
+              <span className="inline-flex items-center gap-1">
+                <Globe2 className="w-3 h-3 text-[var(--kova-signal)]" />
+                Live
+              </span>
+            </div>
+
+            <div className="space-y-1 overflow-y-auto max-h-[540px] pr-0.5">
+              {rankings.map((entry) => {
+                const selected = entry.rank === activeEntry.rank;
+                const reachPct =
+                  entry.artist.fansCount && entry.artist.fansCount > 0
+                    ? Math.max(18, Math.round((Math.log10(entry.artist.fansCount + 10) / Math.log10(maxFans + 10)) * 100))
+                    : Math.max(25, 100 - (entry.rank - 1) * 7);
+
+                return (
+                  <button
+                    key={`${entry.rank}-${entry.artist.id}`}
+                    type="button"
+                    data-testid={`ranked-artist-card-${entry.rank}`}
+                    onClick={() => onSelectRank(entry.rank)}
+                    className={`relative w-full p-2.5 rounded-2xl flex items-center gap-3 text-left transition cursor-pointer ${
+                      selected
+                        ? 'text-[var(--kova-text)]'
+                        : 'text-[var(--kova-muted)] hover:bg-[var(--kova-surface-alt)]/70 hover:text-[var(--kova-text)]'
                     }`}
                   >
-                    #{String(entry.rank).padStart(2, '0')}
-                  </div>
+                    {selected && (
+                      <motion.span
+                        layoutId="discover-active-artist-rail"
+                        transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                        className="absolute inset-0 rounded-2xl bg-[var(--kova-signal)]/12 border border-[var(--kova-signal)]/40"
+                      />
+                    )}
 
-                  <div className="relative w-12 h-12 rounded-xl overflow-hidden border border-black/[0.08] dark:border-white/[0.12] shrink-0 bg-[var(--kova-surface-alt)]">
-                    <AlbumArt src={entry.artist.imageUrl} alt={entry.artist.name} sizes="48px" />
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1 text-sm font-semibold text-[var(--kova-text)] group-hover:text-[var(--kova-signal)] transition truncate">
-                      <span className="truncate">{entry.artist.name}</span>
-                      <ArrowUpRight className="w-3.5 h-3.5 shrink-0 opacity-70" />
-                    </div>
-                    <div className="font-mono text-[10px] text-[var(--kova-muted)] truncate mt-0.5 tabular-nums">
-                      {formatFansCompact(entry.artist.fansCount)} · Top {entry.topSongs.length} World Songs
-                    </div>
-                  </div>
-                </button>
-
-                {entry.topSongs[0] && (
-                  <button
-                    type="button"
-                    onClick={() => onPlayTrack(entry.topSongs[0], entry.topSongs)}
-                    aria-label={`Play top 5 songs by ${entry.artist.name}`}
-                    className="h-9 px-3 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] font-mono text-[10px] font-semibold uppercase tracking-[0.08em] inline-flex items-center gap-1.5 hover:brightness-110 active:scale-95 transition cursor-pointer shrink-0"
-                  >
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                    Play Top 5
-                  </button>
-                )}
-              </div>
-
-              {/* Top 5 World Songs List */}
-              <div className="space-y-1 pt-1 border-t border-black/[0.06] dark:border-white/[0.08]">
-                {entry.topSongs.slice(0, 5).map((song, sIdx) => {
-                  const active = song.id === currentTrackId;
-                  return (
-                    <div
-                      key={song.id}
-                      data-testid={`ranked-artist-${entry.rank}-song-${sIdx + 1}`}
-                      className={`group flex items-center gap-2.5 px-2 py-1.5 rounded-xl transition ${
-                        active
-                          ? 'bg-[var(--kova-signal)]/12 text-[var(--kova-text)]'
-                          : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.05]'
+                    <span
+                      className={`relative z-10 w-6 text-center font-mono text-xs font-bold tabular-nums shrink-0 ${
+                        selected || entry.rank <= 3
+                          ? 'text-[var(--kova-signal)]'
+                          : 'text-[var(--kova-muted)]'
                       }`}
                     >
-                      <span
-                        className={`w-4 text-center font-mono text-[10px] tabular-nums shrink-0 ${
-                          active ? 'text-[var(--kova-signal)] font-bold' : 'text-[var(--kova-muted)]'
-                        }`}
-                      >
-                        {sIdx + 1}
-                      </span>
+                      {String(entry.rank).padStart(2, '0')}
+                    </span>
 
-                      <button
-                        type="button"
-                        onClick={() => onPlayTrack(song, entry.topSongs)}
-                        className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
-                      >
-                        <div className="relative w-8 h-8 rounded-lg overflow-hidden border border-black/[0.08] dark:border-white/[0.1] shrink-0">
-                          <AlbumArt src={song.coverUrl} alt={song.album} sizes="32px" />
+                    <div className="relative z-10 w-10 h-10 rounded-full overflow-hidden border border-[var(--kova-glass-border)] shrink-0 bg-[var(--kova-surface-alt)]">
+                      <AlbumArt src={entry.artist.imageUrl} alt={entry.artist.name} sizes="40px" />
+                    </div>
+
+                    <div className="relative z-10 min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs sm:text-[13px] font-semibold truncate text-[var(--kova-text)]">
+                          {entry.artist.name}
+                        </span>
+                        <span className="font-mono text-[10px] tabular-nums text-[var(--kova-muted)] shrink-0">
+                          {formatFansCompact(entry.artist.fansCount).replace(' fans', '')}
+                        </span>
+                      </div>
+                      <div className="h-1 rounded-full bg-[var(--kova-surface-alt)] overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${
+                            selected ? 'bg-[var(--kova-signal)]' : 'bg-[var(--kova-muted)]/40'
+                          }`}
+                          style={{ width: `${reachPct}%` }}
+                        />
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* RIGHT MAIN STAGE: Selected Artist Editorial Hero + Live Top 5 Songs */}
+          <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] overflow-hidden flex flex-col">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeEntry.artist.id}
+                initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reduceMotion ? undefined : { opacity: 0, y: -6 }}
+                transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                className="flex flex-col h-full"
+              >
+                {/* Artist Widescreen Spotlight Banner */}
+                <div className="relative p-5 sm:p-7 overflow-hidden border-b border-[var(--kova-line)]">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 opacity-20 dark:opacity-30 bg-cover bg-center scale-110 blur-2xl"
+                    style={{ backgroundImage: `url(${activeEntry.artist.imageUrl})` }}
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[var(--kova-surface)] via-[var(--kova-surface)]/85 to-[var(--kova-surface)]/65"
+                  />
+
+                  <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+                    <div className="flex items-center gap-4 min-w-0">
+                      <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden border border-[var(--kova-glass-border)] shadow-lg shrink-0 bg-[var(--kova-surface-alt)]">
+                        <AlbumArt
+                          src={activeEntry.artist.imageUrl}
+                          alt={activeEntry.artist.name}
+                          sizes="96px"
+                          priority
+                        />
+                      </div>
+
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 text-xs font-medium text-[var(--kova-signal-text)] tabular-nums">
+                          <span>Global Rank #{activeEntry.rank}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{formatFansCompact(activeEntry.artist.fansCount)}</span>
                         </div>
-                        <div className="min-w-0 flex-1">
-                          <div
-                            className={`text-xs font-medium truncate ${
-                              active ? 'text-[var(--kova-signal)]' : 'text-[var(--kova-text)]'
-                            }`}
-                          >
-                            {song.title}
-                          </div>
-                          <div className="text-[10px] text-[var(--kova-muted)] truncate">{song.album}</div>
-                        </div>
-                      </button>
+                        <h3 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--kova-text)] truncate">
+                          {activeEntry.artist.name}
+                        </h3>
+                        <p className="text-xs text-[var(--kova-muted)] truncate">
+                          {activeEntry.artist.genre || 'Global Chart'} · Live Top {activeEntry.topSongs.length} Songs
+                        </p>
+                      </div>
+                    </div>
 
-                      <span className="font-mono text-[10px] text-[var(--kova-muted)] tabular-nums shrink-0">
-                        {formatTime(song.durationSec)}
-                      </span>
-
-                      <button
-                        type="button"
-                        onClick={() => onPlayTrack(song, entry.topSongs)}
-                        aria-label={active && isPlaying ? `Pause ${song.title}` : `Play ${song.title}`}
-                        className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-signal)] cursor-pointer shrink-0"
-                      >
-                        {active && isPlaying ? (
-                          <Pause className="w-3.5 h-3.5 fill-current text-[var(--kova-signal)]" />
-                        ) : (
+                    <div className="flex items-center gap-2 shrink-0">
+                      {activeEntry.topSongs[0] && (
+                        <button
+                          type="button"
+                          onClick={() => onPlayTrack(activeEntry.topSongs[0], activeEntry.topSongs)}
+                          aria-label={`Play top 5 songs by ${activeEntry.artist.name}`}
+                          className="h-10 px-4 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-2 shadow-sm hover:brightness-105 active:scale-95 transition cursor-pointer whitespace-nowrap"
+                        >
                           <Play className="w-3.5 h-3.5 fill-current" />
-                        )}
-                      </button>
-
+                          Play Top 5
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => onAddToPlaylist(song)}
-                        aria-label={`Add ${song.title} to playlist`}
-                        title="Add to playlist"
-                        className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-signal)] cursor-pointer shrink-0"
+                        onClick={() => onOpenArtist(activeEntry.artist.name, activeEntry.artist.imageUrl)}
+                        className="h-10 px-3.5 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)]/80 hover:border-[var(--kova-signal)] text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
                       >
-                        <ListPlus className="w-3.5 h-3.5" />
+                        Full Profile
+                        <ArrowUpRight className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                  );
-                })}
-              </div>
-            </article>
-          ))}
+                  </div>
+                </div>
+
+                {/* Live Top 5 World Songs Stage */}
+                <div className="p-4 sm:p-5 space-y-1.5 flex-1">
+                  <div className="px-2.5 pb-1.5 flex items-center justify-between text-[11px] font-medium text-[var(--kova-muted)]">
+                    <span>Top Songs Right Now</span>
+                    <span>Duration</span>
+                  </div>
+
+                  {activeEntry.topSongs.slice(0, 5).map((song, sIdx) => {
+                    const active = song.id === currentTrackId;
+                    return (
+                      <div
+                        key={song.id}
+                        data-testid={`ranked-artist-${activeEntry.rank}-song-${sIdx + 1}`}
+                        className={`group flex items-center gap-3 px-2.5 py-2.5 rounded-2xl transition ${
+                          active
+                            ? 'bg-[var(--kova-signal)]/12 text-[var(--kova-text)]'
+                            : 'hover:bg-[var(--kova-surface-alt)]/75'
+                        }`}
+                      >
+                        <div className="w-6 flex items-center justify-center shrink-0">
+                          {active && isPlaying ? (
+                            <span className="flex items-end gap-[2px] h-3.5" aria-hidden="true">
+                              <span className="w-[3px] h-2 bg-[var(--kova-signal)] rounded-full animate-pulse" />
+                              <span className="w-[3px] h-3.5 bg-[var(--kova-signal)] rounded-full animate-pulse [animation-delay:120ms]" />
+                              <span className="w-[3px] h-2.5 bg-[var(--kova-signal)] rounded-full animate-pulse [animation-delay:240ms]" />
+                            </span>
+                          ) : (
+                            <span className="font-mono text-xs tabular-nums text-[var(--kova-muted)]">
+                              {sIdx + 1}
+                            </span>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => onPlayTrack(song, activeEntry.topSongs)}
+                          className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                        >
+                          <div className="relative w-11 h-11 rounded-xl overflow-hidden border border-[var(--kova-glass-border)] shrink-0 bg-[var(--kova-surface-alt)]">
+                            <AlbumArt src={song.coverUrl} alt={song.album} sizes="44px" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div
+                              className={`text-sm font-semibold truncate ${
+                                active ? 'text-[var(--kova-signal)]' : 'text-[var(--kova-text)]'
+                              }`}
+                            >
+                              {song.title}
+                            </div>
+                            <div className="text-xs text-[var(--kova-muted)] truncate">
+                              {song.album}
+                            </div>
+                          </div>
+                        </button>
+
+                        <span className="font-mono text-xs text-[var(--kova-muted)] tabular-nums shrink-0 pr-1">
+                          {formatTime(song.durationSec)}
+                        </span>
+
+                        <button
+                          type="button"
+                          onClick={() => onPlayTrack(song, activeEntry.topSongs)}
+                          aria-label={active && isPlaying ? `Pause ${song.title}` : `Play ${song.title}`}
+                          className="w-8 h-8 rounded-xl border border-transparent group-hover:border-[var(--kova-glass-border)] bg-transparent group-hover:bg-[var(--kova-surface)] flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-signal)] transition cursor-pointer shrink-0"
+                        >
+                          {active && isPlaying ? (
+                            <Pause className="w-3.5 h-3.5 fill-current text-[var(--kova-signal)]" />
+                          ) : (
+                            <Play className="w-3.5 h-3.5 fill-current" />
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => onAddToPlaylist(song)}
+                          aria-label={`Add ${song.title} to playlist`}
+                          title="Add to playlist"
+                          className="w-8 h-8 rounded-xl flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-signal)] transition cursor-pointer shrink-0"
+                        >
+                          <ListPlus className="w-4 h-4" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </motion.div>
+            </AnimatePresence>
+          </div>
         </div>
       )}
     </ScrollReveal>

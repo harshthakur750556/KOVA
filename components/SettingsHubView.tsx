@@ -205,15 +205,15 @@ export function SettingsHubView({
             </div>
             <h2 className="text-base font-semibold text-[var(--kova-text)]">Apps & Downloads</h2>
             <p className="text-xs text-[var(--kova-muted)] leading-relaxed">
-              Get Windows (.exe), Linux Debian (.deb), Android (.apk), iOS (.ipa), or install the Web App directly.
+              Get standalone Windows (.exe), Linux Debian (.deb), and Android (.apk) apps, or install the Web App directly.
             </p>
           </div>
           <div className="text-xs font-semibold text-[var(--kova-signal-text)]">
-            Windows · Linux .deb · Android · iOS
+            Windows · Linux .deb · Android
           </div>
         </button>
 
-        {/* Card 4: Import Playlists */}
+        {/* Card 4: Services & Import */}
         <button
           type="button"
           data-testid="settings-card-services"
@@ -227,13 +227,13 @@ export function SettingsHubView({
               </div>
               <ArrowUpRight className="w-4 h-4 text-[var(--kova-muted)] group-hover:text-[var(--kova-signal)] transition" />
             </div>
-            <h2 className="text-base font-semibold text-[var(--kova-text)]">Import Playlists</h2>
+            <h2 className="text-base font-semibold text-[var(--kova-text)]">Services &amp; Import</h2>
             <p className="text-xs text-[var(--kova-muted)] leading-relaxed">
-              Import playlists from Spotify, YouTube Music, Apple Music, or SoundCloud links.
+              Connect Spotify &amp; YouTube Music, import public playlists, or resolve any song link live.
             </p>
           </div>
-          <div className="text-xs font-medium text-[var(--kova-muted)]">
-            Multi-Service Sync
+          <div className="text-xs font-semibold text-[var(--kova-signal-text)]">
+            Spotify · YouTube · M3U
           </div>
         </button>
 

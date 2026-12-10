@@ -1,0 +1,55 @@
+import { execSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const rootDir = process.cwd();
+const apiDir = path.join(rootDir, 'app', 'api');
+const stashedApiDir = path.join(rootDir, '.kova-stashed-api');
+const outDir = path.join(rootDir, 'out');
+const mobileOutDir = path.join(rootDir, 'dist-mobile');
+
+const apiOrigin = (process.env.NEXT_PUBLIC_KOVA_API_ORIGIN || 'https://xeno-kova.vercel.app')
+  .trim()
+  .replace(/\/+$/, '');
+
+if (fs.existsSync(stashedApiDir)) {
+  console.error('Found leftover .kova-stashed-api directory; aborting to avoid overwriting.');
+  process.exit(1);
+}
+
+let stashed = false;
+try {
+  // Static Next.js export cannot compile server-only app/api route handlers; stash temporarily
+  if (fs.existsSync(apiDir)) {
+    fs.renameSync(apiDir, stashedApiDir);
+    stashed = true;
+  }
+
+  fs.rmSync(path.join(rootDir, '.next'), { recursive: true, force: true });
+  fs.rmSync(outDir, { recursive: true, force: true });
+  fs.rmSync(mobileOutDir, { recursive: true, force: true });
+
+  console.log(`Building standalone Android web bundle with API origin: ${apiOrigin}`);
+  execSync('npx next build', {
+    cwd: rootDir,
+    stdio: 'inherit',
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      KOVA_MOBILE_EXPORT: '1',
+      NEXT_PUBLIC_KOVA_API_ORIGIN: apiOrigin,
+      NEXT_TELEMETRY_DISABLED: '1',
+    },
+  });
+
+  if (!fs.existsSync(path.join(outDir, 'index.html'))) {
+    throw new Error('Static mobile export did not produce out/index.html');
+  }
+
+  fs.cpSync(outDir, mobileOutDir, { recursive: true });
+  console.log(`Prepared standalone mobile web bundle in ${mobileOutDir}`);
+} finally {
+  if (stashed && fs.existsSync(stashedApiDir)) {
+    fs.renameSync(stashedApiDir, apiDir);
+  }
+}
