@@ -431,14 +431,14 @@ export function KovaApp() {
   const curatedDiscoverGenres = useMemo<DiscoverGenreTab[]>(() => {
     const base: DiscoverGenreTab[] = [{ id: '0', label: 'Global Live' }];
     const preferredPatterns = [
-      { test: /\bpop\b/i, label: 'Pop' },
-      { test: /hip[\s-]?hop|rap/i, label: 'Hip-Hop' },
-      { test: /electro|dance|house/i, label: 'Electronic' },
-      { test: /indie|alternative|rock/i, label: 'Indie & Rock' },
+      { pattern: /\bpop\b/i, label: 'Pop' },
+      { pattern: /hip[\s-]?hop|rap/i, label: 'Hip-Hop' },
+      { pattern: /electro|dance|house/i, label: 'Electronic' },
+      { pattern: /indie|alternative|rock/i, label: 'Indie & Rock' },
     ];
     const usedIds = new Set<string>(['0']);
     for (const pref of preferredPatterns) {
-      const match = discoverGenres.find((g) => !usedIds.has(g.id) && pref.test(g.label));
+      const match = discoverGenres.find((g) => !usedIds.has(g.id) && pref.pattern.test(g.label));
       if (match) {
         usedIds.add(match.id);
         base.push({ id: match.id, label: pref.label });

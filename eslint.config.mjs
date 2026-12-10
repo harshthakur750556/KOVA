@@ -4,7 +4,7 @@ import firebaseSecurityRules from "@firebase/eslint-plugin-security-rules";
 
 export default defineConfig([
   {
-    ignores: ["dist/**/*", ".next/**/*", "node_modules/**/*", "public/sw.js", "electron/**/*"],
+    ignores: ["dist/**/*", "dist-*/**/*", "out/**/*", "build/**/*", ".next/**/*", ".aistudio/**/*", "node_modules/**/*", "public/sw.js", "electron/**/*"],
   },
   { extends: [...next] },
   { files: ["firestore.rules"], ...firebaseSecurityRules.configs["flat/recommended"] },

@@ -11,6 +11,9 @@ const nextConfig: NextConfig = {
   typescript: {
     ignoreBuildErrors: false,
   },
+  experimental: {
+    webpackMemoryOptimizations: true,
+  },
   images: {
     ...(isMobileStaticExport ? { unoptimized: true } : {}),
     remotePatterns: [
