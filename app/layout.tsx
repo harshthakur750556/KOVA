@@ -3,6 +3,8 @@ import { Silkscreen, Oswald, DM_Sans, JetBrains_Mono } from 'next/font/google';
 import { ApiOriginBridge } from '@/components/ApiOriginBridge';
 import { PERF_BOOTSTRAP_SCRIPT } from '@/lib/perf-profile';
 import { PerfProvider } from '@/components/PerfProvider';
+import { SkinProvider } from '@/components/SkinProvider';
+import { SKIN_BOOTSTRAP_SCRIPT } from '@/lib/ui-skins';
 import './globals.css';
 
 // Decorative display faces are not preloaded: they only affect a handful of
@@ -91,14 +93,18 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             __html: `(function(){try{var t=localStorage.getItem('kova_theme_v2');if(t==='dark'){document.documentElement.classList.add('dark');}else{document.documentElement.classList.remove('dark');}}catch(e){}})();`,
           }}
         />
+        {/* Runs after the theme script: a fixed-mode skin wins over the saved theme. */}
+        <script dangerouslySetInnerHTML={{ __html: SKIN_BOOTSTRAP_SCRIPT }} />
       </head>
       <body
         className="font-sans antialiased bg-[var(--kova-bg)] text-[var(--kova-text)] selection:bg-[var(--kova-signal)]/20"
         suppressHydrationWarning
       >
         <PerfProvider>
-          <ApiOriginBridge />
-          {children}
+          <SkinProvider>
+            <ApiOriginBridge />
+            {children}
+          </SkinProvider>
         </PerfProvider>
       </body>
     </html>

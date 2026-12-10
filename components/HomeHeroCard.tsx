@@ -38,7 +38,7 @@ function HeroWinterFrostStructure({ isLight }: { isLight: boolean }) {
     <div
       data-testid="hero-winter-frost-structure"
       aria-hidden="true"
-      className="pointer-events-none select-none absolute inset-0 overflow-hidden z-[1]"
+      className="kova-hero-art pointer-events-none select-none absolute inset-0 overflow-hidden z-[1]"
     >
       <svg
         viewBox="0 0 240 120"
@@ -74,7 +74,7 @@ function HeroAutumnFoliageStructure({ isLight }: { isLight: boolean }) {
     <div
       data-testid="hero-autumn-foliage-structure"
       aria-hidden="true"
-      className="pointer-events-none select-none absolute inset-0 overflow-hidden z-[1]"
+      className="kova-hero-art pointer-events-none select-none absolute inset-0 overflow-hidden z-[1]"
     >
       <svg
         viewBox="0 0 220 110"
@@ -388,7 +388,7 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
       {isAutumn && <HeroAutumnFoliageStructure isLight={isLight} />}
 
       {/* Luminous Soft Ambient Wash */}
-      <div aria-hidden="true" className="absolute inset-0 pointer-events-none">
+      <div aria-hidden="true" className="kova-hero-art absolute inset-0 pointer-events-none">
         <div
           className="absolute inset-0 opacity-75"
           style={{
@@ -417,11 +417,12 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
             onClick={() => setGreetingRipple((r) => r + 1)}
           >
             <h1 className="sr-only">{greetingInfo.title}</h1>
+            <span className="kova-skin-heading">{greetingInfo.title}</span>
             <motion.svg
               key={`${greetingInfo.title}-${greetingRipple}`}
               viewBox={greetingViewBox.viewBox}
               preserveAspectRatio="xMinYMid meet"
-              className="w-full max-w-[490px] h-auto max-h-[38px] sm:max-h-[46px] text-[var(--kova-text)] overflow-visible"
+              className="kova-hero-pixel w-full max-w-[490px] h-auto max-h-[38px] sm:max-h-[46px] text-[var(--kova-text)] overflow-visible"
               role="img"
               aria-label={greetingInfo.title}
               data-testid="pixel-greeting-svg"
@@ -478,7 +479,7 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
 
         {/* Compact Studio Visualizer & Cat Pod */}
         <div
-          className={`w-full lg:w-auto shrink-0 rounded-2xl border p-4 flex items-end justify-between gap-5 ${
+          className={`kova-hero-art w-full lg:w-auto shrink-0 rounded-2xl border p-4 flex items-end justify-between gap-5 ${
             isLight
               ? 'border-slate-900/10 bg-slate-900/92 text-[#f4f5fa] shadow-[0_12px_28px_rgba(15,23,42,0.12)]'
               : 'border-white/10 bg-black/45 text-[#f4f5fa] shadow-[0_14px_32px_rgba(0,0,0,0.36)]'

@@ -30,6 +30,8 @@ interface SidebarProps {
   onSelectPlaylist: (playlistId: string) => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
+  /** Set when the active skin only exists in one mode. */
+  themeLocked?: boolean;
   cloudUserName: string | null;
   canInstallPwa: boolean;
   onInstallPwa: () => void;
@@ -59,13 +61,14 @@ export function Sidebar({
   onSelectPlaylist,
   theme,
   onToggleTheme,
+  themeLocked = false,
   cloudUserName,
   canInstallPwa,
   onInstallPwa,
   canAccessLounge = false,
 }: SidebarProps) {
   return (
-    <aside className="hidden lg:flex lg:flex-col lg:w-[244px] lg:shrink-0 border-r border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl h-full select-none">
+    <aside className="kova-nav hidden lg:flex lg:flex-col lg:w-[244px] lg:shrink-0 border-r border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl h-full select-none">
       {/* Brand Header */}
       <div className="h-14 px-4 border-b border-[var(--kova-glass-border)] flex items-center justify-between gap-2 shrink-0">
         <button
@@ -89,8 +92,13 @@ export function Sidebar({
           onClick={onToggleTheme}
           aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
           data-testid="theme-toggle"
-          className="w-8 h-8 rounded-xl flex items-center justify-center border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-[var(--kova-text)] hover:bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)]/60 transition cursor-pointer"
-          title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+          disabled={themeLocked}
+          className={`w-8 h-8 rounded-xl flex items-center justify-center border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-[var(--kova-text)] transition ${
+            themeLocked
+              ? 'opacity-35 cursor-not-allowed'
+              : 'hover:bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)]/60 cursor-pointer'
+          }`}
+          title={themeLocked ? 'This skin has a single colour mode' : theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
         >
           {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
         </button>

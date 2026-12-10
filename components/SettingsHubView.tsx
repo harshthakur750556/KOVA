@@ -25,6 +25,8 @@ import { FeedbackSectionCard } from './FeedbackSectionCard';
 import { AudioSourcesPanel } from './AudioSourcesPanel';
 import { ScrollReveal } from './ScrollReveal';
 import { PerformanceSettingsCard } from './PerformanceSettingsCard';
+import { AppearanceSettingsCard } from './AppearanceSettingsCard';
+import { useSkin } from './SkinProvider';
 
 interface SettingsHubViewProps {
   theme: ThemeMode;
@@ -74,6 +76,8 @@ export function SettingsHubView({
   onOpenShortcuts,
   onPersistFeedback,
 }: SettingsHubViewProps) {
+  const { def: activeSkin, forcedMode: skinMode } = useSkin();
+
   return (
     <div className="space-y-7 max-w-6xl" data-testid="settings-hub-view">
       {/* Settings Header */}
@@ -170,7 +174,11 @@ export function SettingsHubView({
                 )}
               </div>
               <span className="text-[11px] font-medium text-[var(--kova-muted)]">
-                {theme === 'dark' ? 'Obsidian Glass' : 'Porcelain Glass'}
+                {skinMode
+                  ? `${activeSkin.name} · ${skinMode}`
+                  : theme === 'dark'
+                    ? 'Obsidian Glass'
+                    : 'Porcelain Glass'}
               </span>
             </div>
             <h2 className="text-base font-semibold text-[var(--kova-text)]">Appearance</h2>
@@ -183,10 +191,16 @@ export function SettingsHubView({
             type="button"
             data-testid="settings-theme-toggle"
             onClick={onToggleTheme}
-            className="w-full h-10 rounded-xl bg-[var(--kova-glass-strong)] border border-[var(--kova-glass-border)] hover:border-[var(--kova-signal)] text-xs font-semibold text-[var(--kova-text)] inline-flex items-center justify-center gap-2 transition cursor-pointer"
+            disabled={Boolean(skinMode)}
+            title={skinMode ? `${activeSkin.name} only exists in ${skinMode} mode` : undefined}
+            className={`w-full h-10 rounded-xl bg-[var(--kova-glass-strong)] border border-[var(--kova-glass-border)] text-xs font-semibold text-[var(--kova-text)] inline-flex items-center justify-center gap-2 transition ${
+              skinMode
+                ? 'opacity-45 cursor-not-allowed'
+                : 'hover:border-[var(--kova-signal)] cursor-pointer'
+            }`}
           >
             {theme === 'dark' ? <Sun className="w-3.5 h-3.5 text-[var(--kova-signal)]" /> : <Moon className="w-3.5 h-3.5 text-[var(--kova-signal)]" />}
-            Switch to {theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
+            {skinMode ? `Locked to ${skinMode}` : `Switch to ${theme === 'dark' ? 'Light Mode' : 'Dark Mode'}`}
           </button>
         </div>
 
@@ -287,6 +301,11 @@ export function SettingsHubView({
             />
           </div>
         </div>
+      </ScrollReveal>
+
+      {/* Interface style — Xeno, Spotify, YouTube Music, Apple Music, SoundCloud, TIDAL */}
+      <ScrollReveal y={18}>
+        <AppearanceSettingsCard />
       </ScrollReveal>
 
       {/* Performance & Power — presets plus per-effect switches */}

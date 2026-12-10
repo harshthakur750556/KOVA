@@ -72,7 +72,7 @@ export function MobileBottomBar({
   const progressPct = Math.max(0, Math.min(100, (currentTime / safeDur) * 100));
 
   return (
-    <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 pointer-events-none">
+    <div className="kova-mobilebar lg:hidden fixed bottom-0 left-0 right-0 z-40 pointer-events-none">
       <div className="bg-gradient-to-t from-[var(--kova-bg)] via-[var(--kova-bg)]/85 to-transparent pt-1">
         {/* Compact Consumer Mini-Player */}
         {track && (
