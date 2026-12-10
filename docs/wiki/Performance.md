@@ -89,6 +89,8 @@ Effective rates by surface:
 | Spectrum ribbon | 30 fps | ~10 fps | static frame |
 | Hero waveform | 30 fps | 9 fps | static frame |
 | Square-wave backdrop | ~36 fps | ~12 fps | static frame |
+| Studio waveform (player sheet) | 60 fps | ~10 fps | static frame |
+| Transport deck meter | 9 fps | frozen | hidden tab stops sampling |
 | three.js season | 30 fps | 30 fps | not mounted |
 
 ## 4. What was actually slow
@@ -101,7 +103,7 @@ Measured on a 2-core, 4 GB sandbox profile. Each row was a real defect, not a th
 | ~4 re-renders/second forever | Playback ticker pushed three `setState`s every 260 ms into a 4.5k-line tree | One clock update/second, spectrum only on demand, nothing while hidden | 240 → **476** frames delivered per 8 s |
 | Heap grew 16 MB per 8 s | `getSpectrumLevels()` allocated a new array every frame | Reused `freqBins` buffer + scratch output array | +16.0 MB → **−1.8 MB** |
 | 4.2 MB of cover art | 1024 px JPEGs | 512 px WebP | 4.2 MB → **101 kB** |
-| 590 kB first-load JS on `/` | Every view and lucide/motion barrel imports in one chunk | `next/dynamic` for secondary views, `optimizePackageImports` | 590 → **418 kB** |
+| 590 kB first-load JS on `/` | Every view and lucide/motion barrel imports in one chunk | `next/dynamic` for secondary views, `optimizePackageImports` | 590 → **423 kB** (418 kB before the admin/lounge rework) |
 | Style thrash in the hero | `getComputedStyle` read every animation frame | Throttled to one read per 800 ms | removed from the profile |
 
 ## 5. Budget rules for new code

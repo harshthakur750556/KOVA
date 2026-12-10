@@ -4,12 +4,12 @@ Every file in the repository, grouped by responsibility. Line counts are from th
 written on; treat them as approximate weights, not contracts.
 
 ```text
-app/          4 pages + 24 route handlers + 3 stylesheets   ~2.0k lines
-components/   47 components                                  ~12.6k lines
-lib/          31 domain modules + 19 test files              ~14.2k lines
+app/          3 pages + 25 route handlers + 3 stylesheets   ~3.9k lines
+components/   48 components                                  ~17.7k lines
+lib/          34 domain modules + 22 test files              ~13.3k lines
 hooks/        2 hooks                                         ~26 lines
 electron/     desktop shell                                   ~402 lines
-scripts/      build-time helpers                              ~486 lines
+scripts/      5 build-time helpers                            ~557 lines
 ```
 
 ---
@@ -18,14 +18,14 @@ scripts/      build-time helpers                              ~486 lines
 
 | File | Lines | Responsibility |
 |---|---:|---|
-| `layout.tsx` | 112 | Fonts, metadata, providers, and the three pre-paint scripts (perf → theme → skin, in that order) |
+| `layout.tsx` | 119 | Fonts, metadata, providers, and the three pre-paint scripts (perf → theme → skin, in that order) |
 | `page.tsx` | 10 | `ErrorBoundary` + `KovaApp`. The only product route |
 | `manifest.ts` | 23 | PWA manifest: name, icons, standalone display, theme colour |
-| `globals.css` | 129 | Tailwind 4 entry, token definitions, base element styles |
+| `globals.css` | 133 | Tailwind 4 entry, token definitions, base element styles |
 | `perf-layer.css` | 125 | Keyed on `data-kova-motion/blur/bgfx/vis/shadow/fps` — the CSS half of the performance switches |
 | `skins.css` | 372 | Per-skin token blocks, radius ladder, and the ~10 overrides tokens cannot express |
-| `admin/page.tsx` | 234 | Role-gated admin console, outside the shell |
-| `lounge/page.tsx` | 288 | Role-gated VIP lounge, outside the shell |
+| `admin/page.tsx` | 325 | Role-gated admin console, outside the shell |
+| `lounge/page.tsx` | 348 | Role-gated VIP lounge, outside the shell |
 
 ### Route handlers
 
@@ -58,6 +58,7 @@ All handlers are stateless, return JSON, and never expose keys. `auth` column: *
 | `api/feedback` | POST | none | Validates and mails a feedback submission (SMTP / Gmail / Resend) |
 | `api/creator-avatar` | GET | none | Resolves the maintainer avatar from GitHub, cached |
 | `api/github-release` | GET | none | Latest release + assets for the downloads panel |
+| `api/github-release/download` | GET `?target=` | none | Streams `public/releases/<file>` if shipped, else 302s to the matching GitHub asset, else to the canonical latest URL |
 
 Pattern shared by every handler: parse and clamp query input → call `lib/music-backend` or
 `lib/server-auth` → `NextResponse.json(...)` → on failure return `{ error }` with a 4xx/5xx, never an
@@ -71,12 +72,12 @@ HTML page.
 
 | File | Lines | Responsibility |
 |---|---:|---|
-| `KovaApp.tsx` | 4538 | Orchestrator: navigation, library, queue, playback, devices settings, persistence, effects |
-| `Sidebar.tsx` | 276 | Desktop navigation, playlist list, theme toggle, install prompt |
-| `MobileBottomBar.tsx` | 189 | Four-tab mobile nav plus mini player |
-| `MobileNowPlayingSheet.tsx` | 481 | Full-screen mobile player: art, transport, queue, lyrics |
+| `KovaApp.tsx` | 4635 | Orchestrator: navigation, library, queue, playback, devices settings, persistence, effects |
+| `Sidebar.tsx` | 282 | Desktop navigation, playlist list, theme toggle, install prompt |
+| `MobileBottomBar.tsx` | 192 | Four-tab mobile nav plus mini player |
+| `MobileNowPlayingSheet.tsx` | 496 | Full-screen mobile player: art, transport, queue, lyrics |
 | `RightStudioDock.tsx` | 365 | Desktop right rail: now playing, lyrics, queue tabs |
-| `OledTransportDeck.tsx` | 506 | Bottom transport: scrubber, meters, volume, output controls |
+| `OledTransportDeck.tsx` | 535 | Bottom transport: scrubber, meters, volume, output controls |
 | `FloatingWidget.tsx` | 183 | Detachable mini player |
 | `ErrorBoundary.tsx` | 49 | Catches render errors, offers reset |
 | `ApiOriginBridge.tsx` | 30 | Publishes the API origin so static builds can resolve `/api/*` |
@@ -87,7 +88,7 @@ HTML page.
 
 | File | Lines | Binds to |
 |---|---:|---|
-| `HomeHeroCard.tsx` | 494 | Hero: pixel greeting, resume card, waveform canvas |
+| `HomeHeroCard.tsx` | 522 | Hero: pixel greeting, resume card, waveform canvas |
 | `HomeCategoryShelf.tsx` | 79 | Horizontal shelf used by home rows |
 | `SearchStudioView.tsx` | 411 | `activeNav: 'search'` overlay, debounced query, grouped results |
 | `DiscoverRankingSection.tsx` | 350 | `activeNav: 'discover'` — chart leaders |
@@ -98,8 +99,8 @@ HTML page.
 | `InsightsPanel.tsx` | 316 | `activeNav: 'insights'` — listening stats |
 | `HarvestPanel.tsx` | 600 | `activeNav: 'harvest'` — service configuration and playlist import |
 | `CloudSyncPanel.tsx` | 236 | `activeNav: 'sync'` — account, device sync, connection state |
-| `DeviceShowcasePanel.tsx` | 292 | `activeNav: 'platforms'` — downloads, installers, releases |
-| `SettingsHubView.tsx` | 327 | `activeNav: 'settings'` — composes the cards below |
+| `DeviceShowcasePanel.tsx` | 242 | `activeNav: 'platforms'` — downloads, installers, releases |
+| `SettingsHubView.tsx` | 397 | `activeNav: 'settings'` — composes the cards below |
 
 ### Panels and cards
 
@@ -119,14 +120,15 @@ HTML page.
 | `CreatorProfileCard.tsx` | 182 | About card, avatar, links |
 | `FeedbackSectionCard.tsx` | 332 | Feedback form (rating, category, message) |
 | `KovaLogo.tsx` | 197 | Pixel wordmark / mark |
-| `AdminConsoleView.tsx` | 738 | Admin tables: users, roles, invites, activity |
-| `VipLoungeView.tsx` | 624 | Lounge: presence, chat, shared now-playing |
+| `AdminConsoleView.tsx` | 659 | Admin tables: users, roles, invites, activity |
+| `VipLoungeView.tsx` | 633 | Lounge: presence, chat, shared now-playing |
 
 ### Visualisers
 
 | File | Lines | Responsibility |
 |---|---:|---|
-| `ControllerAudioWaveBg.tsx` | 319 | 14-bar spectrum ribbon behind the hero card |
+| `SyncedStudioWave.tsx` | 208 | Canvas oscilloscope fed by the shared `AudioWaveFrame`, phase-locked to the transport and driven through `startFrameLoop` |
+| `ControllerAudioWaveBg.tsx` | 315 | 14-bar spectrum ribbon behind the hero card |
 | `SquareWaveBackdrop.tsx` | 191 | Micro-square wave grid driven by analyser data |
 | `SeasonalAtmosphere.tsx` | 153 | Lazy WebGL seasonal layer + viewport overlay; bails on low tier |
 | `ThreeSeasonalScene.tsx` | 724 | three.js scene: terrain, foliage, particles, per-season palettes |
@@ -147,10 +149,11 @@ HTML page.
 
 | File | Lines | Exports | Responsibility |
 |---|---:|---|---|
-| `audio-engine.ts` | 1637 | `KovaAudioEngine`, `HEADPHONE_PROFILE_EQ`, `loadYouTubeIframeApi` | Resolution → playback state machine over `HTMLAudioElement` + YouTube IFrame, with EQ, spectrum, crossfade, watchdog timers |
-| `music-backend.ts` | 2927 | `resolveTrackStreamUrl`, `resolveDirectFullAudioStream`, `resolveFullAudioCandidates`, `searchRealMusicBackend`, `fetchHomeMusicHub`, `fetchDiscoverFeed`, `fetchArtistPageData`, `fetchAlbumTracksLive`, `fetchDeezerGlobalCharts`, `fetchSpotifyPublicPlaylist`, … | Every third-party integration. Server-side only for keyed APIs |
+| `audio-engine.ts` | 1779 | `KovaAudioEngine`, `HEADPHONE_PROFILE_EQ`, `loadYouTubeIframeApi` | Resolution → playback state machine over `HTMLAudioElement` + YouTube IFrame, with EQ, spectrum, crossfade, watchdog timers |
+| `music-backend.ts` | 3041 | `resolveTrackStreamUrl`, `resolveDirectFullAudioStream`, `resolveFullAudioCandidates`, `searchRealMusicBackend`, `fetchHomeMusicHub`, `fetchDiscoverFeed`, `fetchArtistPageData`, `fetchAlbumTracksLive`, `fetchDeezerGlobalCharts`, `fetchSpotifyPublicPlaylist`, … | Every third-party integration. Server-side only for keyed APIs |
 | `sources-config.ts` | 252 | `DEFAULT_AUDIO_SOURCES`, `buildPreferredSourceOrder`, `normalizeSourcesState`, `addAddonServer`, `serializeSourcesQueryParams` | Source enable/order/addon persistence |
 | `offline-vault.ts` | 88 | `saveOfflineAudioBlob`, `getOfflineAudioBlob`, `listOfflineTrackIds`, `renderProceduralWavBlob` | IndexedDB audio blob store |
+| `audio-wave.ts` | 207 | `AudioWaveFrame`, `buildClockSyncedWaveFrame`, `computeTimeDomainAmplitude`, `sampleNormalizedWaveform`, `resampleBands` | The one frame shape every visualiser draws, so hero, deck and sheet stay phase- and amplitude-locked |
 | `background-daemon.ts` | 133 | `KovaBackgroundDaemon` | Wake lock, silent keep-alive element, Media Session sync |
 
 ### Queue, taste, discovery
@@ -191,9 +194,11 @@ HTML page.
 
 | File | Lines | Exports | Responsibility |
 |---|---:|---|---|
-| `firebase.ts` | 614 | `auth`, `db`, `subscribeAuth`, `signInWithGoogleVault`, `saveTrackToCloud`, `subscribeUserTracks`, `reportPresenceHeartbeat`, `subscribeLoungeMessages`, `submitFeedbackToCloud`, … | All client-side Firebase: auth, Firestore CRUD, listeners |
+| `firebase.ts` | 961 | `auth`, `db`, `subscribeAuth`, `signInWithGoogleVault`, `saveTrackToCloud`, `subscribeUserTracks`, `reportPresenceHeartbeat`, `subscribeLoungeMessages`, `submitFeedbackToCloud`, … | All client-side Firebase: auth, Firestore CRUD, listeners |
 | `server-auth.ts` | 271 | `verifyFirebaseRequest`, `VerifiedSession`, `firestoreGetDoc`, `firestoreListCollection`, `firestoreSetDoc`, `firestoreDeleteDoc`, `extractBearerToken` | Verifies Firebase ID tokens and reads/writes Firestore over REST — no admin SDK |
-| `rbac.ts` | 265 | `resolveEffectiveRole`, `canAccessAdmin`, `canAccessVipLounge`, `computeAdminAnalytics` | Roles, invariants (`PRIMARY_ADMIN_EMAIL`), analytics |
+| `rbac.ts` | 330 | `resolveEffectiveRole`, `canAccessAdmin`, `canAccessVipLounge`, `computeAdminAnalytics` | Roles, invariants (`PRIMARY_ADMIN_EMAIL`), analytics |
+| `platform-env.ts` | 71 | `readBrowserPlatformSignals`, `isInstalledAppEnvironment`, `isMobileEnvironment`, `shouldHideAppsSectionInSettings` | Decides which install/desktop UI applies to this client |
+| `release-links.ts` | 128 | `RELEASE_TARGET_SPECS`, `resolveReleaseTargets`, `buildDirectDownloadEndpoint`, `buildCanonicalLatestDownloadUrl`, `getReleaseTargetSpec` | Maps release assets to Windows/Linux/Android download targets |
 | `api-url.ts` | 27 | `resolveApiUrl`, `getApiOrigin`, `normalizeApiOrigin` | Web ↔ static-build API origin seam |
 | `feedback.ts` | 96 | `validateFeedbackPayload`, `escapeHtml`, `FEEDBACK_CATEGORIES` | Server-side validation and escaping |
 | `catalog.ts` | 20 | `INITIAL_TRACKS`, `INITIAL_PLAYLISTS`, `DISCOVER_CHANNELS` | Seed data for first paint |
@@ -201,15 +206,16 @@ HTML page.
 
 ### Tests
 
-19 files beside the modules they cover, using `node:test`:
+22 files beside the modules they cover, using `node:test`:
 
-`api-url`, `atmosphere`, `audio-utils`, `discover-analytics`, `discover-rankings`, `feedback`,
-`infinite-mix`, `lyrics-engine`, `pixel-hero`, `platinum-analytics`, `playlist-filters`,
-`playlist-share`, `queue-engine`, `rbac`, `recommendation-engine`, `search-engine`, `snow-physics`,
-`sources-config`, `track-matcher`.
+`api-url`, `atmosphere`, `audio-utils`, `audio-wave`, `discover-analytics`, `discover-rankings`,
+`feedback`, `infinite-mix`, `lyrics-engine`, `pixel-hero`, `platinum-analytics`,
+`platform-env`, `playlist-filters`, `playlist-share`, `queue-engine`, `rbac`,
+`recommendation-engine`, `release-links`, `search-engine`, `snow-physics`, `sources-config`,
+`track-matcher`.
 
 ```bash
-npx tsx --test lib/*.test.ts     # 77 tests
+npx tsx --test lib/*.test.ts     # 88 tests
 ```
 
 ---
@@ -225,6 +231,7 @@ npx tsx --test lib/*.test.ts     # 77 tests
 | `scripts/prepare-android-web.mjs` | 55 | Strips `app/api` for static export, rewrites origins |
 | `scripts/configure-android-project.mjs` | 131 | Patches the generated Android project (icons, permissions, name) |
 | `scripts/prepare-app-icons.mjs` | 264 | Generates PNG/ICO icon sets from the SVG mark |
+| `scripts/publish-wiki.sh` | 71 | Pushes `docs/wiki` to the GitHub wiki, rewriting links |
 | `scripts/prepare-standalone-desktop.mjs` | 36 | Assembles `.next/standalone` + static assets for Electron |
 | `public/sw.js` | — | App-shell cache, background playback message channel |
 | `public/covers/*.webp` | — | Six 512 px procedural covers used as seeds |
