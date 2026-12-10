@@ -119,10 +119,10 @@ if (fs.existsSync(appGradlePath)) {
         }
     }
     buildTypes {`;
-    gradle = gradle.replace('    buildTypes {', signingBlock);
+    gradle = gradle.replace(/(\s*)buildTypes\s*\{/, `\n${signingBlock}`);
     gradle = gradle.replace(
-      '        release {',
-      '        release {\n            signingConfig signingConfigs.release',
+      /(buildTypes\s*\{\s*(?:\r?\n)+\s*release\s*\{)/,
+      '$1\n            signingConfig signingConfigs.release',
     );
   }
   fs.writeFileSync(appGradlePath, gradle);

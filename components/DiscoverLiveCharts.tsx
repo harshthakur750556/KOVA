@@ -240,12 +240,12 @@ export function DiscoverLiveCharts({
 
       {/* Right: Live Genre Mix & Tempo Cadence Bars */}
       <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-5 sm:p-6 flex flex-col justify-between gap-5 shadow-xs">
-        {/* Top half: Genre Velocity Breakdown */}
+        {/* Top half: Genre Velocity Breakdown (or Top Chart Leaders when feed shares one global chart tag) */}
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs font-semibold text-[var(--kova-text)]">
               <BarChart3 className="w-4 h-4 text-[var(--kova-signal)]" />
-              <span>Live Genre Pulse</span>
+              <span>{genres.length > 1 ? 'Live Genre Pulse' : 'Chart Leaders Pulse'}</span>
             </div>
             <span className="text-[11px] font-mono tabular-nums text-[var(--kova-muted)]">
               {tracks.length} live tracks
@@ -253,29 +253,60 @@ export function DiscoverLiveCharts({
           </div>
 
           <div className="space-y-2.5">
-            {genres.slice(0, 4).map((g, idx) => (
-              <div key={g.genre} className="space-y-1">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-[var(--kova-text)] truncate">{g.genre}</span>
-                  <span className="font-mono text-[11px] tabular-nums text-[var(--kova-muted)]">
-                    {g.percent}%
-                  </span>
-                </div>
-                <div className="h-2 rounded-full bg-[var(--kova-surface-alt)] overflow-hidden">
-                  <motion.div
-                    initial={reduceMotion ? false : { scaleX: 0 }}
-                    animate={{ scaleX: 1 }}
-                    transition={{
-                      duration: 0.65,
-                      delay: idx * 0.08,
-                      ease: [0.16, 1, 0.3, 1],
-                    }}
-                    style={{ width: `${g.percent}%`, transformOrigin: 'left center' }}
-                    className="h-full rounded-full bg-gradient-to-r from-[var(--kova-signal)] to-amber-400"
-                  />
-                </div>
-              </div>
-            ))}
+            {genres.length > 1
+              ? genres.slice(0, 4).map((g, idx) => (
+                  <div key={g.genre} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-[var(--kova-text)] truncate">{g.genre}</span>
+                      <span className="font-mono text-[11px] tabular-nums text-[var(--kova-muted)]">
+                        {g.percent}%
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-[var(--kova-surface-alt)] overflow-hidden">
+                      <motion.div
+                        initial={reduceMotion ? false : { scaleX: 0 }}
+                        animate={{ scaleX: 1 }}
+                        transition={{
+                          duration: 0.65,
+                          delay: idx * 0.08,
+                          ease: [0.16, 1, 0.3, 1],
+                        }}
+                        style={{ width: `${g.percent}%`, transformOrigin: 'left center' }}
+                        className="h-full rounded-full bg-gradient-to-r from-[var(--kova-signal)] to-amber-400"
+                      />
+                    </div>
+                  </div>
+                ))
+              : series.slice(0, 4).map((pt, idx) => (
+                  <button
+                    key={pt.artistId}
+                    type="button"
+                    onClick={() => onSelectRank(pt.rank)}
+                    className="w-full text-left space-y-1 group cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between text-xs gap-2">
+                      <span className="font-medium text-[var(--kova-text)] group-hover:text-[var(--kova-signal)] truncate transition-colors">
+                        #{pt.rank} {pt.name}
+                      </span>
+                      <span className="font-mono text-[11px] tabular-nums text-[var(--kova-muted)] shrink-0">
+                        {pt.score}
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-[var(--kova-surface-alt)] overflow-hidden">
+                      <motion.div
+                        initial={reduceMotion ? false : { scaleX: 0 }}
+                        animate={{ scaleX: 1 }}
+                        transition={{
+                          duration: 0.65,
+                          delay: idx * 0.08,
+                          ease: [0.16, 1, 0.3, 1],
+                        }}
+                        style={{ width: `${pt.score}%`, transformOrigin: 'left center' }}
+                        className="h-full rounded-full bg-gradient-to-r from-[var(--kova-signal)] to-amber-400"
+                      />
+                    </div>
+                  </button>
+                ))}
           </div>
         </div>
 

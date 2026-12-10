@@ -36,7 +36,6 @@ extraResources:
 win:
   icon: build/icons/icon.ico
   requestedExecutionLevel: asInvoker
-  publisherName: xeno
   target:
     - target: nsis
       arch:

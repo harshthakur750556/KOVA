@@ -25,6 +25,7 @@ import { formatTime } from '@/lib/audio-utils';
 import { getActiveLyricIndex } from '@/lib/lyrics-engine';
 import { AlbumArt } from './AlbumArt';
 import { TrackSourceSwitcher } from './TrackSourceSwitcher';
+import { ControllerAudioWaveBg } from './ControllerAudioWaveBg';
 
 interface OledTransportDeckProps {
   track: Track | null;
@@ -149,8 +150,11 @@ export function OledTransportDeck({
       className="hidden lg:block shrink-0 px-3 pb-3 pt-1 z-30 select-none"
     >
       <div className="relative rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-deck)] backdrop-blur-2xl shadow-[0_8px_30px_rgba(15,23,42,0.08)] dark:shadow-[0_18px_48px_rgba(0,0,0,0.36)] px-4 py-2.5">
+        {/* Live Sound-Synced Flowing Music Wave Background */}
+        <ControllerAudioWaveBg isPlaying={isPlaying} getAudioBands={getAudioBands} />
+
         {/* Responsive 3-column Playback Controller (fluid minmax(0, ...) prevents overflow on any desktop width) */}
-        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)_minmax(0,1fr)] items-center gap-4">
+        <div className="relative z-10 grid grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)_minmax(0,1fr)] items-center gap-4">
           {/* LEFT: Album Artwork + Track Meta + Quick Actions */}
           <div className="flex items-center gap-3 min-w-0">
             {track ? (

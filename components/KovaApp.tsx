@@ -150,7 +150,7 @@ import {
 const STORAGE_TRACKS_KEY = 'kova_platinum_tracks_v2';
 const STORAGE_PLAYLISTS_KEY = 'kova_platinum_playlists_v2';
 const STORAGE_HOME_HUB_KEY = 'kova_home_hub_v2';
-const STORAGE_THEME_KEY = 'kova_theme_v1';
+const STORAGE_THEME_KEY = 'kova_theme_v2';
 const STORAGE_QUALITY_KEY = 'kova_quality_v2';
 const STORAGE_EVENTS_KEY = 'kova_listening_events_v1';
 const STORAGE_BG_KEY = 'kova_bg_running_v1';
@@ -325,6 +325,7 @@ export function KovaApp() {
   const sleepTimerModeRef = useRef(sleepTimerMode);
   const cloudUserRef = useRef<User | null>(cloudUser);
   const themeRef = useRef<ThemeMode>(theme);
+  const themeHydratedRef = useRef<boolean>(false);
   const qualityModeRef = useRef<QualityMode>(qualityMode);
   const lastBgSyncRef = useRef<number>(0);
   const activeListeningSessionRef = useRef<ListeningEvent | null>(null);
@@ -693,8 +694,10 @@ export function KovaApp() {
     try {
       const savedTheme = window.localStorage.getItem(STORAGE_THEME_KEY);
       if (savedTheme === 'light' || savedTheme === 'dark') {
+        themeRef.current = savedTheme;
         queueMicrotask(() => setTheme(savedTheme));
       }
+      themeHydratedRef.current = true;
       // Resolve automatic calendar season client-side (or optional ?season= preview) so SSR HTML always matches client hydration
       const urlSeason = new URLSearchParams(window.location.search).get('season');
       const resolvedSeason =
@@ -1060,10 +1063,12 @@ export function KovaApp() {
     for (const [varName, value] of Object.entries(tokens)) {
       root.style.setProperty(varName, value);
     }
-    try {
-      window.localStorage.setItem(STORAGE_THEME_KEY, theme);
-    } catch {
-      /* ignore */
+    if (themeHydratedRef.current) {
+      try {
+        window.localStorage.setItem(STORAGE_THEME_KEY, theme);
+      } catch {
+        /* ignore */
+      }
     }
   }, [theme, moodTheme, activeSeason]);
 
@@ -4367,6 +4372,7 @@ export function KovaApp() {
         currentTime={currentTime}
         durationSec={trackDurationSec || currentTrack?.durationSec || 0}
         activeLyric={activeLyricText}
+        getAudioBands={getSpectrum}
         onTogglePlay={() => void handleTogglePlay()}
         onNext={() => stepTrack(1)}
         onToggleLike={handleToggleLike}
