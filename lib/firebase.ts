@@ -3,6 +3,12 @@ import { GoogleAuthProvider, getAuth, onAuthStateChanged, signInWithPopup, signO
 import { collection, deleteDoc, doc, getDocFromServer, getFirestore, limit, onSnapshot, orderBy, query, setDoc, type Unsubscribe } from 'firebase/firestore';
 import firebaseConfig from '@/firebase-applet-config.json';
 import type { ListeningEvent, Playlist, QualityMode, ThemeMode, Track } from './types';
+import {
+  formatUtcDayKey,
+  type LoungeMessageRecord,
+  type LoungeProfileRecord,
+  type UserRole,
+} from './rbac';
 
 export enum OperationType {
   CREATE = 'create',
@@ -13,26 +19,56 @@ export enum OperationType {
   WRITE = 'write',
 }
 
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId: string | undefined;
+    email: string | null | undefined;
+    emailVerified: boolean | undefined;
+    isAnonymous: boolean | undefined;
+    tenantId: string | null | undefined;
+    providerInfo: Array<{
+      providerId: string;
+      displayName: string | null;
+      email: string | null;
+      photoUrl: string | null;
+    }>;
+  };
+}
+
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 const googleProvider = new GoogleAuthProvider();
 
 export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
-  console.error(
-    'Firestore Error:',
-    JSON.stringify({
-      error: error instanceof Error ? error.message : String(error),
-      operationType,
-      path,
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
       userId: auth.currentUser?.uid,
-    }),
-  );
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData.map((provider) => ({
+          providerId: provider.providerId,
+          displayName: provider.displayName,
+          email: provider.email,
+          photoUrl: provider.photoURL,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
 }
 
 export async function verifyFirestoreConnection(): Promise<boolean> {
   try {
-    await getDocFromServer(doc(db, 'users', '__health_check__'));
+    await getDocFromServer(doc(db, 'test', 'connection'));
     return true;
   } catch (err) {
     const m = err instanceof Error ? err.message : String(err);
@@ -301,3 +337,278 @@ export async function submitFeedbackToCloud(entry: {
     handleFirestoreError(err, OperationType.CREATE, `feedback/${safeId}`);
   }
 }
+
+export interface VerifiedRoleResponse {
+  authenticated: boolean;
+  uid?: string;
+  email?: string;
+  displayName?: string;
+  avatarUrl?: string | null;
+  role: UserRole;
+  isAdmin: boolean;
+  isVip: boolean;
+}
+
+export async function fetchVerifiedUserRole(user: User | null): Promise<VerifiedRoleResponse> {
+  if (!user) {
+    return { authenticated: false, role: 'user', isAdmin: false, isVip: false };
+  }
+  try {
+    const idToken = await user.getIdToken();
+    const res = await fetch('/api/auth/role', {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${idToken}` },
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      return { authenticated: false, role: 'user', isAdmin: false, isVip: false };
+    }
+    return (await res.json()) as VerifiedRoleResponse;
+  } catch {
+    return { authenticated: false, role: 'user', isAdmin: false, isVip: false };
+  }
+}
+
+const SESSION_ID_STORAGE_KEY = 'kova.analytics.sessionId';
+
+export function getOrCreateClientSessionId(): string {
+  if (typeof window === 'undefined') return 'server-session';
+  try {
+    const existing = window.sessionStorage.getItem(SESSION_ID_STORAGE_KEY);
+    if (existing && /^[a-zA-Z0-9_-]{8,128}$/.test(existing)) {
+      return existing;
+    }
+    const created = `ks_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    window.sessionStorage.setItem(SESSION_ID_STORAGE_KEY, created);
+    return created;
+  } catch {
+    return `ks_${Date.now().toString(36)}`;
+  }
+}
+
+export async function reportPresenceHeartbeat(params: {
+  sessionId: string;
+  displayName: string;
+  status: 'listening' | 'browsing';
+  track?: Track | null;
+}): Promise<void> {
+  const safeSessionId = params.sessionId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+  if (!safeSessionId) return;
+  const now = new Date();
+  const iso = now.toISOString();
+  const payload: Record<string, unknown> = {
+    sessionId: safeSessionId,
+    displayName: params.displayName.trim().slice(0, 64) || 'Listener',
+    status: params.status,
+    dayKey: formatUtcDayKey(now),
+    hourUtc: now.getUTCHours(),
+    lastSeenAt: iso,
+    updatedAt: iso,
+  };
+  if (auth.currentUser?.uid) {
+    payload.uid = auth.currentUser.uid;
+  }
+  if (params.status === 'listening' && params.track) {
+    payload.trackTitle = params.track.title.slice(0, 180);
+    payload.trackArtist = params.track.artist.slice(0, 140);
+    if (params.track.album) payload.trackAlbum = params.track.album.slice(0, 160);
+    if (params.track.coverUrl) payload.trackCoverUrl = params.track.coverUrl.slice(0, 600);
+    if (params.track.genre) payload.genre = params.track.genre.slice(0, 80);
+  }
+  try {
+    await setDoc(doc(db, 'presence', safeSessionId), payload);
+  } catch {
+    // Non-blocking background telemetry; never disrupt playback
+  }
+}
+
+export async function recordPlatformActivity(params: {
+  type: 'visit' | 'play';
+  sessionId: string;
+  displayName: string;
+  track?: Track | null;
+}): Promise<void> {
+  const now = new Date();
+  const iso = now.toISOString();
+  const logId = `act_${params.type}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  const payload: Record<string, unknown> = {
+    id: logId,
+    type: params.type,
+    sessionId: params.sessionId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120) || 'ks_anon',
+    displayName: params.displayName.trim().slice(0, 64) || 'Listener',
+    dayKey: formatUtcDayKey(now),
+    hourUtc: now.getUTCHours(),
+    createdAt: iso,
+  };
+  if (auth.currentUser?.uid) {
+    payload.uid = auth.currentUser.uid;
+  }
+  if (params.type === 'play' && params.track) {
+    payload.trackTitle = params.track.title.slice(0, 180);
+    payload.trackArtist = params.track.artist.slice(0, 140);
+    if (params.track.genre) payload.genre = params.track.genre.slice(0, 80);
+  }
+  try {
+    await setDoc(doc(db, 'activityLogs', logId), payload);
+  } catch {
+    // Non-blocking analytics write
+  }
+}
+
+export function subscribeLoungeProfiles(
+  onProfiles: (profiles: LoungeProfileRecord[]) => void,
+  onError?: (err: unknown) => void,
+): Unsubscribe {
+  const q = query(collection(db, 'loungeProfiles'), orderBy('updatedAt', 'desc'), limit(60));
+  return onSnapshot(
+    q,
+    (snap) => {
+      onProfiles(
+        snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            uid: String(data.uid || d.id),
+            displayName: String(data.displayName || 'Special Consumer'),
+            avatarUrl: data.avatarUrl ? String(data.avatarUrl) : undefined,
+            badge: String(data.badge || 'Special Consumer'),
+            statusText: String(data.statusText || ''),
+            currentlyPlayingTitle: data.currentlyPlayingTitle ? String(data.currentlyPlayingTitle) : undefined,
+            currentlyPlayingArtist: data.currentlyPlayingArtist ? String(data.currentlyPlayingArtist) : undefined,
+            currentlyPlayingCover: data.currentlyPlayingCover ? String(data.currentlyPlayingCover) : undefined,
+            currentlyPlayingGenre: data.currentlyPlayingGenre ? String(data.currentlyPlayingGenre) : undefined,
+            topTrackTitle: data.topTrackTitle ? String(data.topTrackTitle) : undefined,
+            topTrackArtist: data.topTrackArtist ? String(data.topTrackArtist) : undefined,
+            topGenre: data.topGenre ? String(data.topGenre) : undefined,
+            totalMinutes: Number(data.totalMinutes || 0),
+            isOnline: Boolean(data.isOnline),
+            updatedAt: String(data.updatedAt || new Date().toISOString()),
+          };
+        }),
+      );
+    },
+    (err) => {
+      handleFirestoreError(err, OperationType.LIST, 'loungeProfiles');
+      onError?.(err);
+    },
+  );
+}
+
+export async function upsertLoungeProfile(profile: {
+  uid: string;
+  displayName: string;
+  avatarUrl?: string;
+  badge: string;
+  statusText: string;
+  currentlyPlayingTitle?: string;
+  currentlyPlayingArtist?: string;
+  currentlyPlayingCover?: string;
+  currentlyPlayingGenre?: string;
+  topTrackTitle?: string;
+  topTrackArtist?: string;
+  topGenre?: string;
+  totalMinutes: number;
+  isOnline: boolean;
+}): Promise<void> {
+  const payload: Record<string, unknown> = {
+    uid: profile.uid,
+    displayName: profile.displayName.trim().slice(0, 64) || 'Special Consumer',
+    badge: profile.badge.trim().slice(0, 40) || 'Special Consumer',
+    statusText: profile.statusText.trim().slice(0, 140),
+    totalMinutes: Math.max(0, Math.min(5_000_000, Math.round(profile.totalMinutes))),
+    isOnline: Boolean(profile.isOnline),
+    updatedAt: new Date().toISOString(),
+  };
+  if (profile.avatarUrl) payload.avatarUrl = profile.avatarUrl.slice(0, 600);
+  if (profile.currentlyPlayingTitle) payload.currentlyPlayingTitle = profile.currentlyPlayingTitle.slice(0, 180);
+  if (profile.currentlyPlayingArtist) payload.currentlyPlayingArtist = profile.currentlyPlayingArtist.slice(0, 140);
+  if (profile.currentlyPlayingCover) payload.currentlyPlayingCover = profile.currentlyPlayingCover.slice(0, 600);
+  if (profile.currentlyPlayingGenre) payload.currentlyPlayingGenre = profile.currentlyPlayingGenre.slice(0, 80);
+  if (profile.topTrackTitle) payload.topTrackTitle = profile.topTrackTitle.slice(0, 180);
+  if (profile.topTrackArtist) payload.topTrackArtist = profile.topTrackArtist.slice(0, 140);
+  if (profile.topGenre) payload.topGenre = profile.topGenre.slice(0, 80);
+
+  try {
+    await setDoc(doc(db, 'loungeProfiles', profile.uid), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `loungeProfiles/${profile.uid}`);
+  }
+}
+
+export function subscribeLoungeMessages(
+  onMessages: (messages: LoungeMessageRecord[]) => void,
+  onError?: (err: unknown) => void,
+): Unsubscribe {
+  const q = query(collection(db, 'loungeMessages'), orderBy('createdAt', 'desc'), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => {
+          const data = d.data();
+          return {
+            id: String(data.id || d.id),
+            authorUid: String(data.authorUid || ''),
+            authorName: String(data.authorName || 'Member'),
+            authorAvatar: data.authorAvatar ? String(data.authorAvatar) : undefined,
+            authorRole: (data.authorRole === 'admin' ? 'admin' : 'vip') as 'admin' | 'vip',
+            text: String(data.text || ''),
+            sharedTrackTitle: data.sharedTrackTitle ? String(data.sharedTrackTitle) : undefined,
+            sharedTrackArtist: data.sharedTrackArtist ? String(data.sharedTrackArtist) : undefined,
+            sharedTrackAlbum: data.sharedTrackAlbum ? String(data.sharedTrackAlbum) : undefined,
+            sharedTrackCover: data.sharedTrackCover ? String(data.sharedTrackCover) : undefined,
+            sharedTrackGenre: data.sharedTrackGenre ? String(data.sharedTrackGenre) : undefined,
+            createdAt: String(data.createdAt || new Date().toISOString()),
+          };
+        })
+        .reverse();
+      onMessages(items);
+    },
+    (err) => {
+      handleFirestoreError(err, OperationType.LIST, 'loungeMessages');
+      onError?.(err);
+    },
+  );
+}
+
+export async function sendLoungeMessage(params: {
+  authorUid: string;
+  authorName: string;
+  authorAvatar?: string | null;
+  authorRole: 'admin' | 'vip';
+  text: string;
+  sharedTrack?: {
+    title: string;
+    artist: string;
+    album?: string;
+    coverUrl?: string;
+    genre?: string;
+  } | null;
+}): Promise<void> {
+  const messageId = `msg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  const payload: Record<string, unknown> = {
+    id: messageId,
+    authorUid: params.authorUid,
+    authorName: params.authorName.trim().slice(0, 64) || 'Special Consumer',
+    authorRole: params.authorRole,
+    text: params.text.trim().slice(0, 1000),
+    createdAt: new Date().toISOString(),
+  };
+  if (params.authorAvatar) payload.authorAvatar = params.authorAvatar.slice(0, 600);
+  if (params.sharedTrack?.title) {
+    payload.sharedTrackTitle = params.sharedTrack.title.slice(0, 180);
+    payload.sharedTrackArtist = (params.sharedTrack.artist || 'Unknown Artist').slice(0, 140);
+    if (params.sharedTrack.album) payload.sharedTrackAlbum = params.sharedTrack.album.slice(0, 160);
+    if (params.sharedTrack.coverUrl) payload.sharedTrackCover = params.sharedTrack.coverUrl.slice(0, 600);
+    if (params.sharedTrack.genre) payload.sharedTrackGenre = params.sharedTrack.genre.slice(0, 80);
+  }
+  await setDoc(doc(db, 'loungeMessages', messageId), payload);
+}
+
+export async function deleteLoungeMessage(messageId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'loungeMessages', messageId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `loungeMessages/${messageId}`);
+  }
+}
+

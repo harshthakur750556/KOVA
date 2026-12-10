@@ -158,7 +158,7 @@ export function MobileNowPlayingSheet({
               <ChevronDown className="w-5 h-5" />
             </button>
 
-            <div className="flex items-center gap-1 p-1 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)]">
+            <div className="flex items-center gap-1 p-1 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)]">
               <button
                 type="button"
                 onClick={() => {
@@ -167,7 +167,7 @@ export function MobileNowPlayingSheet({
                 }}
                 className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                   mode === 'player'
-                    ? 'bg-[var(--kova-signal)] text-[#050505]'
+                    ? 'bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-xs'
                     : 'text-[var(--kova-muted)]'
                 }`}
               >
@@ -178,7 +178,7 @@ export function MobileNowPlayingSheet({
                 onClick={() => setMode('lyrics')}
                 className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
                   mode === 'lyrics'
-                    ? 'bg-[var(--kova-signal)] text-[#050505]'
+                    ? 'bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-xs'
                     : 'text-[var(--kova-muted)]'
                 }`}
               >
@@ -302,12 +302,17 @@ export function MobileNowPlayingSheet({
                 {/* Progress Scrubber */}
                 <div className="space-y-1.5">
                   <div className="relative h-6 flex items-center">
-                    <div className="w-full h-1.5 rounded-full bg-[var(--kova-glass-border)] overflow-hidden">
+                    <div className="w-full h-1.5 rounded-full bg-[var(--kova-surface-alt)] overflow-hidden">
                       <div
                         className="h-full bg-[var(--kova-signal)] rounded-full transition-[width] duration-150"
                         style={{ width: `${progressPct}%` }}
                       />
                     </div>
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-[var(--kova-signal)] ring-2 ring-[var(--kova-surface)] shadow-sm"
+                      style={{ left: `${progressPct}%` }}
+                    />
                     <input
                       type="range"
                       min={0}
@@ -342,7 +347,7 @@ export function MobileNowPlayingSheet({
                     type="button"
                     onClick={onPrev}
                     aria-label="Previous Track"
-                    className="w-12 h-12 rounded-full bg-[var(--kova-glass)] border border-[var(--kova-glass-border)] flex items-center justify-center text-[var(--kova-text)] active:scale-95 transition cursor-pointer"
+                    className="w-12 h-12 rounded-full bg-[var(--kova-surface)] border border-[var(--kova-glass-border)] flex items-center justify-center text-[var(--kova-text)] active:scale-95 transition cursor-pointer"
                   >
                     <SkipBack className="w-5 h-5 fill-current" />
                   </button>
@@ -351,7 +356,7 @@ export function MobileNowPlayingSheet({
                     type="button"
                     onClick={onTogglePlay}
                     aria-label={isPlaying ? 'Pause' : 'Play'}
-                    className="w-16 h-16 rounded-full bg-[var(--kova-signal)] text-[#050505] shadow-[0_12px_28px_rgba(0,0,0,0.35)] flex items-center justify-center active:scale-95 transition cursor-pointer"
+                    className="w-16 h-16 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_12px_28px_var(--kova-glow-a)] flex items-center justify-center active:scale-95 transition cursor-pointer"
                   >
                     {isBuffering ? (
                       <Loader2 className="w-7 h-7 animate-spin" />

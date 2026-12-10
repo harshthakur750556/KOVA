@@ -1,0 +1,29 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { canAccessAdmin, canAccessVipLounge } from '@/lib/rbac';
+import { verifyFirebaseRequest } from '@/lib/server-auth';
+
+export const runtime = 'nodejs';
+
+export async function GET(req: NextRequest) {
+  const session = await verifyFirebaseRequest(req);
+  if (!session) {
+    return NextResponse.json(
+      { authenticated: false, role: 'user', isAdmin: false, isVip: false },
+      { status: 401, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+
+  return NextResponse.json(
+    {
+      authenticated: true,
+      uid: session.uid,
+      email: session.email,
+      displayName: session.displayName,
+      avatarUrl: session.avatarUrl || null,
+      role: session.role,
+      isAdmin: canAccessAdmin(session.role),
+      isVip: canAccessVipLounge(session.role),
+    },
+    { status: 200, headers: { 'Cache-Control': 'no-store' } },
+  );
+}

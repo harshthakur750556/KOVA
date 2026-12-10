@@ -26,6 +26,7 @@ export interface FeedbackSubmissionInput {
   category: string;
   message: string;
   senderAlias?: string;
+  senderEmail?: string;
 }
 
 export interface ValidatedFeedbackPayload {
@@ -33,7 +34,19 @@ export interface ValidatedFeedbackPayload {
   category: FeedbackCategory;
   message: string;
   senderAlias: string;
+  senderEmail?: string;
   createdAt: string;
+}
+
+const SIMPLE_EMAIL_RX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+export function escapeHtml(input: string): string {
+  return input
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 export function validateFeedbackPayload(
@@ -64,6 +77,11 @@ export function validateFeedbackPayload(
   const rawAlias = typeof input.senderAlias === 'string' ? input.senderAlias.replace(/\s+/g, ' ').trim() : '';
   const senderAlias = rawAlias.slice(0, 64) || 'Anonymous Listener';
 
+  const rawEmail = typeof input.senderEmail === 'string' ? input.senderEmail.trim().slice(0, 120) : '';
+  if (rawEmail && !SIMPLE_EMAIL_RX.test(rawEmail)) {
+    return { ok: false, error: 'Please enter a valid reply email address, or leave it blank.' };
+  }
+
   return {
     ok: true,
     data: {
@@ -71,6 +89,7 @@ export function validateFeedbackPayload(
       category,
       message: rawMessage,
       senderAlias,
+      ...(rawEmail ? { senderEmail: rawEmail } : {}),
       createdAt: new Date().toISOString(),
     },
   };

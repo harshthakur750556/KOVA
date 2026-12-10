@@ -359,16 +359,18 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
   return (
     <section
       data-testid="home-hero-card"
-      className={`relative rounded-3xl overflow-hidden border backdrop-blur-2xl transition-colors ${
+      className={`relative rounded-3xl overflow-hidden border transition-colors ${
         isWinter
           ? isLight
-            ? 'border-sky-300/60 bg-white/75 shadow-[0_18px_48px_rgba(2,132,199,0.10)]'
-            : 'border-sky-400/25 bg-[#0c1424]/70 shadow-[0_24px_60px_rgba(2,132,199,0.18)]'
+            ? 'border-sky-200/80 bg-white/90 shadow-[0_12px_36px_rgba(2,132,199,0.07)]'
+            : 'border-sky-400/25 bg-[#0e1626]/85 shadow-[0_20px_50px_rgba(2,132,199,0.16)]'
           : isAutumn
             ? isLight
-              ? 'border-orange-300/55 bg-white/75 shadow-[0_18px_48px_rgba(234,88,12,0.09)]'
-              : 'border-orange-400/25 bg-[#18100a]/70 shadow-[0_24px_60px_rgba(234,88,12,0.16)]'
-            : 'border-[var(--kova-glass-border)] bg-[var(--kova-glass)] shadow-[0_18px_48px_rgba(0,0,0,0.12)]'
+              ? 'border-orange-200/80 bg-white/90 shadow-[0_12px_36px_rgba(234,88,12,0.07)]'
+              : 'border-orange-400/25 bg-[#19120c]/85 shadow-[0_20px_50px_rgba(234,88,12,0.14)]'
+            : isLight
+              ? 'border-[var(--kova-glass-border)] bg-[var(--kova-surface)] shadow-[0_10px_34px_rgba(15,23,42,0.06)]'
+              : 'border-[var(--kova-glass-border)] bg-[var(--kova-glass)] shadow-[0_18px_48px_rgba(0,0,0,0.22)]'
       }`}
     >
       {isWinter && <HeroWinterFrostStructure isLight={isLight} />}
@@ -380,7 +382,7 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
           className="absolute inset-0 opacity-75"
           style={{
             background: isWinter
-              ? 'radial-gradient(circle at 86% 12%, rgba(56, 189, 248, 0.16), transparent 48%), radial-gradient(circle at 12% 88%, rgba(125, 211, 252, 0.10), transparent 50%)'
+              ? 'radial-gradient(circle at 86% 12%, rgba(56, 189, 248, 0.14), transparent 48%), radial-gradient(circle at 12% 88%, rgba(125, 211, 252, 0.08), transparent 50%)'
               : 'radial-gradient(circle at 86% 12%, var(--kova-glow-a), transparent 48%), radial-gradient(circle at 12% 88%, var(--kova-glow-b), transparent 50%)',
           }}
         />
@@ -393,7 +395,8 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
             <div className="inline-flex items-center gap-2 text-xs font-medium text-[var(--kova-muted)] max-w-sm">
               <Disc3 className={`w-3.5 h-3.5 text-[var(--kova-signal)] shrink-0 ${isPlaying ? 'animate-spin' : ''}`} />
               <span className="truncate">
-                {isPlaying ? 'Playing' : 'Ready to resume'}: <strong className="text-[var(--kova-text)] font-semibold">{currentTrack.title}</strong>
+                {isPlaying ? 'Playing' : 'Ready to resume'}:{' '}
+                <strong className="text-[var(--kova-text)] font-semibold">{currentTrack.title}</strong>
               </span>
             </div>
           )}
@@ -407,7 +410,7 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
               key={`${greetingInfo.title}-${greetingRipple}`}
               viewBox={greetingViewBox.viewBox}
               preserveAspectRatio="xMinYMid meet"
-              className="w-full max-w-[520px] h-auto max-h-[42px] sm:max-h-[50px] text-[var(--kova-text)] overflow-visible"
+              className="w-full max-w-[490px] h-auto max-h-[38px] sm:max-h-[46px] text-[var(--kova-text)] overflow-visible"
               role="img"
               aria-label={greetingInfo.title}
               data-testid="pixel-greeting-svg"
@@ -437,7 +440,7 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
             <button
               type="button"
               onClick={onQuickPlay}
-              className="h-10 px-5 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-2 shadow-[0_8px_24px_var(--kova-glow-a)] hover:brightness-105 active:scale-95 transition cursor-pointer whitespace-nowrap"
+              className="h-10 px-5 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-2 shadow-[0_8px_20px_var(--kova-glow-a)] hover:brightness-105 active:scale-95 transition cursor-pointer whitespace-nowrap"
             >
               {isPlaying ? (
                 <>
@@ -455,19 +458,19 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
             <button
               type="button"
               onClick={onOpenPlaylists}
-              className="h-10 px-5 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)]/60 text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-2 active:scale-95 transition cursor-pointer whitespace-nowrap"
+              className="h-10 px-5 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)]/75 hover:bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)]/50 text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-2 active:scale-95 transition cursor-pointer whitespace-nowrap"
             >
               Browse Playlists
             </button>
           </div>
         </div>
 
-        {/* Compact Smoked Glass Visualizer & Cat Pod */}
+        {/* Compact Studio Visualizer & Cat Pod */}
         <div
-          className={`w-full lg:w-auto shrink-0 rounded-2xl border p-4 flex items-end justify-between gap-5 backdrop-blur-xl ${
+          className={`w-full lg:w-auto shrink-0 rounded-2xl border p-4 flex items-end justify-between gap-5 ${
             isLight
-              ? 'border-slate-900/12 bg-[#121622]/95 text-[#f4f5fa] shadow-[0_14px_32px_rgba(15,23,42,0.16)]'
-              : 'border-white/12 bg-black/50 text-[#f4f5fa] shadow-[0_14px_32px_rgba(0,0,0,0.40)]'
+              ? 'border-slate-900/10 bg-slate-900/92 text-[#f4f5fa] shadow-[0_12px_28px_rgba(15,23,42,0.12)]'
+              : 'border-white/10 bg-black/45 text-[#f4f5fa] shadow-[0_14px_32px_rgba(0,0,0,0.36)]'
           }`}
         >
           <HeroSquareWaveCanvas isPlaying={isPlaying} spectrum={spectrum} getSpectrum={getSpectrum} />

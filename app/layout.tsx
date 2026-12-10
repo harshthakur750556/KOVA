@@ -33,11 +33,11 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: 'KOVA — Studio Music Player by xeno',
   description:
-    'Cross-platform music studio by xeno with direct Spotify & YouTube Music scraping, automatic cover videos, synced lyrics, offline caching, and cloud sync.',
+    'Cross-platform music studio by xeno with direct Spotify & YouTube Music streaming, infinite mixes, synced lyrics, offline caching, and cloud sync.',
   manifest: '/manifest.webmanifest',
   appleWebApp: {
     capable: true,
-    statusBarStyle: 'black-translucent',
+    statusBarStyle: 'default',
     title: 'KOVA',
   },
   icons: {
@@ -56,13 +56,15 @@ export const metadata: Metadata = {
   twitter: {
     card: 'summary_large_image',
     title: 'KOVA — Studio Music Player by xeno',
-    description:
-      'Cross-platform music studio by xeno.',
+    description: 'Cross-platform music studio by xeno.',
   },
 };
 
 export const viewport: Viewport = {
-  themeColor: '#050505',
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#f6f7fb' },
+    { media: '(prefers-color-scheme: dark)', color: '#090b12' },
+  ],
   width: 'device-width',
   initialScale: 1,
 };
@@ -71,10 +73,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="en"
-      className={`dark ${doto.variable} ${bigShoulders.variable} ${dmSans.variable} ${jetbrainsMono.variable}`}
+      className={`${doto.variable} ${bigShoulders.variable} ${dmSans.variable} ${jetbrainsMono.variable}`}
       suppressHydrationWarning
     >
-      <body className="font-sans antialiased bg-[var(--kova-bg)] text-[var(--kova-text)]" suppressHydrationWarning>
+      <body
+        className="font-sans antialiased bg-[var(--kova-bg)] text-[var(--kova-text)] selection:bg-[var(--kova-signal)]/20"
+        suppressHydrationWarning
+      >
         {children}
       </body>
     </html>

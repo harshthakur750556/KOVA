@@ -121,7 +121,7 @@ export function RightStudioDock({
     >
       {/* Clean Consumer Frosted Glass Header */}
       <div className="px-4 py-3 border-b border-[var(--kova-glass-border)] flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-1 bg-[var(--kova-glass)] rounded-xl p-1 border border-[var(--kova-glass-border)]">
+        <div className="flex items-center gap-1 bg-[var(--kova-surface-alt)] rounded-xl p-1 border border-[var(--kova-glass-border)]">
           <button
             type="button"
             onClick={() => {
@@ -130,7 +130,7 @@ export function RightStudioDock({
             }}
             className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
               !isLyricsMode
-                ? 'bg-[var(--kova-signal)] text-[#050505] shadow-sm'
+                ? 'bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-xs'
                 : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
             }`}
           >
@@ -141,7 +141,7 @@ export function RightStudioDock({
             onClick={() => onTabChange('lyrics')}
             className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
               isLyricsMode
-                ? 'bg-[var(--kova-signal)] text-[#050505] shadow-sm'
+                ? 'bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-xs'
                 : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
             }`}
           >

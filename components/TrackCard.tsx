@@ -37,16 +37,16 @@ function TrackCardInner({
       transition={{ duration: 0.18, delay: Math.min(index * 0.018, 0.14), ease: [0.16, 1, 0.3, 1] }}
       whileHover={{ y: -2 }}
       data-testid="music-track-card"
-      className={`group relative rounded-2xl border overflow-hidden transition-all duration-200 backdrop-blur-xl ${
-        variant === 'carousel' ? 'w-[154px] sm:w-auto shrink-0 snap-start' : 'w-full'
+      className={`group relative rounded-2xl border overflow-hidden transition-all duration-200 ${
+        variant === 'carousel' ? 'w-[164px] sm:w-[178px] shrink-0 snap-start' : 'w-full'
       } ${
         active
-          ? 'border-[var(--kova-signal)]/75 bg-[var(--kova-glass-strong)] shadow-[0_12px_32px_rgba(0,0,0,0.22)]'
-          : 'border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] hover:border-[var(--kova-glass-border-hover)] shadow-[0_8px_24px_rgba(0,0,0,0.10)]'
+          ? 'border-[var(--kova-signal)]/65 bg-[var(--kova-surface)] shadow-[0_10px_28px_rgba(15,23,42,0.10)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.34)]'
+          : 'border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-surface)] hover:border-[var(--kova-glass-border-hover)] shadow-[0_2px_10px_rgba(15,23,42,0.04)] hover:shadow-[0_10px_24px_rgba(15,23,42,0.08)] dark:shadow-[0_6px_20px_rgba(0,0,0,0.18)]'
       }`}
     >
       <div className="p-2.5 sm:p-3">
-        <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-[var(--kova-surface-alt)] mb-2.5 shadow-sm">
+        <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-[var(--kova-surface-alt)] mb-2.5">
           <button
             type="button"
             onClick={() => onPlay(track)}
@@ -56,7 +56,7 @@ function TrackCardInner({
             <AlbumArt
               src={track.coverUrl}
               alt={`${track.album} cover`}
-              sizes="(max-width: 640px) 154px, 220px"
+              sizes="(max-width: 640px) 164px, 210px"
               priority={index < 2}
               className="transition-transform duration-300 ease-out group-hover:scale-[1.04]"
             />
@@ -67,7 +67,7 @@ function TrackCardInner({
             type="button"
             onClick={() => onPlay(track)}
             aria-label={active && isPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
-            className={`absolute bottom-2 right-2 w-10 h-10 rounded-full bg-[var(--kova-signal)] text-[#050505] shadow-[0_8px_20px_rgba(0,0,0,0.35)] flex items-center justify-center transition-all duration-200 cursor-pointer ${
+            className={`absolute bottom-2 right-2 w-10 h-10 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_8px_20px_rgba(15,23,42,0.28)] flex items-center justify-center transition-all duration-200 cursor-pointer ${
               active
                 ? 'opacity-100 translate-y-0'
                 : 'opacity-0 translate-y-1.5 group-hover:opacity-100 group-hover:translate-y-0 focus-visible:opacity-100'

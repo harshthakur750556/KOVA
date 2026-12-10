@@ -1,4 +1,4 @@
-name: Build & Publish KOVA Releases (Windows EXE, Android APK, iOS IPA)
+name: Build & Publish KOVA Releases (Windows EXE, Linux DEB, Android APK, iOS IPA)
 
 on:
   push:
@@ -20,6 +20,11 @@ on:
 permissions:
   contents: write
 
+env:
+  ELECTRON_VERSION: '35.2.0'
+  ELECTRON_BUILDER_VERSION: '25.1.8'
+  CAPACITOR_VERSION: '6.2.0'
+
 jobs:
   build-windows-exe:
     name: Build Windows Installer (.exe)
@@ -29,31 +34,48 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - name: Install dependencies
-        run: npm ci
+      - name: Configure embedded app URL & install Electron packager
+        shell: pwsh
+        env:
+          APP_URL: ${{ github.event.inputs.app_url || vars.KOVA_APP_URL || 'https://kova.vercel.app' }}
+        run: |
+          @{ appUrl = $env:APP_URL } | ConvertTo-Json | Set-Content -Path electron/runtime-config.json -Encoding utf8
+          npm install --no-save --no-audit --no-fund "electron@$env:ELECTRON_VERSION" "electron-builder@$env:ELECTRON_BUILDER_VERSION"
       - name: Package Windows NSIS Installer & Portable EXE
         shell: pwsh
         run: |
-          npm install --no-save electron electron-builder
-          npx electron-builder --win nsis portable `
-            --x64 `
-            --config.appId=com.xeno.kova `
-            --config.productName=KOVA `
-            --config.directories.output=dist-win `
-            --config.extraMetadata.main=electron/main.cjs `
-            --config.files='["electron/**/*","public/pwa-192x192.png","public/pwa-512x512.png","package.json"]' `
-            --config.nsis.oneClick=false `
-            --config.nsis.allowToChangeInstallationDirectory=true `
-            --config.nsis.artifactName='KOVA-Setup-latest.exe' `
-            --config.portable.artifactName='KOVA-Portable-latest.exe'
-          Get-ChildItem dist-win
+          npx electron-builder --win nsis portable --x64 --config electron-builder.yml
+          Get-ChildItem dist-desktop
       - uses: actions/upload-artifact@v4
         with:
           name: kova-windows-exe
           path: |
-            dist-win/KOVA-Setup-latest.exe
-            dist-win/KOVA-Portable-latest.exe
+            dist-desktop/KOVA-Setup-latest.exe
+            dist-desktop/KOVA-Portable-latest.exe
+          if-no-files-found: error
+
+  build-linux-deb:
+    name: Build Linux Debian Package (.deb)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Configure embedded app URL & install Electron packager
+        env:
+          APP_URL: ${{ github.event.inputs.app_url || vars.KOVA_APP_URL || 'https://kova.vercel.app' }}
+        run: |
+          node -e "require('fs').writeFileSync('electron/runtime-config.json', JSON.stringify({ appUrl: process.env.APP_URL }, null, 2));"
+          npm install --no-save --no-audit --no-fund "electron@${ELECTRON_VERSION}" "electron-builder@${ELECTRON_BUILDER_VERSION}"
+      - name: Package Linux Debian (.deb)
+        run: |
+          npx electron-builder --linux deb --x64 --config electron-builder.yml
+          ls -lh dist-desktop/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kova-linux-deb
+          path: dist-desktop/KOVA-linux-amd64-latest.deb
           if-no-files-found: error
 
   build-android-apk:
@@ -64,32 +86,32 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 17
       - name: Install Capacitor & Android toolchain
         run: |
-          npm ci
-          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
-      - name: Configure live KOVA URL for Android wrapper
+          npm install --no-save --no-audit --no-fund "@capacitor/core@${CAPACITOR_VERSION}" "@capacitor/cli@${CAPACITOR_VERSION}" "@capacitor/android@${CAPACITOR_VERSION}"
+      - name: Configure live KOVA URL & fallback webDir entry
         env:
           APP_URL: ${{ github.event.inputs.app_url || vars.KOVA_APP_URL || 'https://kova.vercel.app' }}
         run: |
+          rm -f capacitor.config.ts
+          test -f public/index.html || printf '<!doctype html><html><head><meta charset="utf-8"><title>KOVA</title></head><body>Loading KOVA...</body></html>\n' > public/index.html
           node -e "
             const fs = require('fs');
             const cfg = JSON.parse(fs.readFileSync('capacitor.config.json', 'utf8'));
             cfg.server = Object.assign({}, cfg.server, { url: process.env.APP_URL, cleartext: true });
             fs.writeFileSync('capacitor.config.json', JSON.stringify(cfg, null, 2));
           "
-      - name: Assemble signed installable Android APK
+      - name: Assemble Android APK
         run: |
           npx cap add android
           npx cap sync android
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon
           APK_FILE=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
           echo "Built APK: $APK_FILE"
           cp "$APK_FILE" ../KOVA-android-latest.apk
@@ -109,16 +131,33 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - name: Install Capacitor iOS
+      - name: Install Capacitor iOS toolchain
         run: |
-          npm ci
-          npm install --no-save @capacitor/core @capacitor/cli @capacitor/ios
-      - name: Prepare iOS Package
+          npm install --no-save --no-audit --no-fund "@capacitor/core@${CAPACITOR_VERSION}" "@capacitor/cli@${CAPACITOR_VERSION}" "@capacitor/ios@${CAPACITOR_VERSION}"
+      - name: Configure & Build Unsigned iOS IPA
+        env:
+          APP_URL: ${{ github.event.inputs.app_url || vars.KOVA_APP_URL || 'https://kova.vercel.app' }}
         run: |
+          rm -f capacitor.config.ts
+          test -f public/index.html || printf '<!doctype html><html><head><meta charset="utf-8"><title>KOVA</title></head><body>Loading KOVA...</body></html>\n' > public/index.html
+          node -e "
+            const fs = require('fs');
+            const cfg = JSON.parse(fs.readFileSync('capacitor.config.json', 'utf8'));
+            cfg.server = Object.assign({}, cfg.server, { url: process.env.APP_URL, cleartext: false });
+            fs.writeFileSync('capacitor.config.json', JSON.stringify(cfg, null, 2));
+          "
           npx cap add ios
           npx cap sync ios
-          zip -r KOVA-ios-latest.ipa ios
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -sdk iphoneos -derivedDataPath ios/build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build || true
+          APP_PATH=$(find ios/build -name "*.app" | head -n 1 || true)
+          if [ -n "$APP_PATH" ]; then
+            mkdir -p Payload
+            cp -R "$APP_PATH" Payload/
+            zip -r KOVA-ios-latest.ipa Payload
+          else
+            zip -r KOVA-ios-latest.ipa ios
+          fi
+          ls -lh KOVA-ios-latest.ipa
       - uses: actions/upload-artifact@v4
         with:
           name: kova-ios-ipa
@@ -126,9 +165,9 @@ jobs:
           if-no-files-found: warn
 
   publish-release:
-    name: Attach Windows EXE, Android APK & iOS IPA to GitHub Release
-    needs: [build-windows-exe, build-android-apk, build-ios-ipa]
-    if: always() && (needs.build-windows-exe.result == 'success' || needs.build-android-apk.result == 'success')
+    name: Attach Windows EXE, Linux DEB, Android APK & iOS IPA to GitHub Release
+    needs: [build-windows-exe, build-linux-deb, build-android-apk, build-ios-ipa]
+    if: always() && (needs.build-windows-exe.result == 'success' || needs.build-linux-deb.result == 'success' || needs.build-android-apk.result == 'success')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -153,6 +192,7 @@ jobs:
           name: "KOVA ${{ steps.tag.outputs.name }} — Official Installers"
           files: |
             release-assets/*.exe
+            release-assets/*.deb
             release-assets/*.apk
             release-assets/*.ipa
           fail_on_unmatched_files: false

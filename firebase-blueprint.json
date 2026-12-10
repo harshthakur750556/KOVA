@@ -5,9 +5,13 @@
       "description": "KOVA vault owner profile and playback/theme preferences.",
       "type": "object",
       "properties": {
-        "uid": { "type": "string" }, "displayName": { "type": "string" }, "email": { "type": "string", "format": "email" },
-        "theme": { "type": "string", "enum": ["dark", "light"] }, "qualityMode": { "type": "string", "enum": ["original", "data_saver"] },
-        "storageQuotaBytes": { "type": "number" }, "updatedAt": { "type": "string", "format": "date-time" }
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "theme": { "type": "string", "enum": ["dark", "light"] },
+        "qualityMode": { "type": "string", "enum": ["original", "lossless_16", "high_320", "data_saver"] },
+        "storageQuotaBytes": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time", "minLength": 10, "maxLength": 40 }
       },
       "required": ["uid", "displayName", "theme", "qualityMode", "updatedAt"]
     },
@@ -16,27 +20,60 @@
       "description": "High-resolution audio track entry synced in the user's KOVA cloud vault.",
       "type": "object",
       "properties": {
-        "id": { "type": "string" }, "ownerUid": { "type": "string" }, "title": { "type": "string" }, "artist": { "type": "string" },
-        "album": { "type": "string" }, "year": { "type": "number" }, "durationSec": { "type": "number" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "artist": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "album": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "year": { "type": "number" },
+        "durationSec": { "type": "number" },
         "codec": { "type": "string", "enum": ["FLAC", "ALAC", "WAV", "AIFF", "DSD64", "DSD128", "MP3", "AAC", "OPUS"] },
-        "bitDepth": { "type": "number" }, "sampleRateKhz": { "type": "number" }, "bitrateKbps": { "type": "number" },
-        "fileSizeBytes": { "type": "number" }, "coverUrl": { "type": "string" },
-        "source": { "type": "string", "enum": ["vault", "local", "spotify", "youtube"] },
-        "externalUrl": { "type": "string" }, "synthPreset": { "type": "string" }, "liked": { "type": "boolean" },
-        "offlineCached": { "type": "boolean" }, "addedAt": { "type": "string", "format": "date-time" }
+        "bitDepth": { "type": "number" },
+        "sampleRateKhz": { "type": "number" },
+        "bitrateKbps": { "type": "number" },
+        "fileSizeBytes": { "type": "number" },
+        "coverUrl": { "type": "string", "maxLength": 600 },
+        "source": { "type": "string", "enum": ["backend", "vault", "local", "spotify", "youtube", "external"] },
+        "externalUrl": { "type": "string", "maxLength": 600 },
+        "synthPreset": { "type": "string", "maxLength": 40 },
+        "liked": { "type": "boolean" },
+        "offlineCached": { "type": "boolean" },
+        "addedAt": { "type": "string", "format": "date-time", "minLength": 10, "maxLength": 40 }
       },
       "required": ["id", "ownerUid", "title", "artist", "album", "year", "durationSec", "codec", "bitDepth", "sampleRateKhz", "fileSizeBytes", "source", "addedAt"]
     },
     "Playlist": {
       "title": "Playlist",
-      "description": "User-curated lossless playlist synchronized across devices.",
+      "description": "User-curated playlist synchronized across devices.",
       "type": "object",
       "properties": {
-        "id": { "type": "string" }, "ownerUid": { "type": "string" }, "name": { "type": "string" },
-        "description": { "type": "string" }, "trackIds": { "type": "array", "items": { "type": "string" } },
-        "createdAt": { "type": "string", "format": "date-time" }, "updatedAt": { "type": "string", "format": "date-time" }
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 240 },
+        "trackIds": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string", "format": "date-time", "minLength": 10, "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time", "minLength": 10, "maxLength": 40 }
       },
       "required": ["id", "ownerUid", "name", "trackIds", "createdAt", "updatedAt"]
+    },
+    "ListeningEvent": {
+      "title": "ListeningEvent",
+      "description": "Individual track play history entry in a user's cloud vault.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "trackId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "artist": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "genre": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "codec": { "type": "string", "enum": ["FLAC", "ALAC", "WAV", "AIFF", "DSD64", "DSD128", "MP3", "AAC", "OPUS"] },
+        "qualityMode": { "type": "string", "enum": ["original", "lossless_16", "high_320", "data_saver"] },
+        "durationListenedSec": { "type": "number" },
+        "playedAt": { "type": "string", "format": "date-time", "minLength": 10, "maxLength": 40 }
+      },
+      "required": ["id", "ownerUid", "trackId", "title", "artist", "genre", "codec", "qualityMode", "durationListenedSec", "playedAt"]
     },
     "FeedbackEntry": {
       "title": "FeedbackEntry",
@@ -48,16 +85,136 @@
         "category": { "type": "string", "enum": ["Experience", "Playback", "Design", "Bug Report", "Feature Idea"] },
         "message": { "type": "string", "minLength": 3, "maxLength": 1500 },
         "senderAlias": { "type": "string", "minLength": 1, "maxLength": 64 },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "ownerUid": { "type": "string" }
+        "createdAt": { "type": "string", "format": "date-time", "minLength": 10, "maxLength": 40 },
+        "ownerUid": { "type": "string", "maxLength": 128 }
       },
       "required": ["id", "rating", "category", "message", "senderAlias", "createdAt"]
+    },
+    "UserRoleAssignment": {
+      "title": "UserRoleAssignment",
+      "description": "Creator-managed RBAC assignment granting admin or VIP lounge access to a user UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["admin", "vip", "user"] },
+        "grantedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "grantedAt": { "type": "string", "format": "date-time", "minLength": 10, "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time", "minLength": 10, "maxLength": 40 }
+      },
+      "required": ["uid", "email", "displayName", "role", "grantedByUid", "grantedAt", "updatedAt"]
+    },
+    "VipInvite": {
+      "title": "VipInvite",
+      "description": "Creator-managed email invite granting VIP or admin access upon Google sign-in.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 160 },
+        "note": { "type": "string", "maxLength": 140 },
+        "role": { "type": "string", "enum": ["vip", "admin"] },
+        "grantedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time", "minLength": 10, "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time", "minLength": 10, "maxLength": 40 }
+      },
+      "required": ["id", "email", "role", "grantedByUid", "createdAt", "updatedAt"]
+    },
+    "PresenceSession": {
+      "title": "PresenceSession",
+      "description": "Non-PII active listener heartbeat for Admin Console live monitoring.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "status": { "type": "string", "enum": ["listening", "browsing"] },
+        "trackTitle": { "type": "string", "maxLength": 180 },
+        "trackArtist": { "type": "string", "maxLength": 140 },
+        "trackAlbum": { "type": "string", "maxLength": 160 },
+        "trackCoverUrl": { "type": "string", "maxLength": 600 },
+        "genre": { "type": "string", "maxLength": 80 },
+        "dayKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "hourUtc": { "type": "number" },
+        "lastSeenAt": { "type": "string", "format": "date-time", "minLength": 10, "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time", "minLength": 10, "maxLength": 40 }
+      },
+      "required": ["sessionId", "displayName", "status", "dayKey", "hourUtc", "lastSeenAt", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Write-only visitor and play event log readable exclusively by Administrators.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["visit", "play"] },
+        "sessionId": { "type": "string", "minLength": 4, "maxLength": 128 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "trackTitle": { "type": "string", "maxLength": 180 },
+        "trackArtist": { "type": "string", "maxLength": 140 },
+        "genre": { "type": "string", "maxLength": 80 },
+        "dayKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "hourUtc": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time", "minLength": 10, "maxLength": 40 }
+      },
+      "required": ["id", "type", "sessionId", "displayName", "dayKey", "hourUtc", "createdAt"]
+    },
+    "LoungeProfile": {
+      "title": "LoungeProfile",
+      "description": "VIP / Special Consumer member profile and live Song Insights card.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "avatarUrl": { "type": "string", "maxLength": 600 },
+        "badge": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "statusText": { "type": "string", "maxLength": 140 },
+        "currentlyPlayingTitle": { "type": "string", "maxLength": 180 },
+        "currentlyPlayingArtist": { "type": "string", "maxLength": 140 },
+        "currentlyPlayingCover": { "type": "string", "maxLength": 600 },
+        "currentlyPlayingGenre": { "type": "string", "maxLength": 80 },
+        "topTrackTitle": { "type": "string", "maxLength": 180 },
+        "topTrackArtist": { "type": "string", "maxLength": 140 },
+        "topGenre": { "type": "string", "maxLength": 80 },
+        "totalMinutes": { "type": "number" },
+        "isOnline": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time", "minLength": 10, "maxLength": 40 }
+      },
+      "required": ["uid", "displayName", "badge", "statusText", "totalMinutes", "isOnline", "updatedAt"]
+    },
+    "LoungeMessage": {
+      "title": "LoungeMessage",
+      "description": "Persistent real-time chat message and optional shared song card in the VIP Lounge.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "authorAvatar": { "type": "string", "maxLength": 600 },
+        "authorRole": { "type": "string", "enum": ["admin", "vip"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "sharedTrackTitle": { "type": "string", "maxLength": 180 },
+        "sharedTrackArtist": { "type": "string", "maxLength": 140 },
+        "sharedTrackAlbum": { "type": "string", "maxLength": 160 },
+        "sharedTrackCover": { "type": "string", "maxLength": 600 },
+        "sharedTrackGenre": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time", "minLength": 10, "maxLength": 40 }
+      },
+      "required": ["id", "authorUid", "authorName", "authorRole", "text", "createdAt"]
     }
   },
   "firestore": {
     "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Private user profile and preferences." },
-    "/users/{userId}/tracks/{trackId}": { "schema": { "$ref": "#/entities/Track" }, "description": "User's synced hi-res tracks." },
+    "/users/{userId}/tracks/{trackId}": { "schema": { "$ref": "#/entities/Track" }, "description": "User's synced tracks." },
     "/users/{userId}/playlists/{playlistId}": { "schema": { "$ref": "#/entities/Playlist" }, "description": "User's synced playlists." },
-    "/feedback/{feedbackId}": { "schema": { "$ref": "#/entities/FeedbackEntry" }, "description": "Write-only private feedback entries." }
+    "/users/{userId}/listeningEvents/{eventId}": { "schema": { "$ref": "#/entities/ListeningEvent" }, "description": "User's private listening history." },
+    "/feedback/{feedbackId}": { "schema": { "$ref": "#/entities/FeedbackEntry" }, "description": "Write-only user feedback, readable only by Admin." },
+    "/roles/{userId}": { "schema": { "$ref": "#/entities/UserRoleAssignment" }, "description": "Creator-managed RBAC role assignments keyed by user UID." },
+    "/vipInvites/{inviteId}": { "schema": { "$ref": "#/entities/VipInvite" }, "description": "Creator-managed email invites for VIP and Admin roles." },
+    "/presence/{sessionId}": { "schema": { "$ref": "#/entities/PresenceSession" }, "description": "Live listener presence heartbeats, readable only by Admin." },
+    "/activityLogs/{logId}": { "schema": { "$ref": "#/entities/ActivityLog" }, "description": "Visitor and play event logs, readable only by Admin." },
+    "/loungeProfiles/{userId}": { "schema": { "$ref": "#/entities/LoungeProfile" }, "description": "VIP Lounge member Song Insights cards, accessible only to VIP & Admin." },
+    "/loungeMessages/{messageId}": { "schema": { "$ref": "#/entities/LoungeMessage" }, "description": "Persistent real-time VIP Lounge chat messages, accessible only to VIP & Admin." }
   }
 }

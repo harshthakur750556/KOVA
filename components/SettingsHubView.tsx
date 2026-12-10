@@ -202,11 +202,11 @@ export function SettingsHubView({
             </div>
             <h2 className="text-base font-semibold text-[var(--kova-text)]">Apps & Downloads</h2>
             <p className="text-xs text-[var(--kova-muted)] leading-relaxed">
-              Get Windows EXE, Android APK, iOS packages, or install the KOVA Web App directly.
+              Get Windows (.exe), Linux Debian (.deb), Android (.apk), iOS (.ipa), or install the Web App directly.
             </p>
           </div>
           <div className="text-xs font-semibold text-[var(--kova-signal-text)]">
-            Windows EXE · Android APK · PWA
+            Windows · Linux .deb · Android · iOS
           </div>
         </button>
 

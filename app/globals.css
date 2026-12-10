@@ -6,48 +6,48 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Porcelain Frosted Glass Light Theme */
+/* Clean Airy Light Consumer Theme (default) */
 :root {
-  --kova-bg: #eef1f6;
-  --kova-surface: rgba(255, 255, 255, 0.78);
-  --kova-surface-alt: rgba(235, 239, 247, 0.85);
-  --kova-glass: rgba(255, 255, 255, 0.62);
-  --kova-glass-strong: rgba(255, 255, 255, 0.84);
-  --kova-glass-panel: rgba(248, 250, 253, 0.74);
-  --kova-glass-deck: rgba(255, 255, 255, 0.84);
-  --kova-glass-border: rgba(15, 23, 42, 0.09);
-  --kova-glass-border-hover: rgba(15, 23, 42, 0.18);
-  --kova-line: rgba(15, 23, 42, 0.10);
-  --kova-text: #11131a;
-  --kova-muted: #4b5262;
-  --kova-signal: #ea580c;
+  --kova-bg: #f6f7fb;
+  --kova-surface: #ffffff;
+  --kova-surface-alt: #eef1f7;
+  --kova-glass: rgba(255, 255, 255, 0.84);
+  --kova-glass-strong: rgba(255, 255, 255, 0.96);
+  --kova-glass-panel: rgba(255, 255, 255, 0.90);
+  --kova-glass-deck: rgba(255, 255, 255, 0.94);
+  --kova-glass-border: rgba(15, 23, 42, 0.08);
+  --kova-glass-border-hover: rgba(15, 23, 42, 0.16);
+  --kova-line: rgba(15, 23, 42, 0.08);
+  --kova-text: #111827;
+  --kova-muted: #5a6475;
+  --kova-signal: #e5531a;
   --kova-signal-text: #c2410c;
   --kova-on-signal: #ffffff;
-  --kova-glow-a: rgba(234, 88, 12, 0.16);
-  --kova-glow-b: rgba(56, 189, 248, 0.18);
-  --kova-disp: #0b0d14;
+  --kova-glow-a: rgba(229, 83, 26, 0.12);
+  --kova-glow-b: rgba(56, 189, 248, 0.14);
+  --kova-disp: #f1f4f9;
 }
 
-/* Obsidian Smoked Glass Dark Theme (default) */
+/* Refined Obsidian Dark Theme (toggleable) */
 .dark {
-  --kova-bg: #07080d;
-  --kova-surface: rgba(18, 20, 30, 0.72);
-  --kova-surface-alt: rgba(28, 31, 46, 0.78);
-  --kova-glass: rgba(255, 255, 255, 0.055);
-  --kova-glass-strong: rgba(255, 255, 255, 0.10);
-  --kova-glass-panel: rgba(12, 14, 22, 0.72);
-  --kova-glass-deck: rgba(14, 16, 26, 0.80);
-  --kova-glass-border: rgba(255, 255, 255, 0.10);
-  --kova-glass-border-hover: rgba(255, 255, 255, 0.22);
-  --kova-line: rgba(255, 255, 255, 0.10);
-  --kova-text: #f5f6fa;
-  --kova-muted: #9da4b8;
-  --kova-signal: #ff6229;
-  --kova-signal-text: #ff8b5e;
-  --kova-on-signal: #050505;
-  --kova-glow-a: rgba(255, 98, 41, 0.22);
-  --kova-glow-b: rgba(56, 189, 248, 0.16);
-  --kova-disp: #090b12;
+  --kova-bg: #090b12;
+  --kova-surface: #121520;
+  --kova-surface-alt: #1a1e2e;
+  --kova-glass: rgba(20, 24, 36, 0.78);
+  --kova-glass-strong: rgba(28, 33, 49, 0.90);
+  --kova-glass-panel: rgba(14, 17, 26, 0.88);
+  --kova-glass-deck: rgba(15, 18, 28, 0.92);
+  --kova-glass-border: rgba(255, 255, 255, 0.09);
+  --kova-glass-border-hover: rgba(255, 255, 255, 0.19);
+  --kova-line: rgba(255, 255, 255, 0.09);
+  --kova-text: #f3f5fa;
+  --kova-muted: #9aa3b8;
+  --kova-signal: #ff6b35;
+  --kova-signal-text: #ff8c61;
+  --kova-on-signal: #0b0d12;
+  --kova-glow-a: rgba(255, 107, 53, 0.18);
+  --kova-glow-b: rgba(56, 189, 248, 0.14);
+  --kova-disp: #0d1018;
 }
 
 @layer base {
@@ -57,7 +57,7 @@
     color: var(--kova-text);
     font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
     overflow-x: hidden;
-    transition: background-color 220ms ease, color 180ms ease;
+    transition: background-color 200ms ease, color 160ms ease;
     -webkit-font-smoothing: antialiased;
   }
 

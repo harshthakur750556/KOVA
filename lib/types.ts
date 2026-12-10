@@ -149,7 +149,7 @@ export interface DiscoverGenreTab {
 }
 
 export interface QueueSourceInfo {
-  type: 'playlist' | 'album' | 'artist' | 'endless_mix' | 'general' | 'autoplay';
+  type: 'playlist' | 'album' | 'artist' | 'endless_mix' | 'remix' | 'general' | 'autoplay';
   playlistId?: string;
   label: string;
 }
@@ -217,7 +217,7 @@ export interface ListeningEvent {
   playedAt: string;
 }
 
-export type ReleaseTargetId = 'android_apk' | 'ios_ipa' | 'windows_exe';
+export type ReleaseTargetId = 'windows_exe' | 'linux_deb' | 'android_apk' | 'ios_ipa';
 
 export interface RankedArtistEntry {
   rank: number;

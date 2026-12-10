@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
 import { motion } from 'motion/react';
 import {
   Home,
@@ -15,6 +16,7 @@ import {
   Sun,
   Moon,
   Download,
+  Crown,
 } from 'lucide-react';
 import type { NavSection, Playlist, ThemeMode } from '@/lib/types';
 import { KovaLogo } from './KovaLogo';
@@ -31,6 +33,7 @@ interface SidebarProps {
   cloudUserName: string | null;
   canInstallPwa: boolean;
   onInstallPwa: () => void;
+  canAccessLounge?: boolean;
 }
 
 const EXPLORE_ITEMS: Array<{ id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }> = [
@@ -59,6 +62,7 @@ export function Sidebar({
   cloudUserName,
   canInstallPwa,
   onInstallPwa,
+  canAccessLounge = false,
 }: SidebarProps) {
   return (
     <aside className="hidden lg:flex lg:flex-col lg:w-[244px] lg:shrink-0 border-r border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl h-full select-none">
@@ -208,12 +212,31 @@ export function Sidebar({
           })}
         </div>
 
+        {canAccessLounge && (
+          <div className="space-y-1">
+            <div className="px-3 pb-0.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--kova-muted)]">
+              Members
+            </div>
+            <Link
+              href="/lounge"
+              data-testid="nav-vip-lounge"
+              className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl border border-[var(--kova-signal)]/35 bg-[var(--kova-signal)]/10 text-[var(--kova-signal-text)] hover:bg-[var(--kova-signal)] hover:text-[var(--kova-on-signal)] text-[13px] font-semibold transition"
+            >
+              <span className="flex items-center gap-2.5">
+                <Crown className="w-4 h-4" />
+                <span>VIP Lounge</span>
+              </span>
+              <span className="text-[10px] font-bold uppercase tracking-wider opacity-85">Live</span>
+            </Link>
+          </div>
+        )}
+
         {canInstallPwa && (
           <div className="px-1">
             <button
               type="button"
               onClick={onInstallPwa}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border border-[var(--kova-signal)]/60 bg-[var(--kova-signal)]/10 text-[var(--kova-signal-text)] text-xs font-semibold hover:bg-[var(--kova-signal)] hover:text-[#050505] transition cursor-pointer"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border border-[var(--kova-signal)]/50 bg-[var(--kova-signal)]/10 text-[var(--kova-signal-text)] text-xs font-semibold hover:bg-[var(--kova-signal)] hover:text-[var(--kova-on-signal)] transition cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               Install KOVA App
