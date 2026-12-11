@@ -274,6 +274,9 @@ export const SEASONS: SeasonDefinition[] = [
   },
 ];
 
+export const KOVA_THEME_STORAGE_KEY = 'kova_theme_v2';
+export const KOVA_SEASON_STORAGE_KEY = 'kova_season_mode_v1';
+
 export const VALID_MOOD_IDS = new Set<MoodThemeId>(MOOD_THEMES.map((m) => m.id));
 export const VALID_SEASON_MODES = new Set<SeasonMode>([
   'auto',
@@ -310,10 +313,36 @@ export function getAutoMoodForSeason(season: SeasonId | null): MoodThemeId {
   return 'studio';
 }
 
+export function resolvePreferredSeasonMode(
+  searchString?: string | null,
+  storedMode?: string | null,
+): SeasonMode {
+  if (searchString) {
+    try {
+      const qs = searchString.startsWith('?') ? searchString.slice(1) : searchString;
+      const param = new URLSearchParams(qs).get('season');
+      if (param && VALID_SEASON_MODES.has(param as SeasonMode)) {
+        return param as SeasonMode;
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  if (storedMode && VALID_SEASON_MODES.has(storedMode as SeasonMode)) {
+    return storedMode as SeasonMode;
+  }
+  return 'auto';
+}
+
 export function resolveActiveSeason(mode: SeasonMode, date: Date = new Date()): SeasonId | null {
   if (mode === 'none') return null;
   if (mode === 'auto') return detectSeasonForDate(date);
   return mode;
+}
+
+export function getSeasonDisplayName(season: SeasonId | null): string {
+  if (!season) return 'Minimal Studio';
+  return SEASONS.find((s) => s.id === season)?.label || 'Minimal Studio';
 }
 
 export function getMoodTheme(id: MoodThemeId): MoodThemeDefinition {
@@ -323,10 +352,73 @@ export function getMoodTheme(id: MoodThemeId): MoodThemeDefinition {
 export function getMoodCssTokens(id: MoodThemeId, theme: ThemeMode): Record<string, string> {
   const def = getMoodTheme(id);
   const p = theme === 'dark' ? def.dark : def.light;
+  const isDark = theme === 'dark';
+
+  const darkGlassMap: Record<MoodThemeId, { glass: string; strong: string; panel: string; deck: string; border: string }> = {
+    studio: {
+      glass: 'rgba(20, 20, 26, 0.78)',
+      strong: 'rgba(28, 28, 36, 0.90)',
+      panel: 'rgba(13, 13, 18, 0.88)',
+      deck: 'rgba(15, 15, 22, 0.92)',
+      border: 'rgba(255, 255, 255, 0.09)',
+    },
+    chill: {
+      glass: 'rgba(16, 23, 36, 0.78)',
+      strong: 'rgba(22, 32, 49, 0.90)',
+      panel: 'rgba(11, 16, 26, 0.88)',
+      deck: 'rgba(12, 18, 29, 0.92)',
+      border: 'rgba(186, 230, 253, 0.12)',
+    },
+    focus: {
+      glass: 'rgba(16, 25, 21, 0.78)',
+      strong: 'rgba(22, 36, 30, 0.90)',
+      panel: 'rgba(11, 18, 15, 0.88)',
+      deck: 'rgba(12, 20, 17, 0.92)',
+      border: 'rgba(167, 243, 208, 0.11)',
+    },
+    energetic: {
+      glass: 'rgba(24, 16, 21, 0.78)',
+      strong: 'rgba(34, 22, 29, 0.90)',
+      panel: 'rgba(16, 10, 14, 0.88)',
+      deck: 'rgba(18, 12, 16, 0.92)',
+      border: 'rgba(253, 164, 175, 0.11)',
+    },
+    melancholy: {
+      glass: 'rgba(18, 18, 33, 0.78)',
+      strong: 'rgba(26, 26, 46, 0.90)',
+      panel: 'rgba(12, 12, 24, 0.88)',
+      deck: 'rgba(14, 14, 28, 0.92)',
+      border: 'rgba(199, 210, 254, 0.11)',
+    },
+    euphoria: {
+      glass: 'rgba(23, 18, 12, 0.78)',
+      strong: 'rgba(34, 26, 17, 0.90)',
+      panel: 'rgba(15, 12, 8, 0.88)',
+      deck: 'rgba(18, 14, 10, 0.92)',
+      border: 'rgba(253, 230, 138, 0.12)',
+    },
+  };
+
+  const glass = isDark
+    ? darkGlassMap[def.id]
+    : {
+        glass: 'rgba(255, 255, 255, 0.82)',
+        strong: 'rgba(255, 255, 255, 0.95)',
+        panel: 'rgba(255, 255, 255, 0.88)',
+        deck: 'rgba(255, 255, 255, 0.94)',
+        border: 'rgba(15, 23, 42, 0.08)',
+      };
+
   return {
     '--kova-bg': p.bg,
     '--kova-surface': p.surface,
     '--kova-surface-alt': p.surfaceAlt,
+    '--kova-glass': glass.glass,
+    '--kova-glass-strong': glass.strong,
+    '--kova-glass-panel': glass.panel,
+    '--kova-glass-deck': glass.deck,
+    '--kova-glass-border': glass.border,
+    '--kova-glass-border-hover': isDark ? 'rgba(255, 255, 255, 0.20)' : 'rgba(15, 23, 42, 0.16)',
     '--kova-line': p.line,
     '--kova-text': p.text,
     '--kova-muted': p.muted,
@@ -336,6 +428,17 @@ export function getMoodCssTokens(id: MoodThemeId, theme: ThemeMode): Record<stri
     '--kova-glow-a': p.glowA,
     '--kova-glow-b': p.glowB,
   };
+}
+
+export function getSeasonalBackdropStyle(theme: ThemeMode, season: SeasonId | null): string {
+  const mood = getAutoMoodForSeason(season);
+  const def = getMoodTheme(mood);
+  const p = theme === 'dark' ? def.dark : def.light;
+  const veil =
+    theme === 'dark'
+      ? `linear-gradient(180deg, rgba(8,10,16,0.68), rgba(8,10,16,0.90))`
+      : `linear-gradient(180deg, rgba(244,247,252,0.72), rgba(244,247,252,0.92))`;
+  return `radial-gradient(circle at 16% 10%, ${p.glowA}, transparent 46%), radial-gradient(circle at 84% 86%, ${p.glowB}, transparent 48%), ${veil}`;
 }
 
 export function hasWinterSnow(season: SeasonId | null): boolean {

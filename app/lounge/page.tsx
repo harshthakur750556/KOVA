@@ -1,9 +1,21 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { User } from 'firebase/auth';
-import { ArrowLeft, Crown, Lock, Loader2, LogIn, Moon, Sun } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Crown,
+  Disc3,
+  Loader2,
+  Lock,
+  LogIn,
+  MessageSquare,
+  Moon,
+  Radio,
+  Sparkles,
+  Sun,
+} from 'lucide-react';
 import {
   deleteLoungeMessage,
   markLoungeProfileOffline,
@@ -22,10 +34,11 @@ import {
   type LoungeMessageRecord,
   type LoungeProfileRecord,
 } from '@/lib/rbac';
+import { getMoodTheme, getSeasonDisplayName } from '@/lib/atmosphere';
+import { useKovaThemeSync } from '@/hooks/use-kova-theme';
 import { VipLoungeView, type ActiveTrackSnapshot } from '@/components/VipLoungeView';
 import { KovaLogo } from '@/components/KovaLogo';
-
-const STORAGE_THEME_KEY = 'kova_theme_v2';
+import { KovaAmbientBackdrop } from '@/components/SeasonalAtmosphere';
 
 function readFreshNowPlayingFromStorage(): ActiveTrackSnapshot | null {
   try {
@@ -44,6 +57,7 @@ function readFreshNowPlayingFromStorage(): ActiveTrackSnapshot | null {
 }
 
 export default function VipLoungePage() {
+  const { theme, toggleTheme, seasonMode, setSeasonMode, activeSeason, moodTheme } = useKovaThemeSync();
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [roleInfo, setRoleInfo] = useState<VerifiedRoleResponse | null>(null);
@@ -51,35 +65,12 @@ export default function VipLoungePage() {
   const [messages, setMessages] = useState<LoungeMessageRecord[]>([]);
   const [activeTrack, setActiveTrack] = useState<ActiveTrackSnapshot | null>(null);
   const [signingIn, setSigningIn] = useState(false);
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    if (typeof window === 'undefined') return 'light';
-    try {
-      return window.localStorage.getItem(STORAGE_THEME_KEY) === 'dark' ? 'dark' : 'light';
-    } catch {
-      return 'light';
-    }
-  });
   const noteRef = useRef<string>('');
   const activeTrackRef = useRef<ActiveTrackSnapshot | null>(null);
 
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark');
-  }, [theme]);
+  const moodDef = getMoodTheme(moodTheme);
+  const seasonLabel = getSeasonDisplayName(activeSeason);
 
-  const toggleTheme = useCallback(() => {
-    setTheme((prev) => {
-      const next = prev === 'dark' ? 'light' : 'dark';
-      document.documentElement.classList.toggle('dark', next === 'dark');
-      try {
-        window.localStorage.setItem(STORAGE_THEME_KEY, next);
-      } catch {
-        /* ignore */
-      }
-      return next;
-    });
-  }, []);
-
-  // Auth + real-time role listener (instantly locks if creator revokes VIP access)
   useEffect(() => {
     let unsubRole: (() => void) | null = null;
     const unsubAuth = subscribeAuth((u) => {
@@ -108,7 +99,6 @@ export default function VipLoungePage() {
 
   const hasAccess = Boolean(user && roleInfo && canAccessVipLounge(roleInfo.role));
 
-  // Real-time Firestore Lounge streams + truthful presence heartbeat + cross-tab playback sync
   useEffect(() => {
     if (!hasAccess || !user || !roleInfo) return;
 
@@ -191,102 +181,190 @@ export default function VipLoungePage() {
 
   if (!authReady || (user && !roleInfo)) {
     return (
-      <div className="min-h-dvh bg-[var(--kova-bg)] text-[var(--kova-text)] flex flex-col items-center justify-center gap-3 p-6">
-        <Loader2 className="w-6 h-6 text-[var(--kova-signal)] animate-spin" />
-        <p className="text-xs text-[var(--kova-muted)]">Syncing Kova VIP Lounge...</p>
+      <div
+        data-mood={moodTheme}
+        data-season={activeSeason ?? 'none'}
+        className="relative min-h-dvh bg-[var(--kova-bg)] text-[var(--kova-text)] flex flex-col items-center justify-center gap-3 p-6 overflow-hidden"
+      >
+        <KovaAmbientBackdrop season={activeSeason} theme={theme} />
+        <div className="relative z-10 flex flex-col items-center gap-3">
+          <Loader2 className="w-6 h-6 text-[var(--kova-signal)] animate-spin" />
+          <p className="text-xs text-[var(--kova-muted)]">Syncing Kova VIP Lounge...</p>
+        </div>
       </div>
     );
   }
 
   if (!user || !hasAccess) {
     return (
-      <div className="relative min-h-dvh bg-[var(--kova-bg)] text-[var(--kova-text)] flex flex-col overflow-hidden">
-        <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden z-0">
-          <div
-            className="absolute -top-32 -left-24 w-[480px] h-[480px] rounded-full blur-3xl opacity-70"
-            style={{ background: 'radial-gradient(circle, var(--kova-glow-a), transparent 70%)' }}
-          />
-          <div
-            className="absolute -bottom-32 -right-24 w-[480px] h-[480px] rounded-full blur-3xl opacity-60"
-            style={{ background: 'radial-gradient(circle, var(--kova-glow-b), transparent 70%)' }}
-          />
-        </div>
+      <div
+        data-mood={moodTheme}
+        data-season={activeSeason ?? 'none'}
+        className="relative min-h-dvh bg-[var(--kova-bg)] text-[var(--kova-text)] flex flex-col overflow-x-hidden"
+      >
+        <KovaAmbientBackdrop season={activeSeason} theme={theme} />
 
-        <header className="relative z-10 h-15 px-4 sm:px-6 border-b border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        {/* Clean 3-Zone Frosted Studio Header */}
+        <header className="relative z-20 h-14 px-4 sm:px-8 border-b border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl flex items-center justify-between gap-8">
+          <Link
+            href="/"
+            className="flex items-center gap-2.5 whitespace-nowrap shrink-0"
+          >
+            <KovaLogo size={22} className="text-[var(--kova-text)] shrink-0" />
+            <span
+              data-testid="lounge-brand-wordmark"
+              className="font-calligraphy text-[28px] leading-none pt-0.5 text-[var(--kova-text)]"
+            >
+              Kova
+            </span>
+          </Link>
+
+          <nav className="hidden md:flex items-center gap-6 text-xs font-medium text-[var(--kova-muted)]">
+            <Link href="/" className="hover:text-[var(--kova-text)] transition whitespace-nowrap shrink-0">
+              Player
+            </Link>
+            <span className="text-[var(--kova-text)] font-semibold whitespace-nowrap shrink-0">
+              VIP Lounge
+            </span>
+            <Link href="/admin" className="hover:text-[var(--kova-text)] transition whitespace-nowrap shrink-0">
+              Creator Console
+            </Link>
+          </nav>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+              data-testid="lounge-theme-toggle"
+              className="w-9 h-9 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] flex items-center justify-center text-[var(--kova-text)] transition cursor-pointer shrink-0"
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
             <Link
               href="/"
-              className="h-9 px-3 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] text-xs font-medium inline-flex items-center gap-1.5 transition"
+              className="h-9 px-4 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              Back to Player
+              Open Player
+              <ArrowUpRight className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
             </Link>
-            <div className="flex items-center gap-2">
-              <KovaLogo size={20} className="text-[var(--kova-text)]" />
-              <span
-                data-testid="lounge-brand-wordmark"
-                className="font-calligraphy text-[26px] leading-none pt-0.5"
-              >
-                Kova
-              </span>
-            </div>
           </div>
-
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label="Toggle theme"
-            className="w-9 h-9 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] flex items-center justify-center cursor-pointer"
-          >
-            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </button>
         </header>
 
-        <main className="relative z-10 flex-1 flex items-center justify-center p-6">
+        {/* Full-Presence Split VIP Lounge Gate */}
+        <main className="relative z-10 flex-1 flex items-center justify-center px-4 sm:px-8 py-10">
           <div
             data-testid="lounge-access-gate"
-            className="w-full max-w-md rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl p-8 text-center space-y-5 shadow-[0_18px_50px_rgba(15,23,42,0.08)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.4)]"
+            className="w-full max-w-5xl rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl overflow-hidden shadow-[0_20px_60px_rgba(15,23,42,0.08)] dark:shadow-[0_28px_72px_rgba(0,0,0,0.45)] grid lg:grid-cols-12 items-stretch"
           >
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-[var(--kova-signal)]/12 border border-[var(--kova-signal)]/25 flex items-center justify-center">
-              {user ? (
-                <Lock className="w-6 h-6 text-[var(--kova-signal)]" />
-              ) : (
-                <Crown className="w-6 h-6 text-[var(--kova-signal)]" />
-              )}
-            </div>
+            {/* Left Primary Invitation Column */}
+            <div className="lg:col-span-7 p-7 sm:p-10 flex flex-col justify-between gap-8">
+              <div className="space-y-5">
+                <div className="flex items-center gap-2 text-xs text-[var(--kova-signal-text)] font-medium">
+                  <Crown className="w-4 h-4 text-[var(--kova-signal)] shrink-0" />
+                  <span>Invite-Only Listening Room</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-[var(--kova-muted)]">{seasonLabel}</span>
+                </div>
 
-            <div className="space-y-2">
-              <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--kova-signal-text)]">
-                Members Only
+                <div className="space-y-3">
+                  <h1 className="font-shoulders text-4xl sm:text-5xl tracking-tight text-[var(--kova-text)] leading-[0.98] text-balance">
+                    {user ? 'VIP Guest List Required' : 'Kova VIP Lounge'}
+                  </h1>
+                  <p className="text-sm text-[var(--kova-muted)] leading-relaxed max-w-lg">
+                    {user
+                      ? `${user.email || 'Your account'} is not currently on the VIP Lounge guest list. Ask xeno to invite your email from the Creator Console.`
+                      : 'Sign in with your invited Google account to see what members are spinning in real time, share tracks directly into the player, and chat in the studio room.'}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  {!user && (
+                    <button
+                      type="button"
+                      onClick={() => void handleSignIn()}
+                      disabled={signingIn}
+                      data-testid="lounge-signin-btn"
+                      className="h-11 px-6 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_10px_24px_var(--kova-glow-a)] text-xs font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.98] transition cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      {signingIn ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <LogIn className="w-4 h-4" />
+                      )}
+                      Continue with Google
+                    </button>
+                  )}
+                  <Link
+                    href="/"
+                    className="h-11 px-6 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] text-xs font-semibold text-[var(--kova-text)] inline-flex items-center justify-center transition whitespace-nowrap shrink-0"
+                  >
+                    Return to Player
+                  </Link>
+                </div>
               </div>
-              <h1 className="text-2xl font-bold tracking-tight text-[var(--kova-text)]">
-                {user ? 'VIP Invite Required' : 'Sign in to VIP Lounge'}
-              </h1>
-              <p className="text-xs sm:text-sm text-[var(--kova-muted)] leading-relaxed">
-                {user
-                  ? `${user.email || 'Your account'} is not currently on the VIP Lounge guest list. Ask xeno to invite your email from the Admin Console.`
-                  : 'Sign in with your invited Google account to join real-time listening sessions and member chat.'}
-              </p>
+
+              <div className="pt-5 border-t border-[var(--kova-glass-border)] flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[var(--kova-muted)]">
+                <span>Live Track Presence</span>
+                <span aria-hidden="true">·</span>
+                <span>One-Click Song Sharing</span>
+                <span aria-hidden="true">·</span>
+                <span>{moodDef.name}</span>
+              </div>
             </div>
 
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
-              {!user && (
-                <button
-                  type="button"
-                  onClick={() => void handleSignIn()}
-                  disabled={signingIn}
-                  className="w-full sm:w-auto h-11 px-6 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_8px_22px_var(--kova-glow-a)] text-xs font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 transition cursor-pointer"
+            {/* Right Architectural Lounge Preview Column */}
+            <div className="lg:col-span-5 border-t lg:border-t-0 lg:border-l border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)]/55 p-7 sm:p-9 flex flex-col justify-between gap-6">
+              <div className="flex items-center justify-between text-xs text-[var(--kova-muted)]">
+                <span className="font-medium text-[var(--kova-text)]">Inside the Lounge</span>
+                <span className="font-mono text-[11px]">{moodDef.name}</span>
+              </div>
+
+              <div className="divide-y divide-[var(--kova-glass-border)]">
+                {[
+                  {
+                    icon: Radio,
+                    title: 'Real-Time Now Playing',
+                    desc: 'Automatically broadcasts your active Kova track to invited members.',
+                  },
+                  {
+                    icon: Disc3,
+                    title: 'Instant Track Handoff',
+                    desc: 'Open any shared song straight into the Kova audio engine.',
+                  },
+                  {
+                    icon: MessageSquare,
+                    title: 'Synced Studio Chat',
+                    desc: 'Drop notes, custom status lines, and track recommendations live.',
+                  },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <div key={item.title} className="py-3.5 first:pt-0 last:pb-0 flex items-start gap-3">
+                      <div className="w-8 h-8 rounded-xl bg-[var(--kova-signal)]/12 text-[var(--kova-signal)] flex items-center justify-center shrink-0 mt-0.5">
+                        <Icon className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-[var(--kova-text)]">{item.title}</div>
+                        <p className="text-xs text-[var(--kova-muted)] leading-relaxed mt-0.5">{item.desc}</p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-between text-[11px] text-[var(--kova-muted)] pt-3 border-t border-[var(--kova-glass-border)]">
+                <span className="inline-flex items-center gap-1.5">
+                  {user ? <Lock className="w-3.5 h-3.5 text-[var(--kova-signal)]" /> : <Sparkles className="w-3.5 h-3.5 text-[var(--kova-signal)]" />}
+                  {user ? 'Not on guest list' : 'Invitation required'}
+                </span>
+                <Link
+                  href="/admin"
+                  className="text-[var(--kova-signal-text)] hover:underline font-medium whitespace-nowrap"
                 >
-                  {signingIn ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogIn className="w-4 h-4" />}
-                  Continue with Google
-                </button>
-              )}
-              <Link
-                href="/"
-                className="w-full sm:w-auto h-11 px-6 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] text-xs font-semibold inline-flex items-center justify-center transition"
-              >
-                Return to Kova
-              </Link>
+                  Creator Console
+                </Link>
+              </div>
             </div>
           </div>
         </main>
@@ -301,6 +379,10 @@ export default function VipLoungePage() {
       currentRole={roleInfo!.role}
       theme={theme}
       onToggleTheme={toggleTheme}
+      seasonMode={seasonMode}
+      onChangeSeasonMode={setSeasonMode}
+      activeSeason={activeSeason}
+      moodTheme={moodTheme}
       profiles={profiles}
       messages={messages}
       activeTrack={activeTrack}

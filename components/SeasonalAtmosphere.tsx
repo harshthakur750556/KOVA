@@ -2,6 +2,7 @@
 
 import React from 'react';
 import type { SeasonId, ThemeMode } from '@/lib/types';
+import { getSeasonalBackdropStyle } from '@/lib/atmosphere';
 import { ThreeSeasonalScene } from './ThreeSeasonalScene';
 
 function RealisticFrostCrystalSvg({ className }: { className?: string }) {
@@ -30,6 +31,39 @@ function RealisticFrostCrystalSvg({ className }: { className?: string }) {
         ))}
       </g>
     </svg>
+  );
+}
+
+/**
+ * Shared dynamic frosted-glass seasonal stage backdrop used by /, /admin, and /lounge.
+ */
+export function KovaAmbientBackdrop({
+  season,
+  theme = 'dark',
+  coverUrl,
+}: {
+  season: SeasonId | null;
+  theme?: ThemeMode;
+  coverUrl?: string | null;
+}) {
+  return (
+    <>
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+        {coverUrl && (
+          <div
+            className="w-full h-full bg-cover bg-center scale-125 blur-[90px] saturate-150 opacity-20 dark:opacity-28 transition-opacity duration-700"
+            style={{ backgroundImage: `url(${coverUrl})` }}
+          />
+        )}
+        <div
+          className="absolute inset-0 transition-colors duration-500"
+          style={{
+            background: getSeasonalBackdropStyle(theme, season),
+          }}
+        />
+      </div>
+      <SeasonalViewportOverlay season={season} theme={theme} />
+    </>
   );
 }
 

@@ -6,8 +6,11 @@ import {
   detectSeasonForDate,
   getAutoMoodForSeason,
   getMoodCssTokens,
+  getSeasonDisplayName,
+  getSeasonalBackdropStyle,
   hasWinterSnow,
   resolveActiveSeason,
+  resolvePreferredSeasonMode,
 } from './atmosphere';
 
 test('detectSeasonForDate resolves Dec/Jan/Feb as winter without christmas slate', () => {
@@ -40,7 +43,7 @@ test('hasWinterSnow is active only during winter', () => {
   assert.equal(hasWinterSnow(null), false);
 });
 
-test('every mood theme provides complete readable dark and light CSS tokens including text and on-signal', () => {
+test('every mood theme provides complete readable dark and light CSS tokens including text and glass tokens', () => {
   assert.ok(MOOD_THEMES.length >= 6);
   for (const mood of MOOD_THEMES) {
     const darkTokens = getMoodCssTokens(mood.id, 'dark');
@@ -53,6 +56,20 @@ test('every mood theme provides complete readable dark and light CSS tokens incl
     assert.ok(lightTokens['--kova-muted'].startsWith('#'));
     assert.ok(darkTokens['--kova-on-signal'].startsWith('#'));
     assert.ok(lightTokens['--kova-on-signal'].startsWith('#'));
+    assert.ok(darkTokens['--kova-glass'].startsWith('rgba('));
+    assert.ok(lightTokens['--kova-glass'].startsWith('rgba('));
+    assert.ok(darkTokens['--kova-glass-panel'].startsWith('rgba('));
+    assert.ok(lightTokens['--kova-glass-border'].startsWith('rgba('));
     assert.notEqual(darkTokens['--kova-text'], lightTokens['--kova-text']);
   }
+});
+
+test('resolvePreferredSeasonMode prioritizes query param over stored mode and falls back to auto', () => {
+  assert.equal(resolvePreferredSeasonMode('?season=spring', 'winter'), 'spring');
+  assert.equal(resolvePreferredSeasonMode('?season=invalid', 'autumn'), 'autumn');
+  assert.equal(resolvePreferredSeasonMode('', 'none'), 'none');
+  assert.equal(resolvePreferredSeasonMode(null, 'unknown'), 'auto');
+  assert.equal(getSeasonDisplayName('winter'), 'Winter Frost');
+  assert.equal(getSeasonDisplayName(null), 'Minimal Studio');
+  assert.ok(getSeasonalBackdropStyle('dark', 'winter').includes('radial-gradient'));
 });

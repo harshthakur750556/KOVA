@@ -3,7 +3,19 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import type { User } from 'firebase/auth';
-import { ArrowLeft, Loader2, Lock, LogIn, Moon, ShieldCheck, Sun } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Crown,
+  Loader2,
+  Lock,
+  LogIn,
+  Moon,
+  Radio,
+  ShieldCheck,
+  Sparkles,
+  Sun,
+  Users,
+} from 'lucide-react';
 import {
   deleteLoungeMessage,
   sendLoungeMessage,
@@ -14,43 +26,23 @@ import {
   type VerifiedRoleResponse,
 } from '@/lib/firebase';
 import { canAccessAdmin, isCreatorAccount } from '@/lib/rbac';
+import { getMoodTheme, getSeasonDisplayName } from '@/lib/atmosphere';
+import { useKovaThemeSync } from '@/hooks/use-kova-theme';
 import { AdminConsoleView, type AdminOverviewPayload } from '@/components/AdminConsoleView';
 import { KovaLogo } from '@/components/KovaLogo';
-
-const STORAGE_THEME_KEY = 'kova_theme_v2';
+import { KovaAmbientBackdrop } from '@/components/SeasonalAtmosphere';
 
 export default function AdminConsolePage() {
+  const { theme, toggleTheme, seasonMode, setSeasonMode, activeSeason, moodTheme } = useKovaThemeSync();
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [roleInfo, setRoleInfo] = useState<VerifiedRoleResponse | null>(null);
   const [overview, setOverview] = useState<AdminOverviewPayload | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    if (typeof window === 'undefined') return 'light';
-    try {
-      return window.localStorage.getItem(STORAGE_THEME_KEY) === 'dark' ? 'dark' : 'light';
-    } catch {
-      return 'light';
-    }
-  });
 
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark');
-  }, [theme]);
-
-  const toggleTheme = useCallback(() => {
-    setTheme((prev) => {
-      const next = prev === 'dark' ? 'light' : 'dark';
-      document.documentElement.classList.toggle('dark', next === 'dark');
-      try {
-        window.localStorage.setItem(STORAGE_THEME_KEY, next);
-      } catch {
-        /* ignore */
-      }
-      return next;
-    });
-  }, []);
+  const moodDef = getMoodTheme(moodTheme);
+  const seasonLabel = getSeasonDisplayName(activeSeason);
 
   useEffect(() => {
     let unsubRole: (() => void) | null = null;
@@ -101,7 +93,6 @@ export default function AdminConsolePage() {
     }
   }, []);
 
-  // Hydrate + subscribe to real-time Firestore streams so Admin & VIP Lounge stay 100% synced
   useEffect(() => {
     if (!isCreator || !user) return;
     let cancelled = false;
@@ -187,102 +178,190 @@ export default function AdminConsolePage() {
 
   if (!authReady || (user && !roleInfo)) {
     return (
-      <div className="min-h-dvh bg-[var(--kova-bg)] text-[var(--kova-text)] flex flex-col items-center justify-center gap-3 p-6">
-        <Loader2 className="w-6 h-6 text-[var(--kova-signal)] animate-spin" />
-        <p className="text-xs text-[var(--kova-muted)]">Verifying creator credentials...</p>
+      <div
+        data-mood={moodTheme}
+        data-season={activeSeason ?? 'none'}
+        className="relative min-h-dvh bg-[var(--kova-bg)] text-[var(--kova-text)] flex flex-col items-center justify-center gap-3 p-6 overflow-hidden"
+      >
+        <KovaAmbientBackdrop season={activeSeason} theme={theme} />
+        <div className="relative z-10 flex flex-col items-center gap-3">
+          <Loader2 className="w-6 h-6 text-[var(--kova-signal)] animate-spin" />
+          <p className="text-xs text-[var(--kova-muted)]">Verifying creator credentials...</p>
+        </div>
       </div>
     );
   }
 
   if (!user || !isCreator) {
     return (
-      <div className="relative min-h-dvh bg-[var(--kova-bg)] text-[var(--kova-text)] flex flex-col overflow-hidden">
-        <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden z-0">
-          <div
-            className="absolute -top-32 -left-24 w-[480px] h-[480px] rounded-full blur-3xl opacity-70"
-            style={{ background: 'radial-gradient(circle, var(--kova-glow-a), transparent 70%)' }}
-          />
-          <div
-            className="absolute -bottom-32 -right-24 w-[480px] h-[480px] rounded-full blur-3xl opacity-60"
-            style={{ background: 'radial-gradient(circle, var(--kova-glow-b), transparent 70%)' }}
-          />
-        </div>
+      <div
+        data-mood={moodTheme}
+        data-season={activeSeason ?? 'none'}
+        className="relative min-h-dvh bg-[var(--kova-bg)] text-[var(--kova-text)] flex flex-col overflow-x-hidden"
+      >
+        <KovaAmbientBackdrop season={activeSeason} theme={theme} />
 
-        <header className="relative z-10 h-15 px-4 sm:px-6 border-b border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        {/* Clean 3-Zone Frosted Studio Header */}
+        <header className="relative z-20 h-14 px-4 sm:px-8 border-b border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl flex items-center justify-between gap-8">
+          <Link
+            href="/"
+            className="flex items-center gap-2.5 whitespace-nowrap shrink-0"
+          >
+            <KovaLogo size={22} className="text-[var(--kova-text)] shrink-0" />
+            <span
+              data-testid="admin-brand-wordmark"
+              className="font-calligraphy text-[28px] leading-none pt-0.5 text-[var(--kova-text)]"
+            >
+              Kova
+            </span>
+          </Link>
+
+          <nav className="hidden md:flex items-center gap-6 text-xs font-medium text-[var(--kova-muted)]">
+            <Link href="/" className="hover:text-[var(--kova-text)] transition whitespace-nowrap shrink-0">
+              Player
+            </Link>
+            <Link href="/lounge" className="hover:text-[var(--kova-text)] transition whitespace-nowrap shrink-0">
+              VIP Lounge
+            </Link>
+            <span className="text-[var(--kova-text)] font-semibold whitespace-nowrap shrink-0">
+              Creator Console
+            </span>
+          </nav>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+              data-testid="admin-theme-toggle"
+              className="w-9 h-9 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] flex items-center justify-center text-[var(--kova-text)] transition cursor-pointer shrink-0"
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
             <Link
               href="/"
-              className="h-9 px-3 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] text-xs font-medium inline-flex items-center gap-1.5 transition"
+              className="h-9 px-4 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              Back to Player
+              Open Player
+              <ArrowUpRight className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
             </Link>
-            <div className="flex items-center gap-2">
-              <KovaLogo size={20} className="text-[var(--kova-text)]" />
-              <span
-                data-testid="admin-brand-wordmark"
-                className="font-calligraphy text-[26px] leading-none pt-0.5"
-              >
-                Kova
-              </span>
-            </div>
           </div>
-
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label="Toggle theme"
-            className="w-9 h-9 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] flex items-center justify-center cursor-pointer"
-          >
-            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </button>
         </header>
 
-        <main className="relative z-10 flex-1 flex items-center justify-center p-6">
+        {/* Full-Presence Split Studio Gate */}
+        <main className="relative z-10 flex-1 flex items-center justify-center px-4 sm:px-8 py-10">
           <div
             data-testid="admin-access-gate"
-            className="w-full max-w-md rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl p-8 text-center space-y-5 shadow-[0_18px_50px_rgba(15,23,42,0.08)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.4)]"
+            className="w-full max-w-5xl rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl overflow-hidden shadow-[0_20px_60px_rgba(15,23,42,0.08)] dark:shadow-[0_28px_72px_rgba(0,0,0,0.45)] grid lg:grid-cols-12 items-stretch"
           >
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-[var(--kova-signal)]/12 border border-[var(--kova-signal)]/25 flex items-center justify-center">
-              {user ? (
-                <Lock className="w-6 h-6 text-[var(--kova-signal)]" />
-              ) : (
-                <ShieldCheck className="w-6 h-6 text-[var(--kova-signal)]" />
-              )}
-            </div>
+            {/* Left Primary Action Column */}
+            <div className="lg:col-span-7 p-7 sm:p-10 flex flex-col justify-between gap-8">
+              <div className="space-y-5">
+                <div className="flex items-center gap-2 text-xs text-[var(--kova-signal-text)] font-medium">
+                  <ShieldCheck className="w-4 h-4 text-[var(--kova-signal)] shrink-0" />
+                  <span>Creator Studio Access</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-[var(--kova-muted)]">{seasonLabel}</span>
+                </div>
 
-            <div className="space-y-2">
-              <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--kova-signal-text)]">
-                Creator Only
+                <div className="space-y-3">
+                  <h1 className="font-shoulders text-4xl sm:text-5xl tracking-tight text-[var(--kova-text)] leading-[0.98] text-balance">
+                    {user ? 'Creator Verification Required' : 'Kova Creator Console'}
+                  </h1>
+                  <p className="text-sm text-[var(--kova-muted)] leading-relaxed max-w-lg">
+                    {user
+                      ? `${user.email || 'This account'} does not have creator permissions. Sign in with the verified Kova creator account to manage telemetry and VIP Lounge access.`
+                      : 'Monitor live listening sessions, 7-day streaming trends, listener feedback, and invite-only VIP Lounge membership from one studio workspace.'}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  {!user && (
+                    <button
+                      type="button"
+                      onClick={() => void handleSignIn()}
+                      disabled={signingIn}
+                      data-testid="admin-signin-btn"
+                      className="h-11 px-6 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_10px_24px_var(--kova-glow-a)] text-xs font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.98] transition cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      {signingIn ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <LogIn className="w-4 h-4" />
+                      )}
+                      Sign in as Creator
+                    </button>
+                  )}
+                  <Link
+                    href="/"
+                    className="h-11 px-6 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] text-xs font-semibold text-[var(--kova-text)] inline-flex items-center justify-center transition whitespace-nowrap shrink-0"
+                  >
+                    Return to Player
+                  </Link>
+                </div>
               </div>
-              <h1 className="text-2xl font-bold tracking-tight text-[var(--kova-text)]">
-                {user ? 'Creator Access Required' : 'Kova Creator Console'}
-              </h1>
-              <p className="text-xs sm:text-sm text-[var(--kova-muted)] leading-relaxed">
-                {user
-                  ? 'The Admin Console can only be accessed by the verified Kova creator account.'
-                  : 'Sign in with the verified creator Google account to access studio operations and VIP Lounge management.'}
-              </p>
+
+              <div className="pt-5 border-t border-[var(--kova-glass-border)] flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[var(--kova-muted)]">
+                <span>Role-Verified Firebase Auth</span>
+                <span aria-hidden="true">·</span>
+                <span>Realtime Firestore Telemetry</span>
+                <span aria-hidden="true">·</span>
+                <span>{moodDef.name}</span>
+              </div>
             </div>
 
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
-              {!user && (
-                <button
-                  type="button"
-                  onClick={() => void handleSignIn()}
-                  disabled={signingIn}
-                  className="w-full sm:w-auto h-11 px-6 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_8px_22px_var(--kova-glow-a)] text-xs font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 transition cursor-pointer"
+            {/* Right Architectural Studio Preview Column */}
+            <div className="lg:col-span-5 border-t lg:border-t-0 lg:border-l border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)]/55 p-7 sm:p-9 flex flex-col justify-between gap-6">
+              <div className="flex items-center justify-between text-xs text-[var(--kova-muted)]">
+                <span className="font-medium text-[var(--kova-text)]">Console Modules</span>
+                <span className="font-mono text-[11px]">{moodDef.name}</span>
+              </div>
+
+              <div className="divide-y divide-[var(--kova-glass-border)]">
+                {[
+                  {
+                    icon: Radio,
+                    title: 'Live Listening Telemetry',
+                    desc: 'Active sessions, 7-day play velocity, peak hours, and top songs.',
+                  },
+                  {
+                    icon: Crown,
+                    title: 'VIP Lounge Governance',
+                    desc: 'Instant invite grants, revocations, and live stream moderation.',
+                  },
+                  {
+                    icon: Users,
+                    title: 'Listener Feedback Stream',
+                    desc: 'Direct studio ratings and listener notes synced in real time.',
+                  },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <div key={item.title} className="py-3.5 first:pt-0 last:pb-0 flex items-start gap-3">
+                      <div className="w-8 h-8 rounded-xl bg-[var(--kova-signal)]/12 text-[var(--kova-signal)] flex items-center justify-center shrink-0 mt-0.5">
+                        <Icon className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-[var(--kova-text)]">{item.title}</div>
+                        <p className="text-xs text-[var(--kova-muted)] leading-relaxed mt-0.5">{item.desc}</p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-between text-[11px] text-[var(--kova-muted)] pt-3 border-t border-[var(--kova-glass-border)]">
+                <span className="inline-flex items-center gap-1.5">
+                  {user ? <Lock className="w-3.5 h-3.5 text-[var(--kova-signal)]" /> : <Sparkles className="w-3.5 h-3.5 text-[var(--kova-signal)]" />}
+                  {user ? 'Restricted session' : 'Creator account required'}
+                </span>
+                <Link
+                  href="/lounge"
+                  className="text-[var(--kova-signal-text)] hover:underline font-medium whitespace-nowrap"
                 >
-                  {signingIn ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogIn className="w-4 h-4" />}
-                  Sign in as Creator
-                </button>
-              )}
-              <Link
-                href="/"
-                className="w-full sm:w-auto h-11 px-6 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] text-xs font-semibold inline-flex items-center justify-center transition"
-              >
-                Return to Kova
-              </Link>
+                  VIP Lounge
+                </Link>
+              </div>
             </div>
           </div>
         </main>
@@ -292,9 +371,16 @@ export default function AdminConsolePage() {
 
   if (!overview) {
     return (
-      <div className="min-h-dvh bg-[var(--kova-bg)] text-[var(--kova-text)] flex flex-col items-center justify-center gap-3 p-6">
-        <Loader2 className="w-6 h-6 text-[var(--kova-signal)] animate-spin" />
-        <p className="text-xs text-[var(--kova-muted)]">Connecting live studio telemetry...</p>
+      <div
+        data-mood={moodTheme}
+        data-season={activeSeason ?? 'none'}
+        className="relative min-h-dvh bg-[var(--kova-bg)] text-[var(--kova-text)] flex flex-col items-center justify-center gap-3 p-6 overflow-hidden"
+      >
+        <KovaAmbientBackdrop season={activeSeason} theme={theme} />
+        <div className="relative z-10 flex flex-col items-center gap-3">
+          <Loader2 className="w-6 h-6 text-[var(--kova-signal)] animate-spin" />
+          <p className="text-xs text-[var(--kova-muted)]">Connecting live studio telemetry...</p>
+        </div>
       </div>
     );
   }
@@ -304,6 +390,10 @@ export default function AdminConsolePage() {
       overview={overview}
       theme={theme}
       onToggleTheme={toggleTheme}
+      seasonMode={seasonMode}
+      onChangeSeasonMode={setSeasonMode}
+      activeSeason={activeSeason}
+      moodTheme={moodTheme}
       refreshing={refreshing}
       onRefresh={() => void fetchOverview(user)}
       onGrantVip={handleGrantVip}

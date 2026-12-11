@@ -126,11 +126,13 @@ import { SharePlaylistModal } from './SharePlaylistModal';
 import { ArtistDetailView } from './ArtistDetailView';
 import { DiscoverRankingSection } from './DiscoverRankingSection';
 import { DiscoverLiveCharts } from './DiscoverLiveCharts';
-import { SeasonalViewportOverlay } from './SeasonalAtmosphere';
+import { KovaAmbientBackdrop } from './SeasonalAtmosphere';
 import {
-  detectSeasonForDate,
+  KOVA_SEASON_STORAGE_KEY,
   getAutoMoodForSeason,
   getMoodCssTokens,
+  resolveActiveSeason,
+  resolvePreferredSeasonMode,
 } from '@/lib/atmosphere';
 import {
   buildEndlessMixTracks,
@@ -745,12 +747,10 @@ export function KovaApp() {
         queueMicrotask(() => setTheme(savedTheme));
       }
       themeHydratedRef.current = true;
-      // Resolve automatic calendar season client-side (or optional ?season= preview) so SSR HTML always matches client hydration
-      const urlSeason = new URLSearchParams(window.location.search).get('season');
-      const resolvedSeason =
-        urlSeason === 'winter' || urlSeason === 'spring' || urlSeason === 'summer' || urlSeason === 'autumn'
-          ? urlSeason
-          : detectSeasonForDate();
+      // Resolve seasonal mode from ?season= or persisted preference so /, /admin, and /lounge stay 100% synced
+      const storedSeasonMode = window.localStorage.getItem(KOVA_SEASON_STORAGE_KEY);
+      const preferredSeasonMode = resolvePreferredSeasonMode(window.location.search, storedSeasonMode);
+      const resolvedSeason = resolveActiveSeason(preferredSeasonMode);
       queueMicrotask(() => setActiveSeason(resolvedSeason));
 
       const savedSourcesRaw = window.localStorage.getItem(STORAGE_SOURCES_KEY);
@@ -3116,27 +3116,12 @@ export function KovaApp() {
       data-season={activeSeason ?? 'none'}
       className="relative h-dvh w-full flex flex-col bg-[var(--kova-bg)] text-[var(--kova-text)] overflow-hidden"
     >
-      {/* Dynamic Frosted-Glass Ambient Album Backdrop */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-        {currentTrack?.coverUrl && (
-          <div
-            className="w-full h-full bg-cover bg-center scale-125 blur-[90px] saturate-150 opacity-20 dark:opacity-28 transition-opacity duration-700"
-            style={{ backgroundImage: `url(${currentTrack.coverUrl})` }}
-          />
-        )}
-        <div
-          className="absolute inset-0"
-          style={{
-            background:
-              theme === 'dark'
-                ? 'radial-gradient(circle at 18% 12%, rgba(255, 98, 41, 0.14), transparent 45%), radial-gradient(circle at 82% 85%, rgba(56, 189, 248, 0.12), transparent 48%), linear-gradient(180deg, rgba(7,8,13,0.72), rgba(7,8,13,0.92))'
-                : 'radial-gradient(circle at 18% 12%, rgba(234, 88, 12, 0.08), transparent 45%), radial-gradient(circle at 82% 85%, rgba(56, 189, 248, 0.10), transparent 48%), linear-gradient(180deg, rgba(238,241,246,0.78), rgba(238,241,246,0.94))',
-          }}
-        />
-      </div>
-
-      {/* Subtle Automatic Seasonal Atmosphere */}
-      <SeasonalViewportOverlay season={activeSeason} theme={theme} />
+      {/* Dynamic Frosted-Glass Seasonal Ambient Backdrop + Three.js Layer */}
+      <KovaAmbientBackdrop
+        season={activeSeason}
+        theme={theme}
+        coverUrl={currentTrack?.coverUrl}
+      />
 
       {/* Main Consumer Frosted-Glass Shell */}
       <div className="relative z-10 flex-1 flex min-h-0 overflow-hidden">
