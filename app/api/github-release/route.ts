@@ -8,19 +8,17 @@ import {
   buildGitHubReleasesPageUrl,
   readEnvReleaseOverrides,
   resolveReleaseTargets,
+  selectFreshestReleaseAndAssets,
+  type RawGitHubRelease,
   type RawReleaseAsset,
 } from '@/lib/release-links';
 
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
 const DEFAULT_REPO = process.env.GITHUB_RELEASE_REPO || 'harshthakur750556/KOVA';
 const DEFAULT_CREATOR_HANDLE = process.env.GITHUB_CREATOR_HANDLE || 'harshthakur750556';
-
-interface RawGitHubRelease {
-  tag_name?: string;
-  name?: string;
-  published_at?: string;
-  html_url?: string;
-  assets?: RawReleaseAsset[];
-}
 
 function sanitizeHandle(raw: string): string {
   const cleaned = raw.trim().replace(/^@/, '');
@@ -58,47 +56,52 @@ function collectLocalReleaseSizes(): Partial<Record<ReleaseTargetId, number>> {
   return sizes;
 }
 
-async function fetchGitHubReleaseObject(repo: string): Promise<RawGitHubRelease | null> {
+async function fetchGitHubReleasesList(repo: string): Promise<RawGitHubRelease[]> {
   const headers = getGitHubHeaders();
+  const collected: RawGitHubRelease[] = [];
 
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3200);
-    const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
-      signal: controller.signal,
-      headers,
-      next: { revalidate: 120 },
-    });
-    clearTimeout(timer);
-    if (res.ok) {
-      return (await res.json()) as RawGitHubRelease;
-    }
-  } catch {
-    /* fallback to releases list */
-  }
-
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3200);
-    const res = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=10`, {
-      signal: controller.signal,
-      headers,
-      next: { revalidate: 120 },
-    });
-    clearTimeout(timer);
-    if (res.ok) {
-      const list = (await res.json()) as RawGitHubRelease[];
-      if (Array.isArray(list) && list.length > 0) {
-        const withBinaries = list.find((r) =>
-          (r.assets || []).some((a) => /\.(exe|msi|deb|apk)$/i.test(a.name)),
-        );
-        return withBinaries || list[0];
+  await Promise.all([
+    (async () => {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3500);
+        const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+          signal: controller.signal,
+          headers,
+          cache: 'no-store',
+        });
+        clearTimeout(timer);
+        if (res.ok) {
+          const item = (await res.json()) as RawGitHubRelease;
+          if (item) collected.push(item);
+        }
+      } catch {
+        /* ignore */
       }
-    }
-  } catch {
-    /* ignore */
-  }
-  return null;
+    })(),
+    (async () => {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3500);
+        const res = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=20`, {
+          signal: controller.signal,
+          headers,
+          cache: 'no-store',
+        });
+        clearTimeout(timer);
+        if (res.ok) {
+          const list = (await res.json()) as RawGitHubRelease[];
+          if (Array.isArray(list)) {
+            collected.push(...list);
+          }
+        }
+      } catch {
+        /* ignore */
+      }
+    })(),
+  ]);
+
+  return collected;
 }
 
 async function probeCanonicalTargets(
@@ -141,7 +144,7 @@ export async function GET(req: NextRequest) {
       const res = await fetch(`https://api.github.com/users/${encodeURIComponent(handle)}`, {
         signal: controller.signal,
         headers: getGitHubHeaders(),
-        next: { revalidate: 1800 },
+        next: { revalidate: 300 },
       });
       clearTimeout(timer);
       if (res.ok) {
@@ -186,7 +189,9 @@ export async function GET(req: NextRequest) {
   const repo = DEFAULT_REPO;
   const repoUrl = `https://github.com/${repo}`;
   const releasesUrl = buildGitHubReleasesPageUrl(repo);
-  const data = await fetchGitHubReleaseObject(repo);
+  const allReleases = await fetchGitHubReleasesList(repo);
+  const { primaryRelease, freshestAssets, assetReleaseUrls } =
+    selectFreshestReleaseAndAssets(allReleases);
   const localSizes = collectLocalReleaseSizes();
   const directOverrides = readEnvReleaseOverrides();
 
@@ -195,7 +200,7 @@ export async function GET(req: NextRequest) {
     if (
       directOverrides[spec.id] ||
       (localSizes[spec.id] || 0) > 0 ||
-      (data?.assets || []).some((a) => spec.assetPattern.test(a.name))
+      freshestAssets.some((a: RawReleaseAsset) => spec.assetPattern.test(a.name))
     ) {
       skipProbe.add(spec.id);
     }
@@ -207,21 +212,29 @@ export async function GET(req: NextRequest) {
 
   const resolvedTargets = resolveReleaseTargets({
     repo,
-    assets: data?.assets || [],
+    assets: freshestAssets,
+    assetReleaseUrls,
     localSizes,
     directOverrides,
     canonicalReachable,
   });
 
   const info: GitHubReleaseInfo = {
-    tagName: data?.tag_name || 'latest',
-    releaseName: data?.name || 'KOVA Official Installers',
-    publishedAt: data?.published_at || null,
-    liveFromGitHub: Boolean(data),
+    tagName: primaryRelease?.tag_name || 'latest',
+    releaseName: primaryRelease?.name || 'KOVA Official Installers',
+    publishedAt: primaryRelease?.published_at || primaryRelease?.created_at || null,
+    liveFromGitHub: Boolean(primaryRelease),
     repoUrl,
-    actionsUrl: data?.html_url || releasesUrl,
+    actionsUrl: primaryRelease?.html_url || releasesUrl,
     targets: resolvedTargets,
   };
 
-  return NextResponse.json({ ok: true, release: info });
+  return NextResponse.json(
+    { ok: true, release: info },
+    {
+      headers: {
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+      },
+    },
+  );
 }

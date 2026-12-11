@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildAndroidDeepLink,
+  buildExternalGoogleLoginUrl,
+  encodeGoogleHandoffToken,
+  parseGoogleHandoffInput,
+} from './auth-handoff.ts';
+
+test('buildExternalGoogleLoginUrl formats desktop and android URLs', () => {
+  assert.equal(
+    buildExternalGoogleLoginUrl({ mode: 'android', webOrigin: 'https://xeno-kova.vercel.app/' }),
+    'https://xeno-kova.vercel.app/auth/app-login?mode=android',
+  );
+  assert.equal(
+    buildExternalGoogleLoginUrl({
+      mode: 'desktop',
+      callbackUrl: 'http://127.0.0.1:41234/auth-callback',
+      webOrigin: 'https://xeno-kova.vercel.app',
+    }),
+    'https://xeno-kova.vercel.app/auth/app-login?mode=desktop&callback=http%3A%2F%2F127.0.0.1%3A41234%2Fauth-callback',
+  );
+});
+
+test('encodeGoogleHandoffToken and parseGoogleHandoffInput round-trip credentials', () => {
+  const token = encodeGoogleHandoffToken({
+    idToken: 'header.payload.sig',
+    accessToken: 'ya29.access',
+    email: 'listener@gmail.com',
+  });
+  const parsed = parseGoogleHandoffInput(token);
+  assert.deepEqual(parsed, {
+    idToken: 'header.payload.sig',
+    accessToken: 'ya29.access',
+    email: 'listener@gmail.com',
+    displayName: undefined,
+  });
+});
+
+test('parseGoogleHandoffInput parses Android deep link and raw JWT', () => {
+  const link = buildAndroidDeepLink({
+    idToken: 'eyJ.abc.xyz',
+    accessToken: 'ya29.tok',
+    email: 'xeno@gmail.com',
+  });
+  const fromLink = parseGoogleHandoffInput(link);
+  assert.equal(fromLink?.idToken, 'eyJ.abc.xyz');
+  assert.equal(fromLink?.accessToken, 'ya29.tok');
+  assert.equal(fromLink?.email, 'xeno@gmail.com');
+
+  const fromJwt = parseGoogleHandoffInput('eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxIn0.sig123');
+  assert.deepEqual(fromJwt, { idToken: 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxIn0.sig123' });
+});

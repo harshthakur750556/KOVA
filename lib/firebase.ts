@@ -1,5 +1,15 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
-import { GoogleAuthProvider, getAuth, onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  GoogleAuthProvider,
+  getAuth,
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithCredential,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import {
   collection,
   deleteDoc,
@@ -15,6 +25,9 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import firebaseConfig from '@/firebase-applet-config.json';
+import { getApiOrigin } from './api-url';
+import { buildExternalGoogleLoginUrl, parseGoogleHandoffInput } from './auth-handoff';
+import { getAppRuntimeKind, readBrowserPlatformSignals } from './platform-env';
 import type { ListeningEvent, Playlist, QualityMode, ThemeMode, Track } from './types';
 import {
   canAccessAdmin,
@@ -65,6 +78,7 @@ const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
   const errInfo: FirestoreErrorInfo = {
@@ -102,9 +116,161 @@ export async function verifyFirestoreConnection(): Promise<boolean> {
 export function subscribeAuth(cb: (user: User | null) => void): Unsubscribe {
   return onAuthStateChanged(auth, cb);
 }
-export async function signInWithGoogleVault(): Promise<User> {
-  return (await signInWithPopup(auth, googleProvider)).user;
+
+interface KovaNativeBridgeWindow {
+  kovaDesktop?: {
+    startGoogleAuth?: (webOrigin?: string) => Promise<{ idToken?: string; accessToken?: string }>;
+    openExternal?: (url: string) => Promise<boolean>;
+  };
+  KovaAndroidAuth?: {
+    openExternalAuth?: (url: string) => void;
+    consumePendingAuthUrl?: () => string;
+  };
+  __kovaPendingNativeAuth?: string;
 }
+
+export async function signInWithGoogleCredentialToken(rawInput: string): Promise<User> {
+  const creds = parseGoogleHandoffInput(rawInput);
+  if (!creds) {
+    throw new Error('Invalid sign-in token. Please paste the full token or link from the login page.');
+  }
+  if (creds.error) {
+    throw new Error(creds.error);
+  }
+  if (!creds.idToken && !creds.accessToken) {
+    throw new Error('No Google credential token was included.');
+  }
+  const credential = GoogleAuthProvider.credential(creds.idToken || null, creds.accessToken || null);
+  const res = await signInWithCredential(auth, credential);
+  return res.user;
+}
+
+export async function processAuthRedirectResult(): Promise<User | null> {
+  if (typeof window === 'undefined') return null;
+  const win = window as unknown as KovaNativeBridgeWindow;
+
+  const pendingUrl =
+    win.__kovaPendingNativeAuth ||
+    (typeof win.KovaAndroidAuth?.consumePendingAuthUrl === 'function'
+      ? win.KovaAndroidAuth.consumePendingAuthUrl()
+      : '');
+  if (pendingUrl) {
+    win.__kovaPendingNativeAuth = undefined;
+    try {
+      return await signInWithGoogleCredentialToken(pendingUrl);
+    } catch {
+      /* ignore malformed deep link */
+    }
+  }
+
+  try {
+    const res = await getRedirectResult(auth);
+    return res?.user || null;
+  } catch {
+    return null;
+  }
+}
+
+function waitForAndroidNativeAuthDeepLink(timeoutMs = 180_000): Promise<User> {
+  return new Promise((resolve, reject) => {
+    const win = window as unknown as KovaNativeBridgeWindow;
+    let settled = false;
+
+    const cleanup = () => {
+      window.removeEventListener('kova-native-auth', onAuthEvent as EventListener);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.clearTimeout(timerId);
+    };
+
+    const handleRawUrl = async (rawUrl: string) => {
+      if (settled || !rawUrl) return;
+      settled = true;
+      win.__kovaPendingNativeAuth = undefined;
+      cleanup();
+      try {
+        const user = await signInWithGoogleCredentialToken(rawUrl);
+        resolve(user);
+      } catch (err) {
+        reject(err);
+      }
+    };
+
+    const onAuthEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<string>).detail;
+      if (typeof detail === 'string' && detail) {
+        void handleRawUrl(detail);
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return;
+      const pending =
+        win.__kovaPendingNativeAuth ||
+        (typeof win.KovaAndroidAuth?.consumePendingAuthUrl === 'function'
+          ? win.KovaAndroidAuth.consumePendingAuthUrl()
+          : '');
+      if (pending) {
+        void handleRawUrl(pending);
+      }
+    };
+
+    const timerId = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error('Google sign-in was cancelled or did not return to the app. You can paste a Sign-In Token below.'));
+    }, timeoutMs);
+
+    window.addEventListener('kova-native-auth', onAuthEvent as EventListener);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  });
+}
+
+export async function signInWithGoogleVault(): Promise<User | null> {
+  if (typeof window === 'undefined') {
+    throw new Error('Google sign-in is only available in the interactive app.');
+  }
+
+  const signals = readBrowserPlatformSignals();
+  const runtimeKind = getAppRuntimeKind(signals);
+  const win = window as unknown as KovaNativeBridgeWindow;
+  const webOrigin = getApiOrigin() || 'https://xeno-kova.vercel.app';
+
+  if (runtimeKind === 'desktop_app' && typeof win.kovaDesktop?.startGoogleAuth === 'function') {
+    const result = await win.kovaDesktop.startGoogleAuth(webOrigin);
+    if (!result?.idToken && !result?.accessToken) {
+      throw new Error('Desktop Google login did not return a valid credential.');
+    }
+    const credential = GoogleAuthProvider.credential(result.idToken || null, result.accessToken || null);
+    return (await signInWithCredential(auth, credential)).user;
+  }
+
+  if (runtimeKind === 'mobile_app') {
+    const loginUrl = buildExternalGoogleLoginUrl({ mode: 'android', webOrigin });
+    const pendingPromise = waitForAndroidNativeAuthDeepLink();
+    if (typeof win.KovaAndroidAuth?.openExternalAuth === 'function') {
+      win.KovaAndroidAuth.openExternalAuth(loginUrl);
+    } else {
+      window.open(loginUrl, '_system');
+    }
+    return pendingPromise;
+  }
+
+  try {
+    return (await signInWithPopup(auth, googleProvider)).user;
+  } catch (err) {
+    const code = (err as { code?: string })?.code || '';
+    if (
+      code === 'auth/popup-blocked' ||
+      code === 'auth/operation-not-supported-in-this-environment'
+    ) {
+      await signInWithRedirect(auth, googleProvider);
+      return null;
+    }
+    throw err;
+  }
+}
+
 export async function signOutVault(): Promise<void> {
   await signOut(auth);
 }
@@ -119,7 +285,6 @@ export async function syncUserProfileToCloud(user: User, theme: ThemeMode, quali
         email: user.email || '',
         theme,
         qualityMode,
-        storageQuotaBytes: 100 * 1024 * 1024 * 1024,
         updatedAt: new Date().toISOString(),
       },
       { merge: true },

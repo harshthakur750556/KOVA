@@ -80,7 +80,9 @@ export function DeviceShowcasePanel({
   const loadRelease = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/github-release');
+      const res = await fetch(`/api/github-release?ts=${Date.now()}`, {
+        cache: 'no-store',
+      });
       if (res.ok) {
         const data = (await res.json()) as { ok?: boolean; release?: GitHubReleaseInfo };
         if (data.ok && data.release) setRelease(data.release);
@@ -94,7 +96,7 @@ export function DeviceShowcasePanel({
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/github-release')
+    fetch(`/api/github-release?ts=${Date.now()}`, { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { ok?: boolean; release?: GitHubReleaseInfo } | null) => {
         if (!cancelled && data?.ok && data.release) setRelease(data.release);
@@ -258,7 +260,10 @@ export function DeviceShowcasePanel({
 
               {target.available ? (
                 <a
-                  href={target.downloadUrl}
+                  href={buildDirectDownloadEndpoint(
+                    target.id,
+                    release?.publishedAt || release?.tagName || target.fileName,
+                  )}
                   download={target.fileName}
                   data-testid={`download-btn-${target.id}`}
                   className="w-full h-10 px-4 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.98] transition whitespace-nowrap shadow-xs"

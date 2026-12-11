@@ -38,6 +38,7 @@ try {
       ...process.env,
       NODE_ENV: 'production',
       KOVA_MOBILE_EXPORT: '1',
+      NEXT_PUBLIC_KOVA_APP_TARGET: 'android',
       NEXT_PUBLIC_KOVA_API_ORIGIN: apiOrigin,
       NEXT_TELEMETRY_DISABLED: '1',
     },

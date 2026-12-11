@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell, Tray, Menu, globalShortcut, nativeImage, dialog } = require('electron');
+const { app, BrowserWindow, shell, Tray, Menu, globalShortcut, nativeImage, dialog, ipcMain } = require('electron');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -24,6 +24,7 @@ let tray = null;
 let isQuitting = false;
 let localServerProcess = null;
 let activeAppUrl = null;
+let activeAuthServer = null;
 
 function resolveIconPath(preferIco = false) {
   const candidates = preferIco && process.platform === 'win32'
@@ -100,7 +101,7 @@ async function startStandaloneBackend() {
   }
 
   if (!app.isPackaged) {
-    return 'http://127.0.0.1:3000';
+    return 'http://localhost:3000';
   }
 
   const standalone = locateStandaloneServer();
@@ -109,7 +110,7 @@ async function startStandaloneBackend() {
   }
 
   const port = await findFreePort();
-  const localUrl = `http://127.0.0.1:${port}`;
+  const localUrl = `http://localhost:${port}`;
   const dataDir = path.join(app.getPath('userData'), 'kova-runtime');
   fs.mkdirSync(dataDir, { recursive: true });
 
@@ -132,7 +133,7 @@ async function startStandaloneBackend() {
     localServerProcess = null;
   });
 
-  await waitForLocalServer(localUrl, 28000);
+  await waitForLocalServer(`http://127.0.0.1:${port}`, 28000);
   return localUrl;
 }
 
@@ -315,17 +316,126 @@ function createMainWindow() {
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (
-      url.startsWith('https://accounts.spotify.com') ||
-      url.startsWith('https://accounts.google.com') ||
-      url.startsWith('https://apis.google.com')
-    ) {
-      return { action: 'allow' };
+    try {
+      const parsed = new URL(url);
+      if (
+        parsed.hostname === 'accounts.spotify.com' ||
+        parsed.hostname === 'accounts.google.com' ||
+        parsed.hostname === 'apis.google.com' ||
+        parsed.hostname === 'accounts.youtube.com' ||
+        parsed.hostname.endsWith('.firebaseapp.com')
+      ) {
+        return { action: 'allow' };
+      }
+    } catch {
+      /* ignore malformed URL */
     }
     shell.openExternal(url);
     return { action: 'deny' };
   });
 }
+
+function closeActiveAuthServer() {
+  if (activeAuthServer) {
+    try {
+      activeAuthServer.close();
+    } catch {
+      /* ignore */
+    }
+    activeAuthServer = null;
+  }
+}
+
+function startExternalGoogleAuth(webOriginOverride) {
+  closeActiveAuthServer();
+  const baseWebOrigin =
+    (typeof webOriginOverride === 'string' && /^https?:\/\//i.test(webOriginOverride.trim())
+      ? webOriginOverride.trim().replace(/\/+$/, '')
+      : '') || FALLBACK_WEB_URL;
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let timeoutId = null;
+
+    const finish = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      if (timeoutId) clearTimeout(timeoutId);
+      closeActiveAuthServer();
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.show();
+        mainWindow.focus();
+      }
+      fn(value);
+    };
+
+    const server = http.createServer((req, res) => {
+      try {
+        const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+        if (reqUrl.pathname === '/auth-callback') {
+          const idToken = reqUrl.searchParams.get('idToken') || '';
+          const accessToken = reqUrl.searchParams.get('accessToken') || '';
+          const error = reqUrl.searchParams.get('error') || '';
+
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.end(`<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>KOVA Sign-In Complete</title></head>
+<body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#090b10;color:#fff;font-family:system-ui,-apple-system,sans-serif;text-align:center;padding:24px;">
+  <div style="max-width:420px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);border-radius:20px;padding:28px;">
+    <h1 style="margin:0 0 10px;font-size:20px;">${error ? 'Sign-In Cancelled' : 'Signed In to KOVA'}</h1>
+    <p style="margin:0;font-size:14px;color:#94a3b8;line-height:1.5;">${
+      error ? error : 'Your Google account is connected. You can close this browser tab and return to the KOVA Desktop app.'
+    }</p>
+  </div>
+  <script>setTimeout(function(){ window.close(); }, 900);</script>
+</body>
+</html>`);
+
+          if (error) {
+            finish(reject, new Error(error));
+          } else if (idToken || accessToken) {
+            finish(resolve, { idToken, accessToken });
+          } else {
+            finish(reject, new Error('No Google authentication token returned.'));
+          }
+          return;
+        }
+        res.writeHead(404);
+        res.end('Not found');
+      } catch (err) {
+        finish(reject, err);
+      }
+    });
+
+    activeAuthServer = server;
+    server.on('error', (err) => finish(reject, err));
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      const callbackUrl = `http://127.0.0.1:${port}/auth-callback`;
+      const loginUrl = `${baseWebOrigin}/auth/app-login?mode=desktop&callback=${encodeURIComponent(callbackUrl)}`;
+      shell.openExternal(loginUrl).catch((err) => finish(reject, err));
+    });
+
+    timeoutId = setTimeout(() => {
+      finish(reject, new Error('Google sign-in timed out after 3 minutes.'));
+    }, 180_000);
+  });
+}
+
+ipcMain.handle('kova:start-google-auth', async (_event, payload) => {
+  return startExternalGoogleAuth(payload?.webOrigin);
+});
+
+ipcMain.handle('kova:open-external', async (_event, rawUrl) => {
+  if (typeof rawUrl === 'string' && /^https?:\/\//i.test(rawUrl)) {
+    await shell.openExternal(rawUrl);
+    return true;
+  }
+  return false;
+});
 
 app.on('second-instance', () => {
   if (mainWindow) {
@@ -386,10 +496,12 @@ app.whenReady().then(async () => {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  closeActiveAuthServer();
   stopStandaloneBackend();
 });
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
+  closeActiveAuthServer();
   stopStandaloneBackend();
 });

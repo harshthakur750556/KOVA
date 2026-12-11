@@ -72,7 +72,7 @@ if (fs.existsSync(splashSrc)) {
   }
 }
 
-// 4. Harden AndroidManifest.xml with authentic app label, HTTPS-only traffic, and media playback permissions
+// 4. Harden AndroidManifest.xml with authentic app label, HTTPS-only traffic, deep-link kova://auth, and media playback permissions
 const manifestPath = path.join(androidDir, 'app', 'src', 'main', 'AndroidManifest.xml');
 if (fs.existsSync(manifestPath)) {
   let manifest = fs.readFileSync(manifestPath, 'utf8');
@@ -96,8 +96,115 @@ if (fs.existsSync(manifestPath)) {
       '<application\n        android:usesCleartextTraffic="false"',
     );
   }
+  if (!manifest.includes('android:launchMode=')) {
+    manifest = manifest.replace(
+      '<activity',
+      '<activity\n            android:launchMode="singleTask"',
+    );
+  } else {
+    manifest = manifest.replace(/android:launchMode="[^"]*"/, 'android:launchMode="singleTask"');
+  }
+  if (!manifest.includes('android:scheme="kova"')) {
+    manifest = manifest.replace(
+      '</activity>',
+      `            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="kova" android:host="auth" />
+            </intent-filter>
+        </activity>`,
+    );
+  }
   fs.writeFileSync(manifestPath, manifest);
 }
+
+// 4b. Configure MainActivity.java with KovaAndroidAuth bridge + kova://auth deep link forwarding + media autoplay
+const mainActivityPath = path.join(
+  androidDir,
+  'app',
+  'src',
+  'main',
+  'java',
+  'com',
+  'xeno',
+  'kova',
+  'MainActivity.java',
+);
+fs.mkdirSync(path.dirname(mainActivityPath), { recursive: true });
+fs.writeFileSync(
+  mainActivityPath,
+  `package com.xeno.kova;
+
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
+import com.getcapacitor.BridgeActivity;
+import org.json.JSONObject;
+
+public class MainActivity extends BridgeActivity {
+    private String pendingAuthUrl = null;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        if (this.bridge != null && this.bridge.getWebView() != null) {
+            WebView webView = this.bridge.getWebView();
+            webView.getSettings().setMediaPlaybackRequiresUserGesture(false);
+            webView.addJavascriptInterface(new KovaAuthBridge(), "KovaAndroidAuth");
+        }
+        captureIntentAuth(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        captureIntentAuth(intent);
+    }
+
+    private void captureIntentAuth(Intent intent) {
+        if (intent == null) return;
+        Uri data = intent.getData();
+        if (data != null && "kova".equals(data.getScheme()) && "auth".equals(data.getHost())) {
+            pendingAuthUrl = data.toString();
+            dispatchPendingAuthToWebView();
+        }
+    }
+
+    private void dispatchPendingAuthToWebView() {
+        if (pendingAuthUrl == null || this.bridge == null || this.bridge.getWebView() == null) return;
+        final String rawUrl = pendingAuthUrl;
+        final String quotedUrl = JSONObject.quote(rawUrl);
+        this.bridge.getWebView().post(() -> {
+            String js = "(function(){var u=" + quotedUrl + ";window.__kovaPendingNativeAuth=u;window.dispatchEvent(new CustomEvent('kova-native-auth',{detail:u}));})();";
+            this.bridge.getWebView().evaluateJavascript(js, null);
+        });
+    }
+
+    public class KovaAuthBridge {
+        @JavascriptInterface
+        public void openExternalAuth(String url) {
+            if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) return;
+            runOnUiThread(() -> {
+                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(intent);
+            });
+        }
+
+        @JavascriptInterface
+        public String consumePendingAuthUrl() {
+            String out = pendingAuthUrl;
+            pendingAuthUrl = null;
+            return out != null ? out : "";
+        }
+    }
+}
+`,
+);
 
 // 5. Configure authentic Release signing in android/app/build.gradle using env vars (or CI-generated keystore)
 const appGradlePath = path.join(androidDir, 'app', 'build.gradle');
@@ -134,4 +241,4 @@ if (fs.existsSync(appGradlePath)) {
   fs.writeFileSync(appGradlePath, gradle);
 }
 
-console.log('Configured Android project with sharp adaptive icons, splash screen, permissions, and release signing.');
+console.log('Configured Android project with sharp adaptive icons, splash screen, deep-link Google auth, permissions, and release signing.');

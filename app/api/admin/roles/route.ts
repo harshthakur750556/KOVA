@@ -18,6 +18,17 @@ import {
 
 export const runtime = 'nodejs';
 
+export async function OPTIONS() {
+  return new NextResponse(null, {
+    status: 204,
+    headers: {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'POST, DELETE, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    },
+  });
+}
+
 async function resolveUidsForEmail(email: string, idToken: string): Promise<string[]> {
   const norm = normalizeEmail(email);
   if (!norm) return [];

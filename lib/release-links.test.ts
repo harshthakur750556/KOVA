@@ -7,6 +7,8 @@ import {
   getReleaseTargetSpec,
   readEnvReleaseOverrides,
   resolveReleaseTargets,
+  selectFreshestReleaseAndAssets,
+  selectPreferredAssetForTarget,
 } from './release-links';
 
 const TEST_REPO = 'harshthakur750556/KOVA';
@@ -27,20 +29,29 @@ test('direct download endpoints never link to GitHub Actions workflow pages', ()
     assert.ok(canonical.includes('/releases/latest/download/'));
     assert.equal(canonical.includes('/actions/'), false);
   }
+  assert.equal(
+    buildDirectDownloadEndpoint('windows_exe', 'v2.4.0'),
+    '/api/github-release/download?target=windows_exe&v=v2.4.0',
+  );
 });
 
-test('resolveReleaseTargets prefers direct release assets and always provides direct downloadUrl', () => {
+test('resolveReleaseTargets prefers direct release assets and Setup installer over Portable exe', () => {
   const resolved = resolveReleaseTargets({
     repo: TEST_REPO,
     assets: [
       {
-        name: 'KOVA-Studio-Setup-2.1.0.exe',
-        browser_download_url: `https://github.com/${TEST_REPO}/releases/download/v2.1.0/KOVA-Studio-Setup-2.1.0.exe`,
+        name: 'KOVA-Portable-latest.exe',
+        browser_download_url: `https://github.com/${TEST_REPO}/releases/download/latest/KOVA-Portable-latest.exe`,
+        size: 80_000_000,
+      },
+      {
+        name: 'KOVA-Setup-latest.exe',
+        browser_download_url: `https://github.com/${TEST_REPO}/releases/download/latest/KOVA-Setup-latest.exe`,
         size: 84_000_000,
       },
       {
         name: 'kova-studio_2.1.0_amd64.deb',
-        browser_download_url: `https://github.com/${TEST_REPO}/releases/download/v2.1.0/kova-studio_2.1.0_amd64.deb`,
+        browser_download_url: `https://github.com/${TEST_REPO}/releases/download/latest/kova-studio_2.1.0_amd64.deb`,
         size: 62_000_000,
       },
     ],
@@ -54,13 +65,88 @@ test('resolveReleaseTargets prefers direct release assets and always provides di
 
   assert.equal(win.source, 'github_release');
   assert.equal(win.available, true);
+  assert.equal(win.fileName, 'KOVA-Setup-latest.exe');
   assert.equal(win.downloadUrl, '/api/github-release/download?target=windows_exe');
-  assert.equal(win.downloadUrl.includes('/actions/'), false);
   assert.equal(lin.source, 'github_release');
   assert.equal(lin.available, true);
   assert.equal(andr.source, 'local');
   assert.equal(andr.available, true);
   assert.equal(andr.downloadUrl, '/api/github-release/download?target=android_apk');
+});
+
+test('selectFreshestReleaseAndAssets picks newer artifacts over stale releases and ignores drafts', () => {
+  const oldRelease = {
+    id: 1,
+    tag_name: 'v1.0.0',
+    published_at: '2026-10-01T10:00:00Z',
+    html_url: `https://github.com/${TEST_REPO}/releases/tag/v1.0.0`,
+    assets: [
+      {
+        name: 'KOVA-Setup-1.0.0.exe',
+        browser_download_url: `https://github.com/${TEST_REPO}/releases/download/v1.0.0/KOVA-Setup-1.0.0.exe`,
+        size: 70_000_000,
+        updated_at: '2026-10-01T10:05:00Z',
+      },
+      {
+        name: 'KOVA-android-1.0.0.apk',
+        browser_download_url: `https://github.com/${TEST_REPO}/releases/download/v1.0.0/KOVA-android-1.0.0.apk`,
+        size: 20_000_000,
+        updated_at: '2026-10-01T10:05:00Z',
+      },
+    ],
+  };
+
+  const latestRollingRelease = {
+    id: 2,
+    tag_name: 'latest',
+    published_at: '2026-10-01T08:00:00Z',
+    html_url: `https://github.com/${TEST_REPO}/releases/tag/latest`,
+    assets: [
+      {
+        name: 'KOVA-Setup-latest.exe',
+        browser_download_url: `https://github.com/${TEST_REPO}/releases/download/latest/KOVA-Setup-latest.exe`,
+        size: 85_000_000,
+        updated_at: '2026-12-11T09:30:00Z',
+      },
+      {
+        name: 'KOVA-android-latest.apk',
+        browser_download_url: `https://github.com/${TEST_REPO}/releases/download/latest/KOVA-android-latest.apk`,
+        size: 25_000_000,
+        updated_at: '2026-12-11T09:31:00Z',
+      },
+    ],
+  };
+
+  const draftRelease = {
+    id: 3,
+    tag_name: 'v9.9.9-draft',
+    draft: true,
+    published_at: '2026-12-12T00:00:00Z',
+    assets: [
+      {
+        name: 'KOVA-Setup-draft.exe',
+        browser_download_url: `https://github.com/${TEST_REPO}/releases/download/v9.9.9-draft/KOVA-Setup-draft.exe`,
+        size: 90_000_000,
+        updated_at: '2026-12-12T00:00:00Z',
+      },
+    ],
+  };
+
+  const picked = selectFreshestReleaseAndAssets([oldRelease, latestRollingRelease, draftRelease]);
+  assert.equal(picked.primaryRelease?.tag_name, 'latest');
+
+  const winSpec = getReleaseTargetSpec('windows_exe')!;
+  const chosenWin = selectPreferredAssetForTarget([oldRelease, latestRollingRelease, draftRelease], winSpec);
+  assert.equal(chosenWin?.asset.name, 'KOVA-Setup-latest.exe');
+  assert.equal(chosenWin?.release.tag_name, 'latest');
+
+  const resolved = resolveReleaseTargets({
+    repo: TEST_REPO,
+    assets: picked.freshestAssets,
+    assetReleaseUrls: picked.assetReleaseUrls,
+  });
+  assert.equal(resolved.find((t) => t.id === 'windows_exe')?.fileName, 'KOVA-Setup-latest.exe');
+  assert.equal(resolved.find((t) => t.id === 'android_apk')?.fileName, 'KOVA-android-latest.apk');
 });
 
 test('resolveReleaseTargets supports env overrides and marks unverified targets pending_release', () => {

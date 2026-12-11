@@ -6,8 +6,10 @@ import {
   Cloud,
   CloudOff,
   HardDrive,
+  KeyRound,
   Laptop,
   ListMusic,
+  Loader2,
   LogIn,
   LogOut,
   RefreshCw,
@@ -16,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { formatBytes } from '@/lib/audio-utils';
+import type { AppRuntimeKind } from '@/lib/platform-env';
 import type { Playlist, Track } from '@/lib/types';
 import { RevealItem, ScrollReveal } from './ScrollReveal';
 
@@ -24,9 +27,11 @@ interface CloudSyncPanelProps {
   cloudConnected: boolean;
   tracks: Track[];
   playlists: Playlist[];
-  usedBytes: number;
-  quotaBytes: number;
-  onSignIn: () => void;
+  offlineBytes: number;
+  showSessionCard?: boolean;
+  appRuntimeKind?: AppRuntimeKind;
+  onSignIn: () => Promise<void> | void;
+  onSignInWithToken?: (token: string) => Promise<void> | void;
   onSignOut: () => void;
   onForceSync: () => void;
 }
@@ -48,21 +53,19 @@ function detectCurrentSessionDevice(): { label: string; platform: string; isMobi
           : /Linux/i.test(ua)
             ? 'Linux'
             : 'Desktop';
-  const browser = /Electron/i.test(ua)
-    ? 'KOVA Desktop App'
-    : /Edg\//i.test(ua)
-      ? 'Microsoft Edge'
-      : /Firefox\//i.test(ua)
-        ? 'Firefox'
-        : /Chrome\//i.test(ua)
-          ? 'Chrome'
-          : /Safari\//i.test(ua)
-            ? 'Safari'
-            : 'Web Browser';
+  const browser = /Edg\//i.test(ua)
+    ? 'Microsoft Edge'
+    : /Firefox\//i.test(ua)
+      ? 'Firefox'
+      : /Chrome\//i.test(ua)
+        ? 'Chrome'
+        : /Safari\//i.test(ua)
+          ? 'Safari'
+          : 'Web Browser';
 
   return {
     label: `${browser} on ${os}`,
-    platform: /Electron/i.test(ua) ? 'Native Desktop' : isMobile ? 'Mobile Web' : 'Desktop Web',
+    platform: isMobile ? 'Mobile Web' : 'Desktop Web',
     isMobile,
   };
 }
@@ -72,17 +75,24 @@ export function CloudSyncPanel({
   cloudConnected,
   tracks,
   playlists,
-  usedBytes,
-  quotaBytes,
+  offlineBytes,
+  showSessionCard = true,
+  appRuntimeKind = 'web',
   onSignIn,
+  onSignInWithToken,
   onSignOut,
   onForceSync,
 }: CloudSyncPanelProps) {
   const [syncingNow, setSyncingNow] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [showTokenInput, setShowTokenInput] = useState(false);
+  const [tokenInput, setTokenInput] = useState('');
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
 
   const currentDevice = useMemo(() => detectCurrentSessionDevice(), []);
   const offlineCount = useMemo(() => tracks.filter((t) => t.offlineCached).length, [tracks]);
+  const isInstalledApp = appRuntimeKind === 'desktop_app' || appRuntimeKind === 'mobile_app' || appRuntimeKind === 'pwa';
 
   const handleManualSync = () => {
     if (!user) return;
@@ -94,6 +104,37 @@ export function CloudSyncPanel({
     }, 550);
   };
 
+  const handleGoogleSignIn = async () => {
+    setSigningIn(true);
+    setAuthError(null);
+    try {
+      await onSignIn();
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Unable to sign in with Google.');
+      if (isInstalledApp) {
+        setShowTokenInput(true);
+      }
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleTokenSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onSignInWithToken || !tokenInput.trim()) return;
+    setSigningIn(true);
+    setAuthError(null);
+    try {
+      await onSignInWithToken(tokenInput.trim());
+      setTokenInput('');
+      setShowTokenInput(false);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Invalid sign-in token.');
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
   return (
     <div className="space-y-7 max-w-4xl" data-testid="cloud-sync-panel">
       <ScrollReveal as="header" immediate y={10} className="space-y-1.5 border-b border-[var(--kova-line)] pb-5">
@@ -102,7 +143,9 @@ export function CloudSyncPanel({
           Cloud Sync
         </h1>
         <p className="text-sm text-[var(--kova-muted)] max-w-2xl">
-          Sign in with your Google account to securely back up and synchronize your KOVA playlists, likes, and listening preferences across sessions.
+          {isInstalledApp
+            ? 'Sign in with your Gmail / Google account in your system browser to synchronize your KOVA playlists, likes, and listening preferences.'
+            : 'Sign in with your Google account to securely back up and synchronize your KOVA playlists, likes, and listening preferences across sessions.'}
         </p>
       </ScrollReveal>
 
@@ -135,7 +178,9 @@ export function CloudSyncPanel({
                 {user
                   ? user.email || 'Google Cloud Sync connected'
                   : cloudConnected
-                    ? 'Sign in with Google to enable private Firestore library sync.'
+                    ? isInstalledApp
+                      ? 'Opens your Gmail sign-in page in the system browser and returns automatically.'
+                      : 'Sign in with Google to enable private Firestore library sync.'
                     : 'Using local device storage until you connect your Google account.'}
               </div>
             </div>
@@ -165,15 +210,64 @@ export function CloudSyncPanel({
             ) : (
               <button
                 type="button"
-                onClick={onSignIn}
-                className="h-10 px-4 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-2 hover:brightness-105 transition cursor-pointer whitespace-nowrap"
+                data-testid="cloud-signin-btn"
+                disabled={signingIn}
+                onClick={() => void handleGoogleSignIn()}
+                className="h-10 px-4 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-2 hover:brightness-105 transition cursor-pointer disabled:opacity-60 whitespace-nowrap"
               >
-                <LogIn className="w-3.5 h-3.5" />
-                Sign In with Google
+                {signingIn ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <LogIn className="w-3.5 h-3.5" />
+                )}
+                {signingIn ? 'Waiting for Google…' : 'Sign In with Google'}
               </button>
             )}
           </div>
         </div>
+
+        {authError && (
+          <div className="rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-3 text-xs text-rose-700 dark:text-rose-300">
+            {authError}
+          </div>
+        )}
+
+        {!user && isInstalledApp && onSignInWithToken && (
+          <div className="pt-3 border-t border-[var(--kova-line)] space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-[var(--kova-muted)]">
+                Browser completed login without returning?
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowTokenInput((v) => !v)}
+                className="text-xs font-semibold text-[var(--kova-signal-text)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                {showTokenInput ? 'Hide Token Box' : 'Paste Sign-In Token'}
+              </button>
+            </div>
+
+            {showTokenInput && (
+              <form onSubmit={(e) => void handleTokenSubmit(e)} className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={tokenInput}
+                  onChange={(e) => setTokenInput(e.target.value)}
+                  placeholder="Paste kova_auth_v1... token copied from login page"
+                  className="flex-1 h-10 px-3.5 rounded-xl bg-[var(--kova-bg)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none font-mono text-xs text-[var(--kova-text)]"
+                />
+                <button
+                  type="submit"
+                  disabled={signingIn || !tokenInput.trim()}
+                  className="h-10 px-4 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold hover:brightness-105 transition cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  Complete Sign-In
+                </button>
+              </form>
+            )}
+          </div>
+        )}
 
         {lastSyncedAt && user && (
           <div className="pt-3 border-t border-[var(--kova-line)] flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400">
@@ -183,32 +277,44 @@ export function CloudSyncPanel({
         )}
       </ScrollReveal>
 
-      {/* Honest Current Session & Real Storage Summary (Zero Fake / Pseudo Connected Devices!) */}
-      <section className="grid sm:grid-cols-2 gap-4">
-        <RevealItem index={0} immediate className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--kova-text)]">
-              {currentDevice.isMobile ? (
-                <Smartphone className="w-4 h-4 text-[var(--kova-signal)]" />
-              ) : (
-                <Laptop className="w-4 h-4 text-[var(--kova-signal)]" />
-              )}
-              <span>This Session</span>
+      {/* Session Card (Website Only) & Synced Library Summary */}
+      <section className={`grid gap-4 ${showSessionCard ? 'sm:grid-cols-2' : 'grid-cols-1'}`}>
+        {showSessionCard && (
+          <RevealItem
+            index={0}
+            immediate
+            data-testid="cloud-session-card"
+            className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-5 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--kova-text)]">
+                {currentDevice.isMobile ? (
+                  <Smartphone className="w-4 h-4 text-[var(--kova-signal)]" />
+                ) : (
+                  <Laptop className="w-4 h-4 text-[var(--kova-signal)]" />
+                )}
+                <span>This Session</span>
+              </div>
+              <span className="text-[11px] font-medium text-[var(--kova-muted)]">
+                {currentDevice.platform}
+              </span>
             </div>
-            <span className="text-[11px] font-medium text-[var(--kova-muted)]">
-              {currentDevice.platform}
-            </span>
-          </div>
-          <div className="text-sm font-semibold text-[var(--kova-text)]">{currentDevice.label}</div>
-          <div className="pt-2 border-t border-[var(--kova-line)] flex items-center justify-between text-xs text-[var(--kova-muted)]">
-            <span className="inline-flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
-              {user ? 'Synced to your private UID' : 'Local-only until signed in'}
-            </span>
-          </div>
-        </RevealItem>
+            <div className="text-sm font-semibold text-[var(--kova-text)]">{currentDevice.label}</div>
+            <div className="pt-2 border-t border-[var(--kova-line)] flex items-center justify-between text-xs text-[var(--kova-muted)]">
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
+                {user ? 'Synced to your private UID' : 'Local-only until signed in'}
+              </span>
+            </div>
+          </RevealItem>
+        )}
 
-        <RevealItem index={1} immediate className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-5 space-y-3">
+        <RevealItem
+          index={showSessionCard ? 1 : 0}
+          immediate
+          data-testid="cloud-overview-card"
+          className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-5 space-y-3"
+        >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-[var(--kova-text)]">
               <ListMusic className="w-4 h-4 text-[var(--kova-signal)]" />
@@ -219,15 +325,15 @@ export function CloudSyncPanel({
             </span>
           </div>
           <div className="text-sm font-semibold text-[var(--kova-text)] tabular-nums">
-            {playlists.length} {playlists.length === 1 ? 'playlist' : 'playlists'} · {offlineCount} offline cached
+            {playlists.length} {playlists.length === 1 ? 'playlist' : 'playlists'} · {tracks.length} library tracks
           </div>
           <div className="pt-2 border-t border-[var(--kova-line)] flex items-center justify-between text-xs text-[var(--kova-muted)] tabular-nums">
             <span className="inline-flex items-center gap-1.5">
               <HardDrive className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
-              Local Offline Cache
+              Downloaded Offline Audio
             </span>
             <span className="font-mono">
-              {formatBytes(usedBytes)} / {formatBytes(quotaBytes)}
+              {offlineCount} {offlineCount === 1 ? 'song' : 'songs'} · {formatBytes(offlineBytes)}
             </span>
           </div>
         </RevealItem>

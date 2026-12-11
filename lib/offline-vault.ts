@@ -66,6 +66,28 @@ export async function listOfflineTrackIds(): Promise<string[]> {
   });
 }
 
+export async function getOfflineVaultStats(): Promise<{ count: number; totalBytes: number }> {
+  const db = await openVaultDb();
+  if (!db) return { count: 0, totalBytes: 0 };
+  return new Promise((resolve) => {
+    try {
+      const req = db.transaction(AUDIO_STORE, 'readonly').objectStore(AUDIO_STORE).getAll();
+      req.onsuccess = () => {
+        const rows = (req.result as StoredAudioRecord[] | undefined) || [];
+        let totalBytes = 0;
+        for (const r of rows) {
+          const size = typeof r.sizeBytes === 'number' && Number.isFinite(r.sizeBytes) ? r.sizeBytes : r.blob?.size || 0;
+          totalBytes += Math.max(0, size);
+        }
+        resolve({ count: rows.length, totalBytes });
+      };
+      req.onerror = () => resolve({ count: 0, totalBytes: 0 });
+    } catch {
+      resolve({ count: 0, totalBytes: 0 });
+    }
+  });
+}
+
 export function renderProceduralWavBlob(seed: string, durationSec = 4): Blob {
   const sampleRate = 44100, numChannels = 2, numSamples = sampleRate * durationSec, bps = 2, dataSize = numSamples * numChannels * bps;
   const buffer = new ArrayBuffer(44 + dataSize), view = new DataView(buffer);

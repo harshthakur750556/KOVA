@@ -12,9 +12,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release tag to publish assets to (e.g. v1.0.0)'
+        description: 'Release tag to publish assets to (default: latest)'
         required: false
-        default: 'v1.0.0'
+        default: 'latest'
       api_origin:
         description: 'KOVA backend API origin used by the standalone Android APK'
         required: false
@@ -208,14 +208,56 @@ jobs:
           else
             echo "name=latest" >> "$GITHUB_OUTPUT"
           fi
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.tag.outputs.name }}
-          name: "KOVA ${{ steps.tag.outputs.name }} — Standalone Installers"
-          make_latest: true
-          files: |
-            release-assets/*.exe
-            release-assets/*.deb
-            release-assets/*.apk
-          fail_on_unmatched_files: false
-          generate_release_notes: true
+      - name: Publish Release & Replace Stale Installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.tag.outputs.name }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          ASSETS=(release-assets/*.exe release-assets/*.deb release-assets/*.apk)
+          if [ "${#ASSETS[@]}" -eq 0 ]; then
+            echo "Error: No installer assets found in release-assets/"
+            exit 1
+          fi
+
+          HAS_WIN=0
+          HAS_DEB=0
+          HAS_APK=0
+          for f in release-assets/*.exe; do [ -e "$f" ] && HAS_WIN=1; done
+          for f in release-assets/*.deb; do [ -e "$f" ] && HAS_DEB=1; done
+          for f in release-assets/*.apk; do [ -e "$f" ] && HAS_APK=1; done
+
+          TITLE="KOVA ${RELEASE_TAG} — Standalone Installers"
+
+          if [ "$RELEASE_TAG" = "latest" ]; then
+            # Recreate rolling 'latest' release at current commit so published_at, tag SHA, and assets replace old versions cleanly
+            gh release delete "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${RELEASE_TAG}" >/dev/null 2>&1 || true
+            gh release create "$RELEASE_TAG" "${ASSETS[@]}" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "$TITLE" \
+              --generate-notes \
+              --latest
+          elif gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # Remove stale assets matching platforms rebuilt in this run, then upload fresh assets and mark Latest
+            EXISTING_ASSETS=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' || true)
+            while IFS= read -r old_name; do
+              [ -z "$old_name" ] && continue
+              if [[ "$HAS_WIN" -eq 1 && "$old_name" =~ \.(exe|msi)$ ]] || \
+                 [[ "$HAS_DEB" -eq 1 && "$old_name" =~ \.deb$ ]] || \
+                 [[ "$HAS_APK" -eq 1 && "$old_name" =~ \.apk$ ]]; then
+                gh release delete-asset "$RELEASE_TAG" "$old_name" --repo "$GITHUB_REPOSITORY" --yes || true
+              fi
+            done <<< "$EXISTING_ASSETS"
+            gh release upload "$RELEASE_TAG" "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --draft=false --latest
+          else
+            gh release create "$RELEASE_TAG" "${ASSETS[@]}" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "$TITLE" \
+              --generate-notes \
+              --latest
+          fi

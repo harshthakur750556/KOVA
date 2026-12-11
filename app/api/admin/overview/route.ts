@@ -14,6 +14,17 @@ import { firestoreListCollection, verifyFirebaseRequest } from '@/lib/server-aut
 
 export const runtime = 'nodejs';
 
+export async function OPTIONS() {
+  return new NextResponse(null, {
+    status: 204,
+    headers: {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    },
+  });
+}
+
 interface UserSummaryRecord {
   uid: string;
   displayName?: string;

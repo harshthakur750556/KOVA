@@ -4,6 +4,8 @@ import React, { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Share2, Copy, Check, ExternalLink } from 'lucide-react';
 import type { Playlist, Track } from '@/lib/types';
+import { getApiOrigin } from '@/lib/api-url';
+import { readBrowserPlatformSignals, resolvePublicShareOrigin } from '@/lib/platform-env';
 import { buildPlaylistShareUrl } from '@/lib/playlist-share';
 import { AlbumArt } from './AlbumArt';
 
@@ -18,7 +20,8 @@ export function SharePlaylistModal({ playlist, tracks, onClose }: SharePlaylistM
 
   const shareUrl = useMemo(() => {
     if (!playlist) return '';
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://kova.app';
+    const windowOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+    const origin = resolvePublicShareOrigin(readBrowserPlatformSignals(), windowOrigin, getApiOrigin());
     return buildPlaylistShareUrl(origin, playlist, tracks);
   }, [playlist, tracks]);
 

@@ -16,7 +16,9 @@ import {
   Sparkles,
 } from 'lucide-react';
 import type { ConnectedAccount, Playlist, Track } from '@/lib/types';
+import { getApiOrigin } from '@/lib/api-url';
 import { formatTime } from '@/lib/audio-utils';
+import { isInstalledAppEnvironment, readBrowserPlatformSignals } from '@/lib/platform-env';
 import { AlbumArt } from './AlbumArt';
 import { PageTransition, RevealItem, ScrollReveal } from './ScrollReveal';
 
@@ -87,8 +89,11 @@ export function HarvestPanel({
   const [trackNotice, setTrackNotice] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
+    const allowedApiOrigin = getApiOrigin();
     const onMessage = (event: MessageEvent) => {
-      if (event.origin !== window.location.origin) return;
+      if (event.origin !== window.location.origin && (!allowedApiOrigin || event.origin !== allowedApiOrigin)) {
+        return;
+      }
       const payload = event.data as {
         type?: string;
         provider?: 'spotify' | 'youtube';
@@ -112,10 +117,11 @@ export function HarvestPanel({
   async function connectAccount(target: 'spotify' | 'youtube') {
     setConnectingProvider(target);
     setServiceNotice(null);
+    const inInstalledApp = isInstalledAppEnvironment(readBrowserPlatformSignals());
     try {
       const res = await fetch(`/api/oauth/${target}/url`);
       const data = (await res.json()) as { configured?: boolean; url?: string; message?: string };
-      if (data.configured && data.url) {
+      if (data.configured && data.url && !inInstalledApp) {
         const popup = window.open(data.url, `kova_${target}_oauth`, 'width=520,height=680');
         if (!popup) {
           setServiceNotice({

@@ -19,6 +19,7 @@ import {
 import {
   deleteLoungeMessage,
   markLoungeProfileOffline,
+  processAuthRedirectResult,
   sendLoungeMessage,
   signInWithGoogleVault,
   subscribeAuth,
@@ -66,6 +67,7 @@ export default function VipLoungePage() {
   const [messages, setMessages] = useState<LoungeMessageRecord[]>([]);
   const [activeTrack, setActiveTrack] = useState<ActiveTrackSnapshot | null>(null);
   const [signingIn, setSigningIn] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const noteRef = useRef<string>('');
   const activeTrackRef = useRef<ActiveTrackSnapshot | null>(null);
 
@@ -73,6 +75,7 @@ export default function VipLoungePage() {
   const seasonLabel = getSeasonDisplayName(activeSeason);
 
   useEffect(() => {
+    void processAuthRedirectResult();
     let unsubRole: (() => void) | null = null;
     const unsubAuth = subscribeAuth((u) => {
       setUser(u);
@@ -173,8 +176,11 @@ export default function VipLoungePage() {
 
   const handleSignIn = async () => {
     setSigningIn(true);
+    setAuthError(null);
     try {
       await signInWithGoogleVault();
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Unable to sign in with Google.');
     } finally {
       setSigningIn(false);
     }
@@ -306,6 +312,11 @@ export default function VipLoungePage() {
                     Return to Player
                   </Link>
                 </div>
+                {authError && (
+                  <div className="rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+                    {authError}
+                  </div>
+                )}
               </div>
 
               <div className="pt-5 border-t border-[var(--kova-glass-border)] flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[var(--kova-muted)]">

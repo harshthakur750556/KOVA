@@ -6,13 +6,7 @@
   "server": {
     "androidScheme": "https",
     "cleartext": false,
-    "allowNavigation": [
-      "xeno-kova.vercel.app",
-      "*.firebaseapp.com",
-      "*.googleapis.com",
-      "accounts.google.com",
-      "accounts.spotify.com"
-    ]
+    "allowNavigation": []
   },
   "plugins": {
     "CapacitorHttp": {

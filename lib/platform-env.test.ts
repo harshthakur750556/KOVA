@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  getAppRuntimeKind,
   isInstalledAppEnvironment,
   isMobileEnvironment,
+  resolvePublicShareOrigin,
   shouldHideAppsSectionInSettings,
-} from './platform-env';
+  shouldShowCloudSessionCard,
+} from './platform-env.ts';
 
-test('desktop web browser shows Apps section in Settings', () => {
+test('desktop web browser shows Apps section and Cloud Session card', () => {
   const desktopWeb = {
     viewportWidth: 1440,
     userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0.0.0 Safari/537.36',
@@ -16,10 +19,12 @@ test('desktop web browser shows Apps section in Settings', () => {
   };
   assert.equal(isMobileEnvironment(desktopWeb), false);
   assert.equal(isInstalledAppEnvironment(desktopWeb), false);
+  assert.equal(getAppRuntimeKind(desktopWeb), 'web');
   assert.equal(shouldHideAppsSectionInSettings(desktopWeb), false);
+  assert.equal(shouldShowCloudSessionCard(desktopWeb), true);
 });
 
-test('mobile web browsers keep Apps section visible so users can download apps', () => {
+test('mobile web browsers keep Apps section and Cloud Session card visible', () => {
   const narrowMobileWeb = { viewportWidth: 390, userAgent: 'Mozilla/5.0' };
   const androidChromeWeb = {
     viewportWidth: 1200,
@@ -27,28 +32,52 @@ test('mobile web browsers keep Apps section visible so users can download apps',
   };
   assert.equal(isMobileEnvironment(narrowMobileWeb), true);
   assert.equal(isMobileEnvironment(androidChromeWeb), true);
+  assert.equal(getAppRuntimeKind(androidChromeWeb), 'web');
   assert.equal(shouldHideAppsSectionInSettings(narrowMobileWeb), false);
-  assert.equal(shouldHideAppsSectionInSettings(androidChromeWeb), false);
+  assert.equal(shouldShowCloudSessionCard(narrowMobileWeb), true);
+  assert.equal(shouldShowCloudSessionCard(androidChromeWeb), true);
 });
 
-test('installed desktop or mobile app (Electron, Capacitor, PWA standalone) hides Apps section on any platform', () => {
+test('installed desktop or mobile app (Electron, Capacitor, PWA) hides Apps section and This Session card', () => {
+  const electronSignals = { viewportWidth: 1440, isElectronApp: true };
+  const androidSignals = { viewportWidth: 412, isCapacitorNative: true };
+  const androidBuildTarget = { viewportWidth: 412, appTarget: 'android' as const };
+  const pwaSignals = { viewportWidth: 1440, isStandalonePwa: true };
+
+  assert.equal(getAppRuntimeKind(electronSignals), 'desktop_app');
+  assert.equal(getAppRuntimeKind(androidSignals), 'mobile_app');
+  assert.equal(getAppRuntimeKind(androidBuildTarget), 'mobile_app');
+  assert.equal(getAppRuntimeKind(pwaSignals), 'pwa');
+
+  assert.equal(shouldHideAppsSectionInSettings(electronSignals), true);
+  assert.equal(shouldHideAppsSectionInSettings(androidSignals), true);
+  assert.equal(shouldHideAppsSectionInSettings(androidBuildTarget), true);
+  assert.equal(shouldHideAppsSectionInSettings(pwaSignals), true);
+
+  assert.equal(shouldShowCloudSessionCard(electronSignals), false);
+  assert.equal(shouldShowCloudSessionCard(androidSignals), false);
+  assert.equal(shouldShowCloudSessionCard(androidBuildTarget), false);
+  assert.equal(shouldShowCloudSessionCard(pwaSignals), false);
   assert.equal(
-    shouldHideAppsSectionInSettings({ viewportWidth: 1440, isElectronApp: true }),
-    true,
-  );
-  assert.equal(
-    shouldHideAppsSectionInSettings({ viewportWidth: 1440, isStandalonePwa: true }),
-    true,
-  );
-  assert.equal(
-    shouldHideAppsSectionInSettings({ viewportWidth: 1080, isCapacitorNative: true }),
-    true,
-  );
-  assert.equal(
-    shouldHideAppsSectionInSettings({
+    shouldShowCloudSessionCard({
       viewportWidth: 1440,
-      userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Electron/31.0.0 Chrome/126.0.0.0',
+      userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Electron/35.2.0 Chrome/130.0.0.0',
     }),
-    true,
+    false,
+  );
+});
+
+test('resolvePublicShareOrigin avoids leaking localhost for installed desktop and mobile shells', () => {
+  assert.equal(
+    resolvePublicShareOrigin({ isCapacitorNative: true }, 'https://localhost', 'https://xeno-kova.vercel.app'),
+    'https://xeno-kova.vercel.app',
+  );
+  assert.equal(
+    resolvePublicShareOrigin({ isElectronApp: true }, 'http://localhost:41234', 'https://xeno-kova.vercel.app'),
+    'https://xeno-kova.vercel.app',
+  );
+  assert.equal(
+    resolvePublicShareOrigin({ isElectronApp: false, isCapacitorNative: false }, 'https://xeno-kova.vercel.app'),
+    'https://xeno-kova.vercel.app',
   );
 });

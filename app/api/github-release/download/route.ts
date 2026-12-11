@@ -7,17 +7,16 @@ import {
   buildGitHubWorkflowUrl,
   getReleaseTargetSpec,
   readEnvReleaseOverrides,
-  type RawReleaseAsset,
+  selectPreferredAssetForTarget,
+  type RawGitHubRelease,
+  type ReleaseTargetSpec,
 } from '@/lib/release-links';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 const DEFAULT_REPO = process.env.GITHUB_RELEASE_REPO || 'harshthakur750556/KOVA';
-
-interface RawGitHubRelease {
-  assets?: RawReleaseAsset[];
-}
 
 function getGitHubToken(): string {
   return (process.env.GITHUB_TOKEN || process.env.GH_TOKEN || '').trim();
@@ -25,7 +24,7 @@ function getGitHubToken(): string {
 
 async function resolveGitHubAsset(
   repo: string,
-  pattern: RegExp,
+  spec: ReleaseTargetSpec,
   token: string,
 ): Promise<{ browserUrl: string; apiUrl?: string; fileName: string } | null> {
   const headers: Record<string, string> = {
@@ -36,35 +35,41 @@ async function resolveGitHubAsset(
     headers.Authorization = `Bearer ${token}`;
   }
 
-  for (const endpoint of [
-    `https://api.github.com/repos/${repo}/releases/latest`,
-    `https://api.github.com/repos/${repo}/releases?per_page=10`,
-  ]) {
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 3500);
-      const res = await fetch(endpoint, { signal: controller.signal, headers, cache: 'no-store' });
-      clearTimeout(timer);
-      if (!res.ok) continue;
-      const body = (await res.json()) as RawGitHubRelease | RawGitHubRelease[];
-      const list = Array.isArray(body) ? body : [body];
-      for (const rel of list) {
-        const matched = (rel.assets || []).find(
-          (a) => pattern.test(a.name) && (a.browser_download_url || a.url),
-        );
-        if (matched) {
-          return {
-            browserUrl: matched.browser_download_url,
-            apiUrl: matched.url,
-            fileName: matched.name,
-          };
+  const collected: RawGitHubRelease[] = [];
+  await Promise.all(
+    [
+      `https://api.github.com/repos/${repo}/releases/latest`,
+      `https://api.github.com/repos/${repo}/releases?per_page=20`,
+    ].map(async (endpoint) => {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3500);
+        const res = await fetch(endpoint, {
+          signal: controller.signal,
+          headers,
+          cache: 'no-store',
+        });
+        clearTimeout(timer);
+        if (!res.ok) return;
+        const body = (await res.json()) as RawGitHubRelease | RawGitHubRelease[];
+        if (Array.isArray(body)) {
+          collected.push(...body);
+        } else if (body) {
+          collected.push(body);
         }
+      } catch {
+        /* ignore failed endpoint */
       }
-    } catch {
-      /* try next endpoint */
-    }
-  }
-  return null;
+    }),
+  );
+
+  const preferred = selectPreferredAssetForTarget(collected, spec);
+  if (!preferred) return null;
+  return {
+    browserUrl: preferred.asset.browser_download_url,
+    apiUrl: preferred.asset.url,
+    fileName: preferred.asset.name,
+  };
 }
 
 async function isUrlReachable(url: string): Promise<boolean> {
@@ -105,7 +110,7 @@ export async function GET(req: NextRequest) {
             'Content-Type': spec.mimeType,
             'Content-Disposition': `attachment; filename="${spec.defaultFileName}"`,
             'Content-Length': String(stat.size),
-            'Cache-Control': 'public, max-age=300',
+            'Cache-Control': 'no-store, no-cache, must-revalidate',
           },
         });
       }
@@ -120,17 +125,15 @@ export async function GET(req: NextRequest) {
   if (overrideUrl) {
     return NextResponse.redirect(overrideUrl, {
       status: 302,
-      headers: { 'Cache-Control': 'no-store' },
+      headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' },
     });
   }
 
-  // 3. Resolve live GitHub Release binary asset
+  // 3. Resolve live freshest GitHub Release binary asset across all non-draft releases
   const token = getGitHubToken();
-  const liveAsset = await resolveGitHubAsset(DEFAULT_REPO, spec.assetPattern, token);
+  const liveAsset = await resolveGitHubAsset(DEFAULT_REPO, spec, token);
 
   if (liveAsset) {
-    // For private repositories (when GITHUB_TOKEN is set), stream the release asset via API
-    // so the browser does not hit a GitHub 404 on browser_download_url.
     if (token && liveAsset.apiUrl) {
       try {
         const assetRes = await fetch(liveAsset.apiUrl, {
@@ -146,7 +149,7 @@ export async function GET(req: NextRequest) {
           const headers = new Headers({
             'Content-Type': spec.mimeType,
             'Content-Disposition': `attachment; filename="${liveAsset.fileName}"`,
-            'Cache-Control': 'no-store',
+            'Cache-Control': 'no-store, no-cache, must-revalidate',
           });
           const len = assetRes.headers.get('content-length');
           if (len) headers.set('Content-Length', len);
@@ -160,7 +163,7 @@ export async function GET(req: NextRequest) {
     if (liveAsset.browserUrl) {
       return NextResponse.redirect(liveAsset.browserUrl, {
         status: 302,
-        headers: { 'Cache-Control': 'no-store' },
+        headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' },
       });
     }
   }
@@ -170,7 +173,7 @@ export async function GET(req: NextRequest) {
   if (await isUrlReachable(canonicalUrl)) {
     return NextResponse.redirect(canonicalUrl, {
       status: 302,
-      headers: { 'Cache-Control': 'no-store' },
+      headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' },
     });
   }
 
@@ -192,7 +195,7 @@ export async function GET(req: NextRequest) {
         workflowUrl,
         error: `No published ${spec.format} installer found for ${DEFAULT_REPO}.`,
       },
-      { status: 404, headers: { 'Cache-Control': 'no-store' } },
+      { status: 404, headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } },
     );
   }
 
@@ -231,7 +234,7 @@ export async function GET(req: NextRequest) {
     status: 404,
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'no-store',
+      'Cache-Control': 'no-store, no-cache, must-revalidate',
     },
   });
 }

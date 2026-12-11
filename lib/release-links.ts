@@ -17,6 +17,20 @@ export interface RawReleaseAsset {
   browser_download_url: string;
   size: number;
   download_count?: number;
+  updated_at?: string;
+  created_at?: string;
+}
+
+export interface RawGitHubRelease {
+  id?: number;
+  tag_name?: string;
+  name?: string;
+  draft?: boolean;
+  prerelease?: boolean;
+  published_at?: string;
+  created_at?: string;
+  html_url?: string;
+  assets?: RawReleaseAsset[];
 }
 
 export type ReleaseTargetSource =
@@ -68,8 +82,10 @@ export function getReleaseTargetSpec(id: string | null | undefined): ReleaseTarg
   return RELEASE_TARGET_SPECS.find((spec) => spec.id === id) || null;
 }
 
-export function buildDirectDownloadEndpoint(id: ReleaseTargetId): string {
-  return `/api/github-release/download?target=${encodeURIComponent(id)}`;
+export function buildDirectDownloadEndpoint(id: ReleaseTargetId, cacheTag?: string | null): string {
+  const base = `/api/github-release/download?target=${encodeURIComponent(id)}`;
+  const cleanTag = (cacheTag || '').trim();
+  return cleanTag ? `${base}&v=${encodeURIComponent(cleanTag)}` : base;
 }
 
 export function buildCanonicalLatestDownloadUrl(repo: string, fileName: string): string {
@@ -100,14 +116,140 @@ export function readEnvReleaseOverrides(
   return out;
 }
 
+function toEpochMs(iso?: string | null): number {
+  if (!iso) return 0;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function hasBinaryAsset(release: RawGitHubRelease): boolean {
+  return (release.assets || []).some((asset) =>
+    RELEASE_TARGET_SPECS.some((spec) => spec.assetPattern.test(asset.name)),
+  );
+}
+
+function getReleaseFreshnessMs(release: RawGitHubRelease): number {
+  let maxMs = Math.max(toEpochMs(release.published_at), toEpochMs(release.created_at));
+  for (const asset of release.assets || []) {
+    maxMs = Math.max(maxMs, toEpochMs(asset.updated_at), toEpochMs(asset.created_at));
+  }
+  return maxMs;
+}
+
+function scoreAssetForSpec(
+  asset: RawReleaseAsset,
+  spec: ReleaseTargetSpec,
+  release: RawGitHubRelease,
+): number {
+  const lower = asset.name.toLowerCase();
+  const timestamp = Math.max(
+    toEpochMs(asset.updated_at),
+    toEpochMs(asset.created_at),
+    toEpochMs(release.published_at),
+    toEpochMs(release.created_at),
+  );
+
+  let variantBonus = 0;
+  if (spec.id === 'windows_exe') {
+    if (lower.includes('setup') || lower.includes('installer')) {
+      variantBonus = 200;
+    } else if (lower.endsWith('.msi')) {
+      variantBonus = 150;
+    } else if (!lower.includes('portable')) {
+      variantBonus = 100;
+    }
+  }
+  return Math.floor(timestamp / 1000) * 1000 + variantBonus;
+}
+
+export function selectPreferredAssetForTarget(
+  releases: RawGitHubRelease[],
+  spec: ReleaseTargetSpec,
+): { release: RawGitHubRelease; asset: RawReleaseAsset } | null {
+  const candidates: Array<{
+    release: RawGitHubRelease;
+    asset: RawReleaseAsset;
+    score: number;
+  }> = [];
+
+  for (const release of releases) {
+    if (release.draft) continue;
+    for (const asset of release.assets || []) {
+      if (!spec.assetPattern.test(asset.name)) continue;
+      if (!asset.browser_download_url && !asset.url) continue;
+      candidates.push({
+        release,
+        asset,
+        score: scoreAssetForSpec(asset, spec, release),
+      });
+    }
+  }
+
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => b.score - a.score);
+  return {
+    release: candidates[0].release,
+    asset: candidates[0].asset,
+  };
+}
+
+export function selectFreshestReleaseAndAssets(releases: RawGitHubRelease[]): {
+  primaryRelease: RawGitHubRelease | null;
+  freshestAssets: RawReleaseAsset[];
+  assetReleaseUrls: Partial<Record<ReleaseTargetId, string>>;
+} {
+  const valid = releases.filter((r) => Boolean(r) && !r.draft);
+  if (valid.length === 0) {
+    return { primaryRelease: null, freshestAssets: [], assetReleaseUrls: {} };
+  }
+
+  const dedupedMap = new Map<string, RawGitHubRelease>();
+  for (const rel of valid) {
+    const key = rel.id != null ? `id:${rel.id}` : `tag:${rel.tag_name || rel.name || Math.random()}`;
+    const prev = dedupedMap.get(key);
+    if (!prev || getReleaseFreshnessMs(rel) >= getReleaseFreshnessMs(prev)) {
+      dedupedMap.set(key, rel);
+    }
+  }
+
+  const sorted = Array.from(dedupedMap.values()).sort((a, b) => {
+    const aHasBin = hasBinaryAsset(a) ? 1 : 0;
+    const bHasBin = hasBinaryAsset(b) ? 1 : 0;
+    if (aHasBin !== bHasBin) return bHasBin - aHasBin;
+    return getReleaseFreshnessMs(b) - getReleaseFreshnessMs(a);
+  });
+
+  const primaryRelease = sorted[0] || null;
+  const freshestAssets: RawReleaseAsset[] = [];
+  const assetReleaseUrls: Partial<Record<ReleaseTargetId, string>> = {};
+
+  for (const spec of RELEASE_TARGET_SPECS) {
+    const chosen = selectPreferredAssetForTarget(sorted, spec);
+    if (chosen) {
+      freshestAssets.push(chosen.asset);
+      if (chosen.release.html_url) {
+        assetReleaseUrls[spec.id] = chosen.release.html_url;
+      }
+    }
+  }
+
+  return {
+    primaryRelease,
+    freshestAssets,
+    assetReleaseUrls,
+  };
+}
+
 export function resolveReleaseTargets(params: {
   repo: string;
   assets?: RawReleaseAsset[];
+  assetReleaseUrls?: Partial<Record<ReleaseTargetId, string>>;
   localSizes?: Partial<Record<ReleaseTargetId, number>>;
   directOverrides?: Partial<Record<ReleaseTargetId, string>>;
   canonicalReachable?: Partial<Record<ReleaseTargetId, boolean>>;
 }): ResolvedReleaseTarget[] {
   const assets = Array.isArray(params.assets) ? params.assets : [];
+  const assetReleaseUrls = params.assetReleaseUrls || {};
   const localSizes = params.localSizes || {};
   const directOverrides = params.directOverrides || {};
   const canonicalReachable = params.canonicalReachable || {};
@@ -155,8 +297,14 @@ export function resolveReleaseTargets(params: {
       };
     }
 
-    const matched = assets.find((a) => spec.assetPattern.test(a.name));
-    if (matched && (matched.browser_download_url || matched.url)) {
+    const matchingAssets = assets.filter(
+      (a) => spec.assetPattern.test(a.name) && (a.browser_download_url || a.url),
+    );
+    if (matchingAssets.length > 0) {
+      matchingAssets.sort(
+        (a, b) => scoreAssetForSpec(b, spec, {}) - scoreAssetForSpec(a, spec, {}),
+      );
+      const matched = matchingAssets[0];
       return {
         id: spec.id,
         platform: spec.platform,
@@ -168,7 +316,7 @@ export function resolveReleaseTargets(params: {
         downloadCount: matched.download_count || 0,
         available: true,
         source: 'github_release',
-        releasesUrl,
+        releasesUrl: assetReleaseUrls[spec.id] || releasesUrl,
         workflowUrl,
         notes: spec.notes,
       };

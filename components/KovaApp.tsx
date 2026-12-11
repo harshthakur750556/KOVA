@@ -63,19 +63,21 @@ import {
   buildGitHubReleasesPageUrl,
 } from '@/lib/release-links';
 import {
-  computeStorageStats,
   formatCodecBadge,
 } from '@/lib/audio-utils';
 import { decodeSharedPlaylist } from '@/lib/playlist-share';
 import { HEADPHONE_PROFILE_EQ, KovaAudioEngine } from '@/lib/audio-engine';
 import { buildClockSyncedWaveFrame, type AudioWaveFrame } from '@/lib/audio-wave';
 import {
+  getAppRuntimeKind,
   isInstalledAppEnvironment,
   readBrowserPlatformSignals,
   shouldHideAppsSectionInSettings,
+  shouldShowCloudSessionCard,
   type PlatformEnvSignals,
 } from '@/lib/platform-env';
 import {
+  getOfflineVaultStats,
   removeOfflineAudioBlob,
   listOfflineTrackIds,
   renderProceduralWavBlob,
@@ -86,11 +88,13 @@ import {
   deleteListeningEventFromCloud,
   getOrCreateClientSessionId,
   markLoungeProfileOffline,
+  processAuthRedirectResult,
   recordPlatformActivity,
   reportPresenceHeartbeat,
   saveListeningEventToCloud,
   savePlaylistToCloud,
   saveTrackToCloud,
+  signInWithGoogleCredentialToken,
   signInWithGoogleVault,
   signOutVault,
   submitFeedbackToCloud,
@@ -185,7 +189,6 @@ const STORAGE_SOURCES_KEY = 'kova_audio_sources_v1';
 const STORAGE_LAST_PLAYBACK_KEY = 'kova_last_playback_v1';
 const STORAGE_DISCOVER_CACHE_KEY = 'kova_discover_cache_v1';
 const DEFAULT_CREATOR_HANDLE = 'harshthakur750556';
-const STORAGE_QUOTA_BYTES = 100 * 1024 * 1024 * 1024;
 
 interface HomeHubState {
   latestReleases: Track[];
@@ -483,8 +486,14 @@ export function KovaApp() {
     }
     return base.slice(0, 5);
   }, [discoverGenres]);
-  const storageStats = useMemo(() => computeStorageStats(tracks, STORAGE_QUOTA_BYTES), [tracks]);
+  const [offlineVaultBytes, setOfflineVaultBytes] = useState<number>(0);
   const offlineCount = useMemo(() => tracks.filter((t) => t.offlineCached).length, [tracks]);
+
+  const refreshOfflineVaultStats = useCallback(() => {
+    void getOfflineVaultStats()
+      .then((stats) => setOfflineVaultBytes(stats.totalBytes))
+      .catch(() => {});
+  }, []);
 
   const activeLyricIndex = useMemo(
     () => getActiveLyricIndex(lyricLines, currentTime),
@@ -513,6 +522,10 @@ export function KovaApp() {
     };
   }, []);
 
+  const appRuntimeKind = useMemo(
+    () => getAppRuntimeKind(platformSignals),
+    [platformSignals],
+  );
   const hideAppsInSettings = useMemo(
     () => shouldHideAppsSectionInSettings(platformSignals),
     [platformSignals],
@@ -521,11 +534,15 @@ export function KovaApp() {
     () => isInstalledAppEnvironment(platformSignals),
     [platformSignals],
   );
+  const showCloudSessionCard = useMemo(
+    () => shouldShowCloudSessionCard(platformSignals),
+    [platformSignals],
+  );
 
   useEffect(() => {
     if (hideAppsInSettings) return;
     let cancelled = false;
-    fetch('/api/github-release')
+    fetch(`/api/github-release?ts=${Date.now()}`, { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { ok?: boolean; release?: GitHubReleaseInfo } | null) => {
         if (!cancelled && data?.ok && data.release) {
@@ -758,16 +775,18 @@ export function KovaApp() {
         blob = renderProceduralWavBlob(track.id, 4);
       }
       await saveOfflineAudioBlob(track.id, blob);
+      refreshOfflineVaultStats();
       return true;
     } catch {
       try {
         await saveOfflineAudioBlob(track.id, renderProceduralWavBlob(track.id, 4));
+        refreshOfflineVaultStats();
         return true;
       } catch {
         return false;
       }
     }
-  }, []);
+  }, [refreshOfflineVaultStats]);
 
   // Instant local hydration + fast decoupled live backend loading (XenoSong + Trending load independently in parallel!)
   useEffect(() => {
@@ -963,6 +982,7 @@ export function KovaApp() {
     async function bootstrapLiveBackend() {
       if (savedTracks.length === 0) setCatalogLoading(true);
       const cachedIds = new Set<string>();
+      refreshOfflineVaultStats();
       void Promise.race([
         listOfflineTrackIds().catch(() => [] as string[]),
         new Promise<string[]>((resolve) => setTimeout(() => resolve([]), 800)),
@@ -1841,9 +1861,10 @@ export function KovaApp() {
     [activeNav, showToast],
   );
 
-  // PWA Service Worker + Install prompt
+  // PWA Service Worker + Install prompt (skip inside Capacitor Android & Electron desktop shells)
   useEffect(() => {
-    if ('serviceWorker' in navigator) {
+    const runtimeKind = getAppRuntimeKind(readBrowserPlatformSignals());
+    if (runtimeKind !== 'desktop_app' && runtimeKind !== 'mobile_app' && 'serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     }
     const onBeforeInstall = (e: Event) => {
@@ -1854,13 +1875,46 @@ export function KovaApp() {
     return () => window.removeEventListener('beforeinstallprompt', onBeforeInstall);
   }, []);
 
+  const handleCloudSignIn = useCallback(async () => {
+    try {
+      await signInWithGoogleVault();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to sign in with Google.';
+      showToast(msg);
+      throw err;
+    }
+  }, [showToast]);
+
+  const handleCloudTokenSignIn = useCallback(
+    async (rawToken: string) => {
+      try {
+        await signInWithGoogleCredentialToken(rawToken);
+        showToast('Signed in to Google Cloud Sync.');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Invalid sign-in token.';
+        showToast(msg);
+        throw err;
+      }
+    },
+    [showToast],
+  );
+
   // Firebase Auth & Real-Time Firestore Sync (Tracks, Playlists, AND Listening Insights!)
   useEffect(() => {
     void verifyFirestoreConnection().then(setFirestoreReachable);
+    void processAuthRedirectResult();
     let unsubTracks: (() => void) | null = null;
     let unsubPlaylists: (() => void) | null = null;
     let unsubEvents: (() => void) | null = null;
     let unsubRole: (() => void) | null = null;
+
+    const onNativeAuthDeepLink = (ev: Event) => {
+      const rawUrl = (ev as CustomEvent<string>).detail;
+      if (typeof rawUrl === 'string' && rawUrl) {
+        void signInWithGoogleCredentialToken(rawUrl).catch(() => {});
+      }
+    };
+    window.addEventListener('kova-native-auth', onNativeAuthDeepLink as EventListener);
 
     const onPageHide = () => {
       if (cloudUserRef.current && canAccessVipLounge(userRoleRef.current)) {
@@ -2836,6 +2890,7 @@ export function KovaApp() {
     async (track: Track) => {
       if (track.offlineCached) {
         await removeOfflineAudioBlob(track.id);
+        refreshOfflineVaultStats();
         const updated = { ...track, offlineCached: false };
         setTracks((prev) => prev.map((t) => (t.id === track.id ? updated : t)));
         if (cloudUser) void saveTrackToCloud(cloudUser.uid, updated);
@@ -2847,7 +2902,7 @@ export function KovaApp() {
         showToast(`Saved "${track.title}" offline.`);
       }
     },
-    [cacheTrackAudioToVault, cloudUser, showToast],
+    [cacheTrackAudioToVault, cloudUser, refreshOfflineVaultStats, showToast],
   );
 
   const handleToggleLike = useCallback(
@@ -3900,8 +3955,10 @@ export function KovaApp() {
                           {RELEASE_TARGET_SPECS.map((spec) => {
                             const liveTarget = releaseInfo?.targets?.find((t) => t.id === spec.id);
                             const available = Boolean(liveTarget?.available);
+                            const releaseCacheKey =
+                              releaseInfo?.publishedAt || releaseInfo?.tagName || liveTarget?.fileName;
                             const href = available
-                              ? liveTarget?.downloadUrl || buildDirectDownloadEndpoint(spec.id)
+                              ? buildDirectDownloadEndpoint(spec.id, releaseCacheKey)
                               : liveTarget?.releasesUrl ||
                                 releaseInfo?.actionsUrl ||
                                 buildGitHubReleasesPageUrl('harshthakur750556/KOVA');
@@ -4415,9 +4472,9 @@ export function KovaApp() {
                 qualityMode={qualityMode}
                 headphoneProfile={headphoneProfile}
                 spatialAudio={spatialAudio}
-                cloudUserEmail={cloudUser ? 'xeno' : null}
+                cloudUserEmail={cloudUser ? cloudUser.displayName || cloudUser.email || 'Signed In' : null}
                 firestoreConnected={firestoreReachable}
-                onSignInCloud={() => void signInWithGoogleVault()}
+                onSignInCloud={() => void handleCloudSignIn().catch(() => {})}
                 onPlayTrackById={(id) => {
                   const found = tracks.find((t) => t.id === id);
                   if (found) void playTrack(found);
@@ -4473,9 +4530,10 @@ export function KovaApp() {
                 cloudUserEmail={cloudUser?.email || null}
                 userRole={userRole}
                 hideAppsSection={hideAppsInSettings}
+                appRuntimeKind={appRuntimeKind}
                 totalTracks={tracks.length}
                 offlineCount={offlineCount}
-                usedBytes={storageStats.usedBytes}
+                usedBytes={offlineVaultBytes}
                 githubHandle={DEFAULT_CREATOR_HANDLE}
                 onNavigate={(nav) => {
                   setActiveNav(nav);
@@ -4502,11 +4560,11 @@ export function KovaApp() {
                 cloudConnected={Boolean(firestoreReachable)}
                 tracks={tracks}
                 playlists={playlists}
-                usedBytes={storageStats.usedBytes}
-                quotaBytes={storageStats.quotaBytes}
-                onSignIn={() => {
-                  void signInWithGoogleVault();
-                }}
+                offlineBytes={offlineVaultBytes}
+                showSessionCard={showCloudSessionCard}
+                appRuntimeKind={appRuntimeKind}
+                onSignIn={handleCloudSignIn}
+                onSignInWithToken={handleCloudTokenSignIn}
                 onSignOut={() => {
                   void signOutVault();
                 }}

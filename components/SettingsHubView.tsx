@@ -24,6 +24,7 @@ import type {
 } from '@/lib/types';
 import { formatBytes } from '@/lib/audio-utils';
 import type { FeedbackCategory } from '@/lib/feedback';
+import type { AppRuntimeKind } from '@/lib/platform-env';
 import { canAccessAdmin, canAccessVipLounge, type UserRole } from '@/lib/rbac';
 import { CreatorProfileCard } from './CreatorProfileCard';
 import { FeedbackSectionCard } from './FeedbackSectionCard';
@@ -50,6 +51,7 @@ interface SettingsHubViewProps {
   userRole?: UserRole;
   /** Hide Apps & Downloads section on mobile viewports or installed native/desktop/PWA apps */
   hideAppsSection?: boolean;
+  appRuntimeKind?: AppRuntimeKind;
   totalTracks: number;
   offlineCount: number;
   usedBytes: number;
@@ -84,6 +86,7 @@ export function SettingsHubView({
   cloudUserEmail = null,
   userRole = 'user',
   hideAppsSection = false,
+  appRuntimeKind = 'web',
   totalTracks,
   offlineCount,
   usedBytes,
@@ -94,6 +97,13 @@ export function SettingsHubView({
 }: SettingsHubViewProps) {
   const showAdminAccess = canAccessAdmin(userRole);
   const showLoungeAccess = canAccessVipLounge(userRole);
+  const isMobileApp = appRuntimeKind === 'mobile_app';
+  const isDesktopApp = appRuntimeKind === 'desktop_app';
+  const backgroundDesc = isDesktopApp
+    ? 'Keep playing in the system tray & resume last song on relaunch'
+    : isMobileApp
+      ? 'Keep playing with screen off & resume last song on reopen'
+      : 'Keep playing in background tabs & resume last song on reload';
 
   return (
     <div className="space-y-7 max-w-6xl" data-testid="settings-hub-view">
@@ -206,7 +216,7 @@ export function SettingsHubView({
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-[var(--kova-text)]">Background Running</div>
                 <div className="text-[11px] text-[var(--kova-muted)] leading-snug">
-                  Keep playing in background tabs &amp; resume last song on reload
+                  {backgroundDesc}
                 </div>
               </div>
               <button
@@ -215,7 +225,7 @@ export function SettingsHubView({
                 aria-checked={backgroundRunning}
                 data-testid="settings-bg-running-toggle"
                 onClick={onToggleBackgroundRunning}
-                aria-label="Toggle Web Background Running"
+                aria-label={isDesktopApp ? 'Toggle Desktop Background Running' : isMobileApp ? 'Toggle Background Audio' : 'Toggle Web Background Running'}
                 className={`relative w-12 h-7 rounded-full transition-colors shrink-0 cursor-pointer border ${
                   backgroundRunning
                     ? 'bg-emerald-500 border-emerald-400/50'
@@ -233,14 +243,18 @@ export function SettingsHubView({
 
           <div className="flex items-center justify-between pt-2 border-t border-[var(--kova-glass-border)]">
             <span className="text-[11px] text-[var(--kova-muted)]">Media Session Controls</span>
-            <button
-              type="button"
-              onClick={onOpenShortcuts}
-              className="inline-flex items-center gap-1 text-xs font-medium text-[var(--kova-text)] hover:text-[var(--kova-signal)] cursor-pointer"
-            >
-              <Keyboard className="w-3.5 h-3.5" />
-              Hotkeys
-            </button>
+            {isMobileApp ? (
+              <span className="text-[11px] font-medium text-[var(--kova-signal-text)]">Lock-Screen Active</span>
+            ) : (
+              <button
+                type="button"
+                onClick={onOpenShortcuts}
+                className="inline-flex items-center gap-1 text-xs font-medium text-[var(--kova-text)] hover:text-[var(--kova-signal)] cursor-pointer"
+              >
+                <Keyboard className="w-3.5 h-3.5" />
+                Hotkeys
+              </button>
+            )}
           </div>
         </div>
 
