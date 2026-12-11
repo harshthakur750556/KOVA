@@ -19,15 +19,16 @@ test('desktop web browser shows Apps section in Settings', () => {
   assert.equal(shouldHideAppsSectionInSettings(desktopWeb), false);
 });
 
-test('mobile viewport or mobile UA hides Apps section in Settings', () => {
-  assert.equal(shouldHideAppsSectionInSettings({ viewportWidth: 390, userAgent: 'Mozilla/5.0' }), true);
-  assert.equal(
-    shouldHideAppsSectionInSettings({
-      viewportWidth: 1200,
-      userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Mobile Safari/537.36',
-    }),
-    true,
-  );
+test('mobile web browsers keep Apps section visible so users can download apps', () => {
+  const narrowMobileWeb = { viewportWidth: 390, userAgent: 'Mozilla/5.0' };
+  const androidChromeWeb = {
+    viewportWidth: 1200,
+    userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Mobile Safari/537.36',
+  };
+  assert.equal(isMobileEnvironment(narrowMobileWeb), true);
+  assert.equal(isMobileEnvironment(androidChromeWeb), true);
+  assert.equal(shouldHideAppsSectionInSettings(narrowMobileWeb), false);
+  assert.equal(shouldHideAppsSectionInSettings(androidChromeWeb), false);
 });
 
 test('installed desktop or mobile app (Electron, Capacitor, PWA standalone) hides Apps section on any platform', () => {

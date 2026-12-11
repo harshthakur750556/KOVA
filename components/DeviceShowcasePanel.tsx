@@ -1,17 +1,28 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Smartphone,
   Monitor,
   Terminal,
+  Globe,
   Download,
   RefreshCw,
   PictureInPicture2,
   Radio,
   CheckCircle2,
+  Clock,
+  ExternalLink,
+  Copy,
+  Check,
 } from 'lucide-react';
-import type { GitHubReleaseInfo, ReleaseTargetId } from '@/lib/types';
+import type { GitHubReleaseInfo, GitHubReleaseTarget, ReleaseTargetId } from '@/lib/types';
+import {
+  RELEASE_TARGET_SPECS,
+  buildDirectDownloadEndpoint,
+  buildGitHubReleasesPageUrl,
+  buildGitHubWorkflowUrl,
+} from '@/lib/release-links';
 import { formatBytes } from '@/lib/audio-utils';
 import { ScrollReveal } from './ScrollReveal';
 
@@ -22,13 +33,35 @@ interface DeviceShowcasePanelProps {
   onToggleBackgroundRunning: () => void;
   canInstallPwa: boolean;
   onInstallPwa: () => void;
+  initialRelease?: GitHubReleaseInfo | null;
 }
+
+const DEFAULT_REPO = 'harshthakur750556/KOVA';
 
 const TARGET_ICONS: Record<ReleaseTargetId, React.ComponentType<{ className?: string }>> = {
   windows_exe: Monitor,
   linux_deb: Terminal,
   android_apk: Smartphone,
 };
+
+function buildFallbackTargets(): GitHubReleaseTarget[] {
+  const releasesUrl = buildGitHubReleasesPageUrl(DEFAULT_REPO);
+  const workflowUrl = buildGitHubWorkflowUrl(DEFAULT_REPO);
+  return RELEASE_TARGET_SPECS.map((spec) => ({
+    id: spec.id,
+    platform: spec.platform,
+    format: spec.format,
+    fileName: spec.defaultFileName,
+    downloadUrl: buildDirectDownloadEndpoint(spec.id),
+    sizeBytes: null,
+    downloadCount: 0,
+    available: false,
+    source: 'pending_release',
+    releasesUrl,
+    workflowUrl,
+    notes: spec.notes,
+  }));
+}
 
 export function DeviceShowcasePanel({
   backgroundRunning,
@@ -37,9 +70,12 @@ export function DeviceShowcasePanel({
   onToggleBackgroundRunning,
   canInstallPwa,
   onInstallPwa,
+  initialRelease = null,
 }: DeviceShowcasePanelProps) {
-  const [release, setRelease] = useState<GitHubReleaseInfo | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [release, setRelease] = useState<GitHubReleaseInfo | null>(initialRelease);
+  const [loading, setLoading] = useState(!initialRelease);
+  const [copiedCmd, setCopiedCmd] = useState(false);
+  const [showPwaGuide, setShowPwaGuide] = useState(false);
 
   const loadRelease = useCallback(async () => {
     setLoading(true);
@@ -72,6 +108,11 @@ export function DeviceShowcasePanel({
     };
   }, []);
 
+  const targets = useMemo(
+    () => (release?.targets?.length ? release.targets : buildFallbackTargets()),
+    [release],
+  );
+
   const publishedDate = release?.publishedAt
     ? new Date(release.publishedAt).toLocaleDateString([], {
         month: 'short',
@@ -80,39 +121,51 @@ export function DeviceShowcasePanel({
       })
     : null;
 
+  const repoReleasesUrl = release?.actionsUrl || buildGitHubReleasesPageUrl(DEFAULT_REPO);
+  const workflowUrl = buildGitHubWorkflowUrl(DEFAULT_REPO);
+
+  const handleCopyApt = async (fileName: string) => {
+    try {
+      await navigator.clipboard.writeText(`sudo apt install ./${fileName}`);
+      setCopiedCmd(true);
+      window.setTimeout(() => setCopiedCmd(false), 1800);
+    } catch {
+      /* clipboard blocked */
+    }
+  };
+
   return (
     <div className="space-y-7 max-w-6xl" data-testid="apps-releases-view">
-      {/* Clean Consumer Header */}
+      {/* Clean Header */}
       <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[var(--kova-glass-border)] pb-5">
         <div className="space-y-1.5">
           <div className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--kova-signal-text)]">
-            Installers & Releases · {release?.tagName || 'latest'}
+            Installers &amp; Releases · {release?.tagName || 'latest'}
             {publishedDate ? ` · ${publishedDate}` : ''}
           </div>
-          <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-[var(--kova-text)] leading-tight">
+          <h1 className="font-shoulders text-4xl sm:text-5xl uppercase tracking-tight text-[var(--kova-text)] leading-none">
             Download KOVA
           </h1>
           <p className="text-xs sm:text-sm text-[var(--kova-muted)] max-w-2xl">
-            Direct standalone installers for Windows (.exe), Linux Debian (.deb), and Android (.apk) — plus instant zero-install Web App (PWA) mode.
+            Install the standalone app on Windows (.exe), Linux Debian (.deb), and Android (.apk), or launch instant zero-install Web App mode.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {canInstallPwa && (
-            <button
-              type="button"
-              onClick={onInstallPwa}
-              className="h-10 px-4 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-2 hover:brightness-105 transition cursor-pointer whitespace-nowrap shadow-xs"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Install Web App
-            </button>
-          )}
+          <a
+            href={repoReleasesUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="h-10 px-4 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)]/50 text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-1.5 transition whitespace-nowrap"
+          >
+            <ExternalLink className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
+            GitHub Releases
+          </a>
           <button
             type="button"
             onClick={() => void loadRelease()}
             disabled={loading}
-            className="h-10 px-4 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/50 text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+            className="h-10 px-4 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)]/50 text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap disabled:opacity-60"
           >
             <RefreshCw className={`w-3.5 h-3.5 text-[var(--kova-signal)] ${loading ? 'animate-spin' : ''}`} />
             Refresh Releases
@@ -120,21 +173,29 @@ export function DeviceShowcasePanel({
         </div>
       </header>
 
-      {/* 3 Dedicated Platform Cards: Windows EXE, Linux Debian DEB, Android APK (Always Direct Downloads) */}
-      <ScrollReveal as="section" y={18} className="grid grid-cols-1 md:grid-cols-3 gap-4" data-testid="release-targets-grid">
-        {(release?.targets || []).map((target) => {
+      {/* 4 Dedicated Platform Cards: Windows EXE, Linux Debian DEB, Android APK, and Instant Web App */}
+      <ScrollReveal
+        as="section"
+        y={18}
+        className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
+        data-testid="release-targets-grid"
+      >
+        {targets.map((target) => {
           const Icon = TARGET_ICONS[target.id] || Monitor;
           const isLinuxDeb = target.id === 'linux_deb';
+          const fallbackReleasesUrl = target.releasesUrl || repoReleasesUrl;
+          const fallbackWorkflowUrl = target.workflowUrl || workflowUrl;
+
           return (
             <div
               key={target.id}
               data-testid={`release-card-${target.id}`}
-              className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:border-[var(--kova-glass-border-hover)] shadow-[0_4px_16px_rgba(15,23,42,0.04)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.22)] p-5 flex flex-col justify-between gap-5 transition"
+              className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] hover:border-[var(--kova-glass-border-hover)] backdrop-blur-xl shadow-[0_6px_24px_rgba(15,23,42,0.05)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.24)] p-5 flex flex-col justify-between gap-5 transition"
             >
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-11 h-11 rounded-2xl bg-[var(--kova-surface-alt)] border border-[var(--kova-glass-border)] flex items-center justify-center shrink-0">
+                    <div className="w-11 h-11 rounded-2xl bg-[var(--kova-glass-strong)] border border-[var(--kova-glass-border)] flex items-center justify-center shrink-0">
                       <Icon className="w-5 h-5 text-[var(--kova-signal)]" />
                     </div>
                     <div className="min-w-0">
@@ -146,40 +207,144 @@ export function DeviceShowcasePanel({
                       </div>
                     </div>
                   </div>
-                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" aria-label="Direct download ready" />
+                  {target.available ? (
+                    <CheckCircle2
+                      className="w-4 h-4 text-emerald-500 shrink-0"
+                      aria-label="Direct download ready"
+                    />
+                  ) : (
+                    <Clock
+                      className="w-4 h-4 text-amber-500 shrink-0"
+                      aria-label="Release binary pending"
+                    />
+                  )}
                 </div>
 
                 <p className="text-xs text-[var(--kova-muted)] leading-relaxed">{target.notes}</p>
 
                 {isLinuxDeb && (
-                  <div className="rounded-xl bg-[var(--kova-surface-alt)] border border-[var(--kova-glass-border)] px-3 py-2 font-mono text-[10px] text-[var(--kova-text)] overflow-x-auto no-scrollbar">
-                    sudo apt install ./{target.fileName}
+                  <div className="rounded-xl bg-[var(--kova-glass-strong)] border border-[var(--kova-glass-border)] px-3 py-2 flex items-center justify-between gap-2">
+                    <code className="font-mono text-[10px] text-[var(--kova-text)] overflow-x-auto no-scrollbar whitespace-nowrap">
+                      sudo apt install ./{target.fileName}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyApt(target.fileName)}
+                      aria-label="Copy apt install command"
+                      className="text-[var(--kova-muted)] hover:text-[var(--kova-signal)] shrink-0 cursor-pointer"
+                    >
+                      {copiedCmd ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                    </button>
                   </div>
                 )}
 
                 <div className="text-[11px] font-mono text-[var(--kova-muted)] tabular-nums truncate pt-2 border-t border-[var(--kova-glass-border)]">
                   {target.fileName}
-                  {target.sizeBytes ? ` · ${formatBytes(target.sizeBytes)}` : ' · Direct installer'}
+                  {target.sizeBytes
+                    ? ` · ${formatBytes(target.sizeBytes)}`
+                    : target.available
+                      ? ' · Direct installer'
+                      : ' · GitHub Release'}
                 </div>
               </div>
 
-              <a
-                href={target.downloadUrl}
-                download={target.fileName}
-                data-testid={`download-btn-${target.id}`}
-                className="w-full h-10 px-4 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.98] transition whitespace-nowrap shadow-xs"
-              >
-                <Download className="w-4 h-4" />
-                Download .{target.format.toLowerCase()}
-              </a>
+              {target.available ? (
+                <a
+                  href={target.downloadUrl}
+                  download={target.fileName}
+                  data-testid={`download-btn-${target.id}`}
+                  className="w-full h-10 px-4 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.98] transition whitespace-nowrap shadow-xs"
+                >
+                  <Download className="w-4 h-4" />
+                  Download .{target.format.toLowerCase()}
+                </a>
+              ) : (
+                <div className="space-y-2">
+                  <a
+                    href={fallbackReleasesUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid={`download-btn-${target.id}`}
+                    className="w-full h-10 px-4 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.98] transition whitespace-nowrap shadow-xs"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Get .{target.format.toLowerCase()} Release
+                  </a>
+                  <a
+                    href={fallbackWorkflowUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full h-8 px-3 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)]/60 text-[11px] font-medium text-[var(--kova-muted)] hover:text-[var(--kova-text)] inline-flex items-center justify-center gap-1.5 transition whitespace-nowrap"
+                  >
+                    Build in Actions
+                  </a>
+                </div>
+              )}
             </div>
           );
         })}
+
+        {/* Card 4: Instant Web App (PWA — Always Functional Across Windows, macOS, Linux, Android & iOS) */}
+        <div
+          data-testid="release-card-web_pwa"
+          className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] hover:border-[var(--kova-glass-border-hover)] backdrop-blur-xl shadow-[0_6px_24px_rgba(15,23,42,0.05)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.24)] p-5 flex flex-col justify-between gap-5 transition"
+        >
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-[var(--kova-signal)]/14 border border-[var(--kova-signal)]/30 flex items-center justify-center shrink-0">
+                  <Globe className="w-5 h-5 text-[var(--kova-signal)]" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-base font-bold text-[var(--kova-text)] leading-tight truncate">
+                    Web App (PWA)
+                  </h2>
+                  <div className="text-xs font-medium text-[var(--kova-signal-text)] mt-0.5">
+                    Instant · Offline Cache
+                  </div>
+                </div>
+              </div>
+              <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" aria-label="Ready to install" />
+            </div>
+
+            <p className="text-xs text-[var(--kova-muted)] leading-relaxed">
+              Install KOVA directly from your browser on Windows, Linux, macOS, Android, or iOS with zero installer download.
+            </p>
+
+            {showPwaGuide && !canInstallPwa && (
+              <div className="rounded-xl bg-[var(--kova-glass-strong)] border border-[var(--kova-glass-border)] p-3 text-[11px] text-[var(--kova-muted)] leading-relaxed space-y-1">
+                <div className="font-semibold text-[var(--kova-text)]">Browser Install Steps</div>
+                <div>• Chrome / Edge: click the install icon in the address bar or menu → Install KOVA.</div>
+                <div>• Android / iOS: open browser Share or Menu → Add to Home Screen.</div>
+              </div>
+            )}
+
+            <div className="text-[11px] font-mono text-[var(--kova-muted)] tabular-nums truncate pt-2 border-t border-[var(--kova-glass-border)]">
+              manifest.webmanifest · Service Worker ready
+            </div>
+          </div>
+
+          <button
+            type="button"
+            data-testid="download-btn-web_pwa"
+            onClick={() => {
+              if (canInstallPwa) {
+                onInstallPwa();
+              } else {
+                setShowPwaGuide((v) => !v);
+              }
+            }}
+            className="w-full h-10 px-4 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.98] transition whitespace-nowrap shadow-xs cursor-pointer"
+          >
+            <Download className="w-4 h-4" />
+            {canInstallPwa ? 'Install Web App' : showPwaGuide ? 'Hide Install Steps' : 'Install Web App'}
+          </button>
+        </div>
       </ScrollReveal>
 
       {/* Utility Strip */}
       <ScrollReveal as="section" y={18} delay={0.05} className="grid md:grid-cols-2 gap-4">
-        <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] shadow-[0_4px_16px_rgba(15,23,42,0.04)] p-5 flex flex-col justify-between gap-4">
+        <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-xl shadow-[0_6px_24px_rgba(15,23,42,0.05)] p-5 flex flex-col justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex items-center gap-2 text-xs font-semibold text-[var(--kova-signal-text)]">
               <PictureInPicture2 className="w-4 h-4" />
@@ -201,14 +366,14 @@ export function DeviceShowcasePanel({
             <button
               type="button"
               onClick={onPopOutDocumentPip}
-              className="h-9 px-4 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)] text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer"
+              className="h-9 px-4 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)] text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer"
             >
               Pop-Out PiP
             </button>
           </div>
         </div>
 
-        <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] shadow-[0_4px_16px_rgba(15,23,42,0.04)] p-5 flex flex-col justify-between gap-4">
+        <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-xl shadow-[0_6px_24px_rgba(15,23,42,0.05)] p-5 flex flex-col justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs font-semibold">
               <span className="flex items-center gap-1.5 text-[var(--kova-signal-text)]">
@@ -229,7 +394,7 @@ export function DeviceShowcasePanel({
               className={`h-9 px-4 rounded-full border text-xs font-semibold transition cursor-pointer ${
                 backgroundRunning
                   ? 'border-[var(--kova-signal)] bg-[var(--kova-signal)] text-[var(--kova-on-signal)]'
-                  : 'border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)] text-[var(--kova-text)]'
+                  : 'border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] text-[var(--kova-text)]'
               }`}
             >
               {backgroundRunning ? 'Background Mode: Active' : 'Enable Background Mode'}

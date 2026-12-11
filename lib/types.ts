@@ -243,6 +243,9 @@ export interface GitHubReleaseTarget {
   sizeBytes: number | null;
   downloadCount: number;
   available: boolean;
+  source?: 'local' | 'env_override' | 'github_release' | 'github_latest_canonical' | 'pending_release';
+  releasesUrl?: string;
+  workflowUrl?: string;
   notes: string;
 }
 

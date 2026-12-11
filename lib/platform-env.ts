@@ -31,11 +31,12 @@ export function isMobileEnvironment(signals: PlatformEnvSignals): boolean {
 }
 
 /**
- * On mobile viewports/devices OR inside an installed/native app on any platform,
- * remove the "Apps & Downloads" section from Settings.
+ * Only hide the "Apps & Downloads" section when already running inside an
+ * installed native or standalone app shell (Electron, Capacitor, or PWA).
+ * All web browsers (desktop and mobile web) always keep Apps & Downloads visible.
  */
 export function shouldHideAppsSectionInSettings(signals: PlatformEnvSignals): boolean {
-  return isInstalledAppEnvironment(signals) || isMobileEnvironment(signals);
+  return isInstalledAppEnvironment(signals);
 }
 
 export function readBrowserPlatformSignals(): PlatformEnvSignals {

@@ -23,6 +23,12 @@ import {
   History,
   Shuffle,
   Infinity as InfinityIcon,
+  Monitor,
+  Terminal,
+  Smartphone,
+  Globe,
+  Download,
+  ExternalLink,
 } from 'lucide-react';
 import type {
   ArtistPageData,
@@ -32,6 +38,7 @@ import type {
   ConnectedAccount,
   DiscoverGenreTab,
   EqBands,
+  GitHubReleaseInfo,
   HeadphoneProfile,
   ListeningEvent,
   LiveAlbumCard,
@@ -42,12 +49,18 @@ import type {
   QualityMode,
   QueueSourceInfo,
   RankedArtistEntry,
+  ReleaseTargetId,
   RightDockTab,
   SeasonId,
   SleepTimerMode,
   ThemeMode,
   Track,
 } from '@/lib/types';
+import {
+  RELEASE_TARGET_SPECS,
+  buildDirectDownloadEndpoint,
+  buildGitHubReleasesPageUrl,
+} from '@/lib/release-links';
 import {
   computeStorageStats,
   formatCodecBadge,
@@ -313,6 +326,7 @@ export function KovaApp() {
     { provider: 'youtube', connected: true, accountName: 'Full Audio Catalog', mode: 'bridge', syncedCount: 176 },
   ]);
   const [pwaPrompt, setPwaPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [releaseInfo, setReleaseInfo] = useState<GitHubReleaseInfo | null>(null);
 
   const engineRef = useRef<KovaAudioEngine | null>(null);
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
@@ -500,6 +514,22 @@ export function KovaApp() {
     () => isInstalledAppEnvironment(platformSignals),
     [platformSignals],
   );
+
+  useEffect(() => {
+    if (hideAppsInSettings) return;
+    let cancelled = false;
+    fetch('/api/github-release')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { ok?: boolean; release?: GitHubReleaseInfo } | null) => {
+        if (!cancelled && data?.ok && data.release) {
+          setReleaseInfo(data.release);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [hideAppsInSettings]);
 
   const getSpectrum = useCallback((cols: number): number[] => {
     return engineRef.current?.getSpectrumLevels(cols) ?? [];
@@ -3810,6 +3840,134 @@ export function KovaApp() {
                       </ScrollReveal>
                     )}
 
+                    {/* 7b. KOVA Apps & Installers (Visible across all Web Browsers: Desktop & Mobile) */}
+                    {!hideAppsInSettings && (
+                      <ScrollReveal
+                        as="section"
+                        y={18}
+                        data-testid="home-apps-section"
+                        className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-2xl p-5 sm:p-6 space-y-4 shadow-[0_8px_28px_rgba(15,23,42,0.05)] dark:shadow-[0_14px_34px_rgba(0,0,0,0.22)]"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="space-y-1">
+                            <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--kova-signal-text)]">
+                              Multi-Platform Apps · {releaseInfo?.tagName || 'latest'}
+                            </div>
+                            <h2 className="text-xl font-bold text-[var(--kova-text)] tracking-tight">
+                              Get KOVA Apps
+                            </h2>
+                            <p className="text-xs text-[var(--kova-muted)] max-w-xl">
+                              Download standalone installers for Windows, Linux Debian, and Android, or install KOVA directly as a Web App.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            data-testid="home-apps-open-hub"
+                            onClick={() => setActiveNav('platforms')}
+                            className="h-9 px-4 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)]/60 text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer shrink-0 self-start sm:self-auto whitespace-nowrap"
+                          >
+                            All Installers &amp; Widget
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+                          {RELEASE_TARGET_SPECS.map((spec) => {
+                            const liveTarget = releaseInfo?.targets?.find((t) => t.id === spec.id);
+                            const available = Boolean(liveTarget?.available);
+                            const href = available
+                              ? liveTarget?.downloadUrl || buildDirectDownloadEndpoint(spec.id)
+                              : liveTarget?.releasesUrl ||
+                                releaseInfo?.actionsUrl ||
+                                buildGitHubReleasesPageUrl('harshthakur750556/KOVA');
+                            const IconMap: Record<ReleaseTargetId, React.ComponentType<{ className?: string }>> = {
+                              windows_exe: Monitor,
+                              linux_deb: Terminal,
+                              android_apk: Smartphone,
+                            };
+                            const Icon = IconMap[spec.id];
+
+                            return available ? (
+                              <a
+                                key={spec.id}
+                                href={href}
+                                download={liveTarget?.fileName || spec.defaultFileName}
+                                data-testid={`home-app-link-${spec.id}`}
+                                className="group rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)]/60 p-3.5 flex items-center justify-between gap-3 transition"
+                              >
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <div className="w-10 h-10 rounded-xl bg-[var(--kova-signal)]/12 border border-[var(--kova-signal)]/25 flex items-center justify-center shrink-0">
+                                    <Icon className="w-4 h-4 text-[var(--kova-signal)]" />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="text-sm font-semibold text-[var(--kova-text)] truncate">
+                                      {spec.platform}
+                                    </div>
+                                    <div className="text-[11px] font-mono text-[var(--kova-muted)] truncate">
+                                      .{spec.format.toLowerCase()} · Direct
+                                    </div>
+                                  </div>
+                                </div>
+                                <Download className="w-4 h-4 text-[var(--kova-signal)] shrink-0 group-hover:translate-y-0.5 transition-transform" />
+                              </a>
+                            ) : (
+                              <a
+                                key={spec.id}
+                                href={href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                data-testid={`home-app-link-${spec.id}`}
+                                className="group rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)]/60 p-3.5 flex items-center justify-between gap-3 transition"
+                              >
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <div className="w-10 h-10 rounded-xl bg-[var(--kova-glass)] border border-[var(--kova-glass-border)] flex items-center justify-center shrink-0">
+                                    <Icon className="w-4 h-4 text-[var(--kova-signal)]" />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="text-sm font-semibold text-[var(--kova-text)] truncate">
+                                      {spec.platform}
+                                    </div>
+                                    <div className="text-[11px] font-mono text-[var(--kova-muted)] truncate">
+                                      .{spec.format.toLowerCase()} · Releases
+                                    </div>
+                                  </div>
+                                </div>
+                                <ExternalLink className="w-4 h-4 text-[var(--kova-muted)] group-hover:text-[var(--kova-signal)] shrink-0 transition-colors" />
+                              </a>
+                            );
+                          })}
+
+                          <button
+                            type="button"
+                            data-testid="home-app-link-web_pwa"
+                            onClick={() => {
+                              if (pwaPrompt) {
+                                void pwaPrompt.prompt();
+                                setPwaPrompt(null);
+                              } else {
+                                setActiveNav('platforms');
+                              }
+                            }}
+                            className="group rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)]/60 p-3.5 flex items-center justify-between gap-3 text-left transition cursor-pointer"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-10 h-10 rounded-xl bg-[var(--kova-signal)]/12 border border-[var(--kova-signal)]/25 flex items-center justify-center shrink-0">
+                                <Globe className="w-4 h-4 text-[var(--kova-signal)]" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-sm font-semibold text-[var(--kova-text)] truncate">
+                                  Web App (PWA)
+                                </div>
+                                <div className="text-[11px] font-mono text-[var(--kova-muted)] truncate">
+                                  {pwaPrompt ? 'Instant Install' : 'Open Install Guide'}
+                                </div>
+                              </div>
+                            </div>
+                            <Download className="w-4 h-4 text-[var(--kova-signal)] shrink-0" />
+                          </button>
+                        </div>
+                      </ScrollReveal>
+                    )}
+
                     {/* 8. Endless Home Mix — Top Trending First + Non-Interrupted Continuous Infinite Playback */}
                     <ScrollReveal as="section" y={20} className="space-y-4 pt-2" data-testid="home-infinite-section">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -4337,6 +4495,7 @@ export function KovaApp() {
                 onPopOutDocumentPip={() => void handlePopOutDocumentPip()}
                 onToggleBackgroundRunning={() => setBackgroundRunning((b) => !b)}
                 canInstallPwa={Boolean(pwaPrompt)}
+                initialRelease={releaseInfo}
                 onInstallPwa={() => {
                   if (!pwaPrompt) return;
                   void pwaPrompt.prompt();

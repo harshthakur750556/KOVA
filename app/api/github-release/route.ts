@@ -4,6 +4,9 @@ import path from 'node:path';
 import type { GitHubReleaseInfo, ReleaseTargetId } from '@/lib/types';
 import {
   RELEASE_TARGET_SPECS,
+  buildCanonicalLatestDownloadUrl,
+  buildGitHubReleasesPageUrl,
+  readEnvReleaseOverrides,
   resolveReleaseTargets,
   type RawReleaseAsset,
 } from '@/lib/release-links';
@@ -25,6 +28,18 @@ function sanitizeHandle(raw: string): string {
   return DEFAULT_CREATOR_HANDLE;
 }
 
+function getGitHubHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'KOVA-App/2.2',
+  };
+  const token = (process.env.GITHUB_TOKEN || process.env.GH_TOKEN || '').trim();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+}
+
 function collectLocalReleaseSizes(): Partial<Record<ReleaseTargetId, number>> {
   const sizes: Partial<Record<ReleaseTargetId, number>> = {};
   for (const spec of RELEASE_TARGET_SPECS) {
@@ -44,10 +59,7 @@ function collectLocalReleaseSizes(): Partial<Record<ReleaseTargetId, number>> {
 }
 
 async function fetchGitHubReleaseObject(repo: string): Promise<RawGitHubRelease | null> {
-  const headers = {
-    Accept: 'application/vnd.github+json',
-    'User-Agent': 'KOVA-App/2.2',
-  };
+  const headers = getGitHubHeaders();
 
   try {
     const controller = new AbortController();
@@ -68,7 +80,7 @@ async function fetchGitHubReleaseObject(repo: string): Promise<RawGitHubRelease 
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3200);
-    const res = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=5`, {
+    const res = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=10`, {
       signal: controller.signal,
       headers,
       next: { revalidate: 120 },
@@ -89,6 +101,35 @@ async function fetchGitHubReleaseObject(repo: string): Promise<RawGitHubRelease 
   return null;
 }
 
+async function probeCanonicalTargets(
+  repo: string,
+  skipIds: Set<ReleaseTargetId>,
+): Promise<Partial<Record<ReleaseTargetId, boolean>>> {
+  const results: Partial<Record<ReleaseTargetId, boolean>> = {};
+  await Promise.all(
+    RELEASE_TARGET_SPECS.map(async (spec) => {
+      if (skipIds.has(spec.id)) return;
+      const url = buildCanonicalLatestDownloadUrl(repo, spec.defaultFileName);
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 2200);
+        const res = await fetch(url, {
+          method: 'HEAD',
+          redirect: 'follow',
+          signal: controller.signal,
+          headers: { 'User-Agent': 'KOVA-App/2.2' },
+          cache: 'no-store',
+        });
+        clearTimeout(timer);
+        results[spec.id] = res.ok;
+      } catch {
+        results[spec.id] = false;
+      }
+    }),
+  );
+  return results;
+}
+
 export async function GET(req: NextRequest) {
   const profileMode = req.nextUrl.searchParams.get('profile') === '1';
 
@@ -99,10 +140,7 @@ export async function GET(req: NextRequest) {
       const timer = setTimeout(() => controller.abort(), 3500);
       const res = await fetch(`https://api.github.com/users/${encodeURIComponent(handle)}`, {
         signal: controller.signal,
-        headers: {
-          Accept: 'application/vnd.github+json',
-          'User-Agent': 'KOVA-App/2.2',
-        },
+        headers: getGitHubHeaders(),
         next: { revalidate: 1800 },
       });
       clearTimeout(timer);
@@ -147,14 +185,32 @@ export async function GET(req: NextRequest) {
 
   const repo = DEFAULT_REPO;
   const repoUrl = `https://github.com/${repo}`;
-  const releasesUrl = `${repoUrl}/releases/latest`;
+  const releasesUrl = buildGitHubReleasesPageUrl(repo);
   const data = await fetchGitHubReleaseObject(repo);
   const localSizes = collectLocalReleaseSizes();
+  const directOverrides = readEnvReleaseOverrides();
+
+  const skipProbe = new Set<ReleaseTargetId>();
+  for (const spec of RELEASE_TARGET_SPECS) {
+    if (
+      directOverrides[spec.id] ||
+      (localSizes[spec.id] || 0) > 0 ||
+      (data?.assets || []).some((a) => spec.assetPattern.test(a.name))
+    ) {
+      skipProbe.add(spec.id);
+    }
+  }
+  const canonicalReachable =
+    skipProbe.size === RELEASE_TARGET_SPECS.length
+      ? {}
+      : await probeCanonicalTargets(repo, skipProbe);
 
   const resolvedTargets = resolveReleaseTargets({
     repo,
     assets: data?.assets || [],
     localSizes,
+    directOverrides,
+    canonicalReachable,
   });
 
   const info: GitHubReleaseInfo = {
@@ -163,7 +219,7 @@ export async function GET(req: NextRequest) {
     publishedAt: data?.published_at || null,
     liveFromGitHub: Boolean(data),
     repoUrl,
-    actionsUrl: releasesUrl,
+    actionsUrl: data?.html_url || releasesUrl,
     targets: resolvedTargets,
   };
 
