@@ -207,22 +207,25 @@ export function ControllerAudioWaveBg({
       for (let i = 0; i < BAND_COUNT; i++) {
         const distFromCenter = Math.abs(i - (BAND_COUNT - 1) / 2) / ((BAND_COUNT - 1) / 2);
         const mappedIdx = Math.min(syncedFrame.bands.length - 1, Math.floor(distFromCenter * (syncedFrame.bands.length - 1)));
-        const bandSample = Math.max(0, Math.min(1, syncedFrame.bands[mappedIdx] ?? 0.06));
-        const target = playing
-          ? Math.pow(bandSample, 0.85) * (0.68 + syncedFrame.amplitude * 0.42) + 0.06
-          : 0.055 + 0.025 * Math.sin((i / (BAND_COUNT - 1)) * Math.PI * 2 + syncedPhase * 0.7);
-        const rate = target > smoothed[i] ? 0.36 : 0.14;
+        const bandSample = Math.max(0, Math.min(1, syncedFrame.bands[mappedIdx] ?? 0));
+        const target =
+          playing && syncedFrame.amplitude > 0.01
+            ? Math.pow(bandSample, 0.85) * (0.68 + syncedFrame.amplitude * 0.42)
+            : 0;
+        const rate = target > smoothed[i] ? 0.36 : 0.16;
         smoothed[i] += (target - smoothed[i]) * rate;
+        if (smoothed[i] < 0.002) smoothed[i] = 0;
       }
 
-      const targetEnergy = playing ? Math.max(0.1, syncedFrame.amplitude) : 0.06;
-      smoothEnergy += (targetEnergy - smoothEnergy) * (targetEnergy > smoothEnergy ? 0.32 : 0.15);
+      const targetEnergy = playing && syncedFrame.amplitude > 0.01 ? syncedFrame.amplitude : 0;
+      smoothEnergy += (targetEnergy - smoothEnergy) * (targetEnergy > smoothEnergy ? 0.32 : 0.16);
+      if (smoothEnergy < 0.002) smoothEnergy = 0;
 
       ctx.clearRect(0, 0, width, height);
 
       const themeBoost = isDarkTheme ? 1.2 : 1.0;
       const surfaceScale = variant === 'hero' ? 0.78 : variant === 'sheet' ? 0.85 : 1.0;
-      const activeBoost = (playing ? 1.0 : 0.42) * surfaceScale;
+      const activeBoost = (playing ? Math.min(1, 0.35 + smoothEnergy * 0.85) : 0.25) * surfaceScale;
 
       drawRibbonWave(
         0,

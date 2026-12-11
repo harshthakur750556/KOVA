@@ -36,7 +36,7 @@ function RealisticFrostCrystalSvg({ className }: { className?: string }) {
 }
 
 /**
- * Shared dynamic frosted-glass seasonal & interface-skin stage backdrop used by /, /admin, and /lounge.
+ * Shared dynamic frosted-glass seasonal & interface-skin stage backdrop used by / and /admin.
  */
 export function KovaAmbientBackdrop({
   season,

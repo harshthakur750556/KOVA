@@ -185,7 +185,7 @@ export function DeviceShowcasePanel({
         as="section"
         immediate
         y={14}
-        className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
+        className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-4 gap-4"
         data-testid="release-targets-grid"
       >
         {targets.map((target, idx) => {

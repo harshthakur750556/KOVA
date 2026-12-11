@@ -14,6 +14,10 @@ import {
   sampleNormalizedWaveform,
   type AudioWaveFrame,
 } from './audio-wave';
+import {
+  buildInPlaceResumeUrl,
+  shouldTriggerMidStreamRecovery,
+} from './playback-sync';
 
 export interface YTPlayerInstance {
   loadVideoById: (opts: { videoId: string; startSeconds?: number; suggestedQuality?: string } | string) => void;
@@ -200,6 +204,14 @@ export class KovaAudioEngine {
 
   private sourceConfig: AudioSourcesState = getDefaultSourcesState();
   private backgroundRunning = true;
+  private isBufferingState = false;
+  private currentHtmlUrl: string | null = null;
+  private currentHtmlEnforceFull = true;
+  private inPlaceRetryCount = 0;
+  private freshRefetchAttempted = false;
+  private ytNudgeAttempted = false;
+  private lastProgressSec = 0;
+  private lastProgressAtMs = 0;
   private directCandidates: DirectAudioCandidate[] = [];
   private directCandidateIdx = 0;
   private activeSourceLabel: string | null = null;
@@ -214,6 +226,28 @@ export class KovaAudioEngine {
       expiresAt: number;
     }
   >();
+
+  private emitBuffering(buffering: boolean): void {
+    if (this.isBufferingState === buffering) return;
+    this.isBufferingState = buffering;
+    this.onBufferingCallback?.(buffering);
+  }
+
+  /**
+   * Called by the background daemon on visibility/focus transitions to keep
+   * Web Audio unlocked and recover any throttled background playback cleanly.
+   */
+  public recoverPlaybackOnVisibility(): void {
+    if (this.disposed) return;
+    if (this.ctx && this.ctx.state === 'suspended' && this.isPlaying) {
+      void this.ctx.resume().catch(() => {});
+    }
+    if (this.isPlaying && this.playbackMode === 'webaudio_stream' && this.htmlAudio && this.htmlAudio.paused) {
+      if (this.htmlAudio.src && !this.htmlAudio.ended) {
+        void this.htmlAudio.play().catch(() => {});
+      }
+    }
+  }
 
   constructor() {
     activeEngineRegistry.add(this);
@@ -353,12 +387,19 @@ export class KovaAudioEngine {
     }
 
     const reqPromise = (async (): Promise<FullAudioApiPayload | null> => {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = setTimeout(() => controller?.abort(), 9500);
       try {
-        const res = await fetch(`/api/full-audio?${qs}`);
+        const res = await fetch(resolveApiUrl(`/api/full-audio?${qs}`), {
+          signal: controller?.signal,
+          cache: bypassCache ? 'no-store' : 'default',
+        });
         if (!res.ok) return null;
         return (await res.json()) as FullAudioApiPayload;
       } catch {
         return null;
+      } finally {
+        clearTimeout(timer);
       }
     })().finally(() => {
       this.inFlightApiFetches.delete(qs);
@@ -466,6 +507,7 @@ export class KovaAudioEngine {
       this.htmlAudio.onended = () => {
         if (this.disposed || this.playbackMode !== 'webaudio_stream') return;
         this.isPlaying = false;
+        this.emitBuffering(false);
         this.stopProgressTick();
         this.onPlayStateCallback?.(false);
         this.onEndedCallback?.();
@@ -517,6 +559,7 @@ export class KovaAudioEngine {
       this.htmlAudio.onwaiting = null;
       this.htmlAudio.onstalled = null;
       this.htmlAudio.oncanplay = null;
+      this.htmlAudio.oncanplaythrough = null;
       this.htmlAudio.onerror = null;
       try {
         if (!this.htmlAudio.paused) this.htmlAudio.pause();
@@ -618,6 +661,7 @@ export class KovaAudioEngine {
     this.stopAllOutputs(true);
     this.playbackMode = 'idle';
     this.isPlaying = false;
+    this.emitBuffering(false);
     this.activeSourceLabel = null;
     this.onPlayStateCallback?.(false);
     if (this.currentTrack) {
@@ -733,7 +777,10 @@ export class KovaAudioEngine {
                   this.clearAllWatchdogs();
                   this.ytAutoPlayPending = false;
                   this.ytIgnoreEndUntilMs = 0;
+                  this.ytNudgeAttempted = false;
+                  this.lastProgressAtMs = Date.now();
                   this.isPlaying = true;
+                  this.emitBuffering(false);
                   this.onPlayStateCallback?.(true);
                   if (this.pendingSeekSec !== null && this.pendingSeekSec > 0) {
                     const targetSec = this.pendingSeekSec;
@@ -744,9 +791,18 @@ export class KovaAudioEngine {
                       /* ignore */
                     }
                   }
+                } else if (ev.data === 3) {
+                  // BUFFERING
+                  if (this.isPlaying) {
+                    this.emitBuffering(true);
+                  }
+                } else if (ev.data === 5) {
+                  // CUED
+                  this.emitBuffering(false);
                 } else if (ev.data === 2) {
                   if (this.ytAutoPlayPending || Date.now() < this.ytIgnoreEndUntilMs) return;
                   this.isPlaying = false;
+                  this.emitBuffering(false);
                   this.onPlayStateCallback?.(false);
                 } else if (ev.data === 0) {
                   if (
@@ -758,6 +814,7 @@ export class KovaAudioEngine {
                   }
                   this.clearAllWatchdogs();
                   this.isPlaying = false;
+                  this.emitBuffering(false);
                   this.stopProgressTick();
                   this.onPlayStateCallback?.(false);
                   this.onEndedCallback?.();
@@ -812,13 +869,21 @@ export class KovaAudioEngine {
 
     const seq = ++this.loadSeq;
     this.activeAttemptId += 1;
-    this.stopAllOutputs(true);
+    // Keep the unlocked HTMLAudioElement alive across transitions when background playback is enabled
+    // so mobile/desktop browsers never drop audio focus between tracks!
+    this.stopAllOutputs(!this.backgroundRunning);
 
     this.isResolvingTrack = true;
-    this.onBufferingCallback?.(autoPlay);
+    this.emitBuffering(autoPlay);
     this.playbackMode = 'idle';
     this.currentTrack = track;
     this.currentTimeSec = Math.max(0, startTimeSec || 0);
+    this.lastProgressSec = this.currentTimeSec;
+    this.lastProgressAtMs = Date.now();
+    this.inPlaceRetryCount = 0;
+    this.freshRefetchAttempted = false;
+    this.ytNudgeAttempted = false;
+    this.currentHtmlUrl = null;
     this.pendingSeekSec = startTimeSec > 0 ? startTimeSec : null;
     this.ytDurationSec = track.durationSec;
     this.ytCandidates = [];
@@ -957,6 +1022,7 @@ export class KovaAudioEngine {
     // 1. Try next verified direct full-length source in user priority order
     if (this.directCandidateIdx + 1 < this.directCandidates.length) {
       this.directCandidateIdx += 1;
+      this.inPlaceRetryCount = 0;
       const nextCand = this.directCandidates[this.directCandidateIdx];
       this.activeSourceLabel = nextCand.sourceLabel;
       this.onSourceResolvedCallback?.(this.activeSourceLabel, this.currentTrack.id);
@@ -969,7 +1035,35 @@ export class KovaAudioEngine {
       return;
     }
 
-    // 2. Fall over to verified full-length YouTube Music candidates
+    // 2. If a cached/signed direct URL expired mid-song, attempt one fresh bypassCache resolution
+    //    before dropping to YouTube or erroring!
+    if (!this.freshRefetchAttempted && typeof window !== 'undefined') {
+      this.freshRefetchAttempted = true;
+      const fresh = await this.fetchFullAudioFromApi(this.currentTrack, true, undefined, true);
+      if (seq !== this.loadSeq || this.disposed || !this.currentTrack) return;
+      const freshDirect = this.normalizeDirectCandidates(fresh);
+      const freshYt = Array.isArray(fresh?.videoIds) ? Array.from(new Set(fresh.videoIds)) : [];
+      if (freshYt.length > 0 && this.ytCandidates.length === 0) {
+        this.ytCandidates = freshYt;
+      }
+      if (freshDirect.length > 0) {
+        this.directCandidates = freshDirect;
+        this.directCandidateIdx = 0;
+        this.inPlaceRetryCount = 0;
+        const first = freshDirect[0];
+        this.activeSourceLabel = first.sourceLabel;
+        this.onSourceResolvedCallback?.(this.activeSourceLabel, this.currentTrack.id);
+        await this.loadHtmlAudioUrl(
+          resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(first.url)}`),
+          autoPlay,
+          seq,
+          true,
+        );
+        return;
+      }
+    }
+
+    // 3. Fall over to verified full-length YouTube Music candidates
     if (this.ytCandidates.length > 0) {
       this.activeSourceLabel = 'YouTube Music Full';
       this.onSourceResolvedCallback?.(this.activeSourceLabel, this.currentTrack.id);
@@ -977,8 +1071,16 @@ export class KovaAudioEngine {
       return;
     }
 
-    // 3. No verified full-length sources remain -> cleanly notify instead of playing 30s clips
+    // 4. No verified full-length sources remain -> cleanly notify instead of playing 30s clips
     this.handleFullSongUnavailable(seq);
+  }
+
+  private async attemptInPlaceHtmlReconnect(resumeAtSec: number, seq: number): Promise<void> {
+    if (seq !== this.loadSeq || this.disposed || !this.currentHtmlUrl) return;
+    this.inPlaceRetryCount += 1;
+    this.pendingSeekSec = Math.max(0, resumeAtSec);
+    const retryUrl = buildInPlaceResumeUrl(this.currentHtmlUrl, this.inPlaceRetryCount);
+    await this.loadHtmlAudioUrl(retryUrl, true, seq, this.currentHtmlEnforceFull, true);
   }
 
   /**
@@ -1177,12 +1279,20 @@ export class KovaAudioEngine {
     autoPlay: boolean,
     seq: number,
     enforceFullLength: boolean,
+    isReconnect = false,
   ): Promise<void> {
     if (seq !== this.loadSeq || this.disposed) return;
 
     // Atomically stop YouTube IFrame & any prior stream BEFORE attaching the new full-song URL!
     this.stopAllOutputs(false);
     const attemptId = ++this.activeAttemptId;
+    if (!isReconnect) {
+      this.currentHtmlUrl = url;
+      this.currentHtmlEnforceFull = enforceFullLength;
+      this.inPlaceRetryCount = 0;
+    }
+    this.lastProgressSec = this.pendingSeekSec ?? 0;
+    this.lastProgressAtMs = Date.now();
 
     this.ensureContext();
     const audio = this.ensureHtmlAudioElement();
@@ -1222,19 +1332,24 @@ export class KovaAudioEngine {
 
     audio.onloadedmetadata = verifyDurationAndApplySeek;
     audio.ondurationchange = verifyDurationAndApplySeek;
-    audio.oncanplay = () => {
+    const clearStallAndBuffering = () => {
       if (seq !== this.loadSeq || attemptId !== this.activeAttemptId || this.disposed) return;
       if (this.stallRecoveryTimer) {
         clearTimeout(this.stallRecoveryTimer);
         this.stallRecoveryTimer = null;
       }
-      this.onBufferingCallback?.(false);
+      this.emitBuffering(false);
     };
+
+    audio.oncanplay = clearStallAndBuffering;
+    audio.oncanplaythrough = clearStallAndBuffering;
     audio.onplaying = () => {
       if (seq !== this.loadSeq || attemptId !== this.activeAttemptId || this.disposed) return;
       this.clearAllWatchdogs();
       this.isPlaying = true;
-      this.onBufferingCallback?.(false);
+      this.lastProgressSec = Number.isFinite(audio.currentTime) ? audio.currentTime : this.currentTimeSec;
+      this.lastProgressAtMs = Date.now();
+      this.emitBuffering(false);
       this.onPlayStateCallback?.(true);
     };
 
@@ -1248,7 +1363,10 @@ export class KovaAudioEngine {
       ) {
         return;
       }
-      this.onBufferingCallback?.(true);
+      // Only show buffering if the audio element truly has no future frame ready
+      if (audio.readyState < 3) {
+        this.emitBuffering(true);
+      }
       if (this.stallRecoveryTimer) return;
       const stalledAt = Number.isFinite(audio.currentTime) ? audio.currentTime : this.currentTimeSec;
       this.stallRecoveryTimer = setTimeout(() => {
@@ -1263,17 +1381,25 @@ export class KovaAudioEngine {
           return;
         }
         // Only recover if playback truly stopped advancing
-        if (audio.currentTime > stalledAt + 0.18 && audio.readyState >= 3) {
-          this.onBufferingCallback?.(false);
+        if (audio.currentTime > stalledAt + 0.15 && !audio.paused) {
+          this.emitBuffering(false);
           return;
         }
         // Preserve exact timestamp so mid-song recovery never jumps back to 0:00!
-        this.pendingSeekSec = Math.max(stalledAt, this.currentTimeSec);
+        const resumeAt = Math.max(stalledAt, this.currentTimeSec);
+        this.pendingSeekSec = resumeAt;
         this.activeAttemptId += 1;
+        // First try up to 2 in-place stream reconnects at exact timestamp (fixes TCP/proxy mid-song drops!)
+        if (this.inPlaceRetryCount < 2 && this.currentHtmlUrl && !this.currentHtmlUrl.startsWith('blob:')) {
+          void this.attemptInPlaceHtmlReconnect(resumeAt, seq);
+          return;
+        }
         if (enforceFullLength) {
           void this.failoverNextDirectOrYouTube(true, seq);
+        } else {
+          this.handleFullSongUnavailable(seq);
         }
-      }, 4200);
+      }, 3800);
     };
 
     audio.onwaiting = scheduleMidStreamRecovery;
@@ -1337,10 +1463,18 @@ export class KovaAudioEngine {
 
     if (this.playbackMode === 'webaudio_stream' && this.htmlAudio) {
       try {
+        if (ctx && ctx.state === 'suspended') {
+          await ctx.resume().catch(() => {});
+        }
         this.htmlAudio.playbackRate = this.playbackRate;
         await this.htmlAudio.play();
         if (seq !== this.loadSeq || attemptId !== this.activeAttemptId || this.disposed) return;
         this.isPlaying = true;
+        this.lastProgressSec = Number.isFinite(this.htmlAudio.currentTime) ? this.htmlAudio.currentTime : 0;
+        this.lastProgressAtMs = Date.now();
+        if (this.htmlAudio.readyState >= 2) {
+          this.emitBuffering(false);
+        }
         this.onPlayStateCallback?.(true);
         this.startProgressTick();
       } catch (err: unknown) {
@@ -1353,6 +1487,7 @@ export class KovaAudioEngine {
         if (errName === 'NotAllowedError') {
           this.clearAllWatchdogs();
           this.isPlaying = false;
+          this.emitBuffering(false);
           this.onPlayStateCallback?.(false);
           return;
         }
@@ -1415,7 +1550,7 @@ export class KovaAudioEngine {
     this.isResolvingTrack = false;
     this.isPlaying = false;
     this.ytAutoPlayPending = false;
-    this.onBufferingCallback?.(false);
+    this.emitBuffering(false);
     this.clearAllWatchdogs();
     this.stopProgressTick();
 
@@ -1598,8 +1733,22 @@ export class KovaAudioEngine {
 
     const songTime = this.getCurrentTime();
     let frame: AudioWaveFrame;
-
-    if (this.isPlaying && this.analyser && this.playbackMode === 'webaudio_stream') {
+    if (!this.isPlaying) {
+      // Strictly silent flat baseline when paused/stopped — waves and cats NEVER animate on their own!
+      frame = {
+        isPlaying: false,
+        isLiveAnalyser: false,
+        amplitude: 0,
+        peak: 0,
+        bass: 0,
+        mid: 0,
+        treble: 0,
+        phase: 0,
+        songTimeSec: songTime,
+        bands: Array.from({ length: 32 }, () => 0),
+        waveform: Array.from({ length: 48 }, () => 0),
+      };
+    } else if (this.analyser && this.playbackMode === 'webaudio_stream') {
       this.analyser.getByteFrequencyData(this.freqBins);
       this.analyser.getByteTimeDomainData(this.timeDomainBins);
 
@@ -1610,45 +1759,35 @@ export class KovaAudioEngine {
         const nextIdx = Math.min(usableBins - 1, binIdx + 1);
         const avg = ((this.freqBins[binIdx] || 0) + (this.freqBins[nextIdx] || 0)) * 0.5;
         const bandGain = 1 + (i / 32) * 0.35;
-        return Math.max(0.06, Math.min(1, (avg / 192) * bandGain));
+        return Math.max(0, Math.min(1, (avg / 192) * bandGain));
       });
 
-      const hasRealSignal = amplitude > 0.025 || baseBands.some((v) => v > 0.14);
-      if (hasRealSignal) {
-        const bass = baseBands.slice(0, 8).reduce((a, b) => a + b, 0) / 8;
-        const mid = baseBands.slice(8, 22).reduce((a, b) => a + b, 0) / 14;
-        const treble = baseBands.slice(22).reduce((a, b) => a + b, 0) / 10;
-        const bpm = this.currentTrack?.bpm && this.currentTrack.bpm > 60 ? this.currentTrack.bpm : 114;
-        frame = {
-          isPlaying: true,
-          isLiveAnalyser: true,
-          amplitude: Math.max(amplitude, bass * 0.5 + mid * 0.35),
-          peak: Math.max(peak, amplitude),
-          bass,
-          mid,
-          treble,
-          phase: ((songTime * bpm) / 60) * Math.PI * 2,
-          songTimeSec: songTime,
-          bands: baseBands,
-          waveform: sampleNormalizedWaveform(this.timeDomainBins, 48),
-        };
-      } else {
-        frame = buildClockSyncedWaveFrame({
-          isPlaying: true,
-          songTimeSec: songTime,
-          bpm: this.currentTrack?.bpm,
-          barCount: 32,
-          waveformCount: 48,
-        });
-      }
+      const bass = baseBands.slice(0, 8).reduce((a, b) => a + b, 0) / 8;
+      const mid = baseBands.slice(8, 22).reduce((a, b) => a + b, 0) / 14;
+      const treble = baseBands.slice(22).reduce((a, b) => a + b, 0) / 10;
+      const bpm = this.currentTrack?.bpm && this.currentTrack.bpm > 60 ? this.currentTrack.bpm : 114;
+      const liveAmp = Math.max(amplitude, bass * 0.55 + mid * 0.35);
+      frame = {
+        isPlaying: true,
+        isLiveAnalyser: true,
+        amplitude: liveAmp,
+        peak: Math.max(peak, liveAmp),
+        bass,
+        mid,
+        treble,
+        phase: ((songTime * bpm) / 60) * Math.PI * 2,
+        songTimeSec: songTime,
+        bands: baseBands,
+        waveform: sampleNormalizedWaveform(this.timeDomainBins, 48),
+      };
     } else {
+      // Cross-origin YouTube IFrame playback (browser blocks direct AnalyserNode tap)
       frame = buildClockSyncedWaveFrame({
-        isPlaying: this.isPlaying,
+        isPlaying: true,
         songTimeSec: songTime,
         bpm: this.currentTrack?.bpm,
         barCount: 32,
         waveformCount: 48,
-        idleClockSec: now / 1000,
       });
     }
 
@@ -1730,22 +1869,89 @@ export class KovaAudioEngine {
 
   private startProgressTick(): void {
     this.stopProgressTick();
+    this.lastProgressAtMs = Date.now();
     this.tickTimer = setInterval(() => {
-      if (!this.isPlaying || !this.currentTrack) return;
+      if (!this.isPlaying || !this.currentTrack || this.disposed) return;
+      const nowMs = Date.now();
+      let pausedFlag = false;
+
       if (this.playbackMode === 'youtube_full' && this.ytPlayer && this.ytReady) {
         try {
           const t = this.ytPlayer.getCurrentTime();
+          const st = this.ytPlayer.getPlayerState();
+          pausedFlag = st === 2;
           if (Number.isFinite(t) && t >= 0) this.currentTimeSec = t;
           const dur = this.ytPlayer.getDuration();
           if (Number.isFinite(dur) && dur >= 65 && Math.abs(dur - this.ytDurationSec) > 2) {
             this.ytDurationSec = Math.round(dur);
             this.onDurationCallback?.(this.ytDurationSec);
           }
+          if (st === 1 && this.currentTimeSec > this.lastProgressSec + 0.05) {
+            this.lastProgressSec = this.currentTimeSec;
+            this.lastProgressAtMs = nowMs;
+            this.ytNudgeAttempted = false;
+            this.emitBuffering(false);
+          } else if (
+            shouldTriggerMidStreamRecovery({
+              isPlaying: this.isPlaying,
+              isResolving: this.isResolvingTrack,
+              paused: pausedFlag,
+              currentTimeSec: this.currentTimeSec,
+              lastProgressSec: this.lastProgressSec,
+              lastProgressAtMs: this.lastProgressAtMs,
+              nowMs,
+              stallThresholdMs: 6000,
+            })
+          ) {
+            if (!this.ytNudgeAttempted) {
+              this.ytNudgeAttempted = true;
+              this.lastProgressAtMs = nowMs;
+              this.ytPlayer.seekTo(Math.max(0, this.currentTimeSec), true);
+              this.ytPlayer.playVideo();
+            } else {
+              this.pendingSeekSec = this.currentTimeSec;
+              this.activeAttemptId += 1;
+              this.advanceYouTubeCandidateOrError(this.loadSeq);
+              return;
+            }
+          }
         } catch {
           /* ignore */
         }
       } else if (this.playbackMode === 'webaudio_stream' && this.htmlAudio) {
-        this.currentTimeSec = this.htmlAudio.currentTime;
+        const el = this.htmlAudio;
+        pausedFlag = el.paused;
+        this.currentTimeSec = Number.isFinite(el.currentTime) ? el.currentTime : this.currentTimeSec;
+
+        if (!el.paused && this.currentTimeSec > this.lastProgressSec + 0.05) {
+          this.lastProgressSec = this.currentTimeSec;
+          this.lastProgressAtMs = nowMs;
+          if (this.inPlaceRetryCount > 0) this.inPlaceRetryCount = 0;
+          this.emitBuffering(false);
+        } else if (
+          shouldTriggerMidStreamRecovery({
+            isPlaying: this.isPlaying,
+            isResolving: this.isResolvingTrack,
+            paused: pausedFlag,
+            currentTimeSec: this.currentTimeSec,
+            lastProgressSec: this.lastProgressSec,
+            lastProgressAtMs: this.lastProgressAtMs,
+            nowMs,
+            stallThresholdMs: 4800,
+          })
+        ) {
+          const resumeAt = Math.max(this.lastProgressSec, this.currentTimeSec);
+          this.pendingSeekSec = resumeAt;
+          this.lastProgressAtMs = nowMs;
+          const seq = this.loadSeq;
+          this.activeAttemptId += 1;
+          if (this.inPlaceRetryCount < 2 && this.currentHtmlUrl && !this.currentHtmlUrl.startsWith('blob:')) {
+            void this.attemptInPlaceHtmlReconnect(resumeAt, seq);
+          } else {
+            void this.failoverNextDirectOrYouTube(true, seq);
+          }
+          return;
+        }
       }
 
       if (

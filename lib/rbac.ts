@@ -52,12 +52,13 @@ export interface ActivityLogRecord {
   createdAt: string;
 }
 
-export interface LoungeProfileRecord {
+export interface ChosenMemberRecord {
   uid: string;
   displayName: string;
   avatarUrl?: string;
   badge: string;
   statusText: string;
+  currentSection?: string;
   currentlyPlayingTitle?: string;
   currentlyPlayingArtist?: string;
   currentlyPlayingCover?: string;
@@ -66,23 +67,23 @@ export interface LoungeProfileRecord {
   topTrackArtist?: string;
   topGenre?: string;
   totalMinutes: number;
+  totalPlays?: number;
   isOnline: boolean;
   updatedAt: string;
 }
 
-export interface LoungeMessageRecord {
-  id: string;
-  authorUid: string;
-  authorName: string;
-  authorAvatar?: string;
-  authorRole: 'admin' | 'vip';
-  text: string;
-  sharedTrackTitle?: string;
-  sharedTrackArtist?: string;
-  sharedTrackAlbum?: string;
-  sharedTrackCover?: string;
-  sharedTrackGenre?: string;
-  createdAt: string;
+export interface OnlineDirectoryRecord {
+  sessionId: string;
+  uid?: string;
+  displayName: string;
+  roleBadge: 'Creator' | 'Chosen One' | 'Member';
+  status: 'listening' | 'browsing';
+  currentSection?: string;
+  trackTitle?: string;
+  trackArtist?: string;
+  trackCoverUrl?: string;
+  lastSeenAt: string;
+  updatedAt: string;
 }
 
 export interface AdminAnalyticsSummary {
@@ -127,7 +128,7 @@ export function isCreatorAccount(email: string | null | undefined, emailVerified
 /**
  * Resolves the effective RBAC role.
  * Admin Console access ('admin') is strictly restricted to the verified creator account.
- * Non-creator accounts can hold at most 'vip' (even if a legacy 'admin' role/invite doc existed).
+ * Non-creator accounts chosen by the creator hold 'vip' (Chosen One) role.
  */
 export function resolveEffectiveRole(params: {
   email?: string | null;
@@ -153,16 +154,21 @@ export function canAccessAdmin(role: UserRole): boolean {
   return role === 'admin';
 }
 
-export function canAccessVipLounge(role: UserRole): boolean {
+/**
+ * Returns true strictly for the Creator ('admin') and Creator's Chosen Ones ('vip').
+ */
+export function canAccessChosenSpace(role: UserRole): boolean {
   return role === 'admin' || role === 'vip';
 }
 
-export const LOUNGE_ONLINE_WINDOW_MS = 2 * 60 * 1000;
+export const CHOSEN_ONLINE_WINDOW_MS = 2 * 60 * 1000;
+export const DIRECTORY_ONLINE_WINDOW_MS = 5 * 60 * 1000;
 
-export interface DerivedLoungeMemberStatus {
+export interface DerivedChosenMemberStatus {
   state: 'listening' | 'online' | 'offline';
   isOnline: boolean;
   isListening: boolean;
+  activityLabel: string;
   lastSeenLabel: string;
   activeTrack: {
     title: string;
@@ -183,24 +189,34 @@ export function formatRelativeLastSeen(iso: string | null | undefined, nowMs: nu
 }
 
 /**
- * Derives truthful live status for a VIP Lounge member from heartbeat freshness
+ * Derives truthful live status for a Chosen One / Creator member from heartbeat freshness
  * and actual playback state — never fabricating status text or stale "listening" flags.
  */
-export function deriveLoungeMemberStatus(
-  profile: LoungeProfileRecord,
+export function deriveChosenMemberStatus(
+  profile: ChosenMemberRecord,
   nowMs: number = Date.now(),
-): DerivedLoungeMemberStatus {
+): DerivedChosenMemberStatus {
   const updatedMs = Date.parse(profile.updatedAt || '');
-  const isFresh = Number.isFinite(updatedMs) && nowMs - updatedMs <= LOUNGE_ONLINE_WINDOW_MS;
+  const isFresh = Number.isFinite(updatedMs) && nowMs - updatedMs <= CHOSEN_ONLINE_WINDOW_MS;
   const isOnline = Boolean(profile.isOnline) && isFresh;
   const title = (profile.currentlyPlayingTitle || '').trim();
   const artist = (profile.currentlyPlayingArtist || '').trim();
   const isListening = isOnline && title.length > 0;
 
+  let activityLabel = 'Offline';
+  if (isListening) {
+    activityLabel = `Listening to ${title}`;
+  } else if (isOnline) {
+    activityLabel = profile.currentSection
+      ? `Browsing ${profile.currentSection}`
+      : 'Online in Kova';
+  }
+
   return {
     state: isListening ? 'listening' : isOnline ? 'online' : 'offline',
     isOnline,
     isListening,
+    activityLabel,
     lastSeenLabel: isOnline ? 'Active now' : `Last seen ${formatRelativeLastSeen(profile.updatedAt, nowMs)}`,
     activeTrack: isListening
       ? {
@@ -211,6 +227,45 @@ export function deriveLoungeMemberStatus(
         }
       : null,
   };
+}
+
+/**
+ * Filters and deduplicates genuinely online app members (within the last 5 minutes)
+ * matching an optional search query across display name, active track, or artist.
+ */
+export function searchOnlineMembers(
+  records: OnlineDirectoryRecord[],
+  query: string,
+  nowMs: number = Date.now(),
+): OnlineDirectoryRecord[] {
+  const cutoff = nowMs - DIRECTORY_ONLINE_WINDOW_MS;
+  const q = query.trim().toLowerCase();
+
+  const fresh = records
+    .filter((r) => {
+      const ts = Date.parse(r.lastSeenAt || r.updatedAt || '');
+      return Number.isFinite(ts) && ts >= cutoff;
+    })
+    .sort((a, b) => Date.parse(b.lastSeenAt || b.updatedAt) - Date.parse(a.lastSeenAt || a.updatedAt));
+
+  // Deduplicate multi-tab sessions for the same signed-in user (preferring listening session)
+  const deduped = new Map<string, OnlineDirectoryRecord>();
+  for (const r of fresh) {
+    const key = r.uid ? `uid:${r.uid}` : `sess:${r.sessionId}`;
+    const prev = deduped.get(key);
+    if (!prev || (r.status === 'listening' && prev.status !== 'listening')) {
+      deduped.set(key, r);
+    }
+  }
+
+  const list = Array.from(deduped.values());
+  if (!q) return list;
+
+  return list.filter((m) =>
+    `${m.displayName} ${m.roleBadge} ${m.trackTitle || ''} ${m.trackArtist || ''} ${m.currentSection || ''}`
+      .toLowerCase()
+      .includes(q),
+  );
 }
 
 export function formatUtcDayKey(date: Date = new Date()): string {

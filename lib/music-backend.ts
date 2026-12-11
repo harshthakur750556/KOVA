@@ -924,11 +924,18 @@ async function resolveAudiusFullAudio(
   if (items.length === 0) return null;
 
   const ranked: Array<{ score: number; id: string; durationSec: number }> = [];
-  const minScore = broad ? 56 : 62;
+  const minScore = broad ? 68 : 74;
+  const primaryArtistLower = primaryArtist.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const artistWords = primaryArtistLower.split(' ').filter((w) => w.length >= 2);
   for (const item of items.slice(0, 12)) {
     if (!item.id || !item.title || item.is_streamable === false) continue;
     const dur = Number(item.duration);
     if (!isFullLengthDuration(dur, expectedDurationSec)) continue;
+    const uploaderRaw = `${item.user?.name || ''} ${item.user?.handle || ''}`.toLowerCase();
+    // Strictly require Audius uploader to match the official artist so random beatmakers never hijack mainstream songs!
+    const uploaderMatchesArtist =
+      artistWords.length > 0 && artistWords.every((w) => uploaderRaw.includes(w));
+    if (!uploaderMatchesArtist) continue;
     const match = scoreTrackMatch(
       { title: cleanTitle, artist: primaryArtist, durationSec: expectedDurationSec },
       { title: item.title, channelOrArtist: item.user?.name || item.user?.handle || '', durationSec: dur, isLive: false },
@@ -1105,9 +1112,8 @@ async function resolveSaavnMirrorFullAudio(
     }
 
     ranked.sort((a, b) => b.score - a.score);
-    // Pick the 2nd-best high-confidence studio copy if available on mirror so switching gives an alternate file
-    const pick = ranked.length > 1 && ranked[1].score >= ranked[0].score - 12 ? ranked[1] : ranked[0];
-    if (pick) {
+    // Always verify highest-scoring official studio vocal copy first (never blindly pick 2nd-rank instrumental/remix!)
+    for (const pick of ranked.slice(0, 2)) {
       const ok = await verifyFullAudioStreamUrl(pick.url);
       if (ok) {
         return {
@@ -1262,7 +1268,7 @@ export async function resolveFullAudioCandidates(
   const baseOrder: AudioSourceId[] =
     options?.sourceOrder && options.sourceOrder.length > 0
       ? options.sourceOrder
-      : ['jiosaavn', 'saavn_mirror', 'audius', 'invidious', 'piped', 'jamendo', 'youtube_music'];
+      : ['jiosaavn', 'saavn_mirror', 'invidious', 'piped', 'audius', 'jamendo', 'youtube_music'];
 
   const sourceOrder: AudioSourceId[] = preferredSource
     ? [preferredSource, ...baseOrder.filter((id) => id !== preferredSource)]

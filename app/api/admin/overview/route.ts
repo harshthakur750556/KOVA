@@ -4,12 +4,13 @@ import {
   computeAdminAnalytics,
   isCreatorAccount,
   type ActivityLogRecord,
-  type LoungeMessageRecord,
-  type LoungeProfileRecord,
+  type ChosenMemberRecord,
+  type OnlineDirectoryRecord,
   type PresenceRecord,
   type RoleRecord,
   type VipInviteRecord,
 } from '@/lib/rbac';
+import type { VercelAnalyticsEventRecord } from '@/lib/vercel-analytics-bridge';
 import { firestoreListCollection, verifyFirebaseRequest } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
@@ -52,7 +53,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Forbidden — Creator access only' }, { status: 403 });
   }
 
-  const [presence, logs, roles, invites, users, feedback, loungeProfiles, loungeMessages] =
+  const [presence, logs, roles, invites, users, feedback, chosenCircle, onlineDirectory, analyticsEvents] =
     await Promise.all([
       firestoreListCollection<PresenceRecord>('presence', session.idToken, 200),
       firestoreListCollection<ActivityLogRecord>('activityLogs', session.idToken, 400),
@@ -60,8 +61,9 @@ export async function GET(req: NextRequest) {
       firestoreListCollection<VipInviteRecord>('vipInvites', session.idToken, 200),
       firestoreListCollection<UserSummaryRecord>('users', session.idToken, 200),
       firestoreListCollection<FeedbackSummaryRecord>('feedback', session.idToken, 50),
-      firestoreListCollection<LoungeProfileRecord>('loungeProfiles', session.idToken, 100),
-      firestoreListCollection<LoungeMessageRecord>('loungeMessages', session.idToken, 100),
+      firestoreListCollection<ChosenMemberRecord>('chosenCircle', session.idToken, 100),
+      firestoreListCollection<OnlineDirectoryRecord>('onlineDirectory', session.idToken, 200),
+      firestoreListCollection<VercelAnalyticsEventRecord>('analyticsEvents', session.idToken, 400),
     ]);
 
   const analytics = computeAdminAnalytics({ presence, logs });
@@ -78,13 +80,17 @@ export async function GET(req: NextRequest) {
     (a, b) => Date.parse(b.updatedAt || b.grantedAt || '') - Date.parse(a.updatedAt || a.grantedAt || ''),
   );
 
-  const sortedProfiles = [...loungeProfiles].sort(
+  const sortedChosen = [...chosenCircle].sort(
     (a, b) => Date.parse(b.updatedAt || '') - Date.parse(a.updatedAt || ''),
   );
 
-  const sortedMessages = [...loungeMessages]
-    .sort((a, b) => Date.parse(a.createdAt || '') - Date.parse(b.createdAt || ''))
-    .slice(-100);
+  const sortedDirectory = [...onlineDirectory].sort(
+    (a, b) => Date.parse(b.lastSeenAt || '') - Date.parse(a.lastSeenAt || ''),
+  );
+
+  const sortedAnalyticsEvents = [...analyticsEvents].sort(
+    (a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''),
+  );
 
   return NextResponse.json(
     {
@@ -103,8 +109,9 @@ export async function GET(req: NextRequest) {
         updatedAt: u.updatedAt || '',
       })),
       feedback: sortedFeedback,
-      loungeProfiles: sortedProfiles,
-      loungeMessages: sortedMessages,
+      chosenCircle: sortedChosen,
+      onlineDirectory: sortedDirectory,
+      analyticsEvents: sortedAnalyticsEvents,
       generatedAt: new Date().toISOString(),
     },
     { status: 200, headers: { 'Cache-Control': 'no-store' } },

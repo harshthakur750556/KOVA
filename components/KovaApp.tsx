@@ -67,6 +67,7 @@ import {
 } from '@/lib/audio-utils';
 import { decodeSharedPlaylist } from '@/lib/playlist-share';
 import { HEADPHONE_PROFILE_EQ, KovaAudioEngine } from '@/lib/audio-engine';
+import { KovaBackgroundDaemon } from '@/lib/background-daemon';
 import { buildClockSyncedWaveFrame, type AudioWaveFrame } from '@/lib/audio-wave';
 import {
   getAppRuntimeKind,
@@ -85,11 +86,12 @@ import {
 } from '@/lib/offline-vault';
 import { getActiveLyricIndex, parseLrc } from '@/lib/lyrics-engine';
 import {
-  deleteListeningEventFromCloud,
+  clearAllListeningEventsFromCloud,
   getOrCreateClientSessionId,
-  markLoungeProfileOffline,
+  markChosenMemberOffline,
   processAuthRedirectResult,
   recordPlatformActivity,
+  reportOnlineDirectoryHeartbeat,
   reportPresenceHeartbeat,
   saveListeningEventToCloud,
   savePlaylistToCloud,
@@ -104,10 +106,11 @@ import {
   subscribeUserPlaylists,
   subscribeUserTracks,
   syncUserProfileToCloud,
-  upsertLoungeProfile,
+  upsertChosenMemberProfile,
   verifyFirestoreConnection,
 } from '@/lib/firebase';
-import { canAccessVipLounge, type UserRole } from '@/lib/rbac';
+import { canAccessChosenSpace, type UserRole } from '@/lib/rbac';
+import { trackKovaAnalyticsEvent } from './KovaVercelAnalytics';
 import {
   appendUniqueInfiniteTracks,
   buildHomeMixes,
@@ -311,6 +314,7 @@ export function KovaApp() {
   const [lyricRawLrc, setLyricRawLrc] = useState('');
   const [lyricSourceLabel, setLyricSourceLabel] = useState('');
   const [lyricsLoading, setLyricsLoading] = useState(false);
+  const [lyricsRetryTick, setLyricsRetryTick] = useState(0);
 
   // Background engine, sleep timer, speed, ReplayGain
   const [backgroundRunning, setBackgroundRunning] = useState(true);
@@ -339,6 +343,9 @@ export function KovaApp() {
   const [releaseInfo, setReleaseInfo] = useState<GitHubReleaseInfo | null>(null);
 
   const engineRef = useRef<KovaAudioEngine | null>(null);
+  const daemonRef = useRef<KovaBackgroundDaemon | null>(null);
+  const historyClearedAtRef = useRef<number>(0);
+  const activeNavRef = useRef<NavSection>(activeNav);
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
   const tracksRef = useRef<Track[]>(tracks);
   const homeHubRef = useRef<HomeHubState>(homeHub);
@@ -669,12 +676,33 @@ export function KovaApp() {
         void saveListeningEventToCloud(cloudUserRef.current.uid, evt);
       }
 
-      // Non-blocking platform play analytics + VIP Lounge live listening card sync
+      // Non-blocking platform play analytics + Chosen Ones & Online Directory live sync
       const sessionId = analyticsSessionIdRef.current || getOrCreateClientSessionId();
       analyticsSessionIdRef.current = sessionId;
       const displayName = cloudUserRef.current?.displayName || cloudUserRef.current?.email?.split('@')[0] || 'Listener';
+      const roleBadge: 'Creator' | 'Chosen One' | 'Member' =
+        userRoleRef.current === 'admin'
+          ? 'Creator'
+          : canAccessChosenSpace(userRoleRef.current)
+            ? 'Chosen One'
+            : 'Member';
+      const sectionLabel = activeNavRef.current.charAt(0).toUpperCase() + activeNavRef.current.slice(1);
+
       void recordPlatformActivity({ type: 'play', sessionId, displayName, track });
       void reportPresenceHeartbeat({ sessionId, displayName, status: 'listening', track });
+      void reportOnlineDirectoryHeartbeat({
+        sessionId,
+        displayName,
+        roleBadge,
+        status: 'listening',
+        currentSection: sectionLabel,
+        track,
+      });
+      trackKovaAnalyticsEvent('track_play', {
+        title: track.title.slice(0, 60),
+        artist: track.artist.slice(0, 50),
+        genre: (track.genre || 'Music').slice(0, 40),
+      });
 
       const allEvents = [evt, ...listeningEventsRef.current];
       const totalMinutes = Math.max(
@@ -693,33 +721,13 @@ export function KovaApp() {
       const topGenre = Array.from(genreCounts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] || track.genre || 'Music';
       const topSong = Array.from(songCounts.values()).sort((a, b) => b.count - a.count)[0];
 
-      try {
-        window.localStorage.setItem(
-          'kova.lounge.nowPlaying',
-          JSON.stringify({
-            title: track.title,
-            artist: track.artist,
-            album: track.album,
-            coverUrl: track.coverUrl,
-            genre: track.genre || topGenre,
-            topTrackTitle: topSong?.title || track.title,
-            topTrackArtist: topSong?.artist || track.artist,
-            topGenre,
-            totalMinutes,
-            isPlaying: true,
-            updatedAt: new Date().toISOString(),
-          }),
-        );
-      } catch {
-        /* ignore */
-      }
-
-      if (cloudUserRef.current && canAccessVipLounge(userRoleRef.current)) {
-        void upsertLoungeProfile({
+      if (cloudUserRef.current && canAccessChosenSpace(userRoleRef.current)) {
+        void upsertChosenMemberProfile({
           uid: cloudUserRef.current.uid,
           displayName,
           avatarUrl: cloudUserRef.current.photoURL || undefined,
-          badge: userRoleRef.current === 'admin' ? 'Creator' : 'VIP Member',
+          badge: userRoleRef.current === 'admin' ? 'Creator' : 'Chosen One',
+          currentSection: sectionLabel,
           currentlyPlayingTitle: track.title,
           currentlyPlayingArtist: track.artist,
           currentlyPlayingCover: track.coverUrl,
@@ -728,6 +736,7 @@ export function KovaApp() {
           topTrackArtist: topSong?.artist || track.artist,
           topGenre,
           totalMinutes,
+          totalPlays: allEvents.length,
           isOnline: true,
         });
       }
@@ -735,22 +744,47 @@ export function KovaApp() {
     [qualityMode, flushActiveListeningSession],
   );
 
-  const handleClearListeningHistory = useCallback(() => {
+  const handleClearListeningHistory = useCallback(async () => {
     const uid = cloudUserRef.current?.uid;
-    if (uid) {
-      for (const ev of listeningEvents) {
-        void deleteListeningEventFromCloud(uid, ev.id);
-      }
-    }
+    historyClearedAtRef.current = Date.now();
     activeListeningSessionRef.current = null;
+    lastSessionFlushSecRef.current = 0;
+    listeningEventsRef.current = [];
     setListeningEvents([]);
     try {
       window.localStorage.removeItem(STORAGE_EVENTS_KEY);
     } catch {
       /* ignore */
     }
-    showToast('Listening Insights history cleared.');
-  }, [listeningEvents, showToast]);
+    if (uid) {
+      try {
+        await clearAllListeningEventsFromCloud(uid);
+      } catch {
+        showToast('Cleared local history, but cloud sync encountered an error.');
+        return;
+      }
+      if (canAccessChosenSpace(userRoleRef.current)) {
+        const displayName =
+          cloudUserRef.current?.displayName ||
+          cloudUserRef.current?.email?.split('@')[0] ||
+          'Chosen One';
+        void upsertChosenMemberProfile({
+          uid,
+          displayName,
+          avatarUrl: cloudUserRef.current?.photoURL || undefined,
+          badge: userRoleRef.current === 'admin' ? 'Creator' : 'Chosen One',
+          topTrackTitle: '',
+          topTrackArtist: '',
+          topGenre: '',
+          totalMinutes: 0,
+          totalPlays: 0,
+          isOnline: true,
+        });
+      }
+    }
+    trackKovaAnalyticsEvent('insights_reset');
+    showToast('All listening history and stats completely reset.');
+  }, [showToast]);
 
   // Download single full-length track audio stream into IndexedDB offline vault
   const cacheTrackAudioToVault = useCallback(async (track: Track): Promise<boolean> => {
@@ -806,7 +840,7 @@ export function KovaApp() {
       const resolvedSkin = resolveInterfaceSkinId(savedSkin);
       queueMicrotask(() => setUiSkin(resolvedSkin));
       themeHydratedRef.current = true;
-      // Resolve seasonal mode from ?season= or persisted preference so /, /admin, and /lounge stay 100% synced
+      // Resolve seasonal mode from ?season= or persisted preference so / and /admin stay 100% synced
       const storedSeasonMode = window.localStorage.getItem(KOVA_SEASON_STORAGE_KEY);
       const preferredSeasonMode = resolvePreferredSeasonMode(window.location.search, storedSeasonMode);
       const resolvedSeason = resolveActiveSeason(preferredSeasonMode);
@@ -1917,8 +1951,8 @@ export function KovaApp() {
     window.addEventListener('kova-native-auth', onNativeAuthDeepLink as EventListener);
 
     const onPageHide = () => {
-      if (cloudUserRef.current && canAccessVipLounge(userRoleRef.current)) {
-        void markLoungeProfileOffline(cloudUserRef.current.uid);
+      if (cloudUserRef.current && canAccessChosenSpace(userRoleRef.current)) {
+        void markChosenMemberOffline(cloudUserRef.current.uid);
       }
     };
     window.addEventListener('pagehide', onPageHide);
@@ -1970,9 +2004,14 @@ export function KovaApp() {
         });
         unsubEvents = subscribeUserListeningEvents(user.uid, (cloudEvents) => {
           setListeningEvents((prev) => {
+            const clearedAt = historyClearedAtRef.current;
             const map = new Map<string, ListeningEvent>();
-            for (const ce of cloudEvents) map.set(ce.id, ce);
+            for (const ce of cloudEvents) {
+              if (clearedAt > 0 && Date.parse(ce.playedAt || '') <= clearedAt) continue;
+              map.set(ce.id, ce);
+            }
             for (const le of prev) {
+              if (clearedAt > 0 && Date.parse(le.playedAt || '') <= clearedAt) continue;
               if (!map.has(le.id)) {
                 map.set(le.id, le);
                 void saveListeningEventToCloud(user.uid, le);
@@ -2002,7 +2041,48 @@ export function KovaApp() {
     };
   }, []);
 
-  // Platform visit log + lightweight presence heartbeat for live admin analytics
+  // Keep activeNavRef synced & broadcast section changes to Online Directory & Chosen Ones
+  useEffect(() => {
+    activeNavRef.current = activeNav;
+    const sessionId = analyticsSessionIdRef.current || getOrCreateClientSessionId();
+    analyticsSessionIdRef.current = sessionId;
+    const displayName =
+      cloudUserRef.current?.displayName ||
+      cloudUserRef.current?.email?.split('@')[0] ||
+      'Listener';
+    const roleBadge: 'Creator' | 'Chosen One' | 'Member' =
+      userRoleRef.current === 'admin'
+        ? 'Creator'
+        : canAccessChosenSpace(userRoleRef.current)
+          ? 'Chosen One'
+          : 'Member';
+    const sectionLabel = activeNav.charAt(0).toUpperCase() + activeNav.slice(1);
+    const curTrack = tracksRef.current.find((t) => t.id === currentTrackIdRef.current) || null;
+    void reportOnlineDirectoryHeartbeat({
+      sessionId,
+      displayName,
+      roleBadge,
+      status: isPlayingRef.current && curTrack ? 'listening' : 'browsing',
+      currentSection: sectionLabel,
+      track: isPlayingRef.current ? curTrack : null,
+    });
+    if (cloudUserRef.current && canAccessChosenSpace(userRoleRef.current)) {
+      void upsertChosenMemberProfile({
+        uid: cloudUserRef.current.uid,
+        displayName,
+        avatarUrl: cloudUserRef.current.photoURL || undefined,
+        badge: userRoleRef.current === 'admin' ? 'Creator' : 'Chosen One',
+        currentSection: sectionLabel,
+        currentlyPlayingTitle: isPlayingRef.current && curTrack ? curTrack.title : '',
+        currentlyPlayingArtist: isPlayingRef.current && curTrack ? curTrack.artist : '',
+        currentlyPlayingCover: isPlayingRef.current && curTrack ? curTrack.coverUrl : '',
+        currentlyPlayingGenre: isPlayingRef.current && curTrack ? curTrack.genre : '',
+        isOnline: true,
+      });
+    }
+  }, [activeNav, cloudUser, userRole]);
+
+  // Platform visit log + lightweight presence & online directory heartbeat
   useEffect(() => {
     const sessionId = getOrCreateClientSessionId();
     analyticsSessionIdRef.current = sessionId;
@@ -2014,10 +2094,25 @@ export function KovaApp() {
       if (document.visibilityState !== 'visible') return;
       const curTrack = tracksRef.current.find((t) => t.id === currentTrackIdRef.current) || null;
       const name = cloudUserRef.current?.displayName || cloudUserRef.current?.email?.split('@')[0] || 'Listener';
+      const roleBadge: 'Creator' | 'Chosen One' | 'Member' =
+        userRoleRef.current === 'admin'
+          ? 'Creator'
+          : canAccessChosenSpace(userRoleRef.current)
+            ? 'Chosen One'
+            : 'Member';
+      const sectionLabel = activeNavRef.current.charAt(0).toUpperCase() + activeNavRef.current.slice(1);
       void reportPresenceHeartbeat({
         sessionId,
         displayName: name,
         status: isPlayingRef.current && curTrack ? 'listening' : 'browsing',
+        track: isPlayingRef.current ? curTrack : null,
+      });
+      void reportOnlineDirectoryHeartbeat({
+        sessionId,
+        displayName: name,
+        roleBadge,
+        status: isPlayingRef.current && curTrack ? 'listening' : 'browsing',
+        currentSection: sectionLabel,
         track: isPlayingRef.current ? curTrack : null,
       });
     }, 60_000);
@@ -2025,79 +2120,113 @@ export function KovaApp() {
     return () => window.clearInterval(interval);
   }, []);
 
-  // Real Synchronized Lyrics Loader (LRCLIB + Lyrics.ovh — ZERO fake proxy lyrics!)
+  // Real Synchronized Lyrics Loader (LRCLIB + Lyrics.ovh — bounded timeout + auto-retry + zero stuck Syncing)
   useEffect(() => {
-    if (!currentTrackKey) return;
+    if (!currentTrackKey) {
+      setLyricsLoading(false);
+      return;
+    }
     let cancelled = false;
+    const controller = new AbortController();
+
     if (currentTrackLrc) {
-      queueMicrotask(() => {
-        setLyricRawLrc(currentTrackLrc);
-        setLyricLines(parseLrc(currentTrackLrc));
-        setLyricSourceLabel('Custom LRC');
-        setLyricsLoading(false);
-      });
+      setLyricRawLrc(currentTrackLrc);
+      setLyricLines(parseLrc(currentTrackLrc));
+      setLyricSourceLabel('Custom LRC');
+      setLyricsLoading(false);
       return;
     }
 
-    queueMicrotask(() => {
-      setLyricRawLrc('');
-      setLyricLines([]);
-      setLyricSourceLabel('');
-      setLyricsLoading(true);
-    });
+    setLyricRawLrc('');
+    setLyricLines([]);
+    setLyricSourceLabel('');
+    setLyricsLoading(true);
 
-    const params = new URLSearchParams({
-      title: currentTrackTitle,
-      artist: currentTrackArtist,
-      album: currentTrackAlbum,
-      duration: String(currentTrackDuration),
-    });
+    const runFetch = async (attempt: number) => {
+      const params = new URLSearchParams({
+        title: currentTrackTitle,
+        artist: currentTrackArtist,
+        album: currentTrackAlbum,
+        duration: String(Math.round(trackDurationSecRef.current || currentTrackDuration || 0)),
+      });
+      if (lyricsRetryTick > 0 || attempt > 0) {
+        params.set('refresh', '1');
+      }
 
-    fetch(`/api/lyrics?${params.toString()}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then(
-        (
-          data: {
-            found?: boolean;
-            synced?: boolean;
-            lrcText?: string;
-            lines?: LyricLine[];
-            source?: string;
-          } | null,
-        ) => {
-          if (cancelled) return;
-          if (data?.found && Array.isArray(data.lines) && data.lines.length > 0) {
-            setLyricRawLrc(data.lrcText || '');
-            setLyricLines(data.lines);
-            setLyricSourceLabel(
-              data.source === 'lrclib'
-                ? 'LRCLIB Synced'
-                : data.source === 'lrclib_plain'
-                  ? 'LRCLIB Lyrics'
-                  : 'Lyrics.ovh',
-            );
-          } else {
-            setLyricRawLrc('');
-            setLyricLines([]);
-            setLyricSourceLabel('Unavailable');
+      const timeoutId = window.setTimeout(() => controller.abort(), 7500);
+      try {
+        const res = await fetch(`/api/lyrics?${params.toString()}`, {
+          signal: controller.signal,
+          cache: 'no-store',
+        });
+        window.clearTimeout(timeoutId);
+        if (cancelled) return;
+        const data = res.ok
+          ? ((await res.json()) as {
+              found?: boolean;
+              synced?: boolean;
+              lrcText?: string;
+              lines?: LyricLine[];
+              source?: string;
+            })
+          : null;
+        if (cancelled) return;
+
+        if (data?.found && Array.isArray(data.lines) && data.lines.length > 0) {
+          setLyricRawLrc(data.lrcText || '');
+          setLyricLines(data.lines);
+          setLyricSourceLabel(
+            data.source === 'lrclib'
+              ? 'LRCLIB Synced'
+              : data.source === 'lrclib_plain'
+                ? 'LRCLIB Lyrics'
+                : 'Lyrics.ovh',
+          );
+          setLyricsLoading(false);
+          return;
+        }
+
+        // Single automatic retry on initial empty/upstream miss so lyrics don't fail silently
+        if (attempt === 0 && !cancelled) {
+          await new Promise((resolve) => window.setTimeout(resolve, 900));
+          if (!cancelled && !controller.signal.aborted) {
+            await runFetch(1);
+            return;
           }
-        },
-      )
-      .catch(() => {
+        }
+
         if (!cancelled) {
           setLyricRawLrc('');
           setLyricLines([]);
           setLyricSourceLabel('Unavailable');
+          setLyricsLoading(false);
         }
-      })
-      .finally(() => {
-        if (!cancelled) setLyricsLoading(false);
-      });
+      } catch {
+        window.clearTimeout(timeoutId);
+        if (cancelled) return;
+        if (attempt === 0) {
+          await new Promise((resolve) => window.setTimeout(resolve, 900));
+          if (!cancelled) {
+            await runFetch(1);
+            return;
+          }
+        }
+        if (!cancelled) {
+          setLyricRawLrc('');
+          setLyricLines([]);
+          setLyricSourceLabel('Unavailable');
+          setLyricsLoading(false);
+        }
+      }
+    };
+
+    void runFetch(0);
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [currentTrackKey, currentTrackTitle, currentTrackArtist, currentTrackAlbum, currentTrackDuration, currentTrackLrc]);
+  }, [currentTrackKey, currentTrackTitle, currentTrackArtist, currentTrackAlbum, currentTrackLrc, lyricsRetryTick]);
 
   const playTrack = useCallback(
     async (track: Track, queueOverride?: Track[], sourceOverride?: QueueSourceInfo) => {
@@ -2506,27 +2635,33 @@ export function KovaApp() {
       } else {
         flushSessionRef.current();
         persistLastPlayback();
-        try {
-          const raw = window.localStorage.getItem('kova.lounge.nowPlaying');
-          if (raw) {
-            const parsed = JSON.parse(raw) as Record<string, unknown>;
-            window.localStorage.setItem(
-              'kova.lounge.nowPlaying',
-              JSON.stringify({ ...parsed, isPlaying: false, updatedAt: new Date().toISOString() }),
-            );
-          }
-        } catch {
-          /* ignore */
-        }
-        if (cloudUserRef.current && canAccessVipLounge(userRoleRef.current)) {
-          void upsertLoungeProfile({
+        const sessionId = analyticsSessionIdRef.current || getOrCreateClientSessionId();
+        const displayName =
+          cloudUserRef.current?.displayName ||
+          cloudUserRef.current?.email?.split('@')[0] ||
+          'Listener';
+        const roleBadge: 'Creator' | 'Chosen One' | 'Member' =
+          userRoleRef.current === 'admin'
+            ? 'Creator'
+            : canAccessChosenSpace(userRoleRef.current)
+              ? 'Chosen One'
+              : 'Member';
+        const sectionLabel = activeNavRef.current.charAt(0).toUpperCase() + activeNavRef.current.slice(1);
+        void reportOnlineDirectoryHeartbeat({
+          sessionId,
+          displayName,
+          roleBadge,
+          status: 'browsing',
+          currentSection: sectionLabel,
+          track: null,
+        });
+        if (cloudUserRef.current && canAccessChosenSpace(userRoleRef.current)) {
+          void upsertChosenMemberProfile({
             uid: cloudUserRef.current.uid,
-            displayName:
-              cloudUserRef.current.displayName ||
-              cloudUserRef.current.email?.split('@')[0] ||
-              'VIP Member',
+            displayName,
             avatarUrl: cloudUserRef.current.photoURL || undefined,
-            badge: userRoleRef.current === 'admin' ? 'Creator' : 'VIP Member',
+            badge: userRoleRef.current === 'admin' ? 'Creator' : 'Chosen One',
+            currentSection: sectionLabel,
             currentlyPlayingTitle: '',
             currentlyPlayingArtist: '',
             currentlyPlayingCover: '',
@@ -2561,6 +2696,12 @@ export function KovaApp() {
       stepTrackRef.current(1);
     });
 
+    // Instantiate persistent background playback daemon (silent WAV focus anchor + unthrottled Web Worker heartbeat + Electron IPC)
+    const daemon = new KovaBackgroundDaemon(() => {
+      engineRef.current?.recoverPlaybackOnVisibility();
+    });
+    daemonRef.current = daemon;
+
     // Save last-played song & timestamp cleanly when user closes/leaves the tab
     const onLeave = () => {
       flushSessionRef.current();
@@ -2574,6 +2715,8 @@ export function KovaApp() {
       window.removeEventListener('beforeunload', onLeave);
       flushSessionRef.current();
       persistLastPlayback();
+      daemon.dispose();
+      daemonRef.current = null;
       engine.dispose();
       engineRef.current = null;
     };
@@ -2641,6 +2784,7 @@ export function KovaApp() {
   }, [volume, muted]);
   useEffect(() => {
     engineRef.current?.setBackgroundRunning(backgroundRunning);
+    daemonRef.current?.setEnabled(backgroundRunning);
   }, [backgroundRunning]);
   useEffect(() => {
     engineRef.current?.setQualityMode(qualityMode);
@@ -2738,7 +2882,13 @@ export function KovaApp() {
       void wakeLockRef.current.release().catch(() => {});
       wakeLockRef.current = null;
     }
-  }, [backgroundRunning, isPlaying, currentTrack, currentTrackTitle, currentTrackArtist, qualityMode, stepTrack]);
+    void daemonRef.current?.onPlaybackStateChange(
+      isPlaying,
+      currentTrack,
+      currentTimeRef.current,
+      playbackRate,
+    );
+  }, [backgroundRunning, isPlaying, currentTrack, currentTrackTitle, currentTrackArtist, qualityMode, playbackRate, stepTrack]);
 
   // Sleep Timer countdown
   useEffect(() => {
@@ -3254,7 +3404,6 @@ export function KovaApp() {
           theme={theme}
           onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
           cloudUserName={cloudUser ? cloudUser.displayName || 'Synced' : null}
-          canAccessLounge={canAccessVipLounge(userRole)}
           hideAppsNav={hideAppsInSidebar}
           canInstallPwa={Boolean(pwaPrompt)}
           onInstallPwa={() => {
@@ -3951,7 +4100,7 @@ export function KovaApp() {
                           </button>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-4 gap-3">
                           {RELEASE_TARGET_SPECS.map((spec) => {
                             const liveTarget = releaseInfo?.targets?.find((t) => t.id === spec.id);
                             const available = Boolean(liveTarget?.available);
@@ -4526,9 +4675,55 @@ export function KovaApp() {
                 onRemoveAddon={handleRemoveAddon}
                 backgroundRunning={backgroundRunning}
                 onToggleBackgroundRunning={() => setBackgroundRunning((b) => !b)}
+                cloudUserUid={cloudUser?.uid || null}
                 cloudUserName={cloudUser ? cloudUser.displayName || 'Synced' : null}
                 cloudUserEmail={cloudUser?.email || null}
+                cloudUserAvatar={cloudUser?.photoURL || null}
                 userRole={userRole}
+                chosenStats={{
+                  currentTrackTitle: isPlaying && currentTrack ? currentTrack.title : undefined,
+                  currentTrackArtist: isPlaying && currentTrack ? currentTrack.artist : undefined,
+                  currentTrackCover: isPlaying && currentTrack ? currentTrack.coverUrl : undefined,
+                  currentTrackGenre: isPlaying && currentTrack ? currentTrack.genre : undefined,
+                  topTrackTitle: listeningEvents[0]?.title,
+                  topTrackArtist: listeningEvents[0]?.artist,
+                  topGenre: listeningEvents[0]?.genre,
+                  totalMinutes: Math.round(
+                    listeningEvents.reduce((sum, e) => sum + (e.durationListenedSec || 0), 0) / 60,
+                  ),
+                  totalPlays: listeningEvents.length,
+                }}
+                onPlaySharedTrack={(shared) => {
+                  const existing = tracks.find(
+                    (t) =>
+                      t.title.toLowerCase() === shared.title.toLowerCase() &&
+                      t.artist.toLowerCase() === shared.artist.toLowerCase(),
+                  );
+                  if (existing) {
+                    void playTrack(existing);
+                    return;
+                  }
+                  const synthetic: Track = {
+                    id: `shared-${Date.now().toString(36)}`,
+                    title: shared.title,
+                    artist: shared.artist || 'Unknown Artist',
+                    album: shared.title,
+                    year: new Date().getFullYear(),
+                    durationSec: 210,
+                    codec: 'FLAC',
+                    bitDepth: 24,
+                    sampleRateKhz: 96,
+                    bitrateKbps: 1411,
+                    fileSizeBytes: 0,
+                    coverUrl: shared.coverUrl || '/covers/solstice-drift.jpg',
+                    source: 'backend',
+                    genre: shared.genre || 'Music',
+                    liked: false,
+                    offlineCached: false,
+                    addedAt: new Date().toISOString(),
+                  };
+                  void playTrack(synthetic, [synthetic, ...activeQueue]);
+                }}
                 hideAppsSection={hideAppsInSettings}
                 appRuntimeKind={appRuntimeKind}
                 totalTracks={tracks.length}
@@ -4694,6 +4889,7 @@ export function KovaApp() {
         }}
         track={currentTrack}
         isPlaying={isPlaying}
+        isBuffering={isBuffering}
         currentTime={currentTime}
         durationSec={trackDurationSec || currentTrack?.durationSec || 0}
         activeLyric={activeLyricText}
@@ -4720,6 +4916,7 @@ export function KovaApp() {
           setCurrentTime(sec);
         }}
         onSaveCustomLrc={handleSaveCustomLrc}
+        onRetryLyrics={() => setLyricsRetryTick((n) => n + 1)}
       />
 
       <FloatingWidget

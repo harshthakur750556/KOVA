@@ -6,4 +6,5 @@ contextBridge.exposeInMainWorld('kovaDesktop', {
   exclusiveAudioReady: true,
   startGoogleAuth: (webOrigin) => ipcRenderer.invoke('kova:start-google-auth', { webOrigin }),
   openExternal: (url) => ipcRenderer.invoke('kova:open-external', url),
+  setBackgroundState: (payload) => ipcRenderer.invoke('kova:set-background-state', payload),
 });

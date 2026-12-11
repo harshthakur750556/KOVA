@@ -268,14 +268,22 @@ export function OledTransportDeck({
                 type="button"
                 data-testid="play-pause-btn"
                 onClick={onTogglePlay}
-                aria-label={isPlaying ? 'Pause' : 'Play'}
-                title="Play / Pause (Space)"
-                className="w-10 h-10 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_6px_18px_var(--kova-glow-a)] hover:brightness-105 active:scale-95 flex items-center justify-center transition cursor-pointer"
+                aria-label={isBuffering && !isPlaying ? 'Loading — click to stop' : isPlaying ? 'Pause' : 'Play'}
+                title={isBuffering ? 'Loading stream (click to stop)' : 'Play / Pause (Space)'}
+                className="relative w-10 h-10 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_6px_18px_var(--kova-glow-a)] hover:brightness-105 active:scale-95 flex items-center justify-center transition cursor-pointer"
               >
-                {isBuffering ? (
+                {isBuffering && !isPlaying ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
                 ) : isPlaying ? (
-                  <Pause className="w-4 h-4 fill-current" />
+                  <>
+                    <Pause className="w-4 h-4 fill-current" />
+                    {isBuffering && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-0 rounded-full border-2 border-[var(--kova-on-signal)]/40 border-t-[var(--kova-on-signal)] animate-spin pointer-events-none"
+                      />
+                    )}
+                  </>
                 ) : (
                   <Play className="w-4 h-4 fill-current ml-0.5" />
                 )}

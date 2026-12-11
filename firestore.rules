@@ -53,7 +53,7 @@ service cloud.firestore {
       return isPrimaryAdmin();
     }
 
-    function isVipOrAdmin() {
+    function isChosenOrAdmin() {
       return isAdmin() || hasRoleDoc('vip') || hasInviteRole('vip');
     }
 
@@ -205,9 +205,9 @@ service cloud.firestore {
         && (!('genre' in data) || (data.genre is string && data.genre.size() <= 80));
     }
 
-    function isValidLoungeProfile(data, userId) {
+    function isValidChosenMember(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'badge', 'statusText', 'totalMinutes', 'isOnline', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'avatarUrl', 'badge', 'statusText', 'currentlyPlayingTitle', 'currentlyPlayingArtist', 'currentlyPlayingCover', 'currentlyPlayingGenre', 'topTrackTitle', 'topTrackArtist', 'topGenre', 'totalMinutes', 'isOnline', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'avatarUrl', 'badge', 'statusText', 'currentSection', 'currentlyPlayingTitle', 'currentlyPlayingArtist', 'currentlyPlayingCover', 'currentlyPlayingGenre', 'topTrackTitle', 'topTrackArtist', 'topGenre', 'totalMinutes', 'totalPlays', 'isOnline', 'updatedAt'])
         && data.uid == userId
         && isValidString(data.displayName, 1, 64)
         && isValidString(data.badge, 1, 40)
@@ -216,30 +216,56 @@ service cloud.firestore {
         && data.isOnline is bool
         && isValidString(data.updatedAt, 10, 40)
         && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 600))
+        && (!('currentSection' in data) || (data.currentSection is string && data.currentSection.size() <= 60))
         && (!('currentlyPlayingTitle' in data) || (data.currentlyPlayingTitle is string && data.currentlyPlayingTitle.size() <= 180))
         && (!('currentlyPlayingArtist' in data) || (data.currentlyPlayingArtist is string && data.currentlyPlayingArtist.size() <= 140))
         && (!('currentlyPlayingCover' in data) || (data.currentlyPlayingCover is string && data.currentlyPlayingCover.size() <= 600))
         && (!('currentlyPlayingGenre' in data) || (data.currentlyPlayingGenre is string && data.currentlyPlayingGenre.size() <= 80))
         && (!('topTrackTitle' in data) || (data.topTrackTitle is string && data.topTrackTitle.size() <= 180))
         && (!('topTrackArtist' in data) || (data.topTrackArtist is string && data.topTrackArtist.size() <= 140))
-        && (!('topGenre' in data) || (data.topGenre is string && data.topGenre.size() <= 80));
+        && (!('topGenre' in data) || (data.topGenre is string && data.topGenre.size() <= 80))
+        && (!('totalPlays' in data) || (data.totalPlays is number && data.totalPlays >= 0 && data.totalPlays <= 5000000));
     }
 
-    function isValidLoungeMessage(data, messageId) {
-      return data.keys().hasAll(['id', 'authorUid', 'authorName', 'authorRole', 'text', 'createdAt'])
-        && data.keys().hasOnly(['id', 'authorUid', 'authorName', 'authorAvatar', 'authorRole', 'text', 'sharedTrackTitle', 'sharedTrackArtist', 'sharedTrackAlbum', 'sharedTrackCover', 'sharedTrackGenre', 'createdAt'])
-        && data.id == messageId
-        && data.authorUid == request.auth.uid
-        && isValidString(data.authorName, 1, 64)
-        && (data.authorRole == 'vip' || (data.authorRole == 'admin' && isAdmin()))
-        && isValidString(data.text, 1, 1000)
+    function isValidOnlineDirectoryRecord(data, sessionId) {
+      return data.keys().hasAll(['sessionId', 'displayName', 'roleBadge', 'status', 'lastSeenAt', 'updatedAt'])
+        && data.keys().hasOnly(['sessionId', 'uid', 'displayName', 'roleBadge', 'status', 'currentSection', 'trackTitle', 'trackArtist', 'trackCoverUrl', 'lastSeenAt', 'updatedAt'])
+        && data.sessionId == sessionId
+        && isValidString(data.displayName, 1, 64)
+        && data.roleBadge in ['Creator', 'Chosen One', 'Member']
+        && data.status in ['listening', 'browsing']
+        && isValidString(data.lastSeenAt, 10, 40)
+        && isValidString(data.updatedAt, 10, 40)
+        && (!('uid' in data) || (isSignedIn() && data.uid == request.auth.uid))
+        && (!('currentSection' in data) || (data.currentSection is string && data.currentSection.size() <= 60))
+        && (!('trackTitle' in data) || (data.trackTitle is string && data.trackTitle.size() <= 180))
+        && (!('trackArtist' in data) || (data.trackArtist is string && data.trackArtist.size() <= 140))
+        && (!('trackCoverUrl' in data) || (data.trackCoverUrl is string && data.trackCoverUrl.size() <= 600));
+    }
+
+    function isValidAnalyticsEvent(data, eventId) {
+      return data.keys().hasAll(['id', 'kind', 'name', 'route', 'referrer', 'device', 'os', 'browser', 'region', 'viewportWidth', 'sessionId', 'visitorId', 'createdAt'])
+        && data.keys().hasOnly(['id', 'kind', 'name', 'route', 'referrer', 'utmSource', 'utmMedium', 'utmCampaign', 'device', 'os', 'browser', 'region', 'viewportWidth', 'sessionId', 'visitorId', 'durationMs', 'vitalName', 'vitalValue', 'propsSummary', 'createdAt'])
+        && data.id == eventId
+        && data.kind in ['pageview', 'event', 'vital']
+        && isValidString(data.name, 1, 80)
+        && isValidString(data.route, 1, 200)
+        && isValidString(data.referrer, 1, 100)
+        && data.device in ['Desktop', 'Mobile', 'Tablet']
+        && isValidString(data.os, 1, 40)
+        && isValidString(data.browser, 1, 40)
+        && isValidString(data.region, 1, 80)
+        && data.viewportWidth is number && data.viewportWidth >= 100 && data.viewportWidth <= 12000
+        && isValidString(data.sessionId, 4, 128)
+        && isValidString(data.visitorId, 4, 128)
         && isValidString(data.createdAt, 10, 40)
-        && (!('authorAvatar' in data) || (data.authorAvatar is string && data.authorAvatar.size() <= 600))
-        && (!('sharedTrackTitle' in data) || (data.sharedTrackTitle is string && data.sharedTrackTitle.size() <= 180))
-        && (!('sharedTrackArtist' in data) || (data.sharedTrackArtist is string && data.sharedTrackArtist.size() <= 140))
-        && (!('sharedTrackAlbum' in data) || (data.sharedTrackAlbum is string && data.sharedTrackAlbum.size() <= 160))
-        && (!('sharedTrackCover' in data) || (data.sharedTrackCover is string && data.sharedTrackCover.size() <= 600))
-        && (!('sharedTrackGenre' in data) || (data.sharedTrackGenre is string && data.sharedTrackGenre.size() <= 80));
+        && (!('utmSource' in data) || (data.utmSource is string && data.utmSource.size() <= 80))
+        && (!('utmMedium' in data) || (data.utmMedium is string && data.utmMedium.size() <= 80))
+        && (!('utmCampaign' in data) || (data.utmCampaign is string && data.utmCampaign.size() <= 100))
+        && (!('durationMs' in data) || (data.durationMs is number && data.durationMs >= 0 && data.durationMs <= 86400000))
+        && (!('vitalName' in data) || data.vitalName in ['LCP', 'INP', 'CLS', 'FCP', 'TTFB'])
+        && (!('vitalValue' in data) || (data.vitalValue is number && data.vitalValue >= 0 && data.vitalValue <= 600000))
+        && (!('propsSummary' in data) || (data.propsSummary is string && data.propsSummary.size() <= 300));
     }
 
     // 4. User Personal Vault (PII Isolated to Owner or Admin)
@@ -320,21 +346,33 @@ service cloud.firestore {
       allow delete: if isValidId(feedbackId) && isAdmin();
     }
 
-    // 8. Exclusive VIP / Special Consumers Lounge (Strictly VIP & Admin Only)
-    match /loungeProfiles/{userId} {
-      allow get: if isValidId(userId) && isVipOrAdmin();
-      allow list: if isVipOrAdmin();
-      allow create: if isValidId(userId) && isVipOrAdmin() && isOwner(userId) && isValidLoungeProfile(request.resource.data, userId);
-      allow update: if isValidId(userId) && isVipOrAdmin() && (isOwner(userId) || isAdmin()) && isValidLoungeProfile(request.resource.data, userId) && request.resource.data.uid == resource.data.uid;
+    // 8. Exclusive Creator & Chosen Ones Shared Space (Strictly Chosen Ones & Creator Only)
+    match /chosenCircle/{userId} {
+      allow get: if isValidId(userId) && isChosenOrAdmin();
+      allow list: if isChosenOrAdmin();
+      allow create: if isValidId(userId) && isChosenOrAdmin() && isOwner(userId) && isValidChosenMember(request.resource.data, userId);
+      allow update: if isValidId(userId) && isChosenOrAdmin() && (isOwner(userId) || isAdmin()) && isValidChosenMember(request.resource.data, userId) && request.resource.data.uid == resource.data.uid;
       allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
     }
 
-    match /loungeMessages/{messageId} {
-      allow get: if isValidId(messageId) && isVipOrAdmin();
-      allow list: if isVipOrAdmin();
-      allow create: if isValidId(messageId) && isVipOrAdmin() && isValidLoungeMessage(request.resource.data, messageId);
+    // 9. Non-PII Online Member Directory (Find Online Member Feature — Signed-In Members Only)
+    match /onlineDirectory/{sessionId} {
+      allow get: if isValidId(sessionId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(sessionId) && isValidOnlineDirectoryRecord(request.resource.data, sessionId);
+      allow update: if isValidId(sessionId) && isValidOnlineDirectoryRecord(request.resource.data, sessionId)
+        && request.resource.data.sessionId == resource.data.sessionId
+        && (!('uid' in resource.data) || (isSignedIn() && resource.data.uid == request.auth.uid));
+      allow delete: if isValidId(sessionId) && isAdmin();
+    }
+
+    // 10. Real-Time Vercel Analytics Telemetry Stream (Write-Only for Clients, Read/List Strictly Creator Admin)
+    match /analyticsEvents/{eventId} {
+      allow get: if isValidId(eventId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(eventId) && isValidAnalyticsEvent(request.resource.data, eventId);
       allow update: if false;
-      allow delete: if isValidId(messageId) && (isAdmin() || (isVipOrAdmin() && resource.data.authorUid == request.auth.uid));
+      allow delete: if isValidId(eventId) && isAdmin();
     }
   }
 }

@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import type { User } from 'firebase/auth';
 import {
+  Activity,
   ArrowUpRight,
   Crown,
   Loader2,
@@ -14,12 +15,9 @@ import {
   ShieldCheck,
   Sparkles,
   Sun,
-  Users,
 } from 'lucide-react';
 import {
-  deleteLoungeMessage,
   processAuthRedirectResult,
-  sendLoungeMessage,
   signInWithGoogleVault,
   subscribeAdminRealtimeData,
   subscribeAuth,
@@ -40,6 +38,14 @@ export default function AdminConsolePage() {
   const [user, setUser] = useState<User | null>(null);
   const [roleInfo, setRoleInfo] = useState<VerifiedRoleResponse | null>(null);
   const [overview, setOverview] = useState<AdminOverviewPayload | null>(null);
+  const [vercelMeta, setVercelMeta] = useState<{
+    sdkInstalled?: boolean;
+    sdkPackage?: string;
+    deploymentEnv?: string;
+    region?: string;
+    vercelApiConnected?: boolean;
+    projectInfo?: { name?: string; framework?: string; latestDeploymentState?: string } | null;
+  } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -84,13 +90,23 @@ export default function AdminConsolePage() {
     setRefreshing(true);
     try {
       const idToken = await u.getIdToken();
-      const res = await fetch('/api/admin/overview', {
-        headers: { Authorization: `Bearer ${idToken}` },
-        cache: 'no-store',
-      });
+      const [res, vaRes] = await Promise.all([
+        fetch('/api/admin/overview', {
+          headers: { Authorization: `Bearer ${idToken}` },
+          cache: 'no-store',
+        }),
+        fetch('/api/admin/vercel-analytics', {
+          headers: { Authorization: `Bearer ${idToken}` },
+          cache: 'no-store',
+        }).catch(() => null),
+      ]);
       if (res.ok) {
         const json = (await res.json()) as AdminOverviewPayload;
         setOverview(json);
+      }
+      if (vaRes && vaRes.ok) {
+        const meta = (await vaRes.json()) as NonNullable<typeof vercelMeta>;
+        setVercelMeta(meta);
       }
     } finally {
       setRefreshing(false);
@@ -103,13 +119,23 @@ export default function AdminConsolePage() {
     void (async () => {
       try {
         const idToken = await user.getIdToken();
-        const res = await fetch('/api/admin/overview', {
-          headers: { Authorization: `Bearer ${idToken}` },
-          cache: 'no-store',
-        });
+        const [res, vaRes] = await Promise.all([
+          fetch('/api/admin/overview', {
+            headers: { Authorization: `Bearer ${idToken}` },
+            cache: 'no-store',
+          }),
+          fetch('/api/admin/vercel-analytics', {
+            headers: { Authorization: `Bearer ${idToken}` },
+            cache: 'no-store',
+          }).catch(() => null),
+        ]);
         if (res.ok && !cancelled) {
           const json = (await res.json()) as AdminOverviewPayload;
           setOverview(json);
+        }
+        if (vaRes && vaRes.ok && !cancelled) {
+          const meta = (await vaRes.json()) as NonNullable<typeof vercelMeta>;
+          setVercelMeta(meta);
         }
       } catch {
         /* realtime listener will populate */
@@ -129,8 +155,9 @@ export default function AdminConsolePage() {
         invites: snap.invites,
         users: snap.users,
         feedback: snap.feedback,
-        loungeProfiles: snap.loungeProfiles,
-        loungeMessages: snap.loungeMessages,
+        chosenCircle: snap.chosenCircle,
+        onlineDirectory: snap.onlineDirectory,
+        analyticsEvents: snap.analyticsEvents,
         generatedAt: snap.updatedAt,
       }));
     });
@@ -140,7 +167,7 @@ export default function AdminConsolePage() {
     };
   }, [isCreator, user]);
 
-  const handleGrantVip = async (payload: { email: string; note?: string }) => {
+  const handleGrantChosen = async (payload: { email: string; note?: string }) => {
     if (!user) return { ok: false, error: 'Not authenticated' };
     const idToken = await user.getIdToken();
     const res = await fetch('/api/admin/roles', {
@@ -152,11 +179,11 @@ export default function AdminConsolePage() {
       body: JSON.stringify({ email: payload.email, note: payload.note, role: 'vip' }),
     });
     const json = (await res.json().catch(() => ({}))) as { error?: string };
-    if (!res.ok) return { ok: false, error: json.error || 'Failed to grant VIP access.' };
+    if (!res.ok) return { ok: false, error: json.error || 'Failed to add Chosen One.' };
     return { ok: true };
   };
 
-  const handleRevokeVip = async (payload: { email?: string; uid?: string }) => {
+  const handleRevokeChosen = async (payload: { email?: string; uid?: string }) => {
     if (!user) return { ok: false, error: 'Not authenticated' };
     const idToken = await user.getIdToken();
     const qs = new URLSearchParams();
@@ -167,7 +194,7 @@ export default function AdminConsolePage() {
       headers: { Authorization: `Bearer ${idToken}` },
     });
     const json = (await res.json().catch(() => ({}))) as { error?: string };
-    if (!res.ok) return { ok: false, error: json.error || 'Failed to revoke access.' };
+    if (!res.ok) return { ok: false, error: json.error || 'Failed to remove Chosen One.' };
     return { ok: true };
   };
 
@@ -212,10 +239,7 @@ export default function AdminConsolePage() {
 
         {/* Clean 3-Zone Frosted Studio Header */}
         <header className="relative z-20 h-14 px-4 sm:px-8 border-b border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl flex items-center justify-between gap-8">
-          <Link
-            href="/"
-            className="flex items-center gap-2.5 whitespace-nowrap shrink-0"
-          >
+          <Link href="/" className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
             <KovaLogo size={22} className="text-[var(--kova-text)] shrink-0" />
             <span
               data-testid="admin-brand-wordmark"
@@ -228,9 +252,6 @@ export default function AdminConsolePage() {
           <nav className="hidden md:flex items-center gap-6 text-xs font-medium text-[var(--kova-muted)]">
             <Link href="/" className="hover:text-[var(--kova-text)] transition whitespace-nowrap shrink-0">
               Player
-            </Link>
-            <Link href="/lounge" className="hover:text-[var(--kova-text)] transition whitespace-nowrap shrink-0">
-              VIP Lounge
             </Link>
             <span className="text-[var(--kova-text)] font-semibold whitespace-nowrap shrink-0">
               Creator Console
@@ -264,120 +285,121 @@ export default function AdminConsolePage() {
               data-testid="admin-access-gate"
               className="w-full rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl overflow-hidden shadow-[0_20px_60px_rgba(15,23,42,0.08)] dark:shadow-[0_28px_72px_rgba(0,0,0,0.45)] grid lg:grid-cols-12 items-stretch"
             >
-            {/* Left Primary Action Column */}
-            <div className="lg:col-span-7 p-7 sm:p-10 flex flex-col justify-between gap-8">
-              <div className="space-y-5">
-                <div className="flex items-center gap-2 text-xs text-[var(--kova-signal-text)] font-medium">
-                  <ShieldCheck className="w-4 h-4 text-[var(--kova-signal)] shrink-0" />
-                  <span>Creator Studio Access</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="text-[var(--kova-muted)]">{seasonLabel}</span>
-                </div>
+              {/* Left Primary Action Column */}
+              <div className="lg:col-span-7 p-7 sm:p-10 flex flex-col justify-between gap-8">
+                <div className="space-y-5">
+                  <div className="flex items-center gap-2 text-xs text-[var(--kova-signal-text)] font-medium">
+                    <ShieldCheck className="w-4 h-4 text-[var(--kova-signal)] shrink-0" />
+                    <span>Creator Studio Access</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-[var(--kova-muted)]">{seasonLabel}</span>
+                  </div>
 
-                <div className="space-y-3">
-                  <h1 className="font-shoulders text-4xl sm:text-5xl tracking-tight text-[var(--kova-text)] leading-[0.98] text-balance">
-                    {user ? 'Creator Verification Required' : 'Kova Creator Console'}
-                  </h1>
-                  <p className="text-sm text-[var(--kova-muted)] leading-relaxed max-w-lg">
-                    {user
-                      ? `${user.email || 'This account'} does not have creator permissions. Sign in with the verified Kova creator account to manage telemetry and VIP Lounge access.`
-                      : 'Monitor live listening sessions, 7-day streaming trends, listener feedback, and invite-only VIP Lounge membership from one studio workspace.'}
-                  </p>
-                </div>
+                  <div className="space-y-3">
+                    <h1 className="font-shoulders text-4xl sm:text-5xl tracking-tight text-[var(--kova-text)] leading-[0.98] text-balance">
+                      {user ? 'Creator Verification Required' : 'Kova Creator Console'}
+                    </h1>
+                    <p className="text-sm text-[var(--kova-muted)] leading-relaxed max-w-lg">
+                      {user
+                        ? `${user.email || 'This account'} does not have creator permissions. Sign in with the verified Kova creator account to manage live Vercel Analytics and Chosen Ones.`
+                        : 'Monitor live real-time Vercel Analytics, Core Web Vitals, active listeners, and manage your exclusive Chosen Ones circle from one studio workspace.'}
+                    </p>
+                  </div>
 
-                <div className="flex flex-wrap items-center gap-3 pt-1">
-                  {!user && (
-                    <button
-                      type="button"
-                      onClick={() => void handleSignIn()}
-                      disabled={signingIn}
-                      data-testid="admin-signin-btn"
-                      className="h-11 px-6 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_10px_24px_var(--kova-glow-a)] text-xs font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.98] transition cursor-pointer whitespace-nowrap shrink-0"
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    {!user && (
+                      <button
+                        type="button"
+                        onClick={() => void handleSignIn()}
+                        disabled={signingIn}
+                        data-testid="admin-signin-btn"
+                        className="h-11 px-6 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_10px_24px_var(--kova-glow-a)] text-xs font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.98] transition cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        {signingIn ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <LogIn className="w-4 h-4" />
+                        )}
+                        Sign in as Creator
+                      </button>
+                    )}
+                    <Link
+                      href="/"
+                      className="h-11 px-6 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] text-xs font-semibold text-[var(--kova-text)] inline-flex items-center justify-center transition whitespace-nowrap shrink-0"
                     >
-                      {signingIn ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <LogIn className="w-4 h-4" />
-                      )}
-                      Sign in as Creator
-                    </button>
+                      Return to Player
+                    </Link>
+                  </div>
+                  {authError && (
+                    <div className="rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+                      {authError}
+                    </div>
                   )}
-                  <Link
-                    href="/"
-                    className="h-11 px-6 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] text-xs font-semibold text-[var(--kova-text)] inline-flex items-center justify-center transition whitespace-nowrap shrink-0"
-                  >
-                    Return to Player
+                </div>
+
+                <div className="pt-5 border-t border-[var(--kova-glass-border)] flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[var(--kova-muted)]">
+                  <span>Role-Verified Firebase Auth</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Live Vercel Analytics Pro</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{moodDef.name}</span>
+                </div>
+              </div>
+
+              {/* Right Architectural Studio Preview Column */}
+              <div className="lg:col-span-5 border-t lg:border-t-0 lg:border-l border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)]/55 p-7 sm:p-9 flex flex-col justify-between gap-6">
+                <div className="flex items-center justify-between text-xs text-[var(--kova-muted)]">
+                  <span className="font-medium text-[var(--kova-text)]">Console Modules</span>
+                  <span className="font-mono text-[11px]">{moodDef.name}</span>
+                </div>
+
+                <div className="divide-y divide-[var(--kova-glass-border)]">
+                  {[
+                    {
+                      icon: Activity,
+                      title: 'Live Vercel Analytics Pro',
+                      desc: 'Real-time graphs, visitors, bounce rate, UTM campaigns, devices, geo, and Core Web Vitals.',
+                    },
+                    {
+                      icon: Crown,
+                      title: 'Chosen Ones (Creator Friends)',
+                      desc: 'Add friends to the exclusive Settings shared space to see live music and stats together.',
+                    },
+                    {
+                      icon: Radio,
+                      title: 'Online Member Finder & Telemetry',
+                      desc: 'Locate active online listeners across KOVA and review live feedback in real time.',
+                    },
+                  ].map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <div key={item.title} className="py-3.5 first:pt-0 last:pb-0 flex items-start gap-3">
+                        <div className="w-8 h-8 rounded-xl bg-[var(--kova-signal)]/12 text-[var(--kova-signal)] flex items-center justify-center shrink-0 mt-0.5">
+                          <Icon className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[var(--kova-text)]">{item.title}</div>
+                          <p className="text-xs text-[var(--kova-muted)] leading-relaxed mt-0.5">{item.desc}</p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center justify-between text-[11px] text-[var(--kova-muted)] pt-3 border-t border-[var(--kova-glass-border)]">
+                  <span className="inline-flex items-center gap-1.5">
+                    {user ? (
+                      <Lock className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
+                    )}
+                    {user ? 'Restricted session' : 'Creator account required'}
+                  </span>
+                  <Link href="/" className="text-[var(--kova-signal-text)] hover:underline font-medium whitespace-nowrap">
+                    Kova Player
                   </Link>
                 </div>
-                {authError && (
-                  <div className="rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-700 dark:text-rose-300">
-                    {authError}
-                  </div>
-                )}
               </div>
-
-              <div className="pt-5 border-t border-[var(--kova-glass-border)] flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[var(--kova-muted)]">
-                <span>Role-Verified Firebase Auth</span>
-                <span aria-hidden="true">·</span>
-                <span>Realtime Firestore Telemetry</span>
-                <span aria-hidden="true">·</span>
-                <span>{moodDef.name}</span>
-              </div>
-            </div>
-
-            {/* Right Architectural Studio Preview Column */}
-            <div className="lg:col-span-5 border-t lg:border-t-0 lg:border-l border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)]/55 p-7 sm:p-9 flex flex-col justify-between gap-6">
-              <div className="flex items-center justify-between text-xs text-[var(--kova-muted)]">
-                <span className="font-medium text-[var(--kova-text)]">Console Modules</span>
-                <span className="font-mono text-[11px]">{moodDef.name}</span>
-              </div>
-
-              <div className="divide-y divide-[var(--kova-glass-border)]">
-                {[
-                  {
-                    icon: Radio,
-                    title: 'Live Listening Telemetry',
-                    desc: 'Active sessions, 7-day play velocity, peak hours, and top songs.',
-                  },
-                  {
-                    icon: Crown,
-                    title: 'VIP Lounge Governance',
-                    desc: 'Instant invite grants, revocations, and live stream moderation.',
-                  },
-                  {
-                    icon: Users,
-                    title: 'Listener Feedback Stream',
-                    desc: 'Direct studio ratings and listener notes synced in real time.',
-                  },
-                ].map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <div key={item.title} className="py-3.5 first:pt-0 last:pb-0 flex items-start gap-3">
-                      <div className="w-8 h-8 rounded-xl bg-[var(--kova-signal)]/12 text-[var(--kova-signal)] flex items-center justify-center shrink-0 mt-0.5">
-                        <Icon className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-[var(--kova-text)]">{item.title}</div>
-                        <p className="text-xs text-[var(--kova-muted)] leading-relaxed mt-0.5">{item.desc}</p>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="flex items-center justify-between text-[11px] text-[var(--kova-muted)] pt-3 border-t border-[var(--kova-glass-border)]">
-                <span className="inline-flex items-center gap-1.5">
-                  {user ? <Lock className="w-3.5 h-3.5 text-[var(--kova-signal)]" /> : <Sparkles className="w-3.5 h-3.5 text-[var(--kova-signal)]" />}
-                  {user ? 'Restricted session' : 'Creator account required'}
-                </span>
-                <Link
-                  href="/lounge"
-                  className="text-[var(--kova-signal-text)] hover:underline font-medium whitespace-nowrap"
-                >
-                  VIP Lounge
-                </Link>
-              </div>
-            </div>
             </div>
           </ScrollReveal>
         </main>
@@ -396,7 +418,7 @@ export default function AdminConsolePage() {
         <KovaAmbientBackdrop season={activeSeason} theme={theme} skinId={uiSkin} />
         <div className="relative z-10 flex flex-col items-center gap-3">
           <Loader2 className="w-6 h-6 text-[var(--kova-signal)] animate-spin" />
-          <p className="text-xs text-[var(--kova-muted)]">Connecting live studio telemetry...</p>
+          <p className="text-xs text-[var(--kova-muted)]">Connecting live studio &amp; Vercel analytics...</p>
         </div>
       </div>
     );
@@ -405,6 +427,7 @@ export default function AdminConsolePage() {
   return (
     <AdminConsoleView
       overview={overview}
+      vercelMeta={vercelMeta}
       theme={theme}
       onToggleTheme={toggleTheme}
       seasonMode={seasonMode}
@@ -414,20 +437,8 @@ export default function AdminConsolePage() {
       uiSkin={uiSkin}
       refreshing={refreshing}
       onRefresh={() => void fetchOverview(user)}
-      onGrantVip={handleGrantVip}
-      onRevokeVip={handleRevokeVip}
-      onSendLoungeMessage={async (text) => {
-        await sendLoungeMessage({
-          authorUid: user.uid,
-          authorName: user.displayName || 'xeno',
-          authorAvatar: user.photoURL,
-          authorRole: 'admin',
-          text,
-        });
-      }}
-      onDeleteLoungeMessage={async (messageId) => {
-        await deleteLoungeMessage(messageId);
-      }}
+      onGrantChosen={handleGrantChosen}
+      onRevokeChosen={handleRevokeChosen}
     />
   );
 }

@@ -160,9 +160,9 @@
       },
       "required": ["id", "type", "sessionId", "displayName", "dayKey", "hourUtc", "createdAt"]
     },
-    "LoungeProfile": {
-      "title": "LoungeProfile",
-      "description": "VIP / Special Consumer member profile and live Song Insights card.",
+    "ChosenMember": {
+      "title": "ChosenMember",
+      "description": "Creator & Chosen Ones exclusive live status, activity, and listening stats card.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -170,6 +170,7 @@
         "avatarUrl": { "type": "string", "maxLength": 600 },
         "badge": { "type": "string", "minLength": 1, "maxLength": 40 },
         "statusText": { "type": "string", "maxLength": 140 },
+        "currentSection": { "type": "string", "maxLength": 60 },
         "currentlyPlayingTitle": { "type": "string", "maxLength": 180 },
         "currentlyPlayingArtist": { "type": "string", "maxLength": 140 },
         "currentlyPlayingCover": { "type": "string", "maxLength": 600 },
@@ -178,30 +179,58 @@
         "topTrackArtist": { "type": "string", "maxLength": 140 },
         "topGenre": { "type": "string", "maxLength": 80 },
         "totalMinutes": { "type": "number" },
+        "totalPlays": { "type": "number" },
         "isOnline": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time", "minLength": 10, "maxLength": 40 }
       },
       "required": ["uid", "displayName", "badge", "statusText", "totalMinutes", "isOnline", "updatedAt"]
     },
-    "LoungeMessage": {
-      "title": "LoungeMessage",
-      "description": "Persistent real-time chat message and optional shared song card in the VIP Lounge.",
+    "OnlineDirectoryEntry": {
+      "title": "OnlineDirectoryEntry",
+      "description": "Non-PII live online member presence entry for finding active members in the app.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "roleBadge": { "type": "string", "enum": ["Creator", "Chosen One", "Member"] },
+        "status": { "type": "string", "enum": ["listening", "browsing"] },
+        "currentSection": { "type": "string", "maxLength": 60 },
+        "trackTitle": { "type": "string", "maxLength": 180 },
+        "trackArtist": { "type": "string", "maxLength": 140 },
+        "trackCoverUrl": { "type": "string", "maxLength": 600 },
+        "lastSeenAt": { "type": "string", "format": "date-time", "minLength": 10, "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time", "minLength": 10, "maxLength": 40 }
+      },
+      "required": ["sessionId", "displayName", "roleBadge", "status", "lastSeenAt", "updatedAt"]
+    },
+    "VercelAnalyticsEvent": {
+      "title": "VercelAnalyticsEvent",
+      "description": "Real-time @vercel/analytics pageview, custom event, and Web Vital telemetry readable exclusively by Creator Admin.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "authorName": { "type": "string", "minLength": 1, "maxLength": 64 },
-        "authorAvatar": { "type": "string", "maxLength": 600 },
-        "authorRole": { "type": "string", "enum": ["admin", "vip"] },
-        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
-        "sharedTrackTitle": { "type": "string", "maxLength": 180 },
-        "sharedTrackArtist": { "type": "string", "maxLength": 140 },
-        "sharedTrackAlbum": { "type": "string", "maxLength": 160 },
-        "sharedTrackCover": { "type": "string", "maxLength": 600 },
-        "sharedTrackGenre": { "type": "string", "maxLength": 80 },
+        "kind": { "type": "string", "enum": ["pageview", "event", "vital"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "route": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "referrer": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "utmSource": { "type": "string", "maxLength": 80 },
+        "utmMedium": { "type": "string", "maxLength": 80 },
+        "utmCampaign": { "type": "string", "maxLength": 100 },
+        "device": { "type": "string", "enum": ["Desktop", "Mobile", "Tablet"] },
+        "os": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "browser": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "region": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "viewportWidth": { "type": "number" },
+        "sessionId": { "type": "string", "minLength": 4, "maxLength": 128 },
+        "visitorId": { "type": "string", "minLength": 4, "maxLength": 128 },
+        "durationMs": { "type": "number" },
+        "vitalName": { "type": "string", "enum": ["LCP", "INP", "CLS", "FCP", "TTFB"] },
+        "vitalValue": { "type": "number" },
+        "propsSummary": { "type": "string", "maxLength": 300 },
         "createdAt": { "type": "string", "format": "date-time", "minLength": 10, "maxLength": 40 }
       },
-      "required": ["id", "authorUid", "authorName", "authorRole", "text", "createdAt"]
+      "required": ["id", "kind", "name", "route", "referrer", "device", "os", "browser", "region", "viewportWidth", "sessionId", "visitorId", "createdAt"]
     }
   },
   "firestore": {
@@ -211,10 +240,11 @@
     "/users/{userId}/listeningEvents/{eventId}": { "schema": { "$ref": "#/entities/ListeningEvent" }, "description": "User's private listening history." },
     "/feedback/{feedbackId}": { "schema": { "$ref": "#/entities/FeedbackEntry" }, "description": "Write-only user feedback, readable only by Admin." },
     "/roles/{userId}": { "schema": { "$ref": "#/entities/UserRoleAssignment" }, "description": "Creator-managed RBAC role assignments keyed by user UID." },
-    "/vipInvites/{inviteId}": { "schema": { "$ref": "#/entities/VipInvite" }, "description": "Creator-managed email invites for VIP and Admin roles." },
+    "/vipInvites/{inviteId}": { "schema": { "$ref": "#/entities/VipInvite" }, "description": "Creator-managed email invites for Chosen Ones." },
     "/presence/{sessionId}": { "schema": { "$ref": "#/entities/PresenceSession" }, "description": "Live listener presence heartbeats, readable only by Admin." },
     "/activityLogs/{logId}": { "schema": { "$ref": "#/entities/ActivityLog" }, "description": "Visitor and play event logs, readable only by Admin." },
-    "/loungeProfiles/{userId}": { "schema": { "$ref": "#/entities/LoungeProfile" }, "description": "VIP Lounge member Song Insights cards, accessible only to VIP & Admin." },
-    "/loungeMessages/{messageId}": { "schema": { "$ref": "#/entities/LoungeMessage" }, "description": "Persistent real-time VIP Lounge chat messages, accessible only to VIP & Admin." }
+    "/chosenCircle/{userId}": { "schema": { "$ref": "#/entities/ChosenMember" }, "description": "Creator & Chosen Ones exclusive live status & listening stats, accessible only to Chosen Ones & Creator." },
+    "/onlineDirectory/{sessionId}": { "schema": { "$ref": "#/entities/OnlineDirectoryEntry" }, "description": "Non-PII live online member directory for finding active users." },
+    "/analyticsEvents/{eventId}": { "schema": { "$ref": "#/entities/VercelAnalyticsEvent" }, "description": "Write-only live @vercel/analytics telemetry stream readable exclusively by Creator Admin." }
   }
 }

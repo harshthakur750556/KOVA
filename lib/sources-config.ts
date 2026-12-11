@@ -18,13 +18,6 @@ export const DEFAULT_AUDIO_SOURCES: AudioSourceConfig[] = [
     enabled: true,
   },
   {
-    id: 'audius',
-    name: 'Audius Open',
-    subtitle: '320kbps Stream · Independent, Electronic & Global Mixes',
-    badge: '320K FULL',
-    enabled: true,
-  },
-  {
     id: 'invidious',
     name: 'Invidious Direct',
     subtitle: 'Direct M4A / Opus Full Audio · Independent Open Instances',
@@ -36,6 +29,13 @@ export const DEFAULT_AUDIO_SOURCES: AudioSourceConfig[] = [
     name: 'Piped Audio',
     subtitle: 'Opus & M4A · Direct Full Audio Streams · DSP Ready',
     badge: 'DIRECT OPUS',
+    enabled: true,
+  },
+  {
+    id: 'audius',
+    name: 'Audius Open',
+    subtitle: '320kbps Stream · Verified Official Artist Releases Only',
+    badge: '320K FULL',
     enabled: true,
   },
   {

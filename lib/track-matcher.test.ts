@@ -38,6 +38,47 @@ describe('track-matcher', () => {
       },
     );
     assert.equal(karaoke.accepted, false);
+
+    const typeBeat = scoreTrackMatch(
+      { title: 'Starboy', artist: 'The Weeknd', durationSec: 230 },
+      {
+        title: 'The Weeknd - Starboy (Type Beat / Beats Only)',
+        channelOrArtist: 'ProdByBeats',
+        durationSec: 229,
+      },
+    );
+    assert.equal(typeBeat.accepted, false);
+
+    const offVocal = scoreTrackMatch(
+      { title: 'Starboy', artist: 'The Weeknd', durationSec: 230 },
+      {
+        title: 'The Weeknd - Starboy (Off Vocal / Backing Track)',
+        channelOrArtist: 'The Weeknd',
+        durationSec: 230,
+      },
+    );
+    assert.equal(offVocal.accepted, false);
+
+    const noVocals = scoreTrackMatch(
+      { title: 'Starboy', artist: 'The Weeknd', durationSec: 230 },
+      {
+        title: 'The Weeknd - Starboy (Instrumental Without Vocals)',
+        channelOrArtist: 'The Weeknd - Topic',
+        durationSec: 230,
+      },
+    );
+    assert.equal(noVocals.accepted, false);
+
+    // Ensure legitimate song titles containing "Beat" are never falsely penalized
+    const beatIt = scoreTrackMatch(
+      { title: 'Beat It', artist: 'Michael Jackson', durationSec: 258 },
+      {
+        title: 'Michael Jackson - Beat It (Official Audio)',
+        channelOrArtist: 'Michael Jackson - Topic',
+        durationSec: 258,
+      },
+    );
+    assert.equal(beatIt.accepted, true);
   });
 
   it('rejects wildly mismatched durations even if title looks similar', () => {

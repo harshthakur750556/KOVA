@@ -10,6 +10,7 @@ import {
   CloudOff,
   Play,
   Trash2,
+  Loader2,
   Music2,
   Headphones,
 } from 'lucide-react';
@@ -29,7 +30,7 @@ interface InsightsPanelProps {
   firestoreConnected: boolean | null;
   onSignInCloud: () => void;
   onPlayTrackById: (trackId: string) => void;
-  onClearHistory: () => void;
+  onClearHistory: () => Promise<void> | void;
 }
 
 export function InsightsPanel({
@@ -44,8 +45,19 @@ export function InsightsPanel({
   onPlayTrackById,
   onClearHistory,
 }: InsightsPanelProps) {
+  const [clearing, setClearing] = React.useState(false);
   const insights = useMemo(() => computeListeningInsights(events), [events]);
   const offlineTracks = useMemo(() => tracks.filter((t) => t.offlineCached).length, [tracks]);
+
+  const handleReset = async () => {
+    if (clearing) return;
+    setClearing(true);
+    try {
+      await onClearHistory();
+    } finally {
+      setClearing(false);
+    }
+  };
 
   const timeFormatted = useMemo(() => {
     if (insights.totalSeconds === 0) return '0m';
@@ -89,15 +101,17 @@ export function InsightsPanel({
               Sign In to Sync Firestore
             </button>
           )}
-          {events.length > 0 && (
+          {(events.length > 0 || cloudUserEmail) && (
             <button
               type="button"
-              onClick={onClearHistory}
-              aria-label="Clear listening history"
-              className="h-10 px-3 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface)] text-[var(--kova-muted)] hover:text-red-500 hover:border-red-500/40 font-mono text-[11px] uppercase inline-flex items-center gap-1.5 transition cursor-pointer"
+              data-testid="insights-reset-btn"
+              disabled={clearing}
+              onClick={() => void handleReset()}
+              aria-label="Clear all listening history"
+              className="h-10 px-3 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface)] text-[var(--kova-muted)] hover:text-red-500 hover:border-red-500/40 font-mono text-[11px] uppercase inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60"
             >
-              <Trash2 className="w-3.5 h-3.5" />
-              Reset
+              {clearing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+              {clearing ? 'Resetting...' : 'Reset'}
             </button>
           )}
         </div>

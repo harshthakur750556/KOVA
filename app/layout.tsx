@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Silkscreen, Oswald, DM_Sans, JetBrains_Mono, Great_Vibes } from 'next/font/google';
-import { Analytics } from '@vercel/analytics/next';
 import { ApiOriginBridge } from '@/components/ApiOriginBridge';
+import { KovaVercelAnalytics } from '@/components/KovaVercelAnalytics';
 import './globals.css';
 
 const doto = Silkscreen({
@@ -98,7 +98,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       >
         <ApiOriginBridge />
         {children}
-        <Analytics />
+        <KovaVercelAnalytics />
       </body>
     </html>
   );

@@ -17,6 +17,7 @@ interface LyricsDrawerProps {
   rawLrc: string;
   onSeek: (sec: number) => void;
   onSaveCustomLrc: (trackId: string, lrcText: string) => void;
+  onRetryLyrics?: () => void;
 }
 
 export function LyricsDrawer({
@@ -30,6 +31,7 @@ export function LyricsDrawer({
   rawLrc,
   onSeek,
   onSaveCustomLrc,
+  onRetryLyrics,
 }: LyricsDrawerProps) {
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
   const [stageMode, setStageMode] = useState(false);
@@ -165,16 +167,27 @@ export function LyricsDrawer({
                       This song may be instrumental or missing from LRCLIB. You can paste your own .LRC file anytime.
                     </p>
                     {track && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDraftLrc('');
-                          setEditing(true);
-                        }}
-                        className="px-4 py-2 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold cursor-pointer"
-                      >
-                        Paste Custom .LRC
-                      </button>
+                      <div className="flex items-center justify-center gap-2">
+                        {onRetryLyrics && (
+                          <button
+                            type="button"
+                            onClick={onRetryLyrics}
+                            className="px-4 py-2 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)] text-[var(--kova-text)] text-xs font-semibold hover:bg-[var(--kova-glass)] transition cursor-pointer"
+                          >
+                            Retry Sync
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDraftLrc('');
+                            setEditing(true);
+                          }}
+                          className="px-4 py-2 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold cursor-pointer"
+                        >
+                          Paste Custom .LRC
+                        </button>
+                      </div>
                     )}
                   </div>
                 )}

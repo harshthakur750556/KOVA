@@ -1,7 +1,6 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
 import { motion } from 'motion/react';
 import {
   Home,
@@ -16,7 +15,6 @@ import {
   Sun,
   Moon,
   Download,
-  Crown,
 } from 'lucide-react';
 import type { NavSection, Playlist, ThemeMode } from '@/lib/types';
 import { KovaLogo } from './KovaLogo';
@@ -33,7 +31,6 @@ interface SidebarProps {
   cloudUserName: string | null;
   canInstallPwa: boolean;
   onInstallPwa: () => void;
-  canAccessLounge?: boolean;
   hideAppsNav?: boolean;
 }
 
@@ -63,7 +60,6 @@ export function Sidebar({
   cloudUserName,
   canInstallPwa,
   onInstallPwa,
-  canAccessLounge = false,
   hideAppsNav = false,
 }: SidebarProps) {
   const visibleMoreItems = hideAppsNav
@@ -218,22 +214,6 @@ export function Sidebar({
             );
           })}
         </div>
-
-        {canAccessLounge && (
-          <div className="space-y-1">
-            <div className="px-3 pb-0.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--kova-muted)]">
-              Members
-            </div>
-            <Link
-              href="/lounge"
-              data-testid="nav-vip-lounge"
-              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-[var(--kova-text)] hover:border-[var(--kova-signal)]/50 hover:bg-[var(--kova-glass-strong)] text-[13px] font-medium transition"
-            >
-              <Crown className="w-4 h-4 text-[var(--kova-signal)] shrink-0" />
-              <span>VIP Lounge</span>
-            </Link>
-          </div>
-        )}
 
         {canInstallPwa && (
           <div className="px-1">

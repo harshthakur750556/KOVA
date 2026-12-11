@@ -106,7 +106,7 @@ export async function POST(req: NextRequest) {
     ];
     for (const targetUid of matchedUids) {
       ops.push(firestoreDeleteDoc(`roles/${targetUid}`, session.idToken));
-      ops.push(firestoreDeleteDoc(`loungeProfiles/${targetUid}`, session.idToken));
+      ops.push(firestoreDeleteDoc(`chosenCircle/${targetUid}`, session.idToken));
     }
 
     const results = await Promise.all(ops);
@@ -194,7 +194,7 @@ export async function DELETE(req: NextRequest) {
   }
   for (const targetUid of matchedUids) {
     ops.push(firestoreDeleteDoc(`roles/${targetUid}`, session.idToken));
-    ops.push(firestoreDeleteDoc(`loungeProfiles/${targetUid}`, session.idToken));
+    ops.push(firestoreDeleteDoc(`chosenCircle/${targetUid}`, session.idToken));
   }
 
   const results = await Promise.all(ops);

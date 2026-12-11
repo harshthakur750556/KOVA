@@ -2,19 +2,22 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   canAccessAdmin,
-  canAccessVipLounge,
+  canAccessChosenSpace,
+  CHOSEN_ONLINE_WINDOW_MS,
   computeAdminAnalytics,
-  deriveLoungeMemberStatus,
+  deriveChosenMemberStatus,
+  DIRECTORY_ONLINE_WINDOW_MS,
   emailToDocKey,
   isCreatorAccount,
-  LOUNGE_ONLINE_WINDOW_MS,
   resolveEffectiveRole,
+  searchOnlineMembers,
   type ActivityLogRecord,
-  type LoungeProfileRecord,
+  type ChosenMemberRecord,
+  type OnlineDirectoryRecord,
   type PresenceRecord,
 } from './rbac';
 
-describe('rbac & admin analytics', () => {
+describe('rbac, Chosen Ones space & online member directory', () => {
   it('verifies primary admin strictly requires emailVerified === true and restricts admin strictly to creator', () => {
     assert.equal(
       resolveEffectiveRole({ email: 'harshthakur750556@gmail.com', emailVerified: false }),
@@ -40,66 +43,135 @@ describe('rbac & admin analytics', () => {
     });
     assert.equal(legacyNonCreator, 'vip');
     assert.equal(canAccessAdmin(legacyNonCreator), false);
-    assert.equal(canAccessVipLounge(legacyNonCreator), true);
+    assert.equal(canAccessChosenSpace(legacyNonCreator), true);
   });
 
-  it('enforces strict role gates for Admin Console and VIP Lounge', () => {
+  it('enforces strict role gates for Admin Console and Chosen Ones Settings Space', () => {
     const regular = resolveEffectiveRole({ email: 'fan@example.com', emailVerified: true });
-    const vip = resolveEffectiveRole({ email: 'vip@example.com', emailVerified: true, inviteRole: 'vip' });
-    const admin = resolveEffectiveRole({ email: 'harshthakur750556@gmail.com', emailVerified: true });
+    const chosen = resolveEffectiveRole({ email: 'chosen@example.com', emailVerified: true, inviteRole: 'vip' });
+    const creator = resolveEffectiveRole({ email: 'harshthakur750556@gmail.com', emailVerified: true });
 
     assert.equal(regular, 'user');
     assert.equal(canAccessAdmin(regular), false);
-    assert.equal(canAccessVipLounge(regular), false);
+    assert.equal(canAccessChosenSpace(regular), false);
 
-    assert.equal(vip, 'vip');
-    assert.equal(canAccessAdmin(vip), false);
-    assert.equal(canAccessVipLounge(vip), true);
+    assert.equal(chosen, 'vip');
+    assert.equal(canAccessAdmin(chosen), false);
+    assert.equal(canAccessChosenSpace(chosen), true);
 
-    assert.equal(admin, 'admin');
-    assert.equal(canAccessAdmin(admin), true);
-    assert.equal(canAccessVipLounge(admin), true);
+    assert.equal(creator, 'admin');
+    assert.equal(canAccessAdmin(creator), true);
+    assert.equal(canAccessChosenSpace(creator), true);
   });
 
-  it('derives truthful VIP Lounge member status and expires stale online flags', () => {
+  it('derives truthful Chosen One member status and expires stale online flags', () => {
     const nowMs = Date.parse('2026-12-09T18:00:00Z');
-    const freshListening: LoungeProfileRecord = {
+    const freshListening: ChosenMemberRecord = {
       uid: 'u1',
       displayName: 'Aria',
-      badge: 'VIP Member',
-      statusText: '',
+      badge: 'Chosen One',
+      statusText: 'Late night synth session',
+      currentSection: 'Discover',
       currentlyPlayingTitle: 'Blinding Lights',
       currentlyPlayingArtist: 'The Weeknd',
       totalMinutes: 42,
+      totalPlays: 12,
       isOnline: true,
       updatedAt: new Date(nowMs - 20_000).toISOString(),
     };
-    const staleProfile: LoungeProfileRecord = {
+    const staleProfile: ChosenMemberRecord = {
       ...freshListening,
       uid: 'u2',
-      updatedAt: new Date(nowMs - LOUNGE_ONLINE_WINDOW_MS - 30_000).toISOString(),
+      updatedAt: new Date(nowMs - CHOSEN_ONLINE_WINDOW_MS - 30_000).toISOString(),
     };
-    const idleOnline: LoungeProfileRecord = {
+    const idleOnline: ChosenMemberRecord = {
       ...freshListening,
       uid: 'u3',
+      currentSection: 'Library',
       currentlyPlayingTitle: '',
       currentlyPlayingArtist: '',
     };
 
-    const s1 = deriveLoungeMemberStatus(freshListening, nowMs);
+    const s1 = deriveChosenMemberStatus(freshListening, nowMs);
     assert.equal(s1.state, 'listening');
     assert.equal(s1.isOnline, true);
     assert.equal(s1.activeTrack?.title, 'Blinding Lights');
+    assert.match(s1.activityLabel, /Listening to Blinding Lights/);
 
-    const s2 = deriveLoungeMemberStatus(staleProfile, nowMs);
+    const s2 = deriveChosenMemberStatus(staleProfile, nowMs);
     assert.equal(s2.state, 'offline');
     assert.equal(s2.isOnline, false);
     assert.equal(s2.activeTrack, null);
 
-    const s3 = deriveLoungeMemberStatus(idleOnline, nowMs);
+    const s3 = deriveChosenMemberStatus(idleOnline, nowMs);
     assert.equal(s3.state, 'online');
     assert.equal(s3.isListening, false);
     assert.equal(s3.activeTrack, null);
+    assert.equal(s3.activityLabel, 'Browsing Library');
+  });
+
+  it('searches and deduplicates live online members while filtering out stale sessions', () => {
+    const nowMs = Date.parse('2026-12-09T18:00:00Z');
+    const records: OnlineDirectoryRecord[] = [
+      {
+        sessionId: 's-aria-1',
+        uid: 'u-aria',
+        displayName: 'Aria Nova',
+        roleBadge: 'Chosen One',
+        status: 'browsing',
+        currentSection: 'Settings',
+        lastSeenAt: new Date(nowMs - 10_000).toISOString(),
+        updatedAt: new Date(nowMs - 10_000).toISOString(),
+      },
+      {
+        sessionId: 's-aria-2',
+        uid: 'u-aria',
+        displayName: 'Aria Nova',
+        roleBadge: 'Chosen One',
+        status: 'listening',
+        currentSection: 'Discover',
+        trackTitle: 'Starboy',
+        trackArtist: 'The Weeknd',
+        lastSeenAt: new Date(nowMs - 15_000).toISOString(),
+        updatedAt: new Date(nowMs - 15_000).toISOString(),
+      },
+      {
+        sessionId: 's-leo',
+        uid: 'u-leo',
+        displayName: 'Leo Vance',
+        roleBadge: 'Member',
+        status: 'listening',
+        trackTitle: 'Midnight City',
+        trackArtist: 'M83',
+        lastSeenAt: new Date(nowMs - 30_000).toISOString(),
+        updatedAt: new Date(nowMs - 30_000).toISOString(),
+      },
+      {
+        sessionId: 's-stale',
+        uid: 'u-stale',
+        displayName: 'Ghost Listener',
+        roleBadge: 'Member',
+        status: 'listening',
+        trackTitle: 'Old Song',
+        lastSeenAt: new Date(nowMs - DIRECTORY_ONLINE_WINDOW_MS - 10_000).toISOString(),
+        updatedAt: new Date(nowMs - DIRECTORY_ONLINE_WINDOW_MS - 10_000).toISOString(),
+      },
+    ];
+
+    const allOnline = searchOnlineMembers(records, '', nowMs);
+    assert.equal(allOnline.length, 2);
+    // Multi-tab deduplication prefers the active listening session for Aria
+    const aria = allOnline.find((r) => r.uid === 'u-aria');
+    assert.equal(aria?.status, 'listening');
+    assert.equal(aria?.trackTitle, 'Starboy');
+
+    const byName = searchOnlineMembers(records, 'leo', nowMs);
+    assert.equal(byName.length, 1);
+    assert.equal(byName[0].displayName, 'Leo Vance');
+
+    const bySong = searchOnlineMembers(records, 'starboy', nowMs);
+    assert.equal(bySong.length, 1);
+    assert.equal(bySong[0].uid, 'u-aria');
   });
 
   it('produces Firestore-safe document keys from emails', () => {

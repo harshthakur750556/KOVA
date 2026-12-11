@@ -10,6 +10,7 @@ import {
   Settings,
   Play,
   Pause,
+  Loader2,
   Heart,
   SkipForward,
 } from 'lucide-react';
@@ -23,6 +24,7 @@ interface MobileBottomBarProps {
   onSelectNav: (nav: NavSection) => void;
   track: Track | null;
   isPlaying: boolean;
+  isBuffering?: boolean;
   currentTime: number;
   durationSec: number;
   activeLyric?: string;
@@ -61,6 +63,7 @@ export function MobileBottomBar({
   onSelectNav,
   track,
   isPlaying,
+  isBuffering = false,
   currentTime,
   durationSec,
   activeLyric = '',
@@ -121,11 +124,21 @@ export function MobileBottomBar({
                 type="button"
                 data-testid="mobile-mini-play-btn"
                 onClick={onTogglePlay}
-                aria-label={isPlaying ? 'Pause' : 'Play'}
-                className="w-9 h-9 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-sm flex items-center justify-center active:scale-90 transition cursor-pointer shrink-0"
+                aria-label={isBuffering && !isPlaying ? 'Loading — tap to stop' : isPlaying ? 'Pause' : 'Play'}
+                className="relative w-9 h-9 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-sm flex items-center justify-center active:scale-90 transition cursor-pointer shrink-0"
               >
-                {isPlaying ? (
-                  <Pause className="w-4 h-4 fill-current" />
+                {isBuffering && !isPlaying ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : isPlaying ? (
+                  <>
+                    <Pause className="w-4 h-4 fill-current" />
+                    {isBuffering && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-0 rounded-full border-2 border-[var(--kova-on-signal)]/40 border-t-[var(--kova-on-signal)] animate-spin pointer-events-none"
+                      />
+                    )}
+                  </>
                 ) : (
                   <Play className="w-4 h-4 fill-current ml-0.5" />
                 )}

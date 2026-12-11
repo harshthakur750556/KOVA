@@ -13,7 +13,6 @@ import {
   HardDrive,
   Headphones,
   ShieldCheck,
-  Crown,
 } from 'lucide-react';
 import type {
   AudioSourceId,
@@ -25,11 +24,13 @@ import type {
 import { formatBytes } from '@/lib/audio-utils';
 import type { FeedbackCategory } from '@/lib/feedback';
 import type { AppRuntimeKind } from '@/lib/platform-env';
-import { canAccessAdmin, canAccessVipLounge, type UserRole } from '@/lib/rbac';
+import { canAccessAdmin, canAccessChosenSpace, type UserRole } from '@/lib/rbac';
 import { CreatorProfileCard } from './CreatorProfileCard';
 import { FeedbackSectionCard } from './FeedbackSectionCard';
 import { AudioSourcesPanel } from './AudioSourcesPanel';
 import { InterfaceStyleCard } from './InterfaceStyleCard';
+import { ChosenOnesSpaceCard } from './ChosenOnesSpaceCard';
+import { OnlineMemberFinderCard } from './OnlineMemberFinderCard';
 import { ScrollReveal } from './ScrollReveal';
 
 interface SettingsHubViewProps {
@@ -46,9 +47,23 @@ interface SettingsHubViewProps {
   onRemoveAddon: (id: string) => void;
   backgroundRunning: boolean;
   onToggleBackgroundRunning: () => void;
+  cloudUserUid?: string | null;
   cloudUserName: string | null;
   cloudUserEmail?: string | null;
+  cloudUserAvatar?: string | null;
   userRole?: UserRole;
+  chosenStats?: {
+    currentTrackTitle?: string;
+    currentTrackArtist?: string;
+    currentTrackCover?: string;
+    currentTrackGenre?: string;
+    topTrackTitle?: string;
+    topTrackArtist?: string;
+    topGenre?: string;
+    totalMinutes: number;
+    totalPlays: number;
+  };
+  onPlaySharedTrack?: (track: { title: string; artist: string; coverUrl?: string; genre?: string }) => void;
   /** Hide Apps & Downloads section on mobile viewports or installed native/desktop/PWA apps */
   hideAppsSection?: boolean;
   appRuntimeKind?: AppRuntimeKind;
@@ -82,9 +97,13 @@ export function SettingsHubView({
   onRemoveAddon,
   backgroundRunning,
   onToggleBackgroundRunning,
+  cloudUserUid = null,
   cloudUserName,
   cloudUserEmail = null,
+  cloudUserAvatar = null,
   userRole = 'user',
+  chosenStats,
+  onPlaySharedTrack,
   hideAppsSection = false,
   appRuntimeKind = 'web',
   totalTracks,
@@ -96,7 +115,7 @@ export function SettingsHubView({
   onPersistFeedback,
 }: SettingsHubViewProps) {
   const showAdminAccess = canAccessAdmin(userRole);
-  const showLoungeAccess = canAccessVipLounge(userRole);
+  const showChosenSpace = canAccessChosenSpace(userRole);
   const isMobileApp = appRuntimeKind === 'mobile_app';
   const isDesktopApp = appRuntimeKind === 'desktop_app';
   const backgroundDesc = isDesktopApp
@@ -122,8 +141,8 @@ export function SettingsHubView({
         </p>
       </header>
 
-      {/* Role-Based Account Access Shortcuts (Creator Admin Console + VIP Lounge) */}
-      {(showAdminAccess || showLoungeAccess) && (
+      {/* Creator Admin Console Shortcut (Creator Only) */}
+      {showAdminAccess && (
         <ScrollReveal
           as="section"
           y={14}
@@ -132,48 +151,61 @@ export function SettingsHubView({
         >
           <div className="space-y-1 min-w-0">
             <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--kova-signal-text)]">
-              {showAdminAccess ? 'Creator & Member Access' : 'VIP Member Access'}
+              Creator Operations
             </div>
             <h2 className="text-base font-semibold text-[var(--kova-text)] truncate">
-              {showAdminAccess
-                ? 'Creator Admin Console & VIP Lounge'
-                : 'Exclusive VIP Lounge'}
+              Creator Admin Console &amp; Live Vercel Analytics
             </h2>
             <p className="text-xs text-[var(--kova-muted)] truncate">
-              Signed in as {cloudUserEmail || cloudUserName || 'Verified Member'}
+              Signed in as {cloudUserEmail || cloudUserName || 'Creator'}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            {showAdminAccess && (
-              <Link
-                href="/admin"
-                data-testid="settings-btn-admin"
-                className="h-10 px-4 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_6px_18px_var(--kova-glow-a)] text-xs font-semibold inline-flex items-center gap-2 hover:brightness-105 active:scale-95 transition whitespace-nowrap"
-              >
-                <ShieldCheck className="w-4 h-4 shrink-0" />
-                Admin Console
-                <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
-              </Link>
-            )}
-            {showLoungeAccess && (
-              <Link
-                href="/lounge"
-                data-testid="settings-btn-lounge"
-                className={`h-10 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-2 active:scale-95 transition whitespace-nowrap ${
-                  showAdminAccess
-                    ? 'border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/60 text-[var(--kova-text)]'
-                    : 'bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_6px_18px_var(--kova-glow-a)] hover:brightness-105'
-                }`}
-              >
-                <Crown className="w-4 h-4 shrink-0" />
-                VIP Lounge
-                <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
-              </Link>
-            )}
+            <Link
+              href="/admin"
+              data-testid="settings-btn-admin"
+              className="h-10 px-4 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_6px_18px_var(--kova-glow-a)] text-xs font-semibold inline-flex items-center gap-2 hover:brightness-105 active:scale-95 transition whitespace-nowrap"
+            >
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              Admin Console
+              <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+            </Link>
           </div>
         </ScrollReveal>
       )}
+
+      {/* Exclusive Chosen Ones Shared Space — Strictly Visible to Creator & Chosen Ones Only */}
+      {showChosenSpace && (
+        <ScrollReveal y={14} immediate>
+          <ChosenOnesSpaceCard
+            currentUid={cloudUserUid}
+            currentDisplayName={cloudUserName || 'Chosen One'}
+            currentAvatarUrl={cloudUserAvatar}
+            userRole={userRole}
+            currentSection="Settings"
+            currentTrackTitle={chosenStats?.currentTrackTitle}
+            currentTrackArtist={chosenStats?.currentTrackArtist}
+            currentTrackCover={chosenStats?.currentTrackCover}
+            currentTrackGenre={chosenStats?.currentTrackGenre}
+            topTrackTitle={chosenStats?.topTrackTitle}
+            topTrackArtist={chosenStats?.topTrackArtist}
+            topGenre={chosenStats?.topGenre}
+            totalMinutes={chosenStats?.totalMinutes ?? 0}
+            totalPlays={chosenStats?.totalPlays ?? 0}
+            onPlaySharedTrack={onPlaySharedTrack}
+          />
+        </ScrollReveal>
+      )}
+
+      {/* Live Online Member Finder */}
+      <ScrollReveal y={14} immediate>
+        <OnlineMemberFinderCard
+          isSignedIn={Boolean(cloudUserUid)}
+          onOpenCloudSync={() => onNavigate('sync')}
+          onPlayTrack={onPlaySharedTrack}
+        />
+      </ScrollReveal>
 
       {/* Ordered Full-Track Audio Sources Manager */}
       <ScrollReveal y={16} immediate>

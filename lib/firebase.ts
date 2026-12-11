@@ -15,6 +15,7 @@ import {
   deleteDoc,
   doc,
   getDocFromServer,
+  getDocs,
   getFirestore,
   limit,
   onSnapshot,
@@ -22,6 +23,7 @@ import {
   query,
   setDoc,
   updateDoc,
+  writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
 import firebaseConfig from '@/firebase-applet-config.json';
@@ -31,20 +33,21 @@ import { getAppRuntimeKind, readBrowserPlatformSignals } from './platform-env';
 import type { ListeningEvent, Playlist, QualityMode, ThemeMode, Track } from './types';
 import {
   canAccessAdmin,
-  canAccessVipLounge,
+  canAccessChosenSpace,
   computeAdminAnalytics,
   emailToDocKey,
   formatUtcDayKey,
   resolveEffectiveRole,
   type ActivityLogRecord,
   type AdminAnalyticsSummary,
-  type LoungeMessageRecord,
-  type LoungeProfileRecord,
+  type ChosenMemberRecord,
+  type OnlineDirectoryRecord,
   type PresenceRecord,
   type RoleRecord,
   type UserRole,
   type VipInviteRecord,
 } from './rbac';
+import type { VercelAnalyticsEventRecord } from './vercel-analytics-bridge';
 
 export enum OperationType {
   CREATE = 'create',
@@ -464,6 +467,33 @@ export async function deleteListeningEventFromCloud(uid: string, eventId: string
   }
 }
 
+/**
+ * Deletes every listeningEvents document for a user in paginated Firestore batches
+ * (not just the last 250 in-memory events) so Analytics Reset is 100% complete.
+ */
+export async function clearAllListeningEventsFromCloud(uid: string): Promise<number> {
+  if (!uid) return 0;
+  let totalDeleted = 0;
+  const colRef = collection(db, 'users', uid, 'listeningEvents');
+  try {
+    for (let pass = 0; pass < 30; pass++) {
+      const snap = await getDocs(query(colRef, limit(400)));
+      if (snap.empty) break;
+      const batch = writeBatch(db);
+      for (const docSnap of snap.docs) {
+        batch.delete(docSnap.ref);
+      }
+      await batch.commit();
+      totalDeleted += snap.size;
+      if (snap.size < 400) break;
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `users/${uid}/listeningEvents`);
+    throw err;
+  }
+  return totalDeleted;
+}
+
 export function subscribeUserListeningEvents(
   uid: string,
   onEvents: (events: ListeningEvent[]) => void,
@@ -535,11 +565,12 @@ export interface VerifiedRoleResponse {
   role: UserRole;
   isAdmin: boolean;
   isVip: boolean;
+  isChosen?: boolean;
 }
 
 export async function fetchVerifiedUserRole(user: User | null): Promise<VerifiedRoleResponse> {
   if (!user) {
-    return { authenticated: false, role: 'user', isAdmin: false, isVip: false };
+    return { authenticated: false, role: 'user', isAdmin: false, isVip: false, isChosen: false };
   }
   try {
     const idToken = await user.getIdToken();
@@ -549,11 +580,15 @@ export async function fetchVerifiedUserRole(user: User | null): Promise<Verified
       cache: 'no-store',
     });
     if (!res.ok) {
-      return { authenticated: false, role: 'user', isAdmin: false, isVip: false };
+      return { authenticated: false, role: 'user', isAdmin: false, isVip: false, isChosen: false };
     }
-    return (await res.json()) as VerifiedRoleResponse;
+    const parsed = (await res.json()) as VerifiedRoleResponse;
+    return {
+      ...parsed,
+      isChosen: parsed.isChosen ?? parsed.isVip,
+    };
   } catch {
-    return { authenticated: false, role: 'user', isAdmin: false, isVip: false };
+    return { authenticated: false, role: 'user', isAdmin: false, isVip: false, isChosen: false };
   }
 }
 
@@ -577,6 +612,7 @@ export function subscribeMyEffectiveRole(
       uidRole,
       inviteRole,
     });
+    const isChosen = canAccessChosenSpace(role);
     onRole({
       authenticated: true,
       uid: user.uid,
@@ -585,7 +621,8 @@ export function subscribeMyEffectiveRole(
       avatarUrl: user.photoURL || null,
       role,
       isAdmin: canAccessAdmin(role),
-      isVip: canAccessVipLounge(role),
+      isVip: isChosen,
+      isChosen,
     });
   };
 
@@ -647,6 +684,7 @@ export function subscribeMyEffectiveRole(
 }
 
 const SESSION_ID_STORAGE_KEY = 'kova.analytics.sessionId';
+const VISITOR_ID_STORAGE_KEY = 'kova.analytics.visitorId';
 
 export function getOrCreateClientSessionId(): string {
   if (typeof window === 'undefined') return 'server-session';
@@ -660,6 +698,21 @@ export function getOrCreateClientSessionId(): string {
     return created;
   } catch {
     return `ks_${Date.now().toString(36)}`;
+  }
+}
+
+export function getOrCreateVisitorId(): string {
+  if (typeof window === 'undefined') return 'server-visitor';
+  try {
+    const existing = window.localStorage.getItem(VISITOR_ID_STORAGE_KEY);
+    if (existing && /^[a-zA-Z0-9_-]{8,128}$/.test(existing)) {
+      return existing;
+    }
+    const created = `kv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    window.localStorage.setItem(VISITOR_ID_STORAGE_KEY, created);
+    return created;
+  } catch {
+    return `kv_${Date.now().toString(36)}`;
   }
 }
 
@@ -732,23 +785,24 @@ export async function recordPlatformActivity(params: {
   }
 }
 
-export function subscribeLoungeProfiles(
-  onProfiles: (profiles: LoungeProfileRecord[]) => void,
+export function subscribeChosenCircle(
+  onMembers: (members: ChosenMemberRecord[]) => void,
   onError?: (err: unknown) => void,
 ): Unsubscribe {
-  const q = query(collection(db, 'loungeProfiles'), orderBy('updatedAt', 'desc'), limit(60));
+  const q = query(collection(db, 'chosenCircle'), orderBy('updatedAt', 'desc'), limit(60));
   return onSnapshot(
     q,
     (snap) => {
-      onProfiles(
+      onMembers(
         snap.docs.map((d) => {
           const data = d.data();
           return {
             uid: String(data.uid || d.id),
-            displayName: String(data.displayName || 'Special Consumer'),
+            displayName: String(data.displayName || 'Chosen One'),
             avatarUrl: data.avatarUrl ? String(data.avatarUrl) : undefined,
-            badge: String(data.badge || 'Special Consumer'),
+            badge: String(data.badge || 'Chosen One'),
             statusText: String(data.statusText || ''),
+            currentSection: data.currentSection ? String(data.currentSection) : undefined,
             currentlyPlayingTitle: data.currentlyPlayingTitle ? String(data.currentlyPlayingTitle) : undefined,
             currentlyPlayingArtist: data.currentlyPlayingArtist ? String(data.currentlyPlayingArtist) : undefined,
             currentlyPlayingCover: data.currentlyPlayingCover ? String(data.currentlyPlayingCover) : undefined,
@@ -757,6 +811,7 @@ export function subscribeLoungeProfiles(
             topTrackArtist: data.topTrackArtist ? String(data.topTrackArtist) : undefined,
             topGenre: data.topGenre ? String(data.topGenre) : undefined,
             totalMinutes: Number(data.totalMinutes || 0),
+            totalPlays: typeof data.totalPlays === 'number' ? Number(data.totalPlays) : undefined,
             isOnline: Boolean(data.isOnline),
             updatedAt: String(data.updatedAt || new Date().toISOString()),
           };
@@ -764,18 +819,19 @@ export function subscribeLoungeProfiles(
       );
     },
     (err) => {
-      handleFirestoreError(err, OperationType.LIST, 'loungeProfiles');
+      handleFirestoreError(err, OperationType.LIST, 'chosenCircle');
       onError?.(err);
     },
   );
 }
 
-export async function upsertLoungeProfile(profile: {
+export async function upsertChosenMemberProfile(member: {
   uid: string;
   displayName: string;
   avatarUrl?: string;
   badge: string;
   statusText?: string;
+  currentSection?: string;
   currentlyPlayingTitle?: string;
   currentlyPlayingArtist?: string;
   currentlyPlayingCover?: string;
@@ -784,37 +840,42 @@ export async function upsertLoungeProfile(profile: {
   topTrackArtist?: string;
   topGenre?: string;
   totalMinutes?: number;
+  totalPlays?: number;
   isOnline: boolean;
 }): Promise<void> {
   const payload: Record<string, unknown> = {
-    uid: profile.uid,
-    displayName: profile.displayName.trim().slice(0, 64) || 'VIP Member',
-    badge: profile.badge.trim().slice(0, 40) || 'VIP Member',
-    statusText: (profile.statusText ?? '').trim().slice(0, 140),
-    totalMinutes: Math.max(0, Math.min(5_000_000, Math.round(profile.totalMinutes ?? 0))),
-    isOnline: Boolean(profile.isOnline),
-    currentlyPlayingTitle: (profile.currentlyPlayingTitle ?? '').trim().slice(0, 180),
-    currentlyPlayingArtist: (profile.currentlyPlayingArtist ?? '').trim().slice(0, 140),
-    currentlyPlayingCover: (profile.currentlyPlayingCover ?? '').trim().slice(0, 600),
-    currentlyPlayingGenre: (profile.currentlyPlayingGenre ?? '').trim().slice(0, 80),
+    uid: member.uid,
+    displayName: member.displayName.trim().slice(0, 64) || 'Chosen One',
+    badge: member.badge.trim().slice(0, 40) || 'Chosen One',
+    statusText: (member.statusText ?? '').trim().slice(0, 140),
+    totalMinutes: Math.max(0, Math.min(5_000_000, Math.round(member.totalMinutes ?? 0))),
+    isOnline: Boolean(member.isOnline),
+    currentlyPlayingTitle: (member.currentlyPlayingTitle ?? '').trim().slice(0, 180),
+    currentlyPlayingArtist: (member.currentlyPlayingArtist ?? '').trim().slice(0, 140),
+    currentlyPlayingCover: (member.currentlyPlayingCover ?? '').trim().slice(0, 600),
+    currentlyPlayingGenre: (member.currentlyPlayingGenre ?? '').trim().slice(0, 80),
     updatedAt: new Date().toISOString(),
   };
-  if (profile.avatarUrl) payload.avatarUrl = profile.avatarUrl.slice(0, 600);
-  if (profile.topTrackTitle) payload.topTrackTitle = profile.topTrackTitle.slice(0, 180);
-  if (profile.topTrackArtist) payload.topTrackArtist = profile.topTrackArtist.slice(0, 140);
-  if (profile.topGenre) payload.topGenre = profile.topGenre.slice(0, 80);
+  if (member.avatarUrl) payload.avatarUrl = member.avatarUrl.slice(0, 600);
+  if (member.currentSection) payload.currentSection = member.currentSection.trim().slice(0, 60);
+  if (member.topTrackTitle) payload.topTrackTitle = member.topTrackTitle.slice(0, 180);
+  if (member.topTrackArtist) payload.topTrackArtist = member.topTrackArtist.slice(0, 140);
+  if (member.topGenre) payload.topGenre = member.topGenre.slice(0, 80);
+  if (typeof member.totalPlays === 'number') {
+    payload.totalPlays = Math.max(0, Math.min(5_000_000, Math.round(member.totalPlays)));
+  }
 
   try {
-    await setDoc(doc(db, 'loungeProfiles', profile.uid), payload, { merge: true });
+    await setDoc(doc(db, 'chosenCircle', member.uid), payload, { merge: true });
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `loungeProfiles/${profile.uid}`);
+    handleFirestoreError(err, OperationType.WRITE, `chosenCircle/${member.uid}`);
   }
 }
 
-export async function markLoungeProfileOffline(uid: string): Promise<void> {
+export async function markChosenMemberOffline(uid: string): Promise<void> {
   if (!uid) return;
   try {
-    await updateDoc(doc(db, 'loungeProfiles', uid), {
+    await updateDoc(doc(db, 'chosenCircle', uid), {
       isOnline: false,
       currentlyPlayingTitle: '',
       currentlyPlayingArtist: '',
@@ -827,91 +888,182 @@ export async function markLoungeProfileOffline(uid: string): Promise<void> {
   }
 }
 
-export async function deleteLoungeProfile(uid: string): Promise<void> {
+export async function deleteChosenMemberProfile(uid: string): Promise<void> {
   if (!uid) return;
   try {
-    await deleteDoc(doc(db, 'loungeProfiles', uid));
+    await deleteDoc(doc(db, 'chosenCircle', uid));
   } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, `loungeProfiles/${uid}`);
+    handleFirestoreError(err, OperationType.DELETE, `chosenCircle/${uid}`);
   }
 }
 
-export function subscribeLoungeMessages(
-  onMessages: (messages: LoungeMessageRecord[]) => void,
+export async function reportOnlineDirectoryHeartbeat(params: {
+  sessionId: string;
+  displayName: string;
+  roleBadge: 'Creator' | 'Chosen One' | 'Member';
+  status: 'listening' | 'browsing';
+  currentSection?: string;
+  track?: Track | null;
+}): Promise<void> {
+  const safeSessionId = params.sessionId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+  if (!safeSessionId) return;
+  const iso = new Date().toISOString();
+  const payload: Record<string, unknown> = {
+    sessionId: safeSessionId,
+    displayName: params.displayName.trim().slice(0, 64) || 'Listener',
+    roleBadge: params.roleBadge,
+    status: params.status,
+    lastSeenAt: iso,
+    updatedAt: iso,
+  };
+  if (auth.currentUser?.uid) {
+    payload.uid = auth.currentUser.uid;
+  }
+  if (params.currentSection) {
+    payload.currentSection = params.currentSection.trim().slice(0, 60);
+  }
+  if (params.status === 'listening' && params.track) {
+    payload.trackTitle = params.track.title.slice(0, 180);
+    payload.trackArtist = params.track.artist.slice(0, 140);
+    if (params.track.coverUrl) payload.trackCoverUrl = params.track.coverUrl.slice(0, 600);
+  }
+  try {
+    await setDoc(doc(db, 'onlineDirectory', safeSessionId), payload);
+  } catch {
+    // Non-blocking directory heartbeat
+  }
+}
+
+export function subscribeOnlineDirectory(
+  onMembers: (members: OnlineDirectoryRecord[]) => void,
   onError?: (err: unknown) => void,
 ): Unsubscribe {
-  const q = query(collection(db, 'loungeMessages'), orderBy('createdAt', 'desc'), limit(100));
+  const q = query(collection(db, 'onlineDirectory'), orderBy('lastSeenAt', 'desc'), limit(200));
   return onSnapshot(
     q,
     (snap) => {
-      const items = snap.docs
-        .map((d) => {
-          const data = d.data();
+      onMembers(
+        snap.docs.map((d): OnlineDirectoryRecord => {
+          const x = d.data();
+          const roleBadge =
+            x.roleBadge === 'Creator' || x.roleBadge === 'Chosen One' ? x.roleBadge : 'Member';
           return {
-            id: String(data.id || d.id),
-            authorUid: String(data.authorUid || ''),
-            authorName: String(data.authorName || 'Member'),
-            authorAvatar: data.authorAvatar ? String(data.authorAvatar) : undefined,
-            authorRole: (data.authorRole === 'admin' ? 'admin' : 'vip') as 'admin' | 'vip',
-            text: String(data.text || ''),
-            sharedTrackTitle: data.sharedTrackTitle ? String(data.sharedTrackTitle) : undefined,
-            sharedTrackArtist: data.sharedTrackArtist ? String(data.sharedTrackArtist) : undefined,
-            sharedTrackAlbum: data.sharedTrackAlbum ? String(data.sharedTrackAlbum) : undefined,
-            sharedTrackCover: data.sharedTrackCover ? String(data.sharedTrackCover) : undefined,
-            sharedTrackGenre: data.sharedTrackGenre ? String(data.sharedTrackGenre) : undefined,
-            createdAt: String(data.createdAt || new Date().toISOString()),
+            sessionId: String(x.sessionId || d.id),
+            uid: x.uid ? String(x.uid) : undefined,
+            displayName: String(x.displayName || 'Listener'),
+            roleBadge,
+            status: x.status === 'listening' ? 'listening' : 'browsing',
+            currentSection: x.currentSection ? String(x.currentSection) : undefined,
+            trackTitle: x.trackTitle ? String(x.trackTitle) : undefined,
+            trackArtist: x.trackArtist ? String(x.trackArtist) : undefined,
+            trackCoverUrl: x.trackCoverUrl ? String(x.trackCoverUrl) : undefined,
+            lastSeenAt: String(x.lastSeenAt || x.updatedAt || new Date().toISOString()),
+            updatedAt: String(x.updatedAt || x.lastSeenAt || new Date().toISOString()),
           };
-        })
-        .reverse();
-      onMessages(items);
+        }),
+      );
     },
     (err) => {
-      handleFirestoreError(err, OperationType.LIST, 'loungeMessages');
+      handleFirestoreError(err, OperationType.LIST, 'onlineDirectory');
       onError?.(err);
     },
   );
 }
 
-export async function sendLoungeMessage(params: {
-  authorUid: string;
-  authorName: string;
-  authorAvatar?: string | null;
-  authorRole: 'admin' | 'vip';
-  text: string;
-  sharedTrack?: {
-    title: string;
-    artist: string;
-    album?: string;
-    coverUrl?: string;
-    genre?: string;
-  } | null;
-}): Promise<void> {
-  const messageId = `msg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+export async function recordVercelAnalyticsEvent(
+  event: Omit<VercelAnalyticsEventRecord, 'id' | 'createdAt'> & { id?: string; createdAt?: string },
+): Promise<void> {
+  const safeId =
+    (event.id || `va_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`)
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 120);
+  const createdAt = event.createdAt || new Date().toISOString();
   const payload: Record<string, unknown> = {
-    id: messageId,
-    authorUid: params.authorUid,
-    authorName: params.authorName.trim().slice(0, 64) || 'Special Consumer',
-    authorRole: params.authorRole,
-    text: params.text.trim().slice(0, 1000),
-    createdAt: new Date().toISOString(),
+    id: safeId,
+    kind: event.kind,
+    name: event.name.trim().slice(0, 80) || 'pageview',
+    route: event.route.trim().slice(0, 200) || '/',
+    referrer: event.referrer.trim().slice(0, 100) || 'Direct',
+    device: event.device,
+    os: event.os.trim().slice(0, 40) || 'Other OS',
+    browser: event.browser.trim().slice(0, 40) || 'Other',
+    region: event.region.trim().slice(0, 80) || 'Global',
+    viewportWidth: Math.max(100, Math.min(12000, Math.round(event.viewportWidth || 1280))),
+    sessionId: event.sessionId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120) || 'ks_anon',
+    visitorId: event.visitorId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120) || 'kv_anon',
+    createdAt,
   };
-  if (params.authorAvatar) payload.authorAvatar = params.authorAvatar.slice(0, 600);
-  if (params.sharedTrack?.title) {
-    payload.sharedTrackTitle = params.sharedTrack.title.slice(0, 180);
-    payload.sharedTrackArtist = (params.sharedTrack.artist || 'Unknown Artist').slice(0, 140);
-    if (params.sharedTrack.album) payload.sharedTrackAlbum = params.sharedTrack.album.slice(0, 160);
-    if (params.sharedTrack.coverUrl) payload.sharedTrackCover = params.sharedTrack.coverUrl.slice(0, 600);
-    if (params.sharedTrack.genre) payload.sharedTrackGenre = params.sharedTrack.genre.slice(0, 80);
+  if (event.utmSource) payload.utmSource = event.utmSource.slice(0, 80);
+  if (event.utmMedium) payload.utmMedium = event.utmMedium.slice(0, 80);
+  if (event.utmCampaign) payload.utmCampaign = event.utmCampaign.slice(0, 100);
+  if (typeof event.durationMs === 'number' && Number.isFinite(event.durationMs)) {
+    payload.durationMs = Math.max(0, Math.min(86_400_000, Math.round(event.durationMs)));
   }
-  await setDoc(doc(db, 'loungeMessages', messageId), payload);
+  if (event.vitalName) payload.vitalName = event.vitalName;
+  if (typeof event.vitalValue === 'number' && Number.isFinite(event.vitalValue)) {
+    payload.vitalValue = Math.max(0, Math.min(600_000, Number(event.vitalValue.toFixed(3))));
+  }
+  if (event.propsSummary) payload.propsSummary = event.propsSummary.slice(0, 300);
+
+  try {
+    await setDoc(doc(db, 'analyticsEvents', safeId), payload);
+  } catch {
+    // Non-blocking analytics ingestion
+  }
 }
 
-export async function deleteLoungeMessage(messageId: string): Promise<void> {
-  try {
-    await deleteDoc(doc(db, 'loungeMessages', messageId));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, `loungeMessages/${messageId}`);
-  }
+export function subscribeVercelAnalyticsEvents(
+  onEvents: (events: VercelAnalyticsEventRecord[]) => void,
+  onError?: (err: unknown) => void,
+): Unsubscribe {
+  const q = query(collection(db, 'analyticsEvents'), orderBy('createdAt', 'desc'), limit(800));
+  return onSnapshot(
+    q,
+    (snap) => {
+      onEvents(
+        snap.docs.map((d): VercelAnalyticsEventRecord => {
+          const x = d.data();
+          const kind =
+            x.kind === 'event' || x.kind === 'vital' ? x.kind : 'pageview';
+          const device =
+            x.device === 'Mobile' || x.device === 'Tablet' ? x.device : 'Desktop';
+          return {
+            id: String(x.id || d.id),
+            kind,
+            name: String(x.name || 'pageview'),
+            route: String(x.route || '/'),
+            referrer: String(x.referrer || 'Direct'),
+            utmSource: x.utmSource ? String(x.utmSource) : undefined,
+            utmMedium: x.utmMedium ? String(x.utmMedium) : undefined,
+            utmCampaign: x.utmCampaign ? String(x.utmCampaign) : undefined,
+            device,
+            os: String(x.os || 'Other OS'),
+            browser: String(x.browser || 'Other'),
+            region: String(x.region || 'Global'),
+            viewportWidth: Number(x.viewportWidth || 1280),
+            sessionId: String(x.sessionId || ''),
+            visitorId: String(x.visitorId || ''),
+            durationMs: typeof x.durationMs === 'number' ? Number(x.durationMs) : undefined,
+            vitalName:
+              x.vitalName === 'LCP' ||
+              x.vitalName === 'INP' ||
+              x.vitalName === 'CLS' ||
+              x.vitalName === 'FCP' ||
+              x.vitalName === 'TTFB'
+                ? x.vitalName
+                : undefined,
+            vitalValue: typeof x.vitalValue === 'number' ? Number(x.vitalValue) : undefined,
+            propsSummary: x.propsSummary ? String(x.propsSummary) : undefined,
+            createdAt: String(x.createdAt || new Date().toISOString()),
+          };
+        }),
+      );
+    },
+    (err) => {
+      handleFirestoreError(err, OperationType.LIST, 'analyticsEvents');
+      onError?.(err);
+    },
+  );
 }
 
 export interface AdminRealtimeSnapshot {
@@ -934,14 +1086,15 @@ export interface AdminRealtimeSnapshot {
     senderAlias: string;
     createdAt: string;
   }>;
-  loungeProfiles: LoungeProfileRecord[];
-  loungeMessages: LoungeMessageRecord[];
+  chosenCircle: ChosenMemberRecord[];
+  onlineDirectory: OnlineDirectoryRecord[];
+  analyticsEvents: VercelAnalyticsEventRecord[];
   updatedAt: string;
 }
 
 /**
- * Creator-only real-time Firestore stream bundle keeping Admin Console and VIP Lounge
- * synchronized instantaneously without manual refresh or stale state.
+ * Creator-only real-time Firestore stream bundle keeping Admin Console, Chosen Ones,
+ * Online Member Directory, and Live Vercel Analytics synchronized instantaneously.
  */
 export function subscribeAdminRealtimeData(
   onData: (snap: AdminRealtimeSnapshot) => void,
@@ -952,8 +1105,9 @@ export function subscribeAdminRealtimeData(
   let invites: VipInviteRecord[] = [];
   let users: AdminRealtimeSnapshot['users'] = [];
   let feedback: AdminRealtimeSnapshot['feedback'] = [];
-  let loungeProfiles: LoungeProfileRecord[] = [];
-  let loungeMessages: LoungeMessageRecord[] = [];
+  let chosenCircle: ChosenMemberRecord[] = [];
+  let onlineDirectory: OnlineDirectoryRecord[] = [];
+  let analyticsEvents: VercelAnalyticsEventRecord[] = [];
 
   let emitTimer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
@@ -974,8 +1128,9 @@ export function subscribeAdminRealtimeData(
         invites,
         users,
         feedback,
-        loungeProfiles,
-        loungeMessages,
+        chosenCircle,
+        onlineDirectory,
+        analyticsEvents,
         updatedAt: new Date().toISOString(),
       });
     }, 60);
@@ -1119,12 +1274,16 @@ export function subscribeAdminRealtimeData(
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'feedback'),
     ),
-    subscribeLoungeProfiles((profiles) => {
-      loungeProfiles = profiles;
+    subscribeChosenCircle((members) => {
+      chosenCircle = members;
       scheduleEmit();
     }),
-    subscribeLoungeMessages((msgs) => {
-      loungeMessages = msgs;
+    subscribeOnlineDirectory((members) => {
+      onlineDirectory = members;
+      scheduleEmit();
+    }),
+    subscribeVercelAnalyticsEvents((events) => {
+      analyticsEvents = events;
       scheduleEmit();
     }),
   ];

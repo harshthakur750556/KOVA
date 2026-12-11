@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { canAccessAdmin, canAccessVipLounge } from '@/lib/rbac';
+import { canAccessAdmin, canAccessChosenSpace } from '@/lib/rbac';
 import { verifyFirebaseRequest } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
       avatarUrl: session.avatarUrl || null,
       role: session.role,
       isAdmin: canAccessAdmin(session.role),
-      isVip: canAccessVipLounge(session.role),
+      isVip: canAccessChosenSpace(session.role),
     },
     { status: 200, headers: { 'Cache-Control': 'no-store' } },
   );

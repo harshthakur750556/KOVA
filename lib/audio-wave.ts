@@ -125,30 +125,18 @@ export function buildClockSyncedWaveFrame(params: {
   const songTime = Math.max(0, Number.isFinite(params.songTimeSec) ? params.songTimeSec : 0);
 
   if (!params.isPlaying) {
-    const idleClock = Math.max(0, Number.isFinite(params.idleClockSec) ? params.idleClockSec! : songTime);
-    const phase = idleClock * 1.15;
-    const bands = Array.from({ length: barCount }, (_, i) => {
-      const t = barCount === 1 ? 0.5 : i / (barCount - 1);
-      const env = Math.sin(t * Math.PI);
-      return clamp(0.06 + (0.04 + 0.025 * Math.sin(t * Math.PI * 2.5 + phase)) * env, 0.04, 0.16);
-    });
-    const waveform = Array.from({ length: waveformCount }, (_, i) => {
-      const t = i / (waveformCount - 1);
-      const env = Math.sin(t * Math.PI);
-      return clamp(Math.sin(t * Math.PI * 3 + phase) * 0.08 * env, -0.15, 0.15);
-    });
     return {
       isPlaying: false,
       isLiveAnalyser: false,
-      amplitude: 0.06,
-      peak: 0.08,
-      bass: 0.06,
-      mid: 0.06,
-      treble: 0.05,
-      phase,
+      amplitude: 0,
+      peak: 0,
+      bass: 0,
+      mid: 0,
+      treble: 0,
+      phase: 0,
       songTimeSec: songTime,
-      bands,
-      waveform,
+      bands: Array.from({ length: barCount }, () => 0),
+      waveform: Array.from({ length: waveformCount }, () => 0),
     };
   }
 

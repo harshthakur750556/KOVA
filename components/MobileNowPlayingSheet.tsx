@@ -487,13 +487,21 @@ export function MobileNowPlayingSheet({
                   <button
                     type="button"
                     onClick={onTogglePlay}
-                    aria-label={isPlaying ? 'Pause' : 'Play'}
-                    className="w-16 h-16 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_12px_28px_var(--kova-glow-a)] flex items-center justify-center active:scale-95 transition cursor-pointer"
+                    aria-label={isBuffering && !isPlaying ? 'Loading — tap to stop' : isPlaying ? 'Pause' : 'Play'}
+                    className="relative w-16 h-16 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_12px_28px_var(--kova-glow-a)] flex items-center justify-center active:scale-95 transition cursor-pointer"
                   >
-                    {isBuffering ? (
+                    {isBuffering && !isPlaying ? (
                       <Loader2 className="w-7 h-7 animate-spin" />
                     ) : isPlaying ? (
-                      <Pause className="w-7 h-7 fill-current" />
+                      <>
+                        <Pause className="w-7 h-7 fill-current" />
+                        {isBuffering && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute inset-0 rounded-full border-2 border-[var(--kova-on-signal)]/40 border-t-[var(--kova-on-signal)] animate-spin pointer-events-none"
+                          />
+                        )}
+                      </>
                     ) : (
                       <Play className="w-7 h-7 fill-current ml-0.5" />
                     )}

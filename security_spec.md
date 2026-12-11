@@ -1,24 +1,19 @@
 # KOVA Firestore Security Specification
 
-## Data Invariants
-1. Default-deny catch-all (`/{document=**}`) blocks all unmatched collections.
-2. Primary Admin (`harshthakur750556@gmail.com`) requires BOTH exact email match AND `request.auth.token.email_verified == true`.
-3. Users can NEVER create, modify, or self-assign entries in `/roles/{uid}` or `/vipInvites/{inviteId}`. Only verified Admins can mutate RBAC records.
-4. PII Isolation: `/users/{userId}` (containing `email`) is readable ONLY by `isOwner(userId)` or `isAdmin()`.
-5. Admin Analytics Isolation: `/presence/{sessionId}`, `/activityLogs/{logId}`, and `/feedback/{feedbackId}` cannot be read or listed by regular users or VIPs—only verified Admins.
-6. VIP Lounge Isolation: `/loungeProfiles/{userId}` and `/loungeMessages/{messageId}` are strictly restricted to verified VIPs and Admins (`isVipOrAdmin()`). Revoking a user's VIP role immediately blocks all reads and writes.
-7. Identity & Schema Integrity: Every `create` and `update` enforces `hasAll` + `hasOnly`, bounded string sizes, regex document IDs, and owner/author UID equality.
+## Core Security Invariants
+1. **Default Deny**: Every unmatched path denies read and write (`allow read, write: if false`).
+2. **Primary Creator Sovereignty**: Only the verified Creator Google account (`harshthakur750556@gmail.com` with `email_verified == true`) satisfies `isAdmin()`.
+3. **Zero Privilege Escalation**: `/roles/{userId}` and `/vipInvites/{inviteId}` can only be created, updated, or deleted by `isAdmin()`.
+4. **Personal Vault Isolation**: `/users/{userId}` and all subcollections (`tracks`, `playlists`, `listeningEvents`) are readable/writable strictly by `isOwner(userId)` (with `isAdmin()` read-only on `/users`).
+5. **Write-Only Telemetry & Vercel Analytics**: `/presence`, `/activityLogs`, `/feedback`, and `/analyticsEvents` accept validated client writes while `get`, `list`, and `delete` are strictly restricted to `isAdmin()`.
+6. **Chosen Ones Shared Space Isolation**: `/chosenCircle/{userId}` is strictly restricted to the Creator and approved Chosen Ones (`isChosenOrAdmin()`). Revoking a user's invite/role immediately denies all reads and writes.
+7. **Non-PII Online Member Directory**: `/onlineDirectory/{sessionId}` stores zero emails or private identifiers and allows signed-in users to search live online members cleanly.
 
-## Dirty Dozen Adversarial Payloads (Must Return PERMISSION_DENIED)
-1. **Unverified Admin Email Spoof**: Auth token has `email: "harshthakur750556@gmail.com"`, `email_verified: false` reading `/presence` -> DENIED.
-2. **Self-Role Escalation**: Regular user writing `/roles/{selfUid}` with `{ role: "admin" }` -> DENIED.
-3. **Self-VIP Invite Creation**: Regular user writing `/vipInvites/{selfEmailKey}` -> DENIED.
-4. **Regular User Reading Admin Presence**: Authenticated standard user listing `/presence` -> DENIED.
-5. **Regular User Reading Activity Logs**: Authenticated standard user listing `/activityLogs` -> DENIED.
-6. **Regular User Entering VIP Chat**: Authenticated standard user reading or writing `/loungeMessages/{id}` -> DENIED.
-7. **Regular User Reading VIP Insights**: Authenticated standard user listing `/loungeProfiles` -> DENIED.
-8. **Author UID Spoofing in VIP Chat**: VIP user creating `/loungeMessages/{id}` with `authorUid != request.auth.uid` -> DENIED.
-9. **Shadow Field Injection**: VIP user adding `"isAdmin": true` to `/loungeProfiles/{uid}` -> DENIED (`hasOnly`).
-10. **PII Cross-Read**: User A reading `/users/{userB}` -> DENIED.
-11. **Oversized Payload / ID Poisoning**: Creating `/loungeMessages/{200-char-id}` or `text` > 1000 chars -> DENIED.
-12. **Chat History Tampering**: VIP user updating an existing message in `/loungeMessages/{id}` -> DENIED.
+## Attack Scenarios Verified Denied
+1. Unauthenticated read of `/users`, `/roles`, `/vipInvites`, `/presence`, `/activityLogs`, `/analyticsEvents`, `/chosenCircle`, or `/onlineDirectory` -> DENIED.
+2. Regular user self-assigning `role: "vip"` or `"admin"` in `/roles/{uid}` -> DENIED.
+3. Regular user listing `/chosenCircle` -> DENIED (`isChosenOrAdmin()`).
+4. Chosen One writing to another user's `/chosenCircle/{otherUid}` -> DENIED (`isOwner(userId)`).
+5. Regular user or Chosen One reading `/analyticsEvents` -> DENIED (`isAdmin()`).
+6. Shadow field injection (`"isAdmin": true`) on `/chosenCircle/{uid}` or `/analyticsEvents/{id}` -> DENIED (`hasOnly`).
+7. Oversized payload or invalid ID format -> DENIED (`isValidId`, `isValidString`).

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell, Tray, Menu, globalShortcut, nativeImage, dialog, ipcMain } = require('electron');
+const { app, BrowserWindow, shell, Tray, Menu, globalShortcut, nativeImage, dialog, ipcMain, powerSaveBlocker } = require('electron');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -7,6 +7,14 @@ const path = require('node:path');
 
 const APP_ID = 'com.xeno.kova';
 const FALLBACK_WEB_URL = 'https://xeno-kova.vercel.app';
+
+// Prevent Chromium from throttling timers, suspending AudioContext, or blocking next-track
+// autoplay when the KOVA window is hidden/closed to the background tray!
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 
 app.setName('KOVA');
 if (process.platform === 'win32') {
@@ -22,9 +30,24 @@ if (!gotSingleInstanceLock) {
 let mainWindow = null;
 let tray = null;
 let isQuitting = false;
+let backgroundRunningEnabled = true;
+let isCurrentlyPlaying = false;
+let powerSaveId = null;
 let localServerProcess = null;
 let activeAppUrl = null;
 let activeAuthServer = null;
+
+function syncPowerSaveBlocker() {
+  const shouldPreventSuspend = backgroundRunningEnabled && isCurrentlyPlaying;
+  if (shouldPreventSuspend && (powerSaveId === null || !powerSaveBlocker.isStarted(powerSaveId))) {
+    powerSaveId = powerSaveBlocker.start('prevent-app-suspension');
+  } else if (!shouldPreventSuspend && powerSaveId !== null) {
+    if (powerSaveBlocker.isStarted(powerSaveId)) {
+      powerSaveBlocker.stop(powerSaveId);
+    }
+    powerSaveId = null;
+  }
+}
 
 function resolveIconPath(preferIco = false) {
   const candidates = preferIco && process.platform === 'win32'
@@ -309,9 +332,10 @@ function createMainWindow() {
   mainWindow.loadURL(buildSplashDataUrl());
 
   mainWindow.on('close', (event) => {
-    if (!isQuitting && tray) {
+    if (!isQuitting && (backgroundRunningEnabled || tray)) {
       event.preventDefault();
       mainWindow.hide();
+      syncPowerSaveBlocker();
     }
   });
 
@@ -437,6 +461,20 @@ ipcMain.handle('kova:open-external', async (_event, rawUrl) => {
   return false;
 });
 
+ipcMain.handle('kova:set-background-state', async (_event, payload) => {
+  if (payload && typeof payload === 'object') {
+    if (typeof payload.enabled === 'boolean') backgroundRunningEnabled = payload.enabled;
+    if (typeof payload.isPlaying === 'boolean') isCurrentlyPlaying = payload.isPlaying;
+    syncPowerSaveBlocker();
+    if (tray && typeof payload.trackTitle === 'string' && payload.trackTitle && isCurrentlyPlaying) {
+      tray.setToolTip(`KOVA ▶ ${payload.trackTitle}${payload.trackArtist ? ` — ${payload.trackArtist}` : ''}`);
+    } else if (tray) {
+      tray.setToolTip('KOVA — Studio Music Player');
+    }
+  }
+  return true;
+});
+
 app.on('second-instance', () => {
   if (mainWindow) {
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -496,12 +534,17 @@ app.whenReady().then(async () => {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  isCurrentlyPlaying = false;
+  syncPowerSaveBlocker();
   closeActiveAuthServer();
   stopStandaloneBackend();
 });
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
+  if (powerSaveId !== null && powerSaveBlocker.isStarted(powerSaveId)) {
+    powerSaveBlocker.stop(powerSaveId);
+  }
   closeActiveAuthServer();
   stopStandaloneBackend();
 });

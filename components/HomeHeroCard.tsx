@@ -146,14 +146,12 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const heights = Array.from({ length: WAVE_COLS }, (_, i) => 2 + Math.sin(i * 0.45) * 1.2);
-    let tick = 0;
+    const heights = Array.from({ length: WAVE_COLS }, () => 0);
     let rafId = 0;
-    let standbyTimer: ReturnType<typeof setTimeout> | null = null;
     let lastDraw = 0;
     let cachedSignal = '#ff6229';
 
-    const drawStep = () => {
+    const drawStep = (): boolean => {
       const val = getComputedStyle(document.documentElement).getPropertyValue('--kova-signal').trim();
       if (val) cachedSignal = val;
 
@@ -165,15 +163,17 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
         canvas.height = cssH * dpr;
       }
 
-      tick += 1;
       const playing = isPlayingRef.current;
-      const frame = getWaveFrameRef.current?.(WAVE_COLS);
-      const spec = frame
-        ? frame.bands
-        : playing && getSpectrumRef.current
-          ? getSpectrumRef.current(WAVE_COLS)
-          : spectrumRef.current;
-      const ampScale = frame && playing ? 0.72 + frame.amplitude * 0.52 : 1.0;
+      const frame = playing ? getWaveFrameRef.current?.(WAVE_COLS) : undefined;
+      const spec =
+        playing && frame
+          ? frame.bands
+          : playing && getSpectrumRef.current
+            ? getSpectrumRef.current(WAVE_COLS)
+            : playing
+              ? spectrumRef.current
+              : [];
+      const liveAmp = playing ? (frame ? frame.amplitude : 0) : 0;
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, cssW, cssH);
@@ -181,33 +181,40 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
       const sq = 4;
       const stepX = 6;
       const stepY = 5.4;
+      let stillMoving = false;
 
       for (let col = 0; col < WAVE_COLS; col++) {
-        let target: number;
-        if (playing && spec.length > 0) {
-          const s = spec[col % spec.length] ?? 0.3;
-          target = Math.max(1.2, Math.min(WAVE_ROWS, s * ampScale * WAVE_ROWS * 1.05));
-        } else {
-          const phase = frame ? frame.phase : tick * 0.18;
-          const wave = (Math.sin(phase + col * 0.45) + 1) * 0.5;
-          const env = 0.35 + 0.65 * Math.sin(((col + 0.5) / WAVE_COLS) * Math.PI);
-          target = Math.max(1.2, Math.min(WAVE_ROWS - 2, wave * env * WAVE_ROWS));
+        let target = 0;
+        if (playing && liveAmp > 0.01 && spec.length > 0) {
+          const bandVal = Math.max(0, Math.min(1, spec[col % spec.length] ?? 0));
+          // Strictly driven by real playing audio amplitude & band energy (zero self-oscillation)
+          const shaped = Math.pow(bandVal, 0.85) * (0.45 + liveAmp * 0.95);
+          target = Math.max(0, Math.min(WAVE_ROWS, shaped * WAVE_ROWS));
         }
-        heights[col] += (target - heights[col]) * 0.38;
-        const level = Math.max(1, Math.min(WAVE_ROWS, Math.round(heights[col])));
+
+        const rate = target > heights[col] ? 0.55 : 0.24;
+        heights[col] += (target - heights[col]) * rate;
+        if (heights[col] < 0.04) heights[col] = 0;
+        if (heights[col] > 0.04) stillMoving = true;
+
+        const level = Math.max(0, Math.min(WAVE_ROWS, Math.round(heights[col])));
         const x = col * stepX;
 
         for (let rowIdx = 0; rowIdx < WAVE_ROWS; rowIdx++) {
           const y = cssH - (rowIdx + 1) * stepY;
-          if (rowIdx === level - 1) {
+          if (level > 0 && rowIdx === level - 1) {
             ctx.fillStyle = cachedSignal;
             ctx.globalAlpha = 1;
           } else if (rowIdx < level) {
             ctx.fillStyle = '#e6e8f0';
-            ctx.globalAlpha = 0.82;
+            ctx.globalAlpha = 0.84;
+          } else if (rowIdx === 0 && level === 0) {
+            // Subtle resting baseline dots when music is paused or silent
+            ctx.fillStyle = '#ffffff';
+            ctx.globalAlpha = 0.2;
           } else {
             ctx.fillStyle = '#ffffff';
-            ctx.globalAlpha = 0.08;
+            ctx.globalAlpha = 0.07;
           }
           ctx.beginPath();
           ctx.roundRect(x, y, sq, sq, 1);
@@ -215,104 +222,186 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
         }
       }
       ctx.globalAlpha = 1;
-    };
-
-    const scheduleNext = () => {
-      if (isPlayingRef.current) {
-        rafId = window.requestAnimationFrame(loop);
-      } else {
-        standbyTimer = setTimeout(() => {
-          if (!document.hidden) drawStep();
-          scheduleNext();
-        }, 420);
-      }
+      return stillMoving;
     };
 
     const loop = (now: number) => {
-      if (now - lastDraw >= 36) {
+      if (now - lastDraw >= 32) {
         lastDraw = now;
-        drawStep();
+        const moving = drawStep();
+        if (!isPlayingRef.current && !moving) {
+          rafId = 0;
+          return;
+        }
       }
-      scheduleNext();
+      rafId = window.requestAnimationFrame(loop);
     };
 
-    drawStep();
-    scheduleNext();
+    const initiallyMoving = drawStep();
+    if (isPlayingRef.current || initiallyMoving) {
+      rafId = window.requestAnimationFrame(loop);
+    }
 
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
-      if (standbyTimer) clearTimeout(standbyTimer);
     };
   }, [isPlaying]);
 
   return (
-    <div data-testid="square-wave-visualizer" className="w-[120px] h-[56px]" aria-hidden="true">
+    <div
+      data-testid="square-wave-visualizer"
+      data-audio-reactive="true"
+      data-audio-active={isPlaying ? 'true' : 'false'}
+      className="w-[120px] h-[56px]"
+      aria-hidden="true"
+    >
       <canvas ref={canvasRef} className="w-full h-full block" />
     </div>
   );
 });
 
-const HeroStudioCat = React.memo(function HeroStudioCat({ isPlaying }: { isPlaying: boolean }) {
+const HeroStudioCat = React.memo(function HeroStudioCat({
+  isPlaying,
+  getWaveFrame,
+}: {
+  isPlaying: boolean;
+  getWaveFrame?: (bars?: number) => AudioWaveFrame;
+}) {
   const [catFrame, setCatFrame] = useState(0);
-  const [catBlink, setCatBlink] = useState(false);
   const [catMode, setCatMode] = useState<CatAnimationMode>('dancing');
-  const [catHopPulse, setCatHopPulse] = useState(0);
+  const [audioMotion, setAudioMotion] = useState<{
+    amp: number;
+    bass: number;
+    mid: number;
+    treble: number;
+  }>({ amp: 0, bass: 0, mid: 0, treble: 0 });
+
+  const isPlayingRef = useRef(isPlaying);
+  const getWaveFrameRef = useRef(getWaveFrame);
 
   useEffect(() => {
-    const iv = window.setInterval(
-      () => {
+    isPlayingRef.current = isPlaying;
+  }, [isPlaying]);
+  useEffect(() => {
+    getWaveFrameRef.current = getWaveFrame;
+  }, [getWaveFrame]);
+
+  // Cats react STRICTLY to live playing music amplitude & bass/treble transients (never move on their own!)
+  useEffect(() => {
+    if (!isPlaying) {
+      setAudioMotion({ amp: 0, bass: 0, mid: 0, treble: 0 });
+      setCatFrame(0);
+      return;
+    }
+
+    let rafId = 0;
+    let smoothAmp = 0;
+    let smoothBass = 0;
+    let smoothMid = 0;
+    let smoothTreble = 0;
+    let avgEnergy = 0.12;
+    let lastBeatStepAt = 0;
+    let lastUiCommit = 0;
+
+    const tick = (now: number) => {
+      if (!isPlayingRef.current) return;
+      const frame = getWaveFrameRef.current?.(16);
+      const rawAmp = frame && frame.isPlaying ? frame.amplitude : 0;
+      const rawBass = frame && frame.isPlaying ? frame.bass : 0;
+      const rawMid = frame && frame.isPlaying ? frame.mid : 0;
+      const rawTreble = frame && frame.isPlaying ? frame.treble : 0;
+
+      smoothAmp += (rawAmp - smoothAmp) * (rawAmp > smoothAmp ? 0.52 : 0.22);
+      smoothBass += (rawBass - smoothBass) * (rawBass > smoothBass ? 0.56 : 0.22);
+      smoothMid += (rawMid - smoothMid) * (rawMid > smoothMid ? 0.48 : 0.22);
+      smoothTreble += (rawTreble - smoothTreble) * (rawTreble > smoothTreble ? 0.5 : 0.22);
+      avgEnergy = avgEnergy * 0.94 + rawBass * 0.06;
+
+      // Advance pose step ONLY when real music energy / beat hits above threshold
+      const isBeatTransient =
+        rawAmp > 0.06 &&
+        (rawBass > avgEnergy * 1.18 + 0.05 || rawAmp > 0.36) &&
+        now - lastBeatStepAt >= 200;
+      if (isBeatTransient) {
+        lastBeatStepAt = now;
         setCatFrame((f) => f + 1);
-        setCatBlink((prev) => !prev && Math.random() < 0.2);
-      },
-      isPlaying ? 380 : 540,
-    );
-    return () => window.clearInterval(iv);
+      }
+
+      if (now - lastUiCommit >= 40) {
+        lastUiCommit = now;
+        setAudioMotion({
+          amp: smoothAmp < 0.01 ? 0 : smoothAmp,
+          bass: smoothBass < 0.01 ? 0 : smoothBass,
+          mid: smoothMid < 0.01 ? 0 : smoothMid,
+          treble: smoothTreble < 0.01 ? 0 : smoothTreble,
+        });
+      }
+
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
   }, [isPlaying]);
 
-  useEffect(() => {
-    const iv = window.setInterval(() => {
-      setCatMode((prev) => getNextCatAnimationMode(prev));
-      setCatHopPulse((p) => p + 1);
-    }, 6000);
-    return () => window.clearInterval(iv);
-  }, []);
-
-  const catGrid = useMemo(() => selectCatPoseGrid(catMode, catFrame), [catMode, catFrame]);
+  const active = isPlaying && audioMotion.amp > 0.015;
+  const mainGrid = useMemo(
+    () => (active ? selectCatPoseGrid(catMode, catFrame) : selectCatPoseGrid('tail_groove', 0)),
+    [active, catMode, catFrame],
+  );
+  const companionGrid = useMemo(
+    () => (active ? selectCatPoseGrid(catMode, catFrame + 1) : selectCatPoseGrid('tail_groove', 0)),
+    [active, catMode, catFrame],
+  );
   const catModeLabel = CAT_ANIMATION_MODES.find((m) => m.id === catMode)?.label || 'Dancing';
 
+  const mainLiftY = active ? -Math.min(13, audioMotion.amp * 14 + audioMotion.bass * 4) : 0;
+  const mainScale = active ? 1 + Math.min(0.1, audioMotion.bass * 0.11) : 1;
+  const mainRotate = active ? (catFrame % 2 === 0 ? 1 : -1) * Math.min(5.5, audioMotion.bass * 6) : 0;
+
+  const companionLiftY = active ? -Math.min(11, audioMotion.mid * 11 + audioMotion.treble * 4) : 0;
+  const companionScale = active ? 1 + Math.min(0.09, audioMotion.treble * 0.1) : 1;
+  const companionRotate = active ? (catFrame % 2 === 0 ? -1 : 1) * Math.min(5, audioMotion.treble * 5.5) : 0;
+
   const ballStep = catFrame % 4;
-  const ballX = catMode === 'ball_play' ? [108, 122, 115, 102][ballStep] : 114;
-  const ballY = catMode === 'ball_play' ? [82, 46, 98, 60][ballStep] : 96;
+  const ballX = catMode === 'ball_play' && active ? [108, 122, 115, 102][ballStep] : 114;
+  const ballY =
+    catMode === 'ball_play' && active
+      ? Math.max(24, 96 - Math.round(audioMotion.amp * 64))
+      : 96;
 
   return (
     <button
       type="button"
       data-testid="cat-mode-button"
       data-cat-mode={catMode}
-      onClick={() => {
-        setCatMode((prev) => getNextCatAnimationMode(prev));
-        setCatHopPulse((p) => p + 1);
-      }}
-      aria-label={`Studio Cat animation: ${catModeLabel}`}
-      title={`Tap to switch cat animation (${catModeLabel})`}
-      className="flex flex-col items-center gap-1 shrink-0 cursor-pointer group focus:outline-none"
+      data-audio-reactive="true"
+      data-audio-active={active ? 'true' : 'false'}
+      onClick={() => setCatMode((prev) => getNextCatAnimationMode(prev))}
+      aria-label={`Studio Cats animation: ${catModeLabel}`}
+      title={`Tap to switch cat reaction style (${catModeLabel})`}
+      className="flex items-end gap-1.5 shrink-0 cursor-pointer group focus:outline-none"
     >
-      <motion.svg
-        key={catHopPulse}
+      {/* Main Studio White Cat (reacts to Bass + Amplitude) */}
+      <svg
         viewBox="0 -14 146 134"
-        className="w-[74px] h-[64px] sm:w-[82px] sm:h-[70px] overflow-visible"
+        className="w-[68px] h-[58px] sm:w-[76px] sm:h-[66px] overflow-visible"
+        style={{
+          transform: `translate3d(0, ${mainLiftY.toFixed(1)}px, 0) scale(${mainScale.toFixed(3)}) rotate(${mainRotate.toFixed(1)}deg)`,
+          transformOrigin: 'center bottom',
+          transition: active ? 'transform 55ms linear' : 'transform 220ms ease-out',
+        }}
         role="img"
         aria-label={`Studio white cat (${catModeLabel})`}
         data-testid="square-white-cat"
-        animate={{ y: catFrame % 2 === 0 ? -4 : 0 }}
-        whileHover={{ y: -5, scale: 1.05 }}
-        transition={{ type: 'spring', stiffness: 320, damping: 18 }}
       >
-        {catGrid.map((rowStr, rIdx) =>
+        {mainGrid.map((rowStr, rIdx) =>
           rowStr.split('').map((cell, cIdx) => {
             if (cell === '.') return null;
             let fill = '#ffffff';
-            if (cell === 'E') fill = catBlink ? '#ffffff' : '#111116';
+            if (cell === 'E') fill = '#111116';
             else if (cell === 'H' || cell === 'N') fill = 'var(--kova-signal)';
             else if (cell === 'S') fill = '#d9d8d2';
             return (
@@ -334,7 +423,42 @@ const HeroStudioCat = React.memo(function HeroStudioCat({ isPlaying }: { isPlayi
             <rect x={ballX + 7} y={ballY + 7} width={6} height={6} rx={1} fill="var(--kova-signal)" />
           </g>
         )}
-      </motion.svg>
+      </svg>
+
+      {/* Companion Studio Kitten (reacts to Mid + Treble) */}
+      <svg
+        viewBox="0 -14 146 134"
+        className="w-[46px] h-[40px] sm:w-[52px] sm:h-[46px] overflow-visible -ml-2"
+        style={{
+          transform: `translate3d(0, ${companionLiftY.toFixed(1)}px, 0) scale(${companionScale.toFixed(3)}) rotate(${companionRotate.toFixed(1)}deg) scaleX(-1)`,
+          transformOrigin: 'center bottom',
+          transition: active ? 'transform 55ms linear' : 'transform 220ms ease-out',
+        }}
+        role="img"
+        aria-label={`Companion studio kitten (${catModeLabel})`}
+        data-testid="square-companion-cat"
+      >
+        {companionGrid.map((rowStr, rIdx) =>
+          rowStr.split('').map((cell, cIdx) => {
+            if (cell === '.') return null;
+            let fill = '#fde68a';
+            if (cell === 'E') fill = '#111116';
+            else if (cell === 'H' || cell === 'N') fill = 'var(--kova-signal)';
+            else if (cell === 'S') fill = '#f59e0b';
+            return (
+              <rect
+                key={`c-${rIdx}-${cIdx}`}
+                x={cIdx * 10 + 2.1}
+                y={rIdx * 10 + 2.1}
+                width={5.8}
+                height={5.8}
+                rx={1.0}
+                fill={fill}
+              />
+            );
+          }),
+        )}
+      </svg>
     </button>
   );
 });
@@ -505,7 +629,7 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
             getSpectrum={getSpectrum}
             getWaveFrame={getWaveFrame}
           />
-          <HeroStudioCat isPlaying={isPlaying} />
+          <HeroStudioCat isPlaying={isPlaying} getWaveFrame={getWaveFrame} />
         </div>
       </div>
     </motion.section>

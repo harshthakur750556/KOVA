@@ -24,6 +24,8 @@ const NOISE_VERSION_WORDS = [
   'guitar cover',
   'violin cover',
   'drum cover',
+  'bass cover',
+  'synth cover',
   'tribute to',
   'reaction',
   'tutorial',
@@ -52,6 +54,67 @@ const NOISE_VERSION_WORDS = [
   'fan made',
   'fanmade',
   'edit audio',
+  'type beat',
+  'freestyle beat',
+  'beats only',
+  'beat only',
+  'beat version',
+  'backing track',
+  'no vocals',
+  'without vocals',
+  'minus one',
+  'off vocal',
+  'off-vocal',
+  'acapella',
+  'a capella',
+  'drums only',
+  'vocals only',
+  'bass boosted',
+  'music box',
+  'orchestral',
+  'lofi version',
+  'lo-fi version',
+  '8-bit',
+  '8bit',
+  'unplugged',
+  'remake',
+  'reprod',
+  'karaoke version',
+  'instrumental version',
+  'stems',
+];
+
+const NOISE_REGEX_RULES: Array<{ label: string; regex: RegExp; targetBypass: RegExp }> = [
+  {
+    label: 'instrumental tag',
+    regex: /(?:\(|\[|-|\b)inst(?:\.|\b)(?!\s*a|\s*e|\s*o)/i,
+    targetBypass: /\binst(?:rumental)?\b/i,
+  },
+  {
+    label: 'bgm',
+    regex: /\bbgm\b/i,
+    targetBypass: /\bbgm\b/i,
+  },
+  {
+    label: 'beat-only upload',
+    regex: /\b(?:free\s+)?(?:rap|trap|drill|hip\s*hop|r&b|pop|afro|boom\s*bap)?\s*beats?\b/i,
+    targetBypass: /\bbeats?\b/i,
+  },
+  {
+    label: 'lofi flip',
+    regex: /\blo[\s-]?fi\b/i,
+    targetBypass: /\blo[\s-]?fi\b/i,
+  },
+  {
+    label: 'cover version',
+    regex: /\bcover\b/i,
+    targetBypass: /\bcover\b/i,
+  },
+  {
+    label: 'beatmaker channel',
+    regex: /\b(?:beats?\s+by|prod\.?\s*by|karaoke\s+studio|backing\s+tracks?)\b/i,
+    targetBypass: /\b(?:beats?|karaoke|backing)\b/i,
+  },
 ];
 
 const STOP_WORDS = new Set([
@@ -295,12 +358,17 @@ export function scoreTrackMatch(
     return { score: 0, accepted: false, reason: 'missing title' };
   }
 
-  // Reject mismatching derivative/unofficial versions unless the target title itself asks for them
+  // Reject mismatching derivative/unofficial/beat-only versions unless the target title itself asks for them
   const rawCandLower = `${candidate.title} ${candidate.channelOrArtist}`.toLowerCase();
   const rawTargetLower = `${target.title} ${target.artist}`.toLowerCase();
   for (const noise of NOISE_VERSION_WORDS) {
     if (rawCandLower.includes(noise) && !rawTargetLower.includes(noise)) {
       return { score: -50, accepted: false, reason: `rejected ${noise}` };
+    }
+  }
+  for (const rule of NOISE_REGEX_RULES) {
+    if (rule.regex.test(rawCandLower) && !rule.targetBypass.test(rawTargetLower)) {
+      return { score: -55, accepted: false, reason: `rejected ${rule.label}` };
     }
   }
   if (
