@@ -31,9 +31,10 @@ import {
   type UserRole,
 } from '@/lib/rbac';
 import { SEASONS, getMoodTheme, getSeasonDisplayName } from '@/lib/atmosphere';
-import type { MoodThemeId, SeasonId, SeasonMode, ThemeMode } from '@/lib/types';
+import type { InterfaceSkinId, MoodThemeId, SeasonId, SeasonMode, ThemeMode } from '@/lib/types';
 import { KovaLogo } from './KovaLogo';
 import { KovaAmbientBackdrop } from './SeasonalAtmosphere';
+import { ScrollReveal } from './ScrollReveal';
 
 export interface ActiveTrackSnapshot {
   title: string;
@@ -55,6 +56,7 @@ interface VipLoungeViewProps {
   onChangeSeasonMode: (mode: SeasonMode) => void;
   activeSeason: SeasonId | null;
   moodTheme: MoodThemeId;
+  uiSkin?: InterfaceSkinId;
   profiles: LoungeProfileRecord[];
   messages: LoungeMessageRecord[];
   activeTrack: ActiveTrackSnapshot | null;
@@ -129,6 +131,7 @@ export function VipLoungeView({
   onChangeSeasonMode,
   activeSeason,
   moodTheme,
+  uiSkin = 'xeno',
   profiles,
   messages,
   activeTrack,
@@ -224,14 +227,16 @@ export function VipLoungeView({
   return (
     <div
       data-testid="vip-lounge-page"
+      data-skin={uiSkin}
       data-mood={moodTheme}
       data-season={activeSeason ?? 'none'}
       className="relative h-dvh w-full flex flex-col bg-[var(--kova-bg)] text-[var(--kova-text)] overflow-hidden"
     >
-      {/* Exact Main-App Seasonal Ambient Backdrop + Three.js Layer */}
+      {/* Exact Main-App Seasonal & Interface-Skin Backdrop + Three.js Layer */}
       <KovaAmbientBackdrop
         season={activeSeason}
         theme={theme}
+        skinId={uiSkin}
         coverUrl={ambientCover}
       />
 
@@ -320,7 +325,11 @@ export function VipLoungeView({
 
       {/* Unified Single-Elevation Frosted Studio Split Container */}
       <div className="relative z-10 flex-1 min-h-0 w-full max-w-7xl mx-auto lg:p-4 overflow-hidden flex">
-        <div className="flex-1 min-h-0 flex w-full lg:rounded-3xl lg:border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl overflow-hidden shadow-[0_14px_44px_rgba(15,23,42,0.07)] dark:shadow-[0_22px_58px_rgba(0,0,0,0.36)]">
+        <ScrollReveal
+          immediate
+          y={14}
+          className="flex-1 min-h-0 flex w-full lg:rounded-3xl lg:border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl overflow-hidden shadow-[0_14px_44px_rgba(15,23,42,0.07)] dark:shadow-[0_22px_58px_rgba(0,0,0,0.36)]"
+        >
           {/* LEFT RAIL: Real-Time Member Presence Roster */}
           <aside
             data-testid="lounge-members-panel"
@@ -729,7 +738,7 @@ export function VipLoungeView({
               </div>
             </form>
           </section>
-        </div>
+        </ScrollReveal>
       </div>
     </div>
   );

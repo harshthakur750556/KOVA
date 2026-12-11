@@ -62,6 +62,48 @@ export function getActiveLyricIndex(lines: LyricLine[], currentTimeSec: number):
   return active;
 }
 
+export interface LiveLyricStageSnapshot {
+  hasLyrics: boolean;
+  activeIndex: number;
+  currentLine: LyricLine | null;
+  nextLine: LyricLine | null;
+  phase: 'empty' | 'intro' | 'active';
+}
+
+export function getLiveLyricStageSnapshot(
+  lines: LyricLine[],
+  currentTimeSec: number,
+): LiveLyricStageSnapshot {
+  if (lines.length === 0) {
+    return {
+      hasLyrics: false,
+      activeIndex: -1,
+      currentLine: null,
+      nextLine: null,
+      phase: 'empty',
+    };
+  }
+
+  const activeIndex = getActiveLyricIndex(lines, currentTimeSec);
+  if (activeIndex < 0) {
+    return {
+      hasLyrics: true,
+      activeIndex: -1,
+      currentLine: null,
+      nextLine: lines[0] || null,
+      phase: 'intro',
+    };
+  }
+
+  return {
+    hasLyrics: true,
+    activeIndex,
+    currentLine: lines[activeIndex] || null,
+    nextLine: lines[activeIndex + 1] || null,
+    phase: 'active',
+  };
+}
+
 export function detectExternalPlaylistProvider(input: string): ExternalPlaylistProvider {
   const lower = input.trim().toLowerCase();
   if (lower.includes('open.spotify.com') || lower.startsWith('spotify:')) return 'spotify';

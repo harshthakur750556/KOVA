@@ -57,7 +57,7 @@ export function readBrowserPlatformSignals(): PlatformEnvSignals {
   const isCapacitorNative =
     typeof win.Capacitor?.isNativePlatform === 'function'
       ? Boolean(win.Capacitor.isNativePlatform())
-      : Boolean(win.Capacitor);
+      : false;
   const isElectronApp = Boolean(
     win.electronAPI || win.kovaDesktop || win.process?.versions?.electron,
   );

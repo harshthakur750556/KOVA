@@ -39,6 +39,7 @@ import { useKovaThemeSync } from '@/hooks/use-kova-theme';
 import { VipLoungeView, type ActiveTrackSnapshot } from '@/components/VipLoungeView';
 import { KovaLogo } from '@/components/KovaLogo';
 import { KovaAmbientBackdrop } from '@/components/SeasonalAtmosphere';
+import { ScrollReveal } from '@/components/ScrollReveal';
 
 function readFreshNowPlayingFromStorage(): ActiveTrackSnapshot | null {
   try {
@@ -57,7 +58,7 @@ function readFreshNowPlayingFromStorage(): ActiveTrackSnapshot | null {
 }
 
 export default function VipLoungePage() {
-  const { theme, toggleTheme, seasonMode, setSeasonMode, activeSeason, moodTheme } = useKovaThemeSync();
+  const { theme, toggleTheme, seasonMode, setSeasonMode, activeSeason, moodTheme, uiSkin } = useKovaThemeSync();
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [roleInfo, setRoleInfo] = useState<VerifiedRoleResponse | null>(null);
@@ -182,11 +183,12 @@ export default function VipLoungePage() {
   if (!authReady || (user && !roleInfo)) {
     return (
       <div
+        data-skin={uiSkin}
         data-mood={moodTheme}
         data-season={activeSeason ?? 'none'}
         className="relative min-h-dvh bg-[var(--kova-bg)] text-[var(--kova-text)] flex flex-col items-center justify-center gap-3 p-6 overflow-hidden"
       >
-        <KovaAmbientBackdrop season={activeSeason} theme={theme} />
+        <KovaAmbientBackdrop season={activeSeason} theme={theme} skinId={uiSkin} />
         <div className="relative z-10 flex flex-col items-center gap-3">
           <Loader2 className="w-6 h-6 text-[var(--kova-signal)] animate-spin" />
           <p className="text-xs text-[var(--kova-muted)]">Syncing Kova VIP Lounge...</p>
@@ -198,11 +200,12 @@ export default function VipLoungePage() {
   if (!user || !hasAccess) {
     return (
       <div
+        data-skin={uiSkin}
         data-mood={moodTheme}
         data-season={activeSeason ?? 'none'}
         className="relative min-h-dvh bg-[var(--kova-bg)] text-[var(--kova-text)] flex flex-col overflow-x-hidden"
       >
-        <KovaAmbientBackdrop season={activeSeason} theme={theme} />
+        <KovaAmbientBackdrop season={activeSeason} theme={theme} skinId={uiSkin} />
 
         {/* Clean 3-Zone Frosted Studio Header */}
         <header className="relative z-20 h-14 px-4 sm:px-8 border-b border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl flex items-center justify-between gap-8">
@@ -253,10 +256,11 @@ export default function VipLoungePage() {
 
         {/* Full-Presence Split VIP Lounge Gate */}
         <main className="relative z-10 flex-1 flex items-center justify-center px-4 sm:px-8 py-10">
-          <div
-            data-testid="lounge-access-gate"
-            className="w-full max-w-5xl rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl overflow-hidden shadow-[0_20px_60px_rgba(15,23,42,0.08)] dark:shadow-[0_28px_72px_rgba(0,0,0,0.45)] grid lg:grid-cols-12 items-stretch"
-          >
+          <ScrollReveal immediate y={16} className="w-full max-w-5xl">
+            <div
+              data-testid="lounge-access-gate"
+              className="w-full rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl overflow-hidden shadow-[0_20px_60px_rgba(15,23,42,0.08)] dark:shadow-[0_28px_72px_rgba(0,0,0,0.45)] grid lg:grid-cols-12 items-stretch"
+            >
             {/* Left Primary Invitation Column */}
             <div className="lg:col-span-7 p-7 sm:p-10 flex flex-col justify-between gap-8">
               <div className="space-y-5">
@@ -366,7 +370,8 @@ export default function VipLoungePage() {
                 </Link>
               </div>
             </div>
-          </div>
+            </div>
+          </ScrollReveal>
         </main>
       </div>
     );
@@ -383,6 +388,7 @@ export default function VipLoungePage() {
       onChangeSeasonMode={setSeasonMode}
       activeSeason={activeSeason}
       moodTheme={moodTheme}
+      uiSkin={uiSkin}
       profiles={profiles}
       messages={messages}
       activeTrack={activeTrack}

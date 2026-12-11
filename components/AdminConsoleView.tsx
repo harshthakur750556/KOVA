@@ -33,9 +33,10 @@ import {
   type VipInviteRecord,
 } from '@/lib/rbac';
 import { SEASONS, getMoodTheme, getSeasonDisplayName } from '@/lib/atmosphere';
-import type { MoodThemeId, SeasonId, SeasonMode, ThemeMode } from '@/lib/types';
+import type { InterfaceSkinId, MoodThemeId, SeasonId, SeasonMode, ThemeMode } from '@/lib/types';
 import { KovaLogo } from './KovaLogo';
 import { KovaAmbientBackdrop } from './SeasonalAtmosphere';
+import { ScrollReveal } from './ScrollReveal';
 
 export interface AdminOverviewPayload {
   admin: { uid: string; email: string; displayName: string };
@@ -64,6 +65,7 @@ interface AdminConsoleViewProps {
   onChangeSeasonMode: (mode: SeasonMode) => void;
   activeSeason: SeasonId | null;
   moodTheme: MoodThemeId;
+  uiSkin?: InterfaceSkinId;
   refreshing: boolean;
   onRefresh: () => void;
   onGrantVip: (payload: { email: string; note?: string }) => Promise<{ ok: boolean; error?: string }>;
@@ -102,6 +104,7 @@ export function AdminConsoleView({
   onChangeSeasonMode,
   activeSeason,
   moodTheme,
+  uiSkin = 'xeno',
   refreshing,
   onRefresh,
   onGrantVip,
@@ -246,12 +249,13 @@ export function AdminConsoleView({
   return (
     <div
       data-testid="admin-console-page"
+      data-skin={uiSkin}
       data-mood={moodTheme}
       data-season={activeSeason ?? 'none'}
       className="relative h-dvh w-full flex flex-col bg-[var(--kova-bg)] text-[var(--kova-text)] overflow-hidden"
     >
-      {/* Exact Main-App Seasonal Ambient Backdrop + Three.js Layer */}
-      <KovaAmbientBackdrop season={activeSeason} theme={theme} />
+      {/* Exact Main-App Seasonal & Interface-Skin Backdrop + Three.js Layer */}
+      <KovaAmbientBackdrop season={activeSeason} theme={theme} skinId={uiSkin} />
 
       <div className="relative z-10 flex-1 flex min-h-0 overflow-hidden">
         {/* Left Glass Navigation Rail (Matches KovaApp Sidebar) */}
@@ -514,7 +518,8 @@ export function AdminConsoleView({
               {tab === 'overview' && (
                 <div className="space-y-6">
                   {/* Single-Elevation 4-Column KPI Strip with Hairline Dividers */}
-                  <section className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[var(--kova-glass-border)] shadow-[0_10px_32px_rgba(15,23,42,0.05)] dark:shadow-[0_16px_42px_rgba(0,0,0,0.28)]">
+                  <ScrollReveal immediate y={14}>
+                    <section className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[var(--kova-glass-border)] shadow-[0_10px_32px_rgba(15,23,42,0.05)] dark:shadow-[0_16px_42px_rgba(0,0,0,0.28)]">
                     {[
                       {
                         label: 'Active Listeners',
@@ -555,10 +560,11 @@ export function AdminConsoleView({
                         </div>
                       );
                     })}
-                  </section>
+                    </section>
+                  </ScrollReveal>
 
                   {/* 7-Day Stream Velocity + Peak Listening Hours */}
-                  <div className="grid lg:grid-cols-3 gap-5 items-stretch">
+                  <ScrollReveal y={16} delay={0.04} className="grid lg:grid-cols-3 gap-5 items-stretch">
                     <section className="lg:col-span-2 rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl p-6 flex flex-col justify-between gap-5">
                       <div className="flex items-center justify-between gap-2">
                         <div>
@@ -674,10 +680,11 @@ export function AdminConsoleView({
                         </div>
                       </div>
                     </section>
-                  </div>
+                  </ScrollReveal>
 
                   {/* Top Played Songs Clean Table (Zero nested card borders) */}
-                  <section className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl overflow-hidden">
+                  <ScrollReveal y={18} delay={0.06}>
+                    <section className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl overflow-hidden">
                     <div className="px-6 py-4 border-b border-[var(--kova-glass-border)] flex items-center justify-between">
                       <h2 className="text-sm font-semibold text-[var(--kova-text)]">
                         Top Played Songs
@@ -718,7 +725,8 @@ export function AdminConsoleView({
                         ))}
                       </div>
                     )}
-                  </section>
+                    </section>
+                  </ScrollReveal>
                 </div>
               )}
 

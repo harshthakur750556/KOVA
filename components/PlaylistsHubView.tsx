@@ -1,11 +1,11 @@
 'use client';
 
 import React, { useState } from 'react';
-import { motion } from 'motion/react';
 import { Plus, ListMusic, Play, RefreshCw, Share2 } from 'lucide-react';
 import type { Playlist, Track } from '@/lib/types';
 import { formatTotalDuration } from '@/lib/audio-utils';
 import { AlbumArt } from './AlbumArt';
+import { RevealItem, ScrollReveal } from './ScrollReveal';
 
 interface PlaylistsHubViewProps {
   playlists: Playlist[];
@@ -42,7 +42,12 @@ export function PlaylistsHubView({
   return (
     <div className="space-y-6 max-w-6xl" data-testid="playlists-hub-view">
       {/* Clean Library Header — Playlists Only (All Songs & Albums removed) */}
-      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[var(--kova-line)] pb-5">
+      <ScrollReveal
+        as="header"
+        immediate
+        y={10}
+        className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[var(--kova-line)] pb-5"
+      >
         <div className="space-y-1">
           <div className="text-xs font-medium text-[var(--kova-signal-text)]">Your Library</div>
           <h1 className="font-shoulders text-4xl sm:text-5xl uppercase tracking-tight text-[var(--kova-text)] leading-none">
@@ -71,11 +76,11 @@ export function PlaylistsHubView({
             Create
           </button>
         </form>
-      </header>
+      </ScrollReveal>
 
       {/* Square-Cover Playlist Cards */}
       {playlists.length === 0 ? (
-        <div className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-10 text-center space-y-3">
+        <ScrollReveal immediate y={14} className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-10 text-center space-y-3">
           <ListMusic className="w-8 h-8 text-[var(--kova-signal)] mx-auto opacity-80" />
           <div className="text-sm font-medium text-[var(--kova-text)]">No playlists yet</div>
           <p className="text-xs text-[var(--kova-muted)] max-w-sm mx-auto">
@@ -90,7 +95,7 @@ export function PlaylistsHubView({
             <RefreshCw className={`w-3.5 h-3.5 text-[var(--kova-signal)] ${syncingLive ? 'animate-spin' : ''}`} />
             Sync XenoSong
           </button>
-        </div>
+        </ScrollReveal>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-4 sm:gap-5">
           {playlists.map((pl, idx) => {
@@ -102,12 +107,11 @@ export function PlaylistsHubView({
             const isXeno = Boolean(pl.isDefaultSet || pl.name.toLowerCase().includes('xeno'));
 
             return (
-              <motion.article
+              <RevealItem
+                as="article"
                 key={pl.id}
-                initial={{ opacity: 0, y: 14, scale: 0.98 }}
-                whileInView={{ opacity: 1, y: 0, scale: 1 }}
-                viewport={{ once: true, amount: 0.04 }}
-                transition={{ duration: 0.32, delay: Math.min((idx % 5) * 0.04, 0.16), ease: [0.16, 1, 0.3, 1] }}
+                index={idx}
+                immediate={idx < 5}
                 data-testid={isXeno ? 'playlist-card-xenosong' : `playlist-card-${pl.id}`}
                 className="group relative flex flex-col gap-2.5 select-none"
               >
@@ -171,7 +175,7 @@ export function PlaylistsHubView({
                     {plTracks.length} songs · {formatTotalDuration(totalDurationSec)}
                   </div>
                 </button>
-              </motion.article>
+              </RevealItem>
             );
           })}
         </div>

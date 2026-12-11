@@ -5,6 +5,7 @@ import {
   detectExternalPlaylistProvider,
   extractPrimaryArtist,
   getActiveLyricIndex,
+  getLiveLyricStageSnapshot,
   parseExternalTracklistText,
   parseLrc,
   parsePlainLyrics,
@@ -32,6 +33,29 @@ test('getActiveLyricIndex returns accurate synced index for real LRC timestamps'
   assert.equal(getActiveLyricIndex(lines, 4.0), 1);
   assert.equal(getActiveLyricIndex(lines, 8.2), 2);
   assert.equal(getActiveLyricIndex([], 10), -1);
+});
+
+test('getLiveLyricStageSnapshot reports intro, active line transitions, next preview, and empty state', () => {
+  const emptySnap = getLiveLyricStageSnapshot([], 12);
+  assert.equal(emptySnap.phase, 'empty');
+  assert.equal(emptySnap.hasLyrics, false);
+
+  const lines = parseLrc('[00:05.00] First breath\n[00:10.00] Midnight glow\n[00:16.00] Fade away');
+  const introSnap = getLiveLyricStageSnapshot(lines, 1.5);
+  assert.equal(introSnap.phase, 'intro');
+  assert.equal(introSnap.currentLine, null);
+  assert.equal(introSnap.nextLine?.text, 'First breath');
+
+  const midSnap = getLiveLyricStageSnapshot(lines, 11.2);
+  assert.equal(midSnap.phase, 'active');
+  assert.equal(midSnap.activeIndex, 1);
+  assert.equal(midSnap.currentLine?.text, 'Midnight glow');
+  assert.equal(midSnap.nextLine?.text, 'Fade away');
+
+  const lastSnap = getLiveLyricStageSnapshot(lines, 20);
+  assert.equal(lastSnap.phase, 'active');
+  assert.equal(lastSnap.activeIndex, 2);
+  assert.equal(lastSnap.nextLine, null);
 });
 
 test('cleanTrackTitleForSearch and extractPrimaryArtist normalize noisy Spotify metadata', () => {

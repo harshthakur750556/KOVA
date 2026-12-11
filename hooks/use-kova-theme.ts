@@ -5,11 +5,17 @@ import {
   KOVA_SEASON_STORAGE_KEY,
   KOVA_THEME_STORAGE_KEY,
   getAutoMoodForSeason,
-  getMoodCssTokens,
   resolveActiveSeason,
   resolvePreferredSeasonMode,
 } from '@/lib/atmosphere';
-import type { MoodThemeId, SeasonId, SeasonMode, ThemeMode } from '@/lib/types';
+import {
+  KOVA_SKIN_STORAGE_KEY,
+  applyInterfaceAppearanceToDocument,
+  resolveInterfaceSkinId,
+} from '@/lib/interface-skins';
+import type { InterfaceSkinId, MoodThemeId, SeasonId, SeasonMode, ThemeMode } from '@/lib/types';
+
+export const KOVA_THEME_SYNC_EVENT = 'kova-theme-sync';
 
 export interface KovaThemeSyncState {
   theme: ThemeMode;
@@ -19,16 +25,20 @@ export interface KovaThemeSyncState {
   setSeasonMode: (mode: SeasonMode) => void;
   activeSeason: SeasonId | null;
   moodTheme: MoodThemeId;
+  uiSkin: InterfaceSkinId;
+  setUiSkin: (skin: InterfaceSkinId) => void;
+  resetUiSkin: () => void;
 }
 
 export function useKovaThemeSync(): KovaThemeSyncState {
   const [theme, setThemeState] = useState<ThemeMode>('light');
   const [seasonMode, setSeasonModeState] = useState<SeasonMode>('auto');
+  const [uiSkin, setUiSkinState] = useState<InterfaceSkinId>('xeno');
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    queueMicrotask(() => {
+    const syncFromStorage = () => {
       if (cancelled) return;
       try {
         const savedTheme = window.localStorage.getItem(KOVA_THEME_STORAGE_KEY);
@@ -37,11 +47,15 @@ export function useKovaThemeSync(): KovaThemeSyncState {
         }
         const savedSeason = window.localStorage.getItem(KOVA_SEASON_STORAGE_KEY);
         setSeasonModeState(resolvePreferredSeasonMode(window.location.search, savedSeason));
+        const savedSkin = window.localStorage.getItem(KOVA_SKIN_STORAGE_KEY);
+        setUiSkinState(resolveInterfaceSkinId(savedSkin));
       } catch {
         /* ignore */
       }
       setHydrated(true);
-    });
+    };
+
+    queueMicrotask(syncFromStorage);
 
     const onStorage = (e: StorageEvent) => {
       if (e.key === KOVA_THEME_STORAGE_KEY && (e.newValue === 'dark' || e.newValue === 'light')) {
@@ -50,11 +64,21 @@ export function useKovaThemeSync(): KovaThemeSyncState {
       if (e.key === KOVA_SEASON_STORAGE_KEY) {
         setSeasonModeState(resolvePreferredSeasonMode(null, e.newValue));
       }
+      if (e.key === KOVA_SKIN_STORAGE_KEY) {
+        setUiSkinState(resolveInterfaceSkinId(e.newValue));
+      }
     };
+
+    const onThemeSync = () => {
+      syncFromStorage();
+    };
+
     window.addEventListener('storage', onStorage);
+    window.addEventListener(KOVA_THEME_SYNC_EVENT, onThemeSync);
     return () => {
       cancelled = true;
       window.removeEventListener('storage', onStorage);
+      window.removeEventListener(KOVA_THEME_SYNC_EVENT, onThemeSync);
     };
   }, []);
 
@@ -65,27 +89,27 @@ export function useKovaThemeSync(): KovaThemeSyncState {
   const moodTheme = useMemo(() => getAutoMoodForSeason(activeSeason), [activeSeason]);
 
   useEffect(() => {
-    const root = document.documentElement;
-    root.classList.toggle('dark', theme === 'dark');
-    root.setAttribute('data-mood', moodTheme);
-    root.setAttribute('data-season', activeSeason ?? 'none');
-    const tokens = getMoodCssTokens(moodTheme, theme);
-    for (const [k, v] of Object.entries(tokens)) {
-      root.style.setProperty(k, v);
-    }
+    applyInterfaceAppearanceToDocument({
+      skinId: uiSkin,
+      theme,
+      moodTheme,
+      activeSeason,
+    });
     if (hydrated) {
       try {
         window.localStorage.setItem(KOVA_THEME_STORAGE_KEY, theme);
+        window.localStorage.setItem(KOVA_SKIN_STORAGE_KEY, uiSkin);
       } catch {
         /* ignore */
       }
     }
-  }, [theme, moodTheme, activeSeason, hydrated]);
+  }, [theme, moodTheme, activeSeason, uiSkin, hydrated]);
 
   const setTheme = useCallback((next: ThemeMode) => {
     setThemeState(next);
     try {
       window.localStorage.setItem(KOVA_THEME_STORAGE_KEY, next);
+      window.dispatchEvent(new Event(KOVA_THEME_SYNC_EVENT));
     } catch {
       /* ignore */
     }
@@ -96,6 +120,7 @@ export function useKovaThemeSync(): KovaThemeSyncState {
       const next: ThemeMode = prev === 'dark' ? 'light' : 'dark';
       try {
         window.localStorage.setItem(KOVA_THEME_STORAGE_KEY, next);
+        window.dispatchEvent(new Event(KOVA_THEME_SYNC_EVENT));
       } catch {
         /* ignore */
       }
@@ -107,10 +132,26 @@ export function useKovaThemeSync(): KovaThemeSyncState {
     setSeasonModeState(mode);
     try {
       window.localStorage.setItem(KOVA_SEASON_STORAGE_KEY, mode);
+      window.dispatchEvent(new Event(KOVA_THEME_SYNC_EVENT));
     } catch {
       /* ignore */
     }
   }, []);
+
+  const setUiSkin = useCallback((skin: InterfaceSkinId) => {
+    const resolved = resolveInterfaceSkinId(skin);
+    setUiSkinState(resolved);
+    try {
+      window.localStorage.setItem(KOVA_SKIN_STORAGE_KEY, resolved);
+      window.dispatchEvent(new Event(KOVA_THEME_SYNC_EVENT));
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const resetUiSkin = useCallback(() => {
+    setUiSkin('xeno');
+  }, [setUiSkin]);
 
   return {
     theme,
@@ -120,5 +161,8 @@ export function useKovaThemeSync(): KovaThemeSyncState {
     setSeasonMode,
     activeSeason,
     moodTheme,
+    uiSkin,
+    setUiSkin,
+    resetUiSkin,
   };
 }

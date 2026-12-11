@@ -26,6 +26,9 @@
   --kova-glow-a: rgba(229, 83, 26, 0.12);
   --kova-glow-b: rgba(56, 189, 248, 0.14);
   --kova-disp: #f1f4f9;
+  --kova-radius-card: 1.5rem;
+  --kova-radius-panel: 1rem;
+  --kova-radius-control: 9999px;
 }
 
 /* Refined Obsidian Dark Theme (toggleable) */
@@ -48,6 +51,27 @@
   --kova-glow-a: rgba(255, 107, 53, 0.18);
   --kova-glow-b: rgba(56, 189, 248, 0.14);
   --kova-disp: #0d1018;
+}
+
+/* Global Interface Skin Corner Geometry (excludes miniature skin preview thumbnails) */
+:root[data-skin] .rounded-3xl:not([data-skin-preview]):not([data-skin-preview] *) {
+  border-radius: var(--kova-radius-card) !important;
+}
+
+:root[data-skin] .rounded-2xl:not([data-skin-preview]):not([data-skin-preview] *) {
+  border-radius: var(--kova-radius-panel) !important;
+}
+
+:root[data-skin="midnight_hifi"] .rounded-xl:not([data-skin-preview]):not([data-skin-preview] *),
+:root[data-skin="swiss_monolith"] .rounded-xl:not([data-skin-preview]):not([data-skin-preview] *),
+:root[data-skin="nocturne_prism"] .rounded-xl:not([data-skin-preview]):not([data-skin-preview] *) {
+  border-radius: var(--kova-radius-control) !important;
+}
+
+:root[data-skin="midnight_hifi"] :is(button, a)[class*="px-"].rounded-full:not([data-skin-preview]):not([data-skin-preview] *),
+:root[data-skin="swiss_monolith"] :is(button, a)[class*="px-"].rounded-full:not([data-skin-preview]):not([data-skin-preview] *),
+:root[data-skin="nocturne_prism"] :is(button, a)[class*="px-"].rounded-full:not([data-skin-preview]):not([data-skin-preview] *) {
+  border-radius: var(--kova-radius-control) !important;
 }
 
 @layer base {

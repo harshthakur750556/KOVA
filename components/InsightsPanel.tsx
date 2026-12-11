@@ -17,7 +17,7 @@ import type { HeadphoneProfile, ListeningEvent, QualityMode, Track } from '@/lib
 import { computeListeningInsights } from '@/lib/platinum-analytics';
 import { formatTime } from '@/lib/audio-utils';
 import { AlbumArt } from './AlbumArt';
-import { ScrollReveal } from './ScrollReveal';
+import { RevealItem, ScrollReveal } from './ScrollReveal';
 
 interface InsightsPanelProps {
   events: ListeningEvent[];
@@ -58,7 +58,7 @@ export function InsightsPanel({
   return (
     <div className="space-y-6 max-w-5xl" data-testid="insights-panel">
       {/* Header + Firestore Live Sync Banner */}
-      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <ScrollReveal as="header" immediate y={12} className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1.5">
           <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[var(--kova-signal-text)] flex items-center gap-1.5">
             <BarChart3 className="w-3.5 h-3.5" />
@@ -101,7 +101,7 @@ export function InsightsPanel({
             </button>
           )}
         </div>
-      </header>
+      </ScrollReveal>
 
       {/* Top 4 Real KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -178,33 +178,34 @@ export function InsightsPanel({
           ) : (
             <div className="space-y-2">
               {insights.topTracks.map((item, idx) => (
-                <button
-                  key={item.trackId}
-                  type="button"
-                  onClick={() => onPlayTrackById(item.trackId)}
-                  className="w-full p-2 rounded-xl hover:bg-[var(--kova-surface-alt)] transition flex items-center gap-3 text-left group cursor-pointer"
-                >
-                  <span className="font-mono text-xs text-[var(--kova-muted)] w-5 text-center tabular-nums">
-                    {idx + 1}
-                  </span>
-                  <div className="relative w-10 h-10 rounded-lg overflow-hidden border border-[var(--kova-line)] shrink-0 bg-[var(--kova-bg)]">
-                    <AlbumArt src={item.coverUrl || '/covers/solstice-drift.jpg'} alt={item.title} sizes="40px" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm font-medium text-[var(--kova-text)] truncate group-hover:text-[var(--kova-signal)] transition">
-                      {item.title}
+                <RevealItem key={item.trackId} index={idx % 8} y={8} scale={0.994}>
+                  <button
+                    type="button"
+                    onClick={() => onPlayTrackById(item.trackId)}
+                    className="w-full p-2 rounded-xl hover:bg-[var(--kova-surface-alt)] transition flex items-center gap-3 text-left group cursor-pointer"
+                  >
+                    <span className="font-mono text-xs text-[var(--kova-muted)] w-5 text-center tabular-nums">
+                      {idx + 1}
+                    </span>
+                    <div className="relative w-10 h-10 rounded-lg overflow-hidden border border-[var(--kova-line)] shrink-0 bg-[var(--kova-bg)]">
+                      <AlbumArt src={item.coverUrl || '/covers/solstice-drift.jpg'} alt={item.title} sizes="40px" />
                     </div>
-                    <div className="text-xs text-[var(--kova-muted)] truncate">{item.artist}</div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <div className="font-mono text-xs text-[var(--kova-text)] tabular-nums">
-                      {item.plays} {item.plays === 1 ? 'play' : 'plays'}
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-medium text-[var(--kova-text)] truncate group-hover:text-[var(--kova-signal)] transition">
+                        {item.title}
+                      </div>
+                      <div className="text-xs text-[var(--kova-muted)] truncate">{item.artist}</div>
                     </div>
-                    <div className="font-mono text-[10px] text-[var(--kova-muted)] tabular-nums">
-                      {formatTime(item.totalSec)}
+                    <div className="text-right shrink-0">
+                      <div className="font-mono text-xs text-[var(--kova-text)] tabular-nums">
+                        {item.plays} {item.plays === 1 ? 'play' : 'plays'}
+                      </div>
+                      <div className="font-mono text-[10px] text-[var(--kova-muted)] tabular-nums">
+                        {formatTime(item.totalSec)}
+                      </div>
                     </div>
-                  </div>
-                </button>
+                  </button>
+                </RevealItem>
               ))}
             </div>
           )}
@@ -276,8 +277,8 @@ export function InsightsPanel({
           </div>
         ) : (
           <div className="divide-y divide-[var(--kova-line)]/70">
-            {insights.recentHistory.map((ev) => (
-              <div key={ev.id} className="py-2.5 flex items-center justify-between gap-3">
+            {insights.recentHistory.map((ev, idx) => (
+              <RevealItem key={ev.id} index={idx % 8} y={8} scale={0.994} className="py-2.5 flex items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={() => onPlayTrackById(ev.trackId)}
@@ -306,7 +307,7 @@ export function InsightsPanel({
                     <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
                   </button>
                 </div>
-              </div>
+              </RevealItem>
             ))}
           </div>
         )}

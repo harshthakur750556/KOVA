@@ -17,6 +17,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { AudioSourceId, AudioSourcesState } from '@/lib/types';
+import { RevealItem, ScrollReveal } from './ScrollReveal';
 
 interface AudioSourcesPanelProps {
   state: AudioSourcesState;
@@ -87,8 +88,11 @@ export function AudioSourcesPanel({
         {state.sources.map((src, index) => {
           const isActive = src.enabled || Boolean(src.alwaysOn);
           return (
-            <div
+            <RevealItem
               key={src.id}
+              index={index}
+              y={8}
+              scale={0.995}
               data-testid={`source-row-${src.id}`}
               className="px-4 sm:px-5 py-4 flex items-center justify-between gap-3 sm:gap-4 transition-colors hover:bg-[var(--kova-surface-alt)]/55"
             >
@@ -178,7 +182,7 @@ export function AudioSourcesPanel({
                   </button>
                 )}
               </div>
-            </div>
+            </RevealItem>
           );
         })}
 

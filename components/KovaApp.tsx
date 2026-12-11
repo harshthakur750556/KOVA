@@ -40,6 +40,7 @@ import type {
   EqBands,
   GitHubReleaseInfo,
   HeadphoneProfile,
+  InterfaceSkinId,
   ListeningEvent,
   LiveAlbumCard,
   LyricLine,
@@ -143,10 +144,15 @@ import { KovaAmbientBackdrop } from './SeasonalAtmosphere';
 import {
   KOVA_SEASON_STORAGE_KEY,
   getAutoMoodForSeason,
-  getMoodCssTokens,
   resolveActiveSeason,
   resolvePreferredSeasonMode,
 } from '@/lib/atmosphere';
+import {
+  KOVA_SKIN_STORAGE_KEY,
+  applyInterfaceAppearanceToDocument,
+  resolveInterfaceSkinId,
+} from '@/lib/interface-skins';
+import { KOVA_THEME_SYNC_EVENT } from '@/hooks/use-kova-theme';
 import {
   buildEndlessMixTracks,
   buildPlaylistQueue,
@@ -274,6 +280,7 @@ export function KovaApp() {
   const [shuffle, setShuffle] = useState(false);
   const [repeat, setRepeat] = useState<'off' | 'all' | 'one'>('all');
   const [theme, setTheme] = useState<ThemeMode>('light');
+  const [uiSkin, setUiSkin] = useState<InterfaceSkinId>('xeno');
   const [userRole, setUserRole] = useState<UserRole>('user');
   const [activeSeason, setActiveSeason] = useState<SeasonId | null>(null);
   const [sourcesState, setSourcesState] = useState<AudioSourcesState>(() => getDefaultSourcesState());
@@ -776,6 +783,9 @@ export function KovaApp() {
         themeRef.current = savedTheme;
         queueMicrotask(() => setTheme(savedTheme));
       }
+      const savedSkin = window.localStorage.getItem(KOVA_SKIN_STORAGE_KEY);
+      const resolvedSkin = resolveInterfaceSkinId(savedSkin);
+      queueMicrotask(() => setUiSkin(resolvedSkin));
       themeHydratedRef.current = true;
       // Resolve seasonal mode from ?season= or persisted preference so /, /admin, and /lounge stay 100% synced
       const storedSeasonMode = window.localStorage.getItem(KOVA_SEASON_STORAGE_KEY);
@@ -1129,25 +1139,39 @@ export function KovaApp() {
     }
   }, [playlists]);
 
-  // Apply Dark/Light Mode + Automatic Seasonal Mood Palette Tokens on <html>
+  // Apply Dark/Light Mode + Global Interface Skin + Seasonal Mood Palette Tokens on <html>
   useEffect(() => {
-    const root = document.documentElement;
-    if (theme === 'dark') root.classList.add('dark');
-    else root.classList.remove('dark');
-    root.setAttribute('data-mood', moodTheme);
-    root.setAttribute('data-season', activeSeason ?? 'none');
-    const tokens = getMoodCssTokens(moodTheme, theme);
-    for (const [varName, value] of Object.entries(tokens)) {
-      root.style.setProperty(varName, value);
-    }
+    applyInterfaceAppearanceToDocument({
+      skinId: uiSkin,
+      theme,
+      moodTheme,
+      activeSeason,
+    });
     if (themeHydratedRef.current) {
       try {
         window.localStorage.setItem(STORAGE_THEME_KEY, theme);
+        window.localStorage.setItem(KOVA_SKIN_STORAGE_KEY, uiSkin);
+        window.dispatchEvent(new Event(KOVA_THEME_SYNC_EVENT));
       } catch {
         /* ignore */
       }
     }
-  }, [theme, moodTheme, activeSeason]);
+  }, [theme, moodTheme, activeSeason, uiSkin]);
+
+  const handleSelectUiSkin = useCallback((skinId: InterfaceSkinId) => {
+    const resolved = resolveInterfaceSkinId(skinId);
+    setUiSkin(resolved);
+    try {
+      window.localStorage.setItem(KOVA_SKIN_STORAGE_KEY, resolved);
+      window.dispatchEvent(new Event(KOVA_THEME_SYNC_EVENT));
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const handleResetUiSkin = useCallback(() => {
+    handleSelectUiSkin('xeno');
+  }, [handleSelectUiSkin]);
 
   // Live Spotify Playlist Auto-Sync (detects added & removed songs on 6YVn50ZF1VGzCdFD6T98eJ!)
   const syncDefaultSpotifyPlaylist = useCallback(
@@ -3142,14 +3166,16 @@ export function KovaApp() {
 
   return (
     <div
+      data-skin={uiSkin}
       data-mood={moodTheme}
       data-season={activeSeason ?? 'none'}
       className="relative h-dvh w-full flex flex-col bg-[var(--kova-bg)] text-[var(--kova-text)] overflow-hidden"
     >
-      {/* Dynamic Frosted-Glass Seasonal Ambient Backdrop + Three.js Layer */}
+      {/* Dynamic Frosted-Glass Seasonal & Skin Ambient Backdrop + Three.js Layer */}
       <KovaAmbientBackdrop
         season={activeSeason}
         theme={theme}
+        skinId={uiSkin}
         coverUrl={currentTrack?.coverUrl}
       />
 
@@ -4432,6 +4458,9 @@ export function KovaApp() {
               <SettingsHubView
                 theme={theme}
                 onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+                uiSkin={uiSkin}
+                onSelectUiSkin={handleSelectUiSkin}
+                onResetUiSkin={handleResetUiSkin}
                 sourcesState={sourcesState}
                 onToggleSource={handleToggleSource}
                 onMoveSource={handleMoveSource}

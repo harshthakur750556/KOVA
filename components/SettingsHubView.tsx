@@ -18,6 +18,7 @@ import {
 import type {
   AudioSourceId,
   AudioSourcesState,
+  InterfaceSkinId,
   NavSection,
   ThemeMode,
 } from '@/lib/types';
@@ -27,11 +28,15 @@ import { canAccessAdmin, canAccessVipLounge, type UserRole } from '@/lib/rbac';
 import { CreatorProfileCard } from './CreatorProfileCard';
 import { FeedbackSectionCard } from './FeedbackSectionCard';
 import { AudioSourcesPanel } from './AudioSourcesPanel';
+import { InterfaceStyleCard } from './InterfaceStyleCard';
 import { ScrollReveal } from './ScrollReveal';
 
 interface SettingsHubViewProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
+  uiSkin: InterfaceSkinId;
+  onSelectUiSkin: (skinId: InterfaceSkinId) => void;
+  onResetUiSkin: () => void;
   sourcesState: AudioSourcesState;
   onToggleSource: (id: AudioSourceId) => void;
   onMoveSource: (id: AudioSourceId, direction: 'up' | 'down') => void;
@@ -64,6 +69,9 @@ interface SettingsHubViewProps {
 export function SettingsHubView({
   theme,
   onToggleTheme,
+  uiSkin,
+  onSelectUiSkin,
+  onResetUiSkin,
   sourcesState,
   onToggleSource,
   onMoveSource,
@@ -158,7 +166,7 @@ export function SettingsHubView({
       )}
 
       {/* Ordered Full-Track Audio Sources Manager */}
-      <ScrollReveal y={16}>
+      <ScrollReveal y={16} immediate>
         <AudioSourcesPanel
           state={sourcesState}
           onToggleSource={onToggleSource}
@@ -169,8 +177,18 @@ export function SettingsHubView({
         />
       </ScrollReveal>
 
+      {/* Global Interface Style / Skins */}
+      <ScrollReveal y={14} immediate>
+        <InterfaceStyleCard
+          uiSkin={uiSkin}
+          activeTheme={theme}
+          onSelectSkin={onSelectUiSkin}
+          onResetSkin={onResetUiSkin}
+        />
+      </ScrollReveal>
+
       {/* Frosted Glass Settings Grid */}
-      <ScrollReveal as="section" y={18} className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <ScrollReveal as="section" y={18} immediate className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {/* Card 1: Playback & Background Running */}
         <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-xl p-5 flex flex-col justify-between gap-4">
           <div className="space-y-3">

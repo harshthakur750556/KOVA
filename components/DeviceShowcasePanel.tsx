@@ -24,7 +24,7 @@ import {
   buildGitHubWorkflowUrl,
 } from '@/lib/release-links';
 import { formatBytes } from '@/lib/audio-utils';
-import { ScrollReveal } from './ScrollReveal';
+import { RevealItem, ScrollReveal } from './ScrollReveal';
 
 interface DeviceShowcasePanelProps {
   backgroundRunning: boolean;
@@ -137,7 +137,12 @@ export function DeviceShowcasePanel({
   return (
     <div className="space-y-7 max-w-6xl" data-testid="apps-releases-view">
       {/* Clean Header */}
-      <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[var(--kova-glass-border)] pb-5">
+      <ScrollReveal
+        as="header"
+        immediate
+        y={10}
+        className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[var(--kova-glass-border)] pb-5"
+      >
         <div className="space-y-1.5">
           <div className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--kova-signal-text)]">
             Installers &amp; Releases · {release?.tagName || 'latest'}
@@ -171,24 +176,27 @@ export function DeviceShowcasePanel({
             Refresh Releases
           </button>
         </div>
-      </header>
+      </ScrollReveal>
 
       {/* 4 Dedicated Platform Cards: Windows EXE, Linux Debian DEB, Android APK, and Instant Web App */}
       <ScrollReveal
         as="section"
-        y={18}
+        immediate
+        y={14}
         className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
         data-testid="release-targets-grid"
       >
-        {targets.map((target) => {
+        {targets.map((target, idx) => {
           const Icon = TARGET_ICONS[target.id] || Monitor;
           const isLinuxDeb = target.id === 'linux_deb';
           const fallbackReleasesUrl = target.releasesUrl || repoReleasesUrl;
           const fallbackWorkflowUrl = target.workflowUrl || workflowUrl;
 
           return (
-            <div
+            <RevealItem
               key={target.id}
+              index={idx}
+              immediate
               data-testid={`release-card-${target.id}`}
               className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] hover:border-[var(--kova-glass-border-hover)] backdrop-blur-xl shadow-[0_6px_24px_rgba(15,23,42,0.05)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.24)] p-5 flex flex-col justify-between gap-5 transition"
             >
@@ -280,12 +288,14 @@ export function DeviceShowcasePanel({
                   </a>
                 </div>
               )}
-            </div>
+            </RevealItem>
           );
         })}
 
         {/* Card 4: Instant Web App (PWA — Always Functional Across Windows, macOS, Linux, Android & iOS) */}
-        <div
+        <RevealItem
+          index={3}
+          immediate
           data-testid="release-card-web_pwa"
           className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] hover:border-[var(--kova-glass-border-hover)] backdrop-blur-xl shadow-[0_6px_24px_rgba(15,23,42,0.05)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.24)] p-5 flex flex-col justify-between gap-5 transition"
         >
@@ -339,12 +349,12 @@ export function DeviceShowcasePanel({
             <Download className="w-4 h-4" />
             {canInstallPwa ? 'Install Web App' : showPwaGuide ? 'Hide Install Steps' : 'Install Web App'}
           </button>
-        </div>
+        </RevealItem>
       </ScrollReveal>
 
       {/* Utility Strip */}
       <ScrollReveal as="section" y={18} delay={0.05} className="grid md:grid-cols-2 gap-4">
-        <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-xl shadow-[0_6px_24px_rgba(15,23,42,0.05)] p-5 flex flex-col justify-between gap-4">
+        <RevealItem index={0} className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-xl shadow-[0_6px_24px_rgba(15,23,42,0.05)] p-5 flex flex-col justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex items-center gap-2 text-xs font-semibold text-[var(--kova-signal-text)]">
               <PictureInPicture2 className="w-4 h-4" />
@@ -371,9 +381,9 @@ export function DeviceShowcasePanel({
               Pop-Out PiP
             </button>
           </div>
-        </div>
+        </RevealItem>
 
-        <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-xl shadow-[0_6px_24px_rgba(15,23,42,0.05)] p-5 flex flex-col justify-between gap-4">
+        <RevealItem index={1} className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-xl shadow-[0_6px_24px_rgba(15,23,42,0.05)] p-5 flex flex-col justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs font-semibold">
               <span className="flex items-center gap-1.5 text-[var(--kova-signal-text)]">
@@ -400,7 +410,7 @@ export function DeviceShowcasePanel({
               {backgroundRunning ? 'Background Mode: Active' : 'Enable Background Mode'}
             </button>
           </div>
-        </div>
+        </RevealItem>
       </ScrollReveal>
     </div>
   );

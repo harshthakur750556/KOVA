@@ -25,6 +25,7 @@ import {
   type PlaylistSortOption,
 } from '@/lib/playlist-filters';
 import { AlbumArt } from './AlbumArt';
+import { RevealItem, ScrollReveal } from './ScrollReveal';
 import { SortRadioDropdown } from './SortRadioDropdown';
 
 interface PlaylistDetailViewProps {
@@ -94,7 +95,7 @@ export function PlaylistDetailView({
   return (
     <div className="space-y-5 sm:space-y-6 max-w-6xl" data-testid="playlist-detail-view">
       {/* Back to Playlists Hub */}
-      <div>
+      <ScrollReveal immediate y={8}>
         <button
           type="button"
           data-testid="back-to-playlists-btn"
@@ -104,10 +105,10 @@ export function PlaylistDetailView({
           <ArrowLeft className="w-4 h-4 text-[var(--kova-signal)]" />
           <span>All Playlists</span>
         </button>
-      </div>
+      </ScrollReveal>
 
       {/* Playlist Cover Hero Banner */}
-      <section className="relative rounded-3xl overflow-hidden border border-[var(--kova-line)] bg-[var(--kova-surface)]">
+      <ScrollReveal as="section" immediate delay={0.04} y={14} className="relative rounded-3xl overflow-hidden border border-[var(--kova-line)] bg-[var(--kova-surface)]">
         <div className="absolute inset-0 pointer-events-none overflow-hidden opacity-20 dark:opacity-30">
           <div className="relative w-full h-full scale-125 blur-3xl">
             <AlbumArt src={coverUrl} alt="" sizes="100vw" className="object-cover" />
@@ -272,10 +273,10 @@ export function PlaylistDetailView({
             )}
           </div>
         )}
-      </section>
+      </ScrollReveal>
 
       {/* Redesigned In-Playlist Search, Filter & Sort Studio Bar (strictly searches ONLY within this playlist) */}
-      <section className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-3.5 space-y-3">
+      <ScrollReveal as="section" immediate delay={0.07} y={12} className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-3.5 space-y-3">
         <div className="flex flex-col md:flex-row md:items-center gap-3">
           {/* Scoped Playlist Search Input */}
           <div className="relative flex-1 min-w-0">
@@ -352,7 +353,7 @@ export function PlaylistDetailView({
             </button>
           </div>
         )}
-      </section>
+      </ScrollReveal>
 
       {/* Clean Studio List View (NO cluttered inline like/download/delete/video buttons) */}
       <section className="space-y-2">
@@ -390,68 +391,75 @@ export function PlaylistDetailView({
             {visibleTracks.map((track, idx) => {
               const active = track.id === currentTrackId;
               return (
-                <button
+                <RevealItem
                   key={track.id}
-                  type="button"
-                  data-testid={`playlist-track-row-${idx}`}
-                  onClick={() => onPlayTrack(track, visibleTracks)}
-                  className={`group w-full text-left rounded-2xl border transition-all grid grid-cols-[32px_minmax(0,1fr)_54px] md:grid-cols-[44px_minmax(0,2.4fr)_minmax(0,1.4fr)_110px_68px] gap-3 md:gap-4 items-center px-3 md:px-4 py-2.5 cursor-pointer ${
-                    active
-                      ? 'border-[var(--kova-signal)]/50 bg-[var(--kova-signal)]/[0.07]'
-                      : 'border-transparent hover:border-[var(--kova-line)] bg-[var(--kova-surface)]/80 hover:bg-[var(--kova-surface-alt)]/75'
-                  }`}
+                  index={idx % 8}
+                  immediate={idx < 8}
+                  y={8}
+                  scale={0.994}
                 >
-                  <div className="flex items-center justify-center">
-                    {active && isPlaying ? (
-                      <div className="flex items-end gap-[2px] h-3.5" aria-hidden="true">
-                        <span className="w-[3px] h-2.5 bg-[var(--kova-signal)] rounded-full animate-pulse" />
-                        <span className="w-[3px] h-3.5 bg-[var(--kova-signal)] rounded-full animate-pulse" />
-                        <span className="w-[3px] h-2 bg-[var(--kova-signal)] rounded-full animate-pulse" />
+                  <button
+                    type="button"
+                    data-testid={`playlist-track-row-${idx}`}
+                    onClick={() => onPlayTrack(track, visibleTracks)}
+                    className={`group w-full text-left rounded-2xl border transition-all grid grid-cols-[32px_minmax(0,1fr)_54px] md:grid-cols-[44px_minmax(0,2.4fr)_minmax(0,1.4fr)_110px_68px] gap-3 md:gap-4 items-center px-3 md:px-4 py-2.5 cursor-pointer ${
+                      active
+                        ? 'border-[var(--kova-signal)]/50 bg-[var(--kova-signal)]/[0.07]'
+                        : 'border-transparent hover:border-[var(--kova-line)] bg-[var(--kova-surface)]/80 hover:bg-[var(--kova-surface-alt)]/75'
+                    }`}
+                  >
+                    <div className="flex items-center justify-center">
+                      {active && isPlaying ? (
+                        <div className="flex items-end gap-[2px] h-3.5" aria-hidden="true">
+                          <span className="w-[3px] h-2.5 bg-[var(--kova-signal)] rounded-full animate-pulse" />
+                          <span className="w-[3px] h-3.5 bg-[var(--kova-signal)] rounded-full animate-pulse" />
+                          <span className="w-[3px] h-2 bg-[var(--kova-signal)] rounded-full animate-pulse" />
+                        </div>
+                      ) : (
+                        <>
+                          <span
+                            className={`font-mono text-xs tabular-nums group-hover:hidden ${
+                              active ? 'text-[var(--kova-signal)] font-semibold' : 'text-[var(--kova-muted)]'
+                            }`}
+                          >
+                            {String(idx + 1).padStart(2, '0')}
+                          </span>
+                          <Play className="w-3.5 h-3.5 hidden group-hover:block fill-current text-[var(--kova-signal)]" />
+                        </>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="relative w-12 h-12 rounded-xl overflow-hidden border border-[var(--kova-line)]/80 shrink-0 bg-[var(--kova-surface-alt)]">
+                        <AlbumArt src={track.coverUrl} alt={track.album} sizes="48px" />
                       </div>
-                    ) : (
-                      <>
-                        <span
-                          className={`font-mono text-xs tabular-nums group-hover:hidden ${
-                            active ? 'text-[var(--kova-signal)] font-semibold' : 'text-[var(--kova-muted)]'
+                      <div className="min-w-0">
+                        <div
+                          className={`text-sm font-medium truncate leading-snug ${
+                            active ? 'text-[var(--kova-signal)]' : 'text-[var(--kova-text)]'
                           }`}
                         >
-                          {String(idx + 1).padStart(2, '0')}
-                        </span>
-                        <Play className="w-3.5 h-3.5 hidden group-hover:block fill-current text-[var(--kova-signal)]" />
-                      </>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="relative w-12 h-12 rounded-xl overflow-hidden border border-[var(--kova-line)]/80 shrink-0 bg-[var(--kova-surface-alt)]">
-                      <AlbumArt src={track.coverUrl} alt={track.album} sizes="48px" />
-                    </div>
-                    <div className="min-w-0">
-                      <div
-                        className={`text-sm font-medium truncate leading-snug ${
-                          active ? 'text-[var(--kova-signal)]' : 'text-[var(--kova-text)]'
-                        }`}
-                      >
-                        {track.title}
-                      </div>
-                      <div className="text-xs text-[var(--kova-muted)] truncate mt-0.5 leading-snug">
-                        {track.artist}
+                          {track.title}
+                        </div>
+                        <div className="text-xs text-[var(--kova-muted)] truncate mt-0.5 leading-snug">
+                          {track.artist}
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="hidden md:block text-xs text-[var(--kova-muted)] truncate">
-                    {track.album}
-                  </div>
+                    <div className="hidden md:block text-xs text-[var(--kova-muted)] truncate">
+                      {track.album}
+                    </div>
 
-                  <div className="hidden md:block font-mono text-[11px] text-[var(--kova-muted)] tabular-nums truncate">
-                    {formatShortDate(track.addedAt)}
-                  </div>
+                    <div className="hidden md:block font-mono text-[11px] text-[var(--kova-muted)] tabular-nums truncate">
+                      {formatShortDate(track.addedAt)}
+                    </div>
 
-                  <div className="text-right font-mono text-xs text-[var(--kova-muted)] tabular-nums">
-                    {formatTime(track.durationSec)}
-                  </div>
-                </button>
+                    <div className="text-right font-mono text-xs text-[var(--kova-muted)] tabular-nums">
+                      {formatTime(track.durationSec)}
+                    </div>
+                  </button>
+                </RevealItem>
               );
             })}
           </div>

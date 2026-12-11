@@ -18,6 +18,7 @@ import {
 import type { ConnectedAccount, Playlist, Track } from '@/lib/types';
 import { formatTime } from '@/lib/audio-utils';
 import { AlbumArt } from './AlbumArt';
+import { PageTransition, RevealItem, ScrollReveal } from './ScrollReveal';
 
 interface HarvestPanelProps {
   accounts: ConnectedAccount[];
@@ -235,7 +236,7 @@ export function HarvestPanel({
   return (
     <div className="space-y-7 max-w-5xl" data-testid="services-hub-view">
       {/* Clean Consumer Header */}
-      <header className="space-y-1.5 border-b border-[var(--kova-line)] pb-5">
+      <ScrollReveal as="header" immediate y={12} className="space-y-1.5 border-b border-[var(--kova-line)] pb-5">
         <div className="text-xs font-medium text-[var(--kova-signal-text)]">
           Music Services &amp; Importer
         </div>
@@ -245,22 +246,24 @@ export function HarvestPanel({
         <p className="text-sm text-[var(--kova-muted)] max-w-2xl">
           Connect Spotify or YouTube Music, import public playlists from any streaming link or tracklist, and pull real full-length songs straight into KOVA.
         </p>
-      </header>
+      </ScrollReveal>
 
       {/* Connected Music Services Cards */}
-      <section className="space-y-3">
+      <ScrollReveal as="section" immediate delay={0.04} y={14} className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-[var(--kova-text)]">Connected Platforms</h2>
           <span className="text-xs text-[var(--kova-muted)]">Public links work without API keys</span>
         </div>
 
         <div className="grid sm:grid-cols-2 gap-4">
-          {accounts.map((acc) => {
+          {accounts.map((acc, idx) => {
             const isSpotify = acc.provider === 'spotify';
             const busy = connectingProvider === acc.provider;
             return (
-              <div
+              <RevealItem
                 key={acc.provider}
+                index={idx}
+                immediate
                 data-testid={`service-card-${acc.provider}`}
                 className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-5 flex flex-col justify-between gap-4 shadow-xs"
               >
@@ -311,9 +314,9 @@ export function HarvestPanel({
                   ) : (
                     <Link2 className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
                   )}
-                  {acc.connected ? 'Refresh Connection' : `Connect ${isSpotify ? 'Spotify' : 'YouTube Music'}`}
+                {acc.connected ? 'Refresh Connection' : `Connect ${isSpotify ? 'Spotify' : 'YouTube Music'}`}
                 </button>
-              </div>
+              </RevealItem>
             );
           })}
         </div>
@@ -330,10 +333,10 @@ export function HarvestPanel({
             <span>{serviceNotice.text}</span>
           </div>
         )}
-      </section>
+      </ScrollReveal>
 
       {/* Interactive Mode Switcher: Import Playlist vs Find & Import Song */}
-      <section className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-5 sm:p-6 space-y-5 shadow-xs">
+      <ScrollReveal as="section" y={16} className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-5 sm:p-6 space-y-5 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--kova-line)] pb-4">
           <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--kova-surface-alt)] border border-[var(--kova-glass-border)]">
             <button
@@ -369,6 +372,7 @@ export function HarvestPanel({
           </span>
         </div>
 
+        <PageTransition transitionKey={`harvest-tab-${activeTab}`} y={8}>
         {activeTab === 'playlists' ? (
           <div className="space-y-4">
             <form
@@ -546,9 +550,13 @@ export function HarvestPanel({
 
             {resolvedMatches.length > 0 && (
               <div className="divide-y divide-[var(--kova-line)] rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-bg)] overflow-hidden">
-                {resolvedMatches.map((track) => (
-                  <div
+                {resolvedMatches.map((track, idx) => (
+                  <RevealItem
                     key={track.id}
+                    index={idx % 8}
+                    immediate
+                    y={8}
+                    scale={0.994}
                     className="p-3 flex items-center justify-between gap-3 hover:bg-[var(--kova-surface-alt)]/60 transition"
                   >
                     <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -588,13 +596,14 @@ export function HarvestPanel({
                         </button>
                       )}
                     </div>
-                  </div>
+                  </RevealItem>
                 ))}
               </div>
             )}
           </div>
         )}
-      </section>
+        </PageTransition>
+      </ScrollReveal>
     </div>
   );
 }

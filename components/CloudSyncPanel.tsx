@@ -17,6 +17,7 @@ import {
 import type { User } from 'firebase/auth';
 import { formatBytes } from '@/lib/audio-utils';
 import type { Playlist, Track } from '@/lib/types';
+import { RevealItem, ScrollReveal } from './ScrollReveal';
 
 interface CloudSyncPanelProps {
   user: User | null;
@@ -95,7 +96,7 @@ export function CloudSyncPanel({
 
   return (
     <div className="space-y-7 max-w-4xl" data-testid="cloud-sync-panel">
-      <header className="space-y-1.5 border-b border-[var(--kova-line)] pb-5">
+      <ScrollReveal as="header" immediate y={10} className="space-y-1.5 border-b border-[var(--kova-line)] pb-5">
         <div className="text-xs font-medium text-[var(--kova-signal-text)]">Account &amp; Sync</div>
         <h1 className="font-shoulders text-4xl sm:text-5xl uppercase tracking-tight text-[var(--kova-text)] leading-none">
           Cloud Sync
@@ -103,10 +104,10 @@ export function CloudSyncPanel({
         <p className="text-sm text-[var(--kova-muted)] max-w-2xl">
           Sign in with your Google account to securely back up and synchronize your KOVA playlists, likes, and listening preferences across sessions.
         </p>
-      </header>
+      </ScrollReveal>
 
       {/* Real Account & Sync Status Card */}
-      <section className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-6 space-y-5">
+      <ScrollReveal as="section" immediate y={14} delay={0.04} className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
             {user?.photoURL ? (
@@ -180,11 +181,11 @@ export function CloudSyncPanel({
             <span>Library synced to your private cloud account at {lastSyncedAt}.</span>
           </div>
         )}
-      </section>
+      </ScrollReveal>
 
       {/* Honest Current Session & Real Storage Summary (Zero Fake / Pseudo Connected Devices!) */}
       <section className="grid sm:grid-cols-2 gap-4">
-        <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-5 space-y-3">
+        <RevealItem index={0} immediate className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-[var(--kova-text)]">
               {currentDevice.isMobile ? (
@@ -205,9 +206,9 @@ export function CloudSyncPanel({
               {user ? 'Synced to your private UID' : 'Local-only until signed in'}
             </span>
           </div>
-        </div>
+        </RevealItem>
 
-        <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-5 space-y-3">
+        <RevealItem index={1} immediate className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-[var(--kova-text)]">
               <ListMusic className="w-4 h-4 text-[var(--kova-signal)]" />
@@ -229,7 +230,7 @@ export function CloudSyncPanel({
               {formatBytes(usedBytes)} / {formatBytes(quotaBytes)}
             </span>
           </div>
-        </div>
+        </RevealItem>
       </section>
     </div>
   );

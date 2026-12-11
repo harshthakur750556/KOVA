@@ -10,6 +10,7 @@ import {
   buildTempoBuckets,
 } from '@/lib/discover-analytics';
 import { formatFansCompact } from '@/lib/discover-rankings';
+import { RevealItem } from './ScrollReveal';
 
 interface DiscoverLiveChartsProps {
   rankings: RankedArtistEntry[];
@@ -87,7 +88,7 @@ export function DiscoverLiveCharts({
       className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] gap-4"
     >
       {/* Left: Animated Global Artist Chart Reach Curve */}
-      <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-5 sm:p-6 flex flex-col justify-between gap-4 shadow-xs">
+      <RevealItem index={0} immediate className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-5 sm:p-6 flex flex-col justify-between gap-4 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-xs font-medium text-[var(--kova-muted)]">
@@ -236,10 +237,10 @@ export function DiscoverLiveCharts({
           <span>Click any point to inspect that artist&apos;s live Top 5 songs</span>
           <span className="font-mono tabular-nums">{series.length} ranked artists</span>
         </div>
-      </div>
+      </RevealItem>
 
       {/* Right: Live Genre Mix & Tempo Cadence Bars */}
-      <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-5 sm:p-6 flex flex-col justify-between gap-5 shadow-xs">
+      <RevealItem index={1} immediate className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-5 sm:p-6 flex flex-col justify-between gap-5 shadow-xs">
         {/* Top half: Genre Velocity Breakdown (or Top Chart Leaders when feed shares one global chart tag) */}
         <div className="space-y-3">
           <div className="flex items-center justify-between">
@@ -350,7 +351,7 @@ export function DiscoverLiveCharts({
             ))}
           </div>
         </div>
-      </div>
+      </RevealItem>
     </section>
   );
 }

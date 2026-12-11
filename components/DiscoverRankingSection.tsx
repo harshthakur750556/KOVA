@@ -16,7 +16,7 @@ import type { RankedArtistEntry, Track } from '@/lib/types';
 import { formatTime } from '@/lib/audio-utils';
 import { formatFansCompact } from '@/lib/discover-rankings';
 import { AlbumArt } from './AlbumArt';
-import { ScrollReveal } from './ScrollReveal';
+import { RevealItem, ScrollReveal } from './ScrollReveal';
 
 interface DiscoverRankingSectionProps {
   rankings: RankedArtistEntry[];
@@ -117,7 +117,7 @@ export function DiscoverRankingSection({
             </div>
 
             <div className="space-y-1 overflow-y-auto max-h-[540px] pr-0.5">
-              {rankings.map((entry) => {
+              {rankings.map((entry, idx) => {
                 const selected = entry.rank === activeEntry.rank;
                 const reachPct =
                   entry.artist.fansCount && entry.artist.fansCount > 0
@@ -125,8 +125,8 @@ export function DiscoverRankingSection({
                     : Math.max(25, 100 - (entry.rank - 1) * 7);
 
                 return (
+                  <RevealItem key={`${entry.rank}-${entry.artist.id}`} index={idx % 8} immediate={idx < 8} y={6} scale={0.994}>
                   <button
-                    key={`${entry.rank}-${entry.artist.id}`}
                     type="button"
                     data-testid={`ranked-artist-card-${entry.rank}`}
                     onClick={() => onSelectRank(entry.rank)}
@@ -177,6 +177,7 @@ export function DiscoverRankingSection({
                       </div>
                     </div>
                   </button>
+                  </RevealItem>
                 );
               })}
             </div>
@@ -265,8 +266,12 @@ export function DiscoverRankingSection({
                   {activeEntry.topSongs.slice(0, 5).map((song, sIdx) => {
                     const active = song.id === currentTrackId;
                     return (
-                      <div
+                      <RevealItem
                         key={song.id}
+                        index={sIdx}
+                        immediate
+                        y={8}
+                        scale={0.994}
                         data-testid={`ranked-artist-${activeEntry.rank}-song-${sIdx + 1}`}
                         className={`group flex items-center gap-3 px-2.5 py-2.5 rounded-2xl transition ${
                           active
@@ -336,7 +341,7 @@ export function DiscoverRankingSection({
                         >
                           <ListPlus className="w-4 h-4" />
                         </button>
-                      </div>
+                      </RevealItem>
                     );
                   })}
                 </div>

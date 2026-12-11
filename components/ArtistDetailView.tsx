@@ -19,6 +19,7 @@ import {
 import type { ArtistPageData, ArtistProfile, LiveAlbumCard, QualityMode, Track } from '@/lib/types';
 import { formatCodecBadge, formatTime } from '@/lib/audio-utils';
 import { AlbumArt } from './AlbumArt';
+import { RevealItem, ScrollReveal } from './ScrollReveal';
 
 interface ArtistDetailViewProps {
   artistName: string;
@@ -71,7 +72,7 @@ export function ArtistDetailView({
   return (
     <div className="space-y-8 max-w-6xl" data-testid="artist-detail-view">
       {/* Top Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <ScrollReveal immediate y={8} className="flex flex-wrap items-center justify-between gap-3">
         <button
           type="button"
           onClick={onBack}
@@ -98,10 +99,10 @@ export function ArtistDetailView({
             Sync Artist
           </button>
         </div>
-      </div>
+      </ScrollReveal>
 
       {/* Hero Header */}
-      <section className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center gap-6">
+      <ScrollReveal as="section" immediate delay={0.04} y={14} className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center gap-6">
         <div className="relative w-28 h-28 sm:w-36 sm:h-36 rounded-2xl overflow-hidden border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] shrink-0 shadow-xl">
           {artist?.imageUrl ? (
             <AlbumArt src={artist.imageUrl} alt={artist.name} sizes="144px" priority />
@@ -176,7 +177,7 @@ export function ArtistDetailView({
             )}
           </div>
         </div>
-      </section>
+      </ScrollReveal>
 
       {loading && !data ? (
         <div className="py-16 flex flex-col items-center justify-center gap-3 font-mono text-xs text-[var(--kova-muted)]">
@@ -187,7 +188,7 @@ export function ArtistDetailView({
         <>
           {/* Section 1: Latest Releases (Newest-First Real Singles & Albums) */}
           {latestReleases.length > 0 && (
-            <section className="space-y-3.5" data-testid="artist-latest-releases">
+            <ScrollReveal as="section" y={16} className="space-y-3.5" data-testid="artist-latest-releases">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-[var(--kova-signal)]" />
@@ -199,13 +200,13 @@ export function ArtistDetailView({
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3.5">
-                {latestReleases.slice(0, 10).map((track) => {
+                {latestReleases.slice(0, 10).map((track, idx) => {
                   const active = track.id === currentTrackId;
                   const saved = playlistTrackIdSet.has(track.id);
                   return (
+                    <RevealItem key={track.id} index={idx} immediate={idx < 5}>
                     <div
-                      key={track.id}
-                      className={`group rounded-2xl border p-3 transition flex flex-col justify-between gap-2.5 ${
+                      className={`group h-full rounded-2xl border p-3 transition flex flex-col justify-between gap-2.5 ${
                         active
                           ? 'border-[var(--kova-signal)] bg-[var(--kova-signal)]/[0.07]'
                           : 'border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/70'
@@ -253,15 +254,16 @@ export function ArtistDetailView({
                         </button>
                       )}
                     </div>
+                    </RevealItem>
                   );
                 })}
               </div>
-            </section>
+            </ScrollReveal>
           )}
 
           {/* Section 2: Top Trending Songs */}
           {topTracks.length > 0 && (
-            <section className="space-y-3" data-testid="artist-top-trending">
+            <ScrollReveal as="section" y={16} className="space-y-3" data-testid="artist-top-trending">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Flame className="w-4 h-4 text-[var(--kova-signal)]" />
@@ -283,8 +285,8 @@ export function ArtistDetailView({
                   const active = track.id === currentTrackId;
                   const saved = playlistTrackIdSet.has(track.id);
                   return (
+                    <RevealItem key={track.id} index={idx % 8} y={8} scale={0.994}>
                     <div
-                      key={track.id}
                       className={`rounded-2xl border transition flex items-center justify-between gap-3 px-3.5 py-2.5 ${
                         active
                           ? 'border-[var(--kova-signal)]/50 bg-[var(--kova-signal)]/[0.07]'
@@ -338,27 +340,28 @@ export function ArtistDetailView({
                         )}
                       </div>
                     </div>
+                    </RevealItem>
                   );
                 })}
               </div>
-            </section>
+            </ScrollReveal>
           )}
 
           {/* Section 3: Discography Albums & Singles (Click to play full live album) */}
           {albums.length > 0 && (
-            <section className="space-y-3.5" data-testid="artist-discography-albums">
+            <ScrollReveal as="section" y={16} className="space-y-3.5" data-testid="artist-discography-albums">
               <div className="flex items-center gap-2">
                 <Disc3 className="w-4 h-4 text-[var(--kova-signal)]" />
                 <h2 className="text-lg font-semibold text-[var(--kova-text)]">Albums & Singles</h2>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3.5">
-                {albums.map((al) => (
+                {albums.map((al, idx) => (
+                  <RevealItem key={al.id} index={idx}>
                   <button
-                    key={al.id}
                     type="button"
                     onClick={() => onPlayAlbum(al)}
-                    className="group rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/70 hover:bg-[var(--kova-surface-alt)]/75 p-3 text-left transition cursor-pointer space-y-2.5"
+                    className="group w-full h-full rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/70 hover:bg-[var(--kova-surface-alt)]/75 p-3 text-left transition cursor-pointer space-y-2.5"
                   >
                     <div className="relative aspect-square w-full rounded-xl overflow-hidden border border-[var(--kova-line)]/70 bg-[var(--kova-bg)]">
                       <AlbumArt
@@ -380,26 +383,27 @@ export function ArtistDetailView({
                       </div>
                     </div>
                   </button>
+                  </RevealItem>
                 ))}
               </div>
-            </section>
+            </ScrollReveal>
           )}
 
           {/* Section 4: Fans Also Like / Related Artists */}
           {relatedArtists.length > 0 && (
-            <section className="space-y-3.5" data-testid="artist-related">
+            <ScrollReveal as="section" y={16} className="space-y-3.5" data-testid="artist-related">
               <div className="flex items-center gap-2">
                 <UserRound className="w-4 h-4 text-[var(--kova-signal)]" />
                 <h2 className="text-lg font-semibold text-[var(--kova-text)]">Fans Also Like</h2>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3.5">
-                {relatedArtists.map((rel) => (
+                {relatedArtists.map((rel, idx) => (
+                  <RevealItem key={rel.id} index={idx}>
                   <button
-                    key={rel.id}
                     type="button"
                     onClick={() => onOpenArtist(rel)}
-                    className="group rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/70 hover:bg-[var(--kova-surface-alt)]/80 p-3 text-center transition cursor-pointer space-y-2.5"
+                    className="group w-full h-full rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/70 hover:bg-[var(--kova-surface-alt)]/80 p-3 text-center transition cursor-pointer space-y-2.5"
                   >
                     <div className="relative w-24 h-24 mx-auto rounded-full overflow-hidden border border-[var(--kova-line)] bg-[var(--kova-bg)]">
                       <AlbumArt
@@ -420,9 +424,10 @@ export function ArtistDetailView({
                       )}
                     </div>
                   </button>
+                  </RevealItem>
                 ))}
               </div>
-            </section>
+            </ScrollReveal>
           )}
         </>
       )}

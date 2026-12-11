@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   ChevronDown,
   ChevronUp,
@@ -21,12 +21,11 @@ import {
 } from 'lucide-react';
 import type { AudioSourceConfig, AudioSourceId, LyricLine, QueueSourceInfo, Track } from '@/lib/types';
 import { formatTime } from '@/lib/audio-utils';
-import { getActiveLyricIndex } from '@/lib/lyrics-engine';
+import { getActiveLyricIndex, getLiveLyricStageSnapshot } from '@/lib/lyrics-engine';
 import type { AudioWaveFrame } from '@/lib/audio-wave';
 import { AlbumArt } from './AlbumArt';
 import { ControllerAudioWaveBg } from './ControllerAudioWaveBg';
 import { SpotifyQueuePanel } from './SpotifyQueuePanel';
-import { SyncedStudioWave } from './SyncedStudioWave';
 import { TrackSourceSwitcher } from './TrackSourceSwitcher';
 
 interface MobileNowPlayingSheetProps {
@@ -121,12 +120,17 @@ export function MobileNowPlayingSheet({
   getWaveFrame,
 }: MobileNowPlayingSheetProps) {
   const [mode, setMode] = useState<'player' | 'lyrics'>('player');
+  const prefersReducedMotion = useReducedMotion();
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
   const queueAnchorRef = useRef<HTMLDivElement | null>(null);
   const sheetScrollRef = useRef<HTMLDivElement | null>(null);
 
   const activeLyricIdx = useMemo(
     () => getActiveLyricIndex(lyrics, currentTime),
+    [lyrics, currentTime],
+  );
+  const liveLyricStage = useMemo(
+    () => getLiveLyricStageSnapshot(lyrics, currentTime),
     [lyrics, currentTime],
   );
 
@@ -344,12 +348,88 @@ export function MobileNowPlayingSheet({
                   </div>
                 )}
 
-                {/* Live Amplitude- & Waveform-Synced Studio Wave */}
-                <SyncedStudioWave
-                  isPlaying={isPlaying}
-                  getWaveFrame={getWaveFrame}
-                  height={74}
-                />
+                {/* Animated Live Lyrics Line Stage (Replaces Waveform Visualizer) */}
+                <button
+                  type="button"
+                  data-testid="extended-player-live-lyrics"
+                  onClick={() => setMode('lyrics')}
+                  aria-label="Open full synced lyrics"
+                  className="group w-full min-h-[104px] rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)]/45 backdrop-blur-xl px-4 py-3.5 text-left transition cursor-pointer flex flex-col justify-between gap-2 overflow-hidden"
+                >
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--kova-muted)]">
+                    <span className="inline-flex items-center gap-1.5 text-[var(--kova-signal-text)]">
+                      <Mic2 className="w-3 h-3 text-[var(--kova-signal)]" />
+                      Live Lyrics
+                    </span>
+                    <span className="group-hover:text-[var(--kova-text)] transition-colors">
+                      {lyricsLoading ? 'Syncing...' : 'Tap for full'}
+                    </span>
+                  </div>
+
+                  <div className="relative min-h-[52px] flex flex-col justify-center overflow-hidden">
+                    <AnimatePresence mode="wait" initial={false}>
+                      {lyricsLoading ? (
+                        <motion.p
+                          key="lyrics-loading"
+                          initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
+                          transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+                          className="text-sm font-medium text-[var(--kova-muted)]"
+                        >
+                          Syncing live lyrics for {track.title}...
+                        </motion.p>
+                      ) : !liveLyricStage.hasLyrics ? (
+                        <motion.p
+                          key="lyrics-empty"
+                          initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
+                          transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+                          className="text-sm font-medium text-[var(--kova-muted)]"
+                        >
+                          Instrumental or lyrics unavailable · Tap to inspect lyrics
+                        </motion.p>
+                      ) : liveLyricStage.phase === 'intro' ? (
+                        <motion.div
+                          key="lyrics-intro"
+                          initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 10, filter: 'blur(3px)' }}
+                          animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                          exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -10, filter: 'blur(3px)' }}
+                          transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+                          className="space-y-1"
+                        >
+                          <p className="text-base font-semibold text-[var(--kova-text)] leading-snug">
+                            Intro · Listening in...
+                          </p>
+                          {liveLyricStage.nextLine && (
+                            <p className="text-xs text-[var(--kova-muted)] truncate">
+                              Up next: {liveLyricStage.nextLine.text}
+                            </p>
+                          )}
+                        </motion.div>
+                      ) : (
+                        <motion.div
+                          key={`${track.id}-${liveLyricStage.activeIndex}`}
+                          initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 12, filter: 'blur(3px)' }}
+                          animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                          exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -12, filter: 'blur(3px)' }}
+                          transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
+                          className="space-y-1"
+                        >
+                          <p className="text-base sm:text-lg font-bold tracking-tight text-[var(--kova-text)] leading-snug line-clamp-2">
+                            {liveLyricStage.currentLine?.text}
+                          </p>
+                          {liveLyricStage.nextLine && (
+                            <p className="text-xs text-[var(--kova-muted)] truncate">
+                              {liveLyricStage.nextLine.text}
+                            </p>
+                          )}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                </button>
 
                 {/* Progress Scrubber */}
                 <div className="space-y-1.5">

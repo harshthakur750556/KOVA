@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { ExternalLink, Github, Layers, Music2, Sparkles } from 'lucide-react';
 import { resolveApiUrl } from '@/lib/api-url';
+import { RevealItem, ScrollReveal } from './ScrollReveal';
 
 interface CreatorProfileCardProps {
   githubHandle?: string;
@@ -65,7 +66,9 @@ export function CreatorProfileCard({
   }, [cleanHandle]);
 
   return (
-    <section
+    <ScrollReveal
+      as="section"
+      y={14}
       data-testid="creator-xeno-card"
       className={`rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] overflow-hidden ${
         expanded ? 'p-6 sm:p-8 space-y-6 max-w-4xl' : 'p-5 sm:p-6 space-y-5'
@@ -133,7 +136,7 @@ export function CreatorProfileCard({
 
       {/* Craft Pillars */}
       <div className="grid sm:grid-cols-3 gap-3 pt-1">
-        <div className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-bg)]/60 p-3.5 space-y-1">
+        <RevealItem index={0} className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-bg)]/60 p-3.5 space-y-1">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--kova-text)]">
             <Music2 className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
             <span>Direct Streaming</span>
@@ -141,9 +144,9 @@ export function CreatorProfileCard({
           <p className="text-[11px] text-[var(--kova-muted)] leading-relaxed">
             Built to sync real releases, artist pages, music cover videos, and global charts with full-length source failover.
           </p>
-        </div>
+        </RevealItem>
 
-        <div className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-bg)]/60 p-3.5 space-y-1">
+        <RevealItem index={1} className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-bg)]/60 p-3.5 space-y-1">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--kova-text)]">
             <Layers className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
             <span>Multi-Platform</span>
@@ -151,9 +154,9 @@ export function CreatorProfileCard({
           <p className="text-[11px] text-[var(--kova-muted)] leading-relaxed">
             Continuous builds delivering Android APK, iOS, and Windows EXE installers directly.
           </p>
-        </div>
+        </RevealItem>
 
-        <div className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-bg)]/60 p-3.5 space-y-1">
+        <RevealItem index={2} className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-bg)]/60 p-3.5 space-y-1">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--kova-text)]">
             <Sparkles className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
             <span>Tactile Design</span>
@@ -161,7 +164,7 @@ export function CreatorProfileCard({
           <p className="text-[11px] text-[var(--kova-muted)] leading-relaxed">
             Engineered with frosted glass clarity, adaptive seasonal studios, and zero interface clutter.
           </p>
-        </div>
+        </RevealItem>
       </div>
 
       {/* Footer Attribution */}
@@ -177,6 +180,6 @@ export function CreatorProfileCard({
           <ExternalLink className="w-3 h-3" />
         </a>
       </div>
-    </section>
+    </ScrollReveal>
   );
 }

@@ -1,8 +1,9 @@
 'use client';
 
 import React from 'react';
-import type { SeasonId, ThemeMode } from '@/lib/types';
+import type { InterfaceSkinId, SeasonId, ThemeMode } from '@/lib/types';
 import { getSeasonalBackdropStyle } from '@/lib/atmosphere';
+import { getSkinBackdropStyle } from '@/lib/interface-skins';
 import { ThreeSeasonalScene } from './ThreeSeasonalScene';
 
 function RealisticFrostCrystalSvg({ className }: { className?: string }) {
@@ -35,17 +36,24 @@ function RealisticFrostCrystalSvg({ className }: { className?: string }) {
 }
 
 /**
- * Shared dynamic frosted-glass seasonal stage backdrop used by /, /admin, and /lounge.
+ * Shared dynamic frosted-glass seasonal & interface-skin stage backdrop used by /, /admin, and /lounge.
  */
 export function KovaAmbientBackdrop({
   season,
   theme = 'dark',
+  skinId = 'xeno',
   coverUrl,
 }: {
   season: SeasonId | null;
   theme?: ThemeMode;
+  skinId?: InterfaceSkinId;
   coverUrl?: string | null;
 }) {
+  const backdropBackground =
+    skinId && skinId !== 'xeno'
+      ? getSkinBackdropStyle(skinId, theme)
+      : getSeasonalBackdropStyle(theme, season);
+
   return (
     <>
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
@@ -58,7 +66,7 @@ export function KovaAmbientBackdrop({
         <div
           className="absolute inset-0 transition-colors duration-500"
           style={{
-            background: getSeasonalBackdropStyle(theme, season),
+            background: backdropBackground,
           }}
         />
       </div>
