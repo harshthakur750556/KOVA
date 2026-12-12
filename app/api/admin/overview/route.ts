@@ -55,15 +55,15 @@ export async function GET(req: NextRequest) {
 
   const [presence, logs, roles, invites, users, feedback, chosenCircle, onlineDirectory, analyticsEvents] =
     await Promise.all([
-      firestoreListCollection<PresenceRecord>('presence', session.idToken, 200),
-      firestoreListCollection<ActivityLogRecord>('activityLogs', session.idToken, 400),
-      firestoreListCollection<RoleRecord>('roles', session.idToken, 200),
-      firestoreListCollection<VipInviteRecord>('vipInvites', session.idToken, 200),
-      firestoreListCollection<UserSummaryRecord>('users', session.idToken, 200),
-      firestoreListCollection<FeedbackSummaryRecord>('feedback', session.idToken, 50),
-      firestoreListCollection<ChosenMemberRecord>('chosenCircle', session.idToken, 100),
-      firestoreListCollection<OnlineDirectoryRecord>('onlineDirectory', session.idToken, 200),
-      firestoreListCollection<VercelAnalyticsEventRecord>('analyticsEvents', session.idToken, 400),
+      firestoreListCollection<PresenceRecord>('presence', session.idToken, 300),
+      firestoreListCollection<ActivityLogRecord>('activityLogs', session.idToken, 800),
+      firestoreListCollection<RoleRecord>('roles', session.idToken, 250),
+      firestoreListCollection<VipInviteRecord>('vipInvites', session.idToken, 250),
+      firestoreListCollection<UserSummaryRecord>('users', session.idToken, 300),
+      firestoreListCollection<FeedbackSummaryRecord>('feedback', session.idToken, 100),
+      firestoreListCollection<ChosenMemberRecord>('chosenCircle', session.idToken, 120),
+      firestoreListCollection<OnlineDirectoryRecord>('onlineDirectory', session.idToken, 300),
+      firestoreListCollection<VercelAnalyticsEventRecord>('analyticsEvents', session.idToken, 1200),
     ]);
 
   const analytics = computeAdminAnalytics({ presence, logs });

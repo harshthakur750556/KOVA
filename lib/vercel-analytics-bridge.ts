@@ -136,6 +136,77 @@ export function deriveRegionFromLocaleAndTimezone(timezone?: string, language?: 
   return 'Global';
 }
 
+const INVERTED_EPOCH_CEILING_MS = 9_999_999_999_999;
+
+/**
+ * Produces a lexicographically newest-first document ID (`<prefix>_<invertedMs>_<rand>`).
+ * Because Firestore Enterprise Edition lists collections in primary-key (`__name__`) ascending
+ * order without requiring secondary indexes, inverted timestamps guarantee `limit(N)` always
+ * fetches the most recent analytics events first.
+ */
+export function buildInvertedEventId(
+  prefix: string,
+  nowMs: number = Date.now(),
+  randomSuffix?: string,
+): string {
+  const cleanPrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16) || 'ev';
+  const clampedMs = Math.max(0, Math.min(INVERTED_EPOCH_CEILING_MS, Math.floor(nowMs)));
+  const inverted = String(INVERTED_EPOCH_CEILING_MS - clampedMs).padStart(13, '0');
+  const suffix = (randomSuffix || Math.random().toString(36).slice(2, 8))
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 12) || '000000';
+  return `${cleanPrefix}_${inverted}_${suffix}`;
+}
+
+export function formatVercelGeoRegion(
+  headers: {
+    city?: string | null;
+    region?: string | null;
+    country?: string | null;
+  },
+  fallbackRegion = 'Global',
+): string {
+  const safeDecode = (val?: string | null): string => {
+    if (!val) return '';
+    try {
+      return decodeURIComponent(val).trim();
+    } catch {
+      return val.trim();
+    }
+  };
+  const city = safeDecode(headers.city);
+  const country = safeDecode(headers.country).toUpperCase();
+  const regionCode = safeDecode(headers.region).toUpperCase();
+
+  if (city && country) {
+    return `${city}, ${country}`.slice(0, 64);
+  }
+  if (regionCode && country) {
+    return `${regionCode}, ${country}`.slice(0, 64);
+  }
+  if (country) {
+    return country.slice(0, 64);
+  }
+  return (fallbackRegion || 'Global').trim().slice(0, 64) || 'Global';
+}
+
+export function mergeUniqueAnalyticsEvents(
+  primary: VercelAnalyticsEventRecord[],
+  secondary: VercelAnalyticsEventRecord[],
+  maxCount = 1200,
+): VercelAnalyticsEventRecord[] {
+  const byId = new Map<string, VercelAnalyticsEventRecord>();
+  for (const ev of secondary) {
+    if (ev && ev.id) byId.set(ev.id, ev);
+  }
+  for (const ev of primary) {
+    if (ev && ev.id) byId.set(ev.id, ev);
+  }
+  return Array.from(byId.values())
+    .sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''))
+    .slice(0, maxCount);
+}
+
 export function rateWebVital(name: WebVitalMetricName, value: number | null): 'good' | 'needs-improvement' | 'poor' | 'no-data' {
   if (value === null || !Number.isFinite(value)) return 'no-data';
   switch (name) {

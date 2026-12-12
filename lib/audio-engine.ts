@@ -227,26 +227,148 @@ export class KovaAudioEngine {
     }
   >();
 
+  private endedDispatchedForSeq = -1;
+
+  private shouldPreferNativeHtmlOutput(): boolean {
+    if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+    const ua = navigator.userAgent || '';
+    const isMobileUa = /Android|iPhone|iPad|iPod|Mobile|wv|Capacitor/i.test(ua);
+    const hasNativeAndroid = Boolean(
+      (window as unknown as { KovaAndroidBackground?: unknown; KovaAndroidAuth?: unknown })
+        .KovaAndroidBackground ||
+        (window as unknown as { KovaAndroidAuth?: unknown }).KovaAndroidAuth,
+    );
+    return isMobileUa || hasNativeAndroid;
+  }
+
   private emitBuffering(buffering: boolean): void {
     if (this.isBufferingState === buffering) return;
     this.isBufferingState = buffering;
     this.onBufferingCallback?.(buffering);
   }
 
+  private dispatchEndedOnce(): void {
+    if (this.endedDispatchedForSeq === this.loadSeq) return;
+    this.endedDispatchedForSeq = this.loadSeq;
+    this.isPlaying = false;
+    this.emitBuffering(false);
+    this.stopProgressTick();
+    this.onPlayStateCallback?.(false);
+    this.onEndedCallback?.();
+  }
+
   /**
-   * Called by the background daemon on visibility/focus transitions to keep
-   * Web Audio unlocked and recover any throttled background playback cleanly.
+   * Called by the unthrottled Web Worker background daemon (1Hz) and on visibility/focus transitions
+   * to keep audio playing while the screen is off or window is hidden, detect missed `ended`
+   * events, recover unexpected OS pauses or silent stalls, and signal next-track prefetching.
    */
-  public recoverPlaybackOnVisibility(): void {
-    if (this.disposed) return;
-    if (this.ctx && this.ctx.state === 'suspended' && this.isPlaying) {
+  public backgroundHeartbeatTick(): {
+    currentTime: number;
+    duration: number;
+    shouldPrefetchNext: boolean;
+  } {
+    if (this.disposed) {
+      return { currentTime: 0, duration: 0, shouldPrefetchNext: false };
+    }
+    if (this.ctx && this.ctx.state !== 'running' && this.isPlaying) {
       void this.ctx.resume().catch(() => {});
     }
-    if (this.isPlaying && this.playbackMode === 'webaudio_stream' && this.htmlAudio && this.htmlAudio.paused) {
-      if (this.htmlAudio.src && !this.htmlAudio.ended) {
-        void this.htmlAudio.play().catch(() => {});
+
+    const nowMs = Date.now();
+    if (this.playbackMode === 'webaudio_stream' && this.htmlAudio) {
+      const el = this.htmlAudio;
+      const cur = Number.isFinite(el.currentTime) ? el.currentTime : this.currentTimeSec;
+      const dur =
+        Number.isFinite(el.duration) && el.duration > 1 ? el.duration : this.getDuration();
+      this.currentTimeSec = cur;
+
+      // 1. Detect missed track completion while screen was off / tab suspended
+      if (
+        this.isPlaying &&
+        !this.isResolvingTrack &&
+        (el.ended || (dur > 10 && cur >= dur - 0.35 && el.paused))
+      ) {
+        this.dispatchEndedOnce();
+        return { currentTime: cur, duration: dur, shouldPrefetchNext: false };
+      }
+
+      // 2. Recover unexpected OS pause while user expects active playback
+      if (
+        this.isPlaying &&
+        !this.isResolvingTrack &&
+        el.paused &&
+        !el.ended &&
+        el.src &&
+        el.readyState >= 2
+      ) {
+        void el.play().catch(() => {});
+      }
+
+      // 3. Detect silent mid-stream stall even if main-thread setInterval was throttled
+      if (!el.paused && cur > this.lastProgressSec + 0.05) {
+        this.lastProgressSec = cur;
+        this.lastProgressAtMs = nowMs;
+        if (this.inPlaceRetryCount > 0) this.inPlaceRetryCount = 0;
+        this.emitBuffering(false);
+      } else if (
+        shouldTriggerMidStreamRecovery({
+          isPlaying: this.isPlaying,
+          isResolving: this.isResolvingTrack,
+          paused: el.paused,
+          currentTimeSec: cur,
+          lastProgressSec: this.lastProgressSec,
+          lastProgressAtMs: this.lastProgressAtMs,
+          nowMs,
+          stallThresholdMs: 5500,
+        })
+      ) {
+        const resumeAt = Math.max(this.lastProgressSec, cur);
+        this.pendingSeekSec = resumeAt;
+        this.lastProgressAtMs = nowMs;
+        const seq = this.loadSeq;
+        this.activeAttemptId += 1;
+        if (this.inPlaceRetryCount < 2 && this.currentHtmlUrl && !this.currentHtmlUrl.startsWith('blob:')) {
+          void this.attemptInPlaceHtmlReconnect(resumeAt, seq);
+        } else {
+          void this.failoverNextDirectOrYouTube(true, seq);
+        }
+      }
+
+      return {
+        currentTime: cur,
+        duration: dur,
+        shouldPrefetchNext: Boolean(this.isPlaying && dur > 30 && dur - cur <= 32),
+      };
+    }
+
+    if (this.playbackMode === 'youtube_full' && this.ytPlayer && this.ytReady) {
+      try {
+        const st = this.ytPlayer.getPlayerState();
+        const cur = this.ytPlayer.getCurrentTime() || this.currentTimeSec;
+        const dur = this.getDuration();
+        if (st === 0 && this.isPlaying && !this.ytAutoPlayPending && nowMs >= this.ytIgnoreEndUntilMs) {
+          this.dispatchEndedOnce();
+          return { currentTime: cur, duration: dur, shouldPrefetchNext: false };
+        }
+        return {
+          currentTime: cur,
+          duration: dur,
+          shouldPrefetchNext: Boolean(this.isPlaying && dur > 30 && dur - cur <= 32),
+        };
+      } catch {
+        /* ignore */
       }
     }
+
+    return {
+      currentTime: this.currentTimeSec,
+      duration: this.getDuration(),
+      shouldPrefetchNext: false,
+    };
+  }
+
+  public recoverPlaybackOnVisibility(): void {
+    this.backgroundHeartbeatTick();
   }
 
   constructor() {
@@ -490,6 +612,11 @@ export class KovaAudioEngine {
       this.compressor.connect(this.analyser);
       this.analyser.connect(this.masterGain);
       this.masterGain.connect(this.ctx.destination);
+      this.ctx.onstatechange = () => {
+        if (!this.disposed && this.isPlaying && this.ctx && this.ctx.state !== 'running') {
+          void this.ctx.resume().catch(() => {});
+        }
+      };
       this.applyEq();
       this.applyQualityMode();
       this.applySpatialAudio();
@@ -500,26 +627,42 @@ export class KovaAudioEngine {
 
   private ensureHtmlAudioElement(): HTMLAudioElement | null {
     if (typeof window === 'undefined' || this.disposed) return null;
+    const preferNative = this.shouldPreferNativeHtmlOutput();
     if (!this.htmlAudio) {
-      this.htmlAudio = new Audio();
-      this.htmlAudio.crossOrigin = 'anonymous';
-      this.htmlAudio.preload = 'auto';
-      this.htmlAudio.onended = () => {
+      const el = document.createElement('audio');
+      if (!preferNative) {
+        el.crossOrigin = 'anonymous';
+      }
+      el.preload = 'auto';
+      el.setAttribute('playsinline', 'true');
+      el.setAttribute('webkit-playsinline', 'true');
+      el.setAttribute('x-webkit-airplay', 'allow');
+      el.setAttribute('aria-hidden', 'true');
+      el.dataset.kovaPrimaryAudio = '1';
+      el.style.cssText =
+        'position:fixed;left:-9999px;bottom:0;width:1px;height:1px;opacity:0.001;pointer-events:none;';
+      if (typeof document !== 'undefined' && document.body) {
+        document.body.appendChild(el);
+      }
+      el.onended = () => {
         if (this.disposed || this.playbackMode !== 'webaudio_stream') return;
-        this.isPlaying = false;
-        this.emitBuffering(false);
-        this.stopProgressTick();
-        this.onPlayStateCallback?.(false);
-        this.onEndedCallback?.();
+        this.dispatchEndedOnce();
       };
+      this.htmlAudio = el;
     }
-    if (!this.mediaSource && this.ctx && this.eqNodes[0]) {
+    // On mobile browsers & Capacitor Android, DO NOT hijack <audio> through AudioContext.createMediaElementSource:
+    // mobile OSes suspend AudioContext when the screen turns off, which silences createMediaElementSource audio!
+    // Native DOM <audio> plays directly through OS MediaPlayer/AVPlayer and stays alive with screen off.
+    if (!preferNative && !this.mediaSource && this.ctx && this.eqNodes[0]) {
       try {
         this.mediaSource = this.ctx.createMediaElementSource(this.htmlAudio);
         this.mediaSource.connect(this.eqNodes[0]);
       } catch {
         /* already connected */
       }
+    }
+    if (!this.mediaSource && this.htmlAudio) {
+      this.htmlAudio.volume = Math.max(0, Math.min(1, this.effectiveGain()));
     }
     return this.htmlAudio;
   }
@@ -813,11 +956,7 @@ export class KovaAudioEngine {
                     return;
                   }
                   this.clearAllWatchdogs();
-                  this.isPlaying = false;
-                  this.emitBuffering(false);
-                  this.stopProgressTick();
-                  this.onPlayStateCallback?.(false);
-                  this.onEndedCallback?.();
+                  this.dispatchEndedOnce();
                 }
               },
               onError: () => {
@@ -1463,8 +1602,11 @@ export class KovaAudioEngine {
 
     if (this.playbackMode === 'webaudio_stream' && this.htmlAudio) {
       try {
-        if (ctx && ctx.state === 'suspended') {
+        if (this.mediaSource && ctx && ctx.state === 'suspended') {
           await ctx.resume().catch(() => {});
+        }
+        if (!this.mediaSource) {
+          this.htmlAudio.volume = Math.max(0, Math.min(1, this.effectiveGain()));
         }
         this.htmlAudio.playbackRate = this.playbackRate;
         await this.htmlAudio.play();
@@ -1651,6 +1793,9 @@ export class KovaAudioEngine {
         /* ignore */
       }
     }
+    if (this.htmlAudio && !this.mediaSource) {
+      this.htmlAudio.volume = Math.max(0, Math.min(1, this.effectiveGain()));
+    }
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(this.effectiveGain(), this.ctx.currentTime, 0.02);
     }
@@ -1676,6 +1821,9 @@ export class KovaAudioEngine {
       } catch {
         /* ignore */
       }
+    }
+    if (this.htmlAudio && !this.mediaSource) {
+      this.htmlAudio.volume = Math.max(0, Math.min(1, this.effectiveGain()));
     }
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(this.effectiveGain(), this.ctx.currentTime, 0.04);
@@ -1748,7 +1896,7 @@ export class KovaAudioEngine {
         bands: Array.from({ length: 32 }, () => 0),
         waveform: Array.from({ length: 48 }, () => 0),
       };
-    } else if (this.analyser && this.playbackMode === 'webaudio_stream') {
+    } else if (this.analyser && this.mediaSource && this.playbackMode === 'webaudio_stream') {
       this.analyser.getByteFrequencyData(this.freqBins);
       this.analyser.getByteTimeDomainData(this.timeDomainBins);
 
@@ -1822,6 +1970,9 @@ export class KovaAudioEngine {
     if (this.ytHostEl) {
       this.ytHostEl.remove();
       this.ytHostEl = null;
+    }
+    if (this.htmlAudio && this.htmlAudio.parentElement) {
+      this.htmlAudio.parentElement.removeChild(this.htmlAudio);
     }
     if (this.activeObjectUrl) {
       URL.revokeObjectURL(this.activeObjectUrl);

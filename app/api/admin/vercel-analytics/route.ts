@@ -58,11 +58,21 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json(
     {
+      sdkInstalled: true,
       sdkPackage: '@vercel/analytics',
       sdkVersion: '2.0.1',
-      liveSyncMode: 'vercel_sdk_beforeSend_plus_realtime_firestore',
+      deploymentEnv: process.env.VERCEL_ENV || process.env.NODE_ENV || 'development',
+      region: process.env.VERCEL_REGION || 'local',
+      liveSyncMode: 'vercel_sdk_beforeSend_plus_first_party_collect_and_realtime_firestore',
       vercelApiConnected: Boolean(vercelApiDeploymentInfo),
       deployment: vercelApiDeploymentInfo,
+      projectInfo: vercelApiDeploymentInfo
+        ? {
+            name: vercelApiDeploymentInfo.projectName,
+            framework: vercelApiDeploymentInfo.framework,
+            latestDeploymentState: vercelApiDeploymentInfo.latestDeploymentState,
+          }
+        : null,
       checkedAt: new Date().toISOString(),
     },
     { status: 200, headers: { 'Cache-Control': 'no-store' } },

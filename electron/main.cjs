@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell, Tray, Menu, globalShortcut, nativeImage, dialog, ipcMain, powerSaveBlocker } = require('electron');
+const { app, BrowserWindow, shell, Tray, Menu, globalShortcut, nativeImage, dialog, ipcMain, powerSaveBlocker, powerMonitor } = require('electron');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -269,7 +269,7 @@ function createTray() {
         label: 'Play / Pause',
         click: () =>
           mainWindow?.webContents.executeJavaScript(
-            "document.querySelector('[data-testid=\"play-pause-btn\"]')?.click()",
+            "window.dispatchEvent(new CustomEvent('kova-media-play-pause'))",
           ),
       },
       {
@@ -329,13 +329,18 @@ function createMainWindow() {
     },
   });
 
+  mainWindow.webContents.setBackgroundThrottling(false);
   mainWindow.loadURL(buildSplashDataUrl());
 
   mainWindow.on('close', (event) => {
     if (!isQuitting && (backgroundRunningEnabled || tray)) {
       event.preventDefault();
       mainWindow.hide();
+      mainWindow.webContents.setBackgroundThrottling(false);
       syncPowerSaveBlocker();
+      mainWindow.webContents
+        .executeJavaScript("window.dispatchEvent(new CustomEvent('kova-bg-recover'))")
+        .catch(() => {});
     }
   });
 
@@ -503,7 +508,7 @@ app.whenReady().then(async () => {
   try {
     globalShortcut.register('MediaPlayPause', () => {
       mainWindow?.webContents.executeJavaScript(
-        "document.querySelector('[data-testid=\"play-pause-btn\"]')?.click()",
+        "window.dispatchEvent(new CustomEvent('kova-media-play-pause'))",
       );
     });
     globalShortcut.register('MediaNextTrack', () => {
@@ -518,6 +523,24 @@ app.whenReady().then(async () => {
     });
   } catch {
     /* ignore media shortcut registration failure on restricted window managers */
+  }
+
+  try {
+    powerMonitor.on('lock-screen', () => {
+      syncPowerSaveBlocker();
+      mainWindow?.webContents.setBackgroundThrottling(false);
+      mainWindow?.webContents
+        .executeJavaScript("window.dispatchEvent(new CustomEvent('kova-bg-recover'))")
+        .catch(() => {});
+    });
+    powerMonitor.on('resume', () => {
+      syncPowerSaveBlocker();
+      mainWindow?.webContents
+        .executeJavaScript("window.dispatchEvent(new CustomEvent('kova-bg-recover'))")
+        .catch(() => {});
+    });
+  } catch {
+    /* ignore unsupported powerMonitor events */
   }
 
   app.on('activate', () => {

@@ -192,6 +192,10 @@ export function VercelAnalyticsPanel({ events, vercelMeta }: VercelAnalyticsPane
             <span className="font-mono text-[11px] text-[var(--kova-muted)]">
               {vercelMeta?.sdkPackage || '@vercel/analytics'}
             </span>
+            <span aria-hidden="true" className="text-[var(--kova-muted)]">·</span>
+            <span className="font-mono text-[11px] text-[var(--kova-text)]">
+              {events.length.toLocaleString()} events synced
+            </span>
             {vercelMeta?.projectInfo?.name && (
               <>
                 <span aria-hidden="true" className="text-[var(--kova-muted)]">·</span>
@@ -206,6 +210,21 @@ export function VercelAnalyticsPanel({ events, vercelMeta }: VercelAnalyticsPane
           </h2>
           <p className="text-xs text-[var(--kova-muted)]">
             Real-time pageviews, unique visitors, bounce rate, session duration, custom events, UTM attribution, devices, geo, and Core Web Vitals.
+            {events.length > 0 && summary.totalPageviews === 0 && range !== '30d' && (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRange('30d');
+                    setHoveredIdx(null);
+                  }}
+                  className="text-[var(--kova-signal)] font-semibold hover:underline cursor-pointer"
+                >
+                  View {events.length} historical events in 30 Days →
+                </button>
+              </>
+            )}
           </p>
         </div>
 

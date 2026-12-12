@@ -19,7 +19,6 @@ import {
   getFirestore,
   limit,
   onSnapshot,
-  orderBy,
   query,
   setDoc,
   updateDoc,
@@ -47,7 +46,10 @@ import {
   type UserRole,
   type VipInviteRecord,
 } from './rbac';
-import type { VercelAnalyticsEventRecord } from './vercel-analytics-bridge';
+import {
+  buildInvertedEventId,
+  type VercelAnalyticsEventRecord,
+} from './vercel-analytics-bridge';
 
 export enum OperationType {
   CREATE = 'create',
@@ -500,14 +502,13 @@ export function subscribeUserListeningEvents(
 ): Unsubscribe {
   const q = query(
     collection(db, 'users', uid, 'listeningEvents'),
-    orderBy('playedAt', 'desc'),
-    limit(250),
+    limit(400),
   );
   return onSnapshot(
     q,
     (snap) => {
-      onEvents(
-        snap.docs.map((d) => {
+      const items = snap.docs
+        .map((d) => {
           const data = d.data();
           return {
             id: String(data.id || d.id),
@@ -522,8 +523,10 @@ export function subscribeUserListeningEvents(
             durationListenedSec: Number(data.durationListenedSec || 0),
             playedAt: String(data.playedAt || new Date().toISOString()),
           };
-        }),
-      );
+        })
+        .sort((a, b) => Date.parse(b.playedAt) - Date.parse(a.playedAt))
+        .slice(0, 250);
+      onEvents(items);
     },
     (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/listeningEvents`),
   );
@@ -760,7 +763,7 @@ export async function recordPlatformActivity(params: {
 }): Promise<void> {
   const now = new Date();
   const iso = now.toISOString();
-  const logId = `act_${params.type}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  const logId = buildInvertedEventId(`act_${params.type}`, now.getTime());
   const payload: Record<string, unknown> = {
     id: logId,
     type: params.type,
@@ -789,12 +792,12 @@ export function subscribeChosenCircle(
   onMembers: (members: ChosenMemberRecord[]) => void,
   onError?: (err: unknown) => void,
 ): Unsubscribe {
-  const q = query(collection(db, 'chosenCircle'), orderBy('updatedAt', 'desc'), limit(60));
+  const q = query(collection(db, 'chosenCircle'), limit(120));
   return onSnapshot(
     q,
     (snap) => {
-      onMembers(
-        snap.docs.map((d) => {
+      const members = snap.docs
+        .map((d) => {
           const data = d.data();
           return {
             uid: String(data.uid || d.id),
@@ -815,8 +818,9 @@ export function subscribeChosenCircle(
             isOnline: Boolean(data.isOnline),
             updatedAt: String(data.updatedAt || new Date().toISOString()),
           };
-        }),
-      );
+        })
+        .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+      onMembers(members);
     },
     (err) => {
       handleFirestoreError(err, OperationType.LIST, 'chosenCircle');
@@ -938,12 +942,12 @@ export function subscribeOnlineDirectory(
   onMembers: (members: OnlineDirectoryRecord[]) => void,
   onError?: (err: unknown) => void,
 ): Unsubscribe {
-  const q = query(collection(db, 'onlineDirectory'), orderBy('lastSeenAt', 'desc'), limit(200));
+  const q = query(collection(db, 'onlineDirectory'), limit(300));
   return onSnapshot(
     q,
     (snap) => {
-      onMembers(
-        snap.docs.map((d): OnlineDirectoryRecord => {
+      const members = snap.docs
+        .map((d): OnlineDirectoryRecord => {
           const x = d.data();
           const roleBadge: OnlineDirectoryRecord['roleBadge'] =
             x.roleBadge === 'Creator' || x.roleBadge === 'Chosen One' || x.roleBadge === 'Guest'
@@ -964,8 +968,9 @@ export function subscribeOnlineDirectory(
             lastSeenAt: String(x.lastSeenAt || x.updatedAt || new Date().toISOString()),
             updatedAt: String(x.updatedAt || x.lastSeenAt || new Date().toISOString()),
           };
-        }),
-      );
+        })
+        .sort((a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt));
+      onMembers(members);
     },
     (err) => {
       handleFirestoreError(err, OperationType.LIST, 'onlineDirectory');
@@ -977,11 +982,12 @@ export function subscribeOnlineDirectory(
 export async function recordVercelAnalyticsEvent(
   event: Omit<VercelAnalyticsEventRecord, 'id' | 'createdAt'> & { id?: string; createdAt?: string },
 ): Promise<void> {
+  const nowMs = Date.now();
   const safeId =
-    (event.id || `va_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`)
+    (event.id || buildInvertedEventId('va', nowMs))
       .replace(/[^a-zA-Z0-9_-]/g, '_')
       .slice(0, 120);
-  const createdAt = event.createdAt || new Date().toISOString();
+  const createdAt = event.createdAt || new Date(nowMs).toISOString();
   const payload: Record<string, unknown> = {
     id: safeId,
     kind: event.kind,
@@ -1020,12 +1026,13 @@ export function subscribeVercelAnalyticsEvents(
   onEvents: (events: VercelAnalyticsEventRecord[]) => void,
   onError?: (err: unknown) => void,
 ): Unsubscribe {
-  const q = query(collection(db, 'analyticsEvents'), orderBy('createdAt', 'desc'), limit(800));
+  // Inverted-timestamp doc IDs keep newest events first via primary key (__name__) with zero index requirements
+  const q = query(collection(db, 'analyticsEvents'), limit(1000));
   return onSnapshot(
     q,
     (snap) => {
-      onEvents(
-        snap.docs.map((d): VercelAnalyticsEventRecord => {
+      const events = snap.docs
+        .map((d): VercelAnalyticsEventRecord => {
           const x = d.data();
           const kind =
             x.kind === 'event' || x.kind === 'vital' ? x.kind : 'pageview';
@@ -1060,14 +1067,27 @@ export function subscribeVercelAnalyticsEvents(
             propsSummary: x.propsSummary ? String(x.propsSummary) : undefined,
             createdAt: String(x.createdAt || new Date().toISOString()),
           };
-        }),
-      );
+        })
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+      onEvents(events);
     },
     (err) => {
       handleFirestoreError(err, OperationType.LIST, 'analyticsEvents');
       onError?.(err);
     },
   );
+}
+
+export interface AdminRealtimeReceivedFlags {
+  presence: boolean;
+  activityLogs: boolean;
+  roles: boolean;
+  invites: boolean;
+  users: boolean;
+  feedback: boolean;
+  chosenCircle: boolean;
+  onlineDirectory: boolean;
+  analyticsEvents: boolean;
 }
 
 export interface AdminRealtimeSnapshot {
@@ -1093,12 +1113,14 @@ export interface AdminRealtimeSnapshot {
   chosenCircle: ChosenMemberRecord[];
   onlineDirectory: OnlineDirectoryRecord[];
   analyticsEvents: VercelAnalyticsEventRecord[];
+  received: AdminRealtimeReceivedFlags;
   updatedAt: string;
 }
 
 /**
  * Creator-only real-time Firestore stream bundle keeping Admin Console, Chosen Ones,
  * Online Member Directory, and Live Vercel Analytics synchronized instantaneously.
+ * Uses primary-key scans + JS sorting so Firestore Enterprise never rejects unindexed orderBy queries.
  */
 export function subscribeAdminRealtimeData(
   onData: (snap: AdminRealtimeSnapshot) => void,
@@ -1112,6 +1134,18 @@ export function subscribeAdminRealtimeData(
   let chosenCircle: ChosenMemberRecord[] = [];
   let onlineDirectory: OnlineDirectoryRecord[] = [];
   let analyticsEvents: VercelAnalyticsEventRecord[] = [];
+
+  const received: AdminRealtimeReceivedFlags = {
+    presence: false,
+    activityLogs: false,
+    roles: false,
+    invites: false,
+    users: false,
+    feedback: false,
+    chosenCircle: false,
+    onlineDirectory: false,
+    analyticsEvents: false,
+  };
 
   let emitTimer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
@@ -1135,6 +1169,7 @@ export function subscribeAdminRealtimeData(
         chosenCircle,
         onlineDirectory,
         analyticsEvents,
+        received: { ...received },
         updatedAt: new Date().toISOString(),
       });
     }, 60);
@@ -1142,55 +1177,61 @@ export function subscribeAdminRealtimeData(
 
   const unsubs: Unsubscribe[] = [
     onSnapshot(
-      query(collection(db, 'presence'), orderBy('lastSeenAt', 'desc'), limit(200)),
+      query(collection(db, 'presence'), limit(300)),
       (snap) => {
-        presence = snap.docs.map((d) => {
-          const x = d.data();
-          return {
-            sessionId: String(x.sessionId || d.id),
-            uid: x.uid ? String(x.uid) : undefined,
-            displayName: String(x.displayName || 'Listener'),
-            status: x.status === 'listening' ? 'listening' : 'browsing',
-            trackTitle: x.trackTitle ? String(x.trackTitle) : undefined,
-            trackArtist: x.trackArtist ? String(x.trackArtist) : undefined,
-            trackAlbum: x.trackAlbum ? String(x.trackAlbum) : undefined,
-            trackCoverUrl: x.trackCoverUrl ? String(x.trackCoverUrl) : undefined,
-            genre: x.genre ? String(x.genre) : undefined,
-            dayKey: String(x.dayKey || formatUtcDayKey()),
-            hourUtc: Number(x.hourUtc || 0),
-            lastSeenAt: String(x.lastSeenAt || x.updatedAt || new Date().toISOString()),
-            updatedAt: String(x.updatedAt || x.lastSeenAt || new Date().toISOString()),
-          };
-        });
+        presence = snap.docs
+          .map((d): PresenceRecord => {
+            const x = d.data();
+            return {
+              sessionId: String(x.sessionId || d.id),
+              uid: x.uid ? String(x.uid) : undefined,
+              displayName: String(x.displayName || 'Listener'),
+              status: x.status === 'listening' ? 'listening' : 'browsing',
+              trackTitle: x.trackTitle ? String(x.trackTitle) : undefined,
+              trackArtist: x.trackArtist ? String(x.trackArtist) : undefined,
+              trackAlbum: x.trackAlbum ? String(x.trackAlbum) : undefined,
+              trackCoverUrl: x.trackCoverUrl ? String(x.trackCoverUrl) : undefined,
+              genre: x.genre ? String(x.genre) : undefined,
+              dayKey: String(x.dayKey || formatUtcDayKey()),
+              hourUtc: Number(x.hourUtc || 0),
+              lastSeenAt: String(x.lastSeenAt || x.updatedAt || new Date().toISOString()),
+              updatedAt: String(x.updatedAt || x.lastSeenAt || new Date().toISOString()),
+            };
+          })
+          .sort((a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt));
+        received.presence = true;
         scheduleEmit();
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'presence'),
     ),
     onSnapshot(
-      query(collection(db, 'activityLogs'), orderBy('createdAt', 'desc'), limit(350)),
+      query(collection(db, 'activityLogs'), limit(600)),
       (snap) => {
-        activityLogs = snap.docs.map((d): ActivityLogRecord => {
-          const x = d.data();
-          return {
-            id: String(x.id || d.id),
-            type: x.type === 'play' ? 'play' : 'visit',
-            sessionId: String(x.sessionId || ''),
-            uid: x.uid ? String(x.uid) : undefined,
-            displayName: String(x.displayName || 'Listener'),
-            trackTitle: x.trackTitle ? String(x.trackTitle) : undefined,
-            trackArtist: x.trackArtist ? String(x.trackArtist) : undefined,
-            genre: x.genre ? String(x.genre) : undefined,
-            dayKey: String(x.dayKey || formatUtcDayKey()),
-            hourUtc: Number(x.hourUtc || 0),
-            createdAt: String(x.createdAt || new Date().toISOString()),
-          };
-        });
+        activityLogs = snap.docs
+          .map((d): ActivityLogRecord => {
+            const x = d.data();
+            return {
+              id: String(x.id || d.id),
+              type: x.type === 'play' ? 'play' : 'visit',
+              sessionId: String(x.sessionId || ''),
+              uid: x.uid ? String(x.uid) : undefined,
+              displayName: String(x.displayName || 'Listener'),
+              trackTitle: x.trackTitle ? String(x.trackTitle) : undefined,
+              trackArtist: x.trackArtist ? String(x.trackArtist) : undefined,
+              genre: x.genre ? String(x.genre) : undefined,
+              dayKey: String(x.dayKey || formatUtcDayKey()),
+              hourUtc: Number(x.hourUtc || 0),
+              createdAt: String(x.createdAt || new Date().toISOString()),
+            };
+          })
+          .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+        received.activityLogs = true;
         scheduleEmit();
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'activityLogs'),
     ),
     onSnapshot(
-      query(collection(db, 'roles'), limit(150)),
+      query(collection(db, 'roles'), limit(200)),
       (snap) => {
         const fallbackNow = new Date().toISOString();
         roles = snap.docs
@@ -1212,12 +1253,13 @@ export function subscribeAdminRealtimeData(
               Date.parse(b.updatedAt || b.grantedAt || '') -
               Date.parse(a.updatedAt || a.grantedAt || ''),
           );
+        received.roles = true;
         scheduleEmit();
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'roles'),
     ),
     onSnapshot(
-      query(collection(db, 'vipInvites'), limit(150)),
+      query(collection(db, 'vipInvites'), limit(200)),
       (snap) => {
         const fallbackNow = new Date().toISOString();
         invites = snap.docs
@@ -1238,12 +1280,13 @@ export function subscribeAdminRealtimeData(
               Date.parse(b.updatedAt || b.createdAt || '') -
               Date.parse(a.updatedAt || a.createdAt || ''),
           );
+        received.invites = true;
         scheduleEmit();
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'vipInvites'),
     ),
     onSnapshot(
-      query(collection(db, 'users'), limit(200)),
+      query(collection(db, 'users'), limit(250)),
       (snap) => {
         users = snap.docs.map((d) => {
           const x = d.data();
@@ -1256,38 +1299,46 @@ export function subscribeAdminRealtimeData(
             updatedAt: String(x.updatedAt || ''),
           };
         });
+        received.users = true;
         scheduleEmit();
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'users'),
     ),
     onSnapshot(
-      query(collection(db, 'feedback'), orderBy('createdAt', 'desc'), limit(60)),
+      query(collection(db, 'feedback'), limit(100)),
       (snap) => {
-        feedback = snap.docs.map((d) => {
-          const x = d.data();
-          return {
-            id: String(x.id || d.id),
-            rating: Number(x.rating || 5),
-            category: String(x.category || 'general'),
-            message: String(x.message || ''),
-            senderAlias: String(x.senderAlias || 'Listener'),
-            createdAt: String(x.createdAt || new Date().toISOString()),
-          };
-        });
+        feedback = snap.docs
+          .map((d) => {
+            const x = d.data();
+            return {
+              id: String(x.id || d.id),
+              rating: Number(x.rating || 5),
+              category: String(x.category || 'general'),
+              message: String(x.message || ''),
+              senderAlias: String(x.senderAlias || 'Listener'),
+              createdAt: String(x.createdAt || new Date().toISOString()),
+            };
+          })
+          .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+          .slice(0, 60);
+        received.feedback = true;
         scheduleEmit();
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'feedback'),
     ),
     subscribeChosenCircle((members) => {
       chosenCircle = members;
+      received.chosenCircle = true;
       scheduleEmit();
     }),
     subscribeOnlineDirectory((members) => {
       onlineDirectory = members;
+      received.onlineDirectory = true;
       scheduleEmit();
     }),
     subscribeVercelAnalyticsEvents((events) => {
       analyticsEvents = events;
+      received.analyticsEvents = true;
       scheduleEmit();
     }),
   ];

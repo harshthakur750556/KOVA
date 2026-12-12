@@ -138,22 +138,81 @@ export async function firestoreGetDoc<T = Record<string, unknown>>(
 export async function firestoreListCollection<T = Record<string, unknown>>(
   collectionPath: string,
   idToken: string,
-  pageSize = 250,
+  maxDocs = 250,
 ): Promise<Array<T & { _docId: string }>> {
   const cleanPath = collectionPath.replace(/^\/+/, '');
-  const res = await fetch(`${FIRESTORE_BASE}/${cleanPath}?pageSize=${Math.min(500, Math.max(1, pageSize))}`, {
-    method: 'GET',
+  const cap = Math.min(2000, Math.max(1, maxDocs));
+  const out: Array<T & { _docId: string }> = [];
+  let pageToken: string | undefined;
+
+  for (let page = 0; page < 6 && out.length < cap; page++) {
+    const remaining = cap - out.length;
+    const batchSize = Math.min(300, remaining);
+    const qs = new URLSearchParams({ pageSize: String(batchSize) });
+    if (pageToken) qs.set('pageToken', pageToken);
+
+    const res = await fetch(`${FIRESTORE_BASE}/${cleanPath}?${qs.toString()}`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+        Accept: 'application/json',
+      },
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      break;
+    }
+    const data = (await res.json()) as {
+      documents?: FirestoreDocument[];
+      nextPageToken?: string;
+    };
+    for (const doc of data.documents || []) {
+      out.push(decodeFirestoreDoc<T>(doc));
+      if (out.length >= cap) break;
+    }
+    if (!data.nextPageToken || (data.documents || []).length === 0) {
+      break;
+    }
+    pageToken = data.nextPageToken;
+  }
+
+  return out;
+}
+
+/**
+ * Creates a document in a Firestore collection whose security rules explicitly permit
+ * public `create` (e.g. `analyticsEvents`, `activityLogs`), enriched server-side with
+ * Vercel Edge Geo headers while remaining 100% subject to `firestore.rules`.
+ */
+export async function firestoreCreatePublicDoc(
+  collectionPath: string,
+  docId: string,
+  data: Record<string, unknown>,
+): Promise<{ ok: boolean; status: number; error?: string }> {
+  const cleanPath = collectionPath.replace(/^\/+/, '');
+  const cleanId = docId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+  if (cleanId.length < 4) {
+    return { ok: false, status: 400, error: 'Invalid document ID' };
+  }
+  const url = `${FIRESTORE_BASE}/${cleanPath}?documentId=${encodeURIComponent(cleanId)}&key=${encodeURIComponent(API_KEY)}`;
+  const res = await fetch(url, {
+    method: 'POST',
     headers: {
-      Authorization: `Bearer ${idToken}`,
+      'Content-Type': 'application/json',
       Accept: 'application/json',
     },
+    body: JSON.stringify({ fields: encodeFirestoreFields(data) }),
     cache: 'no-store',
   });
-  if (!res.ok) {
-    return [];
+  // 409 ALREADY_EXISTS means idempotent duplicate delivery — treat as success
+  if (res.status === 409) {
+    return { ok: true, status: 409 };
   }
-  const data = (await res.json()) as { documents?: FirestoreDocument[] };
-  return (data.documents || []).map((doc) => decodeFirestoreDoc<T>(doc));
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    return { ok: false, status: res.status, error: text.slice(0, 300) };
+  }
+  return { ok: true, status: res.status };
 }
 
 export async function firestoreSetDoc(

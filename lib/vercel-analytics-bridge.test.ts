@@ -1,8 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildInvertedEventId,
   computeVercelAnalyticsSummary,
   deriveRegionFromLocaleAndTimezone,
+  formatVercelGeoRegion,
+  mergeUniqueAnalyticsEvents,
   normalizeReferrerHost,
   parseUserAgentInfo,
   rateWebVital,
@@ -10,6 +13,56 @@ import {
 } from './vercel-analytics-bridge';
 
 describe('vercel-analytics-bridge', () => {
+  it('generates lexicographically newest-first inverted IDs, decodes Vercel Geo headers, and merges unique events safely', () => {
+    const olderId = buildInvertedEventId('va', Date.parse('2026-12-10T10:00:00Z'), 'abc123');
+    const newerId = buildInvertedEventId('va', Date.parse('2026-12-11T10:00:00Z'), 'abc123');
+    assert.ok(newerId < olderId, `Expected newerId (${newerId}) < olderId (${olderId})`);
+    assert.ok(newerId.startsWith('va_'));
+
+    assert.equal(
+      formatVercelGeoRegion({ city: 'New%20York', region: 'NY', country: 'us' }, 'Global'),
+      'New York, US',
+    );
+    assert.equal(
+      formatVercelGeoRegion({ city: null, region: 'MH', country: 'IN' }, 'Global'),
+      'MH, IN',
+    );
+    assert.equal(
+      formatVercelGeoRegion({ city: null, region: null, country: null }, 'Kolkata, Asia'),
+      'Kolkata, Asia',
+    );
+
+    const a: VercelAnalyticsEventRecord = {
+      id: olderId,
+      kind: 'pageview',
+      name: 'pageview',
+      route: '/',
+      referrer: 'Direct',
+      device: 'Desktop',
+      os: 'macOS',
+      browser: 'Chrome',
+      region: 'Mumbai, IN',
+      viewportWidth: 1440,
+      sessionId: 's1',
+      visitorId: 'v1',
+      createdAt: '2026-12-10T10:00:00.000Z',
+    };
+    const b: VercelAnalyticsEventRecord = {
+      ...a,
+      id: newerId,
+      route: '/admin',
+      createdAt: '2026-12-11T10:00:00.000Z',
+    };
+    // Empty primary must never wipe existing secondary events
+    const preserved = mergeUniqueAnalyticsEvents([], [a, b]);
+    assert.equal(preserved.length, 2);
+    assert.equal(preserved[0].id, newerId);
+    // Duplicates collapse cleanly by id
+    const deduped = mergeUniqueAnalyticsEvents([b, a], [a]);
+    assert.equal(deduped.length, 2);
+    assert.equal(deduped[0].id, newerId);
+  });
+
   it('parses user agents, referrer hosts, regions, and Core Web Vitals ratings accurately', () => {
     const macChrome = parseUserAgentInfo(
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36',

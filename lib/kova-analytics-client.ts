@@ -1,13 +1,16 @@
 import { track } from '@vercel/analytics';
+import { resolveApiUrl } from '@/lib/api-url';
 import {
   getOrCreateClientSessionId,
   getOrCreateVisitorId,
   recordVercelAnalyticsEvent,
 } from '@/lib/firebase';
 import {
+  buildInvertedEventId,
   deriveRegionFromLocaleAndTimezone,
   normalizeReferrerHost,
   parseUserAgentInfo,
+  type VercelAnalyticsEventRecord,
 } from '@/lib/vercel-analytics-bridge';
 
 export function collectClientContext(overrideUrl?: string) {
@@ -60,6 +63,48 @@ export function collectClientContext(overrideUrl?: string) {
 }
 
 /**
+ * Reliable first-party analytics transport:
+ * 1. Generates ONE inverted-timestamp document ID so retries/fallbacks are 100% idempotent.
+ * 2. Sends to first-party `POST /api/analytics/collect` (`keepalive: true`) so Vercel Edge Geo
+ *    headers (`x-vercel-ip-city`, `x-vercel-ip-country`) enrich the record and privacy extensions
+ *    that block third-party Google APIs never drop the visit.
+ * 3. Falls back to direct Firestore `setDoc` only if the first-party API route fails (e.g. offline).
+ */
+export async function dispatchKovaAnalyticsEvent(
+  event: Omit<VercelAnalyticsEventRecord, 'id' | 'createdAt'> & { id?: string; createdAt?: string },
+): Promise<void> {
+  if (typeof window === 'undefined') return;
+
+  const nowMs = Date.now();
+  const safeId = (event.id || buildInvertedEventId('va', nowMs))
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 120);
+  const createdAt = event.createdAt || new Date(nowMs).toISOString();
+  const fullEvent = {
+    ...event,
+    id: safeId,
+    createdAt,
+  };
+
+  try {
+    const res = await fetch(resolveApiUrl('/api/analytics/collect'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(fullEvent),
+      keepalive: true,
+      cache: 'no-store',
+    });
+    if (res.ok) {
+      return;
+    }
+  } catch {
+    // Fall through to direct Firestore client write
+  }
+
+  await recordVercelAnalyticsEvent(fullEvent);
+}
+
+/**
  * Emits a real custom event to BOTH `@vercel/analytics` (`track()`) AND
  * KOVA's live real-time Firestore Vercel Analytics stream for `/admin`.
  */
@@ -94,7 +139,7 @@ export function trackKovaAnalyticsEvent(
           .slice(0, 280)
       : undefined;
 
-  void recordVercelAnalyticsEvent({
+  void dispatchKovaAnalyticsEvent({
     kind: 'event',
     name: cleanName,
     ...ctx,

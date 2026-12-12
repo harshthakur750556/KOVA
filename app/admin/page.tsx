@@ -25,6 +25,7 @@ import {
   type VerifiedRoleResponse,
 } from '@/lib/firebase';
 import { canAccessAdmin, isCreatorAccount } from '@/lib/rbac';
+import { mergeUniqueAnalyticsEvents } from '@/lib/vercel-analytics-bridge';
 import { getMoodTheme, getSeasonDisplayName } from '@/lib/atmosphere';
 import { useKovaThemeSync } from '@/hooks/use-kova-theme';
 import { AdminConsoleView, type AdminOverviewPayload } from '@/components/AdminConsoleView';
@@ -102,7 +103,13 @@ export default function AdminConsolePage() {
       ]);
       if (res.ok) {
         const json = (await res.json()) as AdminOverviewPayload;
-        setOverview(json);
+        setOverview((prev) => ({
+          ...json,
+          analyticsEvents: mergeUniqueAnalyticsEvents(
+            json.analyticsEvents || [],
+            prev?.analyticsEvents || [],
+          ),
+        }));
       }
       if (vaRes && vaRes.ok) {
         const meta = (await vaRes.json()) as NonNullable<typeof vercelMeta>;
@@ -131,7 +138,13 @@ export default function AdminConsolePage() {
         ]);
         if (res.ok && !cancelled) {
           const json = (await res.json()) as AdminOverviewPayload;
-          setOverview(json);
+          setOverview((prev) => ({
+            ...json,
+            analyticsEvents: mergeUniqueAnalyticsEvents(
+              json.analyticsEvents || [],
+              prev?.analyticsEvents || [],
+            ),
+          }));
         }
         if (vaRes && vaRes.ok && !cancelled) {
           const meta = (await vaRes.json()) as NonNullable<typeof vercelMeta>;
@@ -144,22 +157,31 @@ export default function AdminConsolePage() {
 
     const unsubRealtime = subscribeAdminRealtimeData((snap) => {
       if (cancelled) return;
-      setOverview((prev) => ({
-        admin: prev?.admin || {
-          uid: user.uid,
-          email: user.email || '',
-          displayName: user.displayName || 'xeno',
-        },
-        analytics: snap.analytics,
-        roles: snap.roles,
-        invites: snap.invites,
-        users: snap.users,
-        feedback: snap.feedback,
-        chosenCircle: snap.chosenCircle,
-        onlineDirectory: snap.onlineDirectory,
-        analyticsEvents: snap.analyticsEvents,
-        generatedAt: snap.updatedAt,
-      }));
+      setOverview((prev) => {
+        const hasAnalyticsInputs = snap.received.presence || snap.received.activityLogs;
+        return {
+          admin: prev?.admin || {
+            uid: user.uid,
+            email: user.email || '',
+            displayName: user.displayName || 'xeno',
+          },
+          analytics: hasAnalyticsInputs ? snap.analytics : prev?.analytics || snap.analytics,
+          roles: snap.received.roles ? snap.roles : prev?.roles || snap.roles,
+          invites: snap.received.invites ? snap.invites : prev?.invites || snap.invites,
+          users: snap.received.users ? snap.users : prev?.users || snap.users,
+          feedback: snap.received.feedback ? snap.feedback : prev?.feedback || snap.feedback,
+          chosenCircle: snap.received.chosenCircle
+            ? snap.chosenCircle
+            : prev?.chosenCircle || snap.chosenCircle,
+          onlineDirectory: snap.received.onlineDirectory
+            ? snap.onlineDirectory
+            : prev?.onlineDirectory || snap.onlineDirectory,
+          analyticsEvents: snap.received.analyticsEvents
+            ? mergeUniqueAnalyticsEvents(snap.analyticsEvents, prev?.analyticsEvents || [])
+            : prev?.analyticsEvents || snap.analyticsEvents,
+          generatedAt: snap.updatedAt,
+        };
+      });
     });
     return () => {
       cancelled = true;

@@ -289,9 +289,11 @@ const HeroStudioCat = React.memo(function HeroStudioCat({
   // Cats react STRICTLY to live playing music amplitude & bass/treble transients (never move on their own!)
   useEffect(() => {
     if (!isPlaying) {
-      setAudioMotion({ amp: 0, bass: 0, mid: 0, treble: 0 });
-      setCatFrame(0);
-      return;
+      const resetId = window.requestAnimationFrame(() => {
+        setAudioMotion({ amp: 0, bass: 0, mid: 0, treble: 0 });
+        setCatFrame(0);
+      });
+      return () => window.cancelAnimationFrame(resetId);
     }
 
     let rafId = 0;
