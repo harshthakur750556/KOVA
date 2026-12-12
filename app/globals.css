@@ -8,6 +8,11 @@
 
 /* Clean Airy Light Consumer Theme (default) */
 :root {
+  --font-doto: 'Silkscreen', ui-monospace, SFMono-Regular, monospace;
+  --font-calligraphy: 'Great Vibes', cursive;
+  --font-shoulders: 'Oswald', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'DM Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   --kova-bg: #f6f7fb;
   --kova-surface: #ffffff;
   --kova-surface-alt: #eef1f7;

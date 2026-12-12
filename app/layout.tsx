@@ -1,42 +1,10 @@
 import type { Metadata, Viewport } from 'next';
-import { Silkscreen, Oswald, DM_Sans, JetBrains_Mono, Great_Vibes } from 'next/font/google';
 import { ApiOriginBridge } from '@/components/ApiOriginBridge';
 import { KovaVercelAnalytics } from '@/components/KovaVercelAnalytics';
 import './globals.css';
 
-const doto = Silkscreen({
-  subsets: ['latin'],
-  weight: ['400', '700'],
-  variable: '--font-doto',
-  display: 'swap',
-});
-
-const calligraphy = Great_Vibes({
-  subsets: ['latin'],
-  weight: ['400'],
-  variable: '--font-calligraphy',
-  display: 'swap',
-});
-
-const bigShoulders = Oswald({
-  subsets: ['latin'],
-  weight: ['500', '600', '700'],
-  variable: '--font-shoulders',
-  display: 'swap',
-});
-
-const dmSans = DM_Sans({
-  subsets: ['latin'],
-  variable: '--font-sans',
-  display: 'swap',
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-mono',
-  display: 'swap',
-});
+const GOOGLE_FONTS_STYLESHEET =
+  'https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&family=Great+Vibes&family=JetBrains+Mono:wght@400;500;600;700&family=Oswald:wght@500;600;700&family=Silkscreen:wght@400;700&display=swap';
 
 export const metadata: Metadata = {
   title: 'KOVA — Studio Music Player by xeno',
@@ -80,12 +48,12 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html
-      lang="en"
-      className={`${doto.variable} ${calligraphy.variable} ${bigShoulders.variable} ${dmSans.variable} ${jetbrainsMono.variable}`}
-      suppressHydrationWarning
-    >
+    <html lang="en" suppressHydrationWarning>
       <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        {/* eslint-disable-next-line @next/next/no-page-custom-font */}
+        <link rel="stylesheet" href={GOOGLE_FONTS_STYLESHEET} />
         <script
           dangerouslySetInnerHTML={{
             __html: `(function(){try{var t=localStorage.getItem('kova_theme_v2');if(t==='dark'){document.documentElement.classList.add('dark');}else{document.documentElement.classList.remove('dark');}var s=localStorage.getItem('kova_ui_skin_v1');if(s){document.documentElement.setAttribute('data-skin',s);}else{document.documentElement.setAttribute('data-skin','xeno');}}catch(e){}})();`,

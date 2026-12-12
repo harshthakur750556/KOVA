@@ -83,7 +83,7 @@ export function ArtistDetailView({
       {/* YouTube Music-Style Full-Bleed Artist Photo Top Background Melting Seamlessly Into Theme Canvas */}
       <section
         style={adaptiveBackdrop.surfaceCssVars}
-        className="relative min-h-[370px] sm:min-h-[430px] -mx-4 sm:-mx-6 lg:-mx-8 -mt-5 lg:-mt-6 px-4 sm:px-6 lg:px-8 pt-5 pb-12 sm:pb-14 text-[var(--kova-text)] overflow-hidden flex flex-col justify-between"
+        className="relative min-h-[460px] sm:min-h-[540px] lg:min-h-[580px] -mx-4 sm:-mx-6 lg:-mx-8 -mt-5 lg:-mt-6 px-4 sm:px-6 lg:px-8 pt-5 pb-14 sm:pb-16 text-[var(--kova-text)] overflow-hidden flex flex-col justify-between"
       >
         {heroImageUrl ? (
           <MusicCoverBackdrop
@@ -166,7 +166,7 @@ export function ArtistDetailView({
           )}
         </div>
 
-        <ScrollReveal immediate y={10} className="relative z-10 max-w-6xl w-full space-y-3 pt-16 sm:pt-24">
+        <ScrollReveal immediate y={10} className="relative z-10 max-w-6xl w-full space-y-3 pt-36 sm:pt-48 lg:pt-56">
           <div className="space-y-1.5 max-w-3xl">
             <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--kova-muted)]">
               Verified Live Artist Catalog · {artist?.genre || 'Global Artist'}
