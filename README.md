@@ -26,11 +26,26 @@
     - Core Web Vitals (`LCP`, `INP`, `CLS`, `FCP`, `TTFB`) P75 scores, Top Pages, Referrers, UTM Campaigns, Regions, Devices/OS/Browsers, Custom Events, and Live Event Stream.
   - Studio listening overview, 7-day trends, 24h UTC peak profile, feedback inbox, **Chosen Ones** management, and live **Online Member Finder**.
 - **Exclusive Chosen Ones Shared Space & Online Member Finder (Inside Settings)**
-  - Creator-granted **Chosen Ones** unlock a private shared space strictly inside **Settings** (invisible to regular users) displaying real-time online status, current studio section, active track with one-click **Listen Along**, custom status notes, and listening stats.
-  - **Online Member Finder** lets signed-in users and the Creator search and discover live online members across the app.
+  - Creator-granted **Chosen Ones** unlock a private shared space strictly inside **Settings** (completely removed from the public `/lounge` route and invisible to regular users) displaying real-time online status, current studio section, active track with one-click **Listen Along**, custom status notes, and listening stats.
+  - **Find Online Members** is strictly disabled for general public and regular consumers:
+    - **Chosen Ones** can search and discover **other online Chosen Ones and the Creator only** (never normal users or guests).
+    - **Creator** can view and search **all active listeners across KOVA**, including signed-in members, Chosen Ones, and not-logged-in guests.
 - **Offline Vault & Automatic Seasonal 3D Atmospheres**
   - IndexedDB audio caching (`lib/offline-vault.ts`) for instant offline playback and batch playlist downloading.
   - Calendar-aware Three.js atmospheres (**Winter Frost**, **Spring Blossom**, **Summer Solstice**, **Autumn Leaves**) synced across `/` and `/admin` in both Light and Dark modes.
+
+---
+
+## Screenshots
+
+### Studio Player, Amplitude-Locked Wave & Reactive Cats
+![KOVA Studio Player Home](./docs/screenshots/kova-home.jpg)
+
+### Creator Console (`/admin`) — Live Real-Time Vercel Analytics Pro
+![KOVA Creator Admin Console & Live Vercel Analytics](./docs/screenshots/kova-admin.jpg)
+
+### Chosen Ones Shared Space & Find Online Members (Settings)
+![KOVA Chosen Ones Shared Space & Online Member Finder](./docs/screenshots/kova-chosen-space.jpg)
 
 ---
 

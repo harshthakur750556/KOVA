@@ -110,7 +110,7 @@ import {
   verifyFirestoreConnection,
 } from '@/lib/firebase';
 import { canAccessChosenSpace, type UserRole } from '@/lib/rbac';
-import { trackKovaAnalyticsEvent } from './KovaVercelAnalytics';
+import { trackKovaAnalyticsEvent } from '@/lib/kova-analytics-client';
 import {
   appendUniqueInfiniteTracks,
   buildHomeMixes,
@@ -2154,25 +2154,38 @@ export function KovaApp() {
 
   // Real Synchronized Lyrics Loader (LRCLIB + Lyrics.ovh — bounded timeout + auto-retry + zero stuck Syncing)
   useEffect(() => {
-    if (!currentTrackKey) {
-      setLyricsLoading(false);
-      return;
-    }
     let cancelled = false;
     const controller = new AbortController();
 
-    if (currentTrackLrc) {
-      setLyricRawLrc(currentTrackLrc);
-      setLyricLines(parseLrc(currentTrackLrc));
-      setLyricSourceLabel('Custom LRC');
-      setLyricsLoading(false);
-      return;
+    if (!currentTrackKey) {
+      queueMicrotask(() => {
+        if (!cancelled) setLyricsLoading(false);
+      });
+      return () => {
+        cancelled = true;
+      };
     }
 
-    setLyricRawLrc('');
-    setLyricLines([]);
-    setLyricSourceLabel('');
-    setLyricsLoading(true);
+    if (currentTrackLrc) {
+      queueMicrotask(() => {
+        if (cancelled) return;
+        setLyricRawLrc(currentTrackLrc);
+        setLyricLines(parseLrc(currentTrackLrc));
+        setLyricSourceLabel('Custom LRC');
+        setLyricsLoading(false);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    queueMicrotask(() => {
+      if (cancelled) return;
+      setLyricRawLrc('');
+      setLyricLines([]);
+      setLyricSourceLabel('');
+      setLyricsLoading(true);
+    });
 
     const runFetch = async (attempt: number) => {
       const params = new URLSearchParams({
