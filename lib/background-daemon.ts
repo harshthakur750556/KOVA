@@ -42,6 +42,22 @@ export function shouldAutoRecoverBackgroundPause(params: {
 }
 
 /**
+ * Pure decision helper: determines whether the secondary silent keep-alive <audio> element
+ * should play. On Android native WebView (handled by KovaMediaPlaybackService) and mobile browsers
+ * (strict single-stream audio focus), playing a second concurrent <audio> element steals audio focus
+ * from the primary song and auto-pauses playback. On desktop browsers/Electron, only activate it
+ * while the window/tab is actually hidden in the background.
+ */
+export function shouldUseSilentKeepAliveAudio(params: {
+  hasNativeAndroidBridge: boolean;
+  isMobileUa: boolean;
+  documentHidden: boolean;
+}): boolean {
+  if (params.hasNativeAndroidBridge || params.isMobileUa) return false;
+  return params.documentHidden;
+}
+
+/**
  * Generates a real 2-second silent 8kHz 8-bit mono PCM WAV Blob URL.
  * Unlike 1-sample data URIs (which browsers drop or throttle immediately),
  * a multi-second valid WAV keeps OS Media Session & background audio focus alive
@@ -80,8 +96,8 @@ export function buildSilentKeepAliveWavBytes(durationSec = 2, sampleRate = 8000)
 
 /**
  * Keeps KOVA audio playing smoothly in the background across Web, PWA, Mobile (Android Capacitor) & Electron:
- * - Synthesizes a valid 2-second silent PCM WAV anchor so browsers never drop audio focus between tracks
- * - Runs an unthrottled Blob Web Worker heartbeat while hidden so background playback & queue transitions never freeze
+ * - Synthesizes a valid 2-second silent PCM WAV anchor for hidden desktop sessions so track gaps never drop focus
+ * - Runs an unthrottled Blob Web Worker heartbeat while playing so background playback & queue transitions never freeze
  * - Fires immediate + staggered recovery bursts on hide/blur transitions to counter delayed YouTube/OS pauses
  * - Syncs playback state to Electron main (tray + powerSaveBlocker), Android KovaMediaPlaybackService, & PWA Service Worker
  */
@@ -107,9 +123,10 @@ export class KovaBackgroundDaemon {
         this.onHeartbeatTick?.();
         if (document.visibilityState === 'visible') {
           this.clearRecoveryBurst();
+          this.stopKeepAlive();
           void this.requestWakeLock();
         } else {
-          this.startKeepAlive();
+          this.syncKeepAliveForEnvironment();
           this.startWorkerHeartbeat();
           this.scheduleRecoveryBurst();
         }
@@ -119,7 +136,7 @@ export class KovaBackgroundDaemon {
     if (typeof window !== 'undefined') {
       this.boundBlurHandler = () => {
         if (!this.enabled || !this.isPlaying) return;
-        this.startKeepAlive();
+        this.syncKeepAliveForEnvironment();
         this.startWorkerHeartbeat();
         this.scheduleRecoveryBurst();
       };
@@ -137,7 +154,7 @@ export class KovaBackgroundDaemon {
       this.stopWorkerHeartbeat();
       void this.releaseWakeLock();
     } else if (this.isPlaying) {
-      this.startKeepAlive();
+      this.syncKeepAliveForEnvironment();
       this.startWorkerHeartbeat();
       void this.requestWakeLock();
     }
@@ -159,7 +176,7 @@ export class KovaBackgroundDaemon {
     this.syncNativeBridges();
 
     if (isPlaying && this.enabled) {
-      this.startKeepAlive();
+      this.syncKeepAliveForEnvironment();
       this.startWorkerHeartbeat();
       await this.requestWakeLock();
     } else {
@@ -272,6 +289,29 @@ export class KovaBackgroundDaemon {
       }
     } catch {
       /* ignore non-android */
+    }
+  }
+
+  private syncKeepAliveForEnvironment() {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const hasNativeAndroidBridge = Boolean(
+      (window as unknown as { KovaAndroidBackground?: AndroidBackgroundBridge }).KovaAndroidBackground
+        ?.syncPlayback,
+    );
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+    const isMobileUa = /Android|iPhone|iPad|iPod|Mobile|wv|Capacitor/i.test(ua);
+    const documentHidden = document.visibilityState === 'hidden';
+
+    if (
+      shouldUseSilentKeepAliveAudio({
+        hasNativeAndroidBridge,
+        isMobileUa,
+        documentHidden,
+      })
+    ) {
+      this.startKeepAlive();
+    } else {
+      this.stopKeepAlive();
     }
   }
 

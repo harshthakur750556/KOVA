@@ -2917,12 +2917,23 @@ export function KovaApp() {
       navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
       try {
         navigator.mediaSession.setActionHandler('play', () => {
-          void engineRef.current?.play();
+          if (isPlayingRef.current) return;
+          engineRef.current?.prepareForUserGesture();
           setIsPlaying(true);
+          if (engineRef.current) {
+            if (engineRef.current.getCurrentTrackId() !== currentTrack.id) {
+              const resumeAt = currentTimeRef.current > 1 ? currentTimeRef.current : 0;
+              void engineRef.current.loadTrack(currentTrack, true, resumeAt);
+            } else {
+              void engineRef.current.play();
+            }
+          }
         });
         navigator.mediaSession.setActionHandler('pause', () => {
+          if (!isPlayingRef.current) return;
           engineRef.current?.pause();
           setIsPlaying(false);
+          persistLastPlayback();
         });
         navigator.mediaSession.setActionHandler('previoustrack', () => stepTrack(-1));
         navigator.mediaSession.setActionHandler('nexttrack', () => stepTrack(1));
@@ -2951,7 +2962,7 @@ export function KovaApp() {
       currentTimeRef.current,
       playbackRate,
     );
-  }, [backgroundRunning, isPlaying, currentTrack, currentTrackTitle, currentTrackArtist, qualityMode, playbackRate, stepTrack]);
+  }, [backgroundRunning, isPlaying, currentTrack, currentTrackTitle, currentTrackArtist, qualityMode, playbackRate, stepTrack, persistLastPlayback]);
 
   // Sleep Timer countdown
   useEffect(() => {
@@ -2971,15 +2982,9 @@ export function KovaApp() {
     return () => clearInterval(timer);
   }, [sleepRemainingSec]);
 
-  const handleTogglePlay = useCallback(async () => {
-    if (!currentTrack) return;
+  const handleExplicitPlay = useCallback(async () => {
+    if (!currentTrack || isPlayingRef.current) return;
     engineRef.current?.prepareForUserGesture();
-    if (isPlayingRef.current) {
-      engineRef.current?.pause();
-      setIsPlaying(false);
-      persistLastPlayback();
-      return;
-    }
     setIsPlaying(true);
     if (engineRef.current) {
       if (engineRef.current.getCurrentTrackId() !== currentTrack.id) {
@@ -2990,7 +2995,23 @@ export function KovaApp() {
         await engineRef.current.play();
       }
     }
-  }, [currentTrack, recordListeningEvent, persistLastPlayback]);
+  }, [currentTrack, recordListeningEvent]);
+
+  const handleExplicitPause = useCallback(() => {
+    if (!isPlayingRef.current) return;
+    engineRef.current?.pause();
+    setIsPlaying(false);
+    persistLastPlayback();
+  }, [persistLastPlayback]);
+
+  const handleTogglePlay = useCallback(async () => {
+    if (!currentTrack) return;
+    if (isPlayingRef.current) {
+      handleExplicitPause();
+      return;
+    }
+    await handleExplicitPlay();
+  }, [currentTrack, handleExplicitPause, handleExplicitPlay]);
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -3036,6 +3057,12 @@ export function KovaApp() {
         recoveryTimers.push(id);
       }
     };
+    const onMediaPlay = () => {
+      void handleExplicitPlay();
+    };
+    const onMediaPause = () => {
+      handleExplicitPause();
+    };
     const onMediaPlayPause = () => {
       void handleTogglePlay();
     };
@@ -3047,17 +3074,21 @@ export function KovaApp() {
     };
 
     window.addEventListener('kova-bg-recover', onBgRecover);
+    window.addEventListener('kova-media-play', onMediaPlay);
+    window.addEventListener('kova-media-pause', onMediaPause);
     window.addEventListener('kova-media-play-pause', onMediaPlayPause);
     window.addEventListener('kova-media-next', onMediaNext);
     window.addEventListener('kova-media-prev', onMediaPrev);
     return () => {
       for (const id of recoveryTimers) clearTimeout(id);
       window.removeEventListener('kova-bg-recover', onBgRecover);
+      window.removeEventListener('kova-media-play', onMediaPlay);
+      window.removeEventListener('kova-media-pause', onMediaPause);
       window.removeEventListener('kova-media-play-pause', onMediaPlayPause);
       window.removeEventListener('kova-media-next', onMediaNext);
       window.removeEventListener('kova-media-prev', onMediaPrev);
     };
-  }, [handleTogglePlay, stepTrack]);
+  }, [handleExplicitPlay, handleExplicitPause, handleTogglePlay, stepTrack]);
 
   // Install / Add track into a playlist (defaults to XenoSong default set + auto-caches offline!)
   const handleInstallTrackToPlaylist = useCallback(

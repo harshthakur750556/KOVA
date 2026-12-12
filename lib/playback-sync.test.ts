@@ -8,6 +8,7 @@ import {
 import {
   buildSilentKeepAliveWavBytes,
   shouldAutoRecoverBackgroundPause,
+  shouldUseSilentKeepAliveAudio,
 } from './background-daemon';
 import { buildClockSyncedWaveFrame } from './audio-wave';
 
@@ -162,6 +163,41 @@ describe('playback-sync, background daemon WAV, and zero-motion idle wave', () =
         ended: true,
       }),
       false,
+    );
+  });
+
+  it('only activates silent keep-alive audio when desktop is hidden, never competing with Android/mobile or visible playback', () => {
+    assert.equal(
+      shouldUseSilentKeepAliveAudio({
+        hasNativeAndroidBridge: true,
+        isMobileUa: true,
+        documentHidden: true,
+      }),
+      false,
+    );
+    assert.equal(
+      shouldUseSilentKeepAliveAudio({
+        hasNativeAndroidBridge: false,
+        isMobileUa: true,
+        documentHidden: true,
+      }),
+      false,
+    );
+    assert.equal(
+      shouldUseSilentKeepAliveAudio({
+        hasNativeAndroidBridge: false,
+        isMobileUa: false,
+        documentHidden: false,
+      }),
+      false,
+    );
+    assert.equal(
+      shouldUseSilentKeepAliveAudio({
+        hasNativeAndroidBridge: false,
+        isMobileUa: false,
+        documentHidden: true,
+      }),
+      true,
     );
   });
 });

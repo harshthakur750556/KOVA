@@ -134,7 +134,9 @@ if (fs.existsSync(manifestPath)) {
   fs.writeFileSync(manifestPath, manifest);
 }
 
-// 4a. Generate real Android Foreground Media Service (AudioFocus + MediaSession + PARTIAL_WAKE_LOCK + WifiLock + Lockscreen Notification)
+// 4a. Generate real Android Foreground Media Service (MediaSession + PARTIAL_WAKE_LOCK + WifiLock + Lockscreen Notification)
+// IMPORTANT: Do NOT request Android AudioFocus in this service — Chromium WebView already manages AudioFocus for <audio>.
+// Requesting AudioFocus a second time from this Service steals focus from WebView and immediately auto-pauses playback!
 const javaPkgDir = path.join(androidDir, 'app', 'src', 'main', 'java', 'com', 'xeno', 'kova');
 fs.mkdirSync(javaPkgDir, { recursive: true });
 fs.writeFileSync(
@@ -149,9 +151,6 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
-import android.media.AudioAttributes;
-import android.media.AudioFocusRequest;
-import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
@@ -164,6 +163,8 @@ public class KovaMediaPlaybackService extends Service {
     public static final String CHANNEL_ID = "kova_media_playback_channel";
     public static final int NOTIFICATION_ID = 4109;
     public static final String ACTION_UPDATE = "com.xeno.kova.ACTION_BG_UPDATE";
+    public static final String ACTION_PLAY = "com.xeno.kova.ACTION_MEDIA_PLAY";
+    public static final String ACTION_PAUSE = "com.xeno.kova.ACTION_MEDIA_PAUSE";
     public static final String ACTION_PLAY_PAUSE = "com.xeno.kova.ACTION_MEDIA_PLAY_PAUSE";
     public static final String ACTION_NEXT = "com.xeno.kova.ACTION_MEDIA_NEXT";
     public static final String ACTION_PREV = "com.xeno.kova.ACTION_MEDIA_PREV";
@@ -171,20 +172,12 @@ public class KovaMediaPlaybackService extends Service {
 
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
-    private AudioManager audioManager;
-    private AudioFocusRequest audioFocusRequest;
     private MediaSession mediaSession;
-    private final AudioManager.OnAudioFocusChangeListener focusListener = focusChange -> {
-        if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
-            MainActivity.dispatchJsMediaEvent("kova-media-play-pause");
-        }
-    };
 
     @Override
     public void onCreate() {
         super.onCreate();
         ensureChannel();
-        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         initMediaSession();
     }
 
@@ -194,12 +187,17 @@ public class KovaMediaPlaybackService extends Service {
             mediaSession.setCallback(new MediaSession.Callback() {
                 @Override
                 public void onPlay() {
-                    MainActivity.dispatchJsMediaEvent("kova-media-play-pause");
+                    MainActivity.dispatchJsMediaEvent("kova-media-play");
                 }
 
                 @Override
                 public void onPause() {
-                    MainActivity.dispatchJsMediaEvent("kova-media-play-pause");
+                    MainActivity.dispatchJsMediaEvent("kova-media-pause");
+                }
+
+                @Override
+                public void onStop() {
+                    MainActivity.dispatchJsMediaEvent("kova-media-pause");
                 }
 
                 @Override
@@ -235,38 +233,8 @@ public class KovaMediaPlaybackService extends Service {
                 .setState(isPlaying ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, PlaybackState.PLAYBACK_POSITION_UNKNOWN, isPlaying ? 1.0f : 0.0f)
                 .build();
             mediaSession.setPlaybackState(state);
-            mediaSession.setActive(isPlaying);
-        } catch (Exception ignored) {}
-    }
-
-    private void requestAudioFocus() {
-        if (audioManager == null) return;
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                if (audioFocusRequest == null) {
-                    AudioAttributes attrs = new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build();
-                    audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                        .setAudioAttributes(attrs)
-                        .setOnAudioFocusChangeListener(focusListener)
-                        .build();
-                }
-                audioManager.requestAudioFocus(audioFocusRequest);
-            } else {
-                audioManager.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
-            }
-        } catch (Exception ignored) {}
-    }
-
-    private void abandonAudioFocus() {
-        if (audioManager == null) return;
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequest != null) {
-                audioManager.abandonAudioFocusRequest(audioFocusRequest);
-            } else {
-                audioManager.abandonAudioFocus(focusListener);
+            if (!mediaSession.isActive()) {
+                mediaSession.setActive(true);
             }
         } catch (Exception ignored) {}
     }
@@ -349,6 +317,9 @@ public class KovaMediaPlaybackService extends Service {
             ? new Notification.Builder(this, CHANNEL_ID)
             : new Notification.Builder(this);
 
+        String centerAction = isPlaying ? ACTION_PAUSE : ACTION_PLAY;
+        int centerReqCode = isPlaying ? 102 : 104;
+
         builder.setContentTitle(title != null && !title.isEmpty() ? title : "KOVA Studio Audio")
             .setContentText(artist != null && !artist.isEmpty() ? artist : (isPlaying ? "Playing in background" : "Paused"))
             .setSmallIcon(getApplicationInfo().icon)
@@ -360,7 +331,7 @@ public class KovaMediaPlaybackService extends Service {
             .addAction(new Notification.Action.Builder(
                 isPlaying ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
                 isPlaying ? "Pause" : "Play",
-                actionPendingIntent(ACTION_PLAY_PAUSE, 102)
+                actionPendingIntent(centerAction, centerReqCode)
             ).build())
             .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_next, "Next", actionPendingIntent(ACTION_NEXT, 103)).build());
 
@@ -377,7 +348,6 @@ public class KovaMediaPlaybackService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : ACTION_UPDATE;
         if (ACTION_STOP.equals(action)) {
-            abandonAudioFocus();
             releaseLocks();
             if (mediaSession != null) {
                 try { mediaSession.setActive(false); } catch (Exception ignored) {}
@@ -385,6 +355,14 @@ public class KovaMediaPlaybackService extends Service {
             stopForeground(true);
             stopSelf();
             return START_NOT_STICKY;
+        }
+        if (ACTION_PLAY.equals(action)) {
+            MainActivity.dispatchJsMediaEvent("kova-media-play");
+            return START_STICKY;
+        }
+        if (ACTION_PAUSE.equals(action)) {
+            MainActivity.dispatchJsMediaEvent("kova-media-pause");
+            return START_STICKY;
         }
         if (ACTION_PLAY_PAUSE.equals(action)) {
             MainActivity.dispatchJsMediaEvent("kova-media-play-pause");
@@ -405,10 +383,8 @@ public class KovaMediaPlaybackService extends Service {
         boolean isPlaying = intent == null || intent.getBooleanExtra("isPlaying", true);
 
         if (isPlaying) {
-            requestAudioFocus();
             acquireLocks();
         } else {
-            abandonAudioFocus();
             releaseLocks();
         }
         updateMediaSession(title, artist, album, isPlaying);
@@ -425,7 +401,6 @@ public class KovaMediaPlaybackService extends Service {
     @Override
     public void onTaskRemoved(Intent rootIntent) {
         if (!MainActivity.isActiveInstanceAlive()) {
-            abandonAudioFocus();
             releaseLocks();
             stopForeground(true);
             stopSelf();
@@ -435,7 +410,6 @@ public class KovaMediaPlaybackService extends Service {
 
     @Override
     public void onDestroy() {
-        abandonAudioFocus();
         releaseLocks();
         if (mediaSession != null) {
             try {
