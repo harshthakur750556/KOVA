@@ -15,6 +15,7 @@ import {
 import type { QueueSourceInfo, Track } from '@/lib/types';
 import { formatTime } from '@/lib/audio-utils';
 import { AlbumArt } from './AlbumArt';
+import { ArtistLinks } from './ArtistLinks';
 
 interface SpotifyQueuePanelProps {
   currentTrack: Track | null;
@@ -34,6 +35,7 @@ interface SpotifyQueuePanelProps {
   onRemoveFromContextQueue: (trackId: string) => void;
   onReorderContextQueue: (fromIndex: number, toIndex: number) => void;
   onAddToUserQueue: (track: Track) => void;
+  onOpenArtist?: (artistName: string) => void;
   compact?: boolean;
 }
 
@@ -55,6 +57,7 @@ export function SpotifyQueuePanel({
   onRemoveFromContextQueue,
   onReorderContextQueue,
   onAddToUserQueue,
+  onOpenArtist,
   compact = false,
 }: SpotifyQueuePanelProps) {
   const [dragSection, setDragSection] = useState<'user' | 'context' | null>(null);
@@ -117,7 +120,7 @@ export function SpotifyQueuePanel({
                 {currentTrack.title}
               </div>
               <div className="text-[11px] text-[var(--kova-muted)] truncate leading-snug">
-                {currentTrack.artist}
+                <ArtistLinks artist={currentTrack.artist} onOpenArtist={onOpenArtist} />
               </div>
             </div>
             <span className="text-[11px] text-[var(--kova-muted)] tabular-nums shrink-0">

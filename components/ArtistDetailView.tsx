@@ -16,13 +16,16 @@ import {
   Loader2,
   ExternalLink,
 } from 'lucide-react';
-import type { ArtistPageData, ArtistProfile, LiveAlbumCard, QualityMode, Track } from '@/lib/types';
+import type { ArtistPageData, ArtistProfile, LiveAlbumCard, QualityMode, ThemeMode, Track } from '@/lib/types';
 import { formatCodecBadge, formatTime } from '@/lib/audio-utils';
+import { useCoverPalette } from '@/lib/use-cover-palette';
 import { AlbumArt } from './AlbumArt';
+import { MusicCoverBackdrop } from './MusicCoverBackdrop';
 import { RevealItem, ScrollReveal } from './ScrollReveal';
 
 interface ArtistDetailViewProps {
   artistName: string;
+  coArtists?: string[];
   data: ArtistPageData | null;
   loading: boolean;
   currentTrackId: string | null;
@@ -36,10 +39,12 @@ interface ArtistDetailViewProps {
   onPlayAlbum: (album: LiveAlbumCard) => void;
   onOpenArtist: (artist: ArtistProfile) => void;
   onAddToPlaylist: (track: Track) => void;
+  theme?: ThemeMode;
 }
 
 export function ArtistDetailView({
   artistName,
+  coArtists,
   data,
   loading,
   currentTrackId,
@@ -53,6 +58,7 @@ export function ArtistDetailView({
   onPlayAlbum,
   onOpenArtist,
   onAddToPlaylist,
+  theme = 'light',
 }: ArtistDetailViewProps) {
   const [showAllTop, setShowAllTop] = useState(false);
 
@@ -69,60 +75,103 @@ export function ArtistDetailView({
     (topTracks.some((t) => t.id === currentTrackId) ||
       latestReleases.some((t) => t.id === currentTrackId));
 
+  const heroImageUrl = artist?.imageUrl || topTracks[0]?.coverUrl || latestReleases[0]?.coverUrl || '';
+  const adaptiveBackdrop = useCoverPalette(heroImageUrl, theme, artist?.name || artistName);
+
   return (
-    <div className="space-y-8 max-w-6xl" data-testid="artist-detail-view">
-      {/* Top Action Bar */}
-      <ScrollReveal immediate y={8} className="flex flex-wrap items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={onBack}
-          data-testid="artist-back-btn"
-          className="h-9 px-3.5 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)] font-mono text-xs uppercase text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer"
-        >
-          <ArrowLeft className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
-          Back
-        </button>
-
-        <div className="flex items-center gap-2">
-          {data?.sources && data.sources.length > 0 && (
-            <span className="hidden sm:inline font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--kova-muted)]">
-              Synced · {data.sources.join(' · ')}
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={onRefreshSync}
-            disabled={loading}
-            className="h-9 px-3.5 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)] font-mono text-[11px] uppercase text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60"
+    <div className="space-y-5" data-testid="artist-detail-view">
+      {/* YouTube Music-Style Full-Bleed Artist Photo Top Background Melting Seamlessly Into Theme Canvas */}
+      <section
+        style={adaptiveBackdrop.surfaceCssVars}
+        className="relative min-h-[370px] sm:min-h-[430px] -mx-4 sm:-mx-6 lg:-mx-8 -mt-5 lg:-mt-6 px-4 sm:px-6 lg:px-8 pt-5 pb-12 sm:pb-14 text-[var(--kova-text)] overflow-hidden flex flex-col justify-between"
+      >
+        {heroImageUrl ? (
+          <MusicCoverBackdrop
+            coverUrl={heroImageUrl}
+            alt={artist?.name || artistName}
+            variant="artist"
+            palette={adaptiveBackdrop}
+          />
+        ) : (
+          <div
+            aria-hidden="true"
+            style={{ background: adaptiveBackdrop.panelBackground }}
+            className="pointer-events-none absolute inset-0 flex items-center justify-center"
           >
-            <RefreshCw className={`w-3.5 h-3.5 text-[var(--kova-signal)] ${loading ? 'animate-spin' : ''}`} />
-            Sync Artist
-          </button>
-        </div>
-      </ScrollReveal>
+            {loading ? (
+              <Loader2 className="w-8 h-8 text-[var(--kova-signal)] animate-spin opacity-80" />
+            ) : (
+              <UserRound className="w-12 h-12 text-[var(--kova-muted)] opacity-40" />
+            )}
+          </div>
+        )}
 
-      {/* Hero Header */}
-      <ScrollReveal as="section" immediate delay={0.04} y={14} className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center gap-6">
-        <div className="relative w-28 h-28 sm:w-36 sm:h-36 rounded-2xl overflow-hidden border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] shrink-0 shadow-xl">
-          {artist?.imageUrl ? (
-            <AlbumArt src={artist.imageUrl} alt={artist.name} sizes="144px" priority />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center">
-              {loading ? (
-                <Loader2 className="w-6 h-6 text-[var(--kova-signal)] animate-spin" />
-              ) : (
-                <UserRound className="w-8 h-8 text-[var(--kova-muted)]" />
+        {/* Minimal Floating Header Controls Over Artist Photo */}
+        <div className="relative z-10 max-w-6xl w-full space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={onBack}
+              data-testid="artist-back-btn"
+              className="h-9 px-3.5 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] backdrop-blur-md hover:border-[var(--kova-signal)] font-mono text-xs uppercase text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
+              Back
+            </button>
+
+            <div className="flex items-center gap-2">
+              {data?.sources && data.sources.length > 0 && (
+                <span className="hidden sm:inline px-2.5 py-1 rounded-full bg-[var(--kova-glass-strong)] backdrop-blur-md border border-[var(--kova-glass-border)] font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--kova-muted)]">
+                  Synced · {data.sources.join(' · ')}
+                </span>
               )}
+              <button
+                type="button"
+                onClick={onRefreshSync}
+                disabled={loading}
+                className="h-9 px-3.5 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] backdrop-blur-md hover:border-[var(--kova-signal)] font-mono text-[11px] uppercase text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 text-[var(--kova-signal)] ${loading ? 'animate-spin' : ''}`} />
+                Sync Artist
+              </button>
+            </div>
+          </div>
+
+          {coArtists && coArtists.length > 1 && (
+            <div
+              data-testid="co-artist-switcher"
+              className="inline-flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-md px-3.5 py-2"
+            >
+              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--kova-muted)] mr-1">
+                Featured Artists
+              </span>
+              {coArtists.map((coName) => {
+                const isCurrent = coName.toLowerCase() === (artist?.name || artistName).toLowerCase();
+                return (
+                  <button
+                    key={coName}
+                    type="button"
+                    onClick={() => onOpenArtist({ name: coName } as ArtistProfile)}
+                    className={`h-7 px-2.5 rounded-lg border text-xs font-semibold transition cursor-pointer ${
+                      isCurrent
+                        ? 'border-[var(--kova-signal)] bg-[var(--kova-signal)] text-[var(--kova-on-signal)]'
+                        : 'border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] text-[var(--kova-text)] hover:border-[var(--kova-signal)]'
+                    }`}
+                  >
+                    {coName}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
 
-        <div className="min-w-0 flex-1 space-y-3">
-          <div className="space-y-1">
-            <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--kova-signal-text)]">
+        <ScrollReveal immediate y={10} className="relative z-10 max-w-6xl w-full space-y-3 pt-16 sm:pt-24">
+          <div className="space-y-1.5 max-w-3xl">
+            <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--kova-muted)]">
               Verified Live Artist Catalog · {artist?.genre || 'Global Artist'}
             </div>
-            <h1 className="font-shoulders text-4xl sm:text-5xl uppercase tracking-tight text-[var(--kova-text)] leading-none truncate">
+            <h1 className="font-shoulders text-4xl sm:text-6xl uppercase tracking-tight text-[var(--kova-text)] leading-none truncate">
               {artist?.name || artistName}
             </h1>
             <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-[var(--kova-muted)] tabular-nums pt-0.5">
@@ -139,7 +188,7 @@ export function ArtistDetailView({
               type="button"
               onClick={() => onPlayAll(topTracks.length > 0 ? topTracks : latestReleases, false)}
               disabled={topTracks.length === 0 && latestReleases.length === 0}
-              className="h-10 px-5 rounded-xl bg-[var(--kova-signal)] text-[#050505] font-mono text-xs font-semibold uppercase tracking-[0.08em] inline-flex items-center gap-2 hover:brightness-110 active:scale-95 transition cursor-pointer disabled:opacity-40"
+              className="h-10 px-5 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] font-mono text-xs font-semibold uppercase tracking-[0.08em] inline-flex items-center gap-2 hover:brightness-110 active:scale-95 transition cursor-pointer disabled:opacity-40 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
             >
               {isPlayingArtist ? (
                 <>
@@ -158,7 +207,7 @@ export function ArtistDetailView({
               type="button"
               onClick={() => onPlayAll(topTracks.length > 0 ? topTracks : latestReleases, true)}
               disabled={topTracks.length === 0 && latestReleases.length === 0}
-              className="h-10 px-4 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-bg)] hover:border-[var(--kova-signal)] font-mono text-xs uppercase text-[var(--kova-text)] inline-flex items-center gap-2 transition cursor-pointer disabled:opacity-40"
+              className="h-10 px-4 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] backdrop-blur-md hover:border-[var(--kova-signal)] font-mono text-xs uppercase text-[var(--kova-text)] inline-flex items-center gap-2 transition cursor-pointer disabled:opacity-40"
             >
               <Shuffle className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
               Shuffle
@@ -169,15 +218,17 @@ export function ArtistDetailView({
                 href={artist.externalUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="h-10 px-3.5 rounded-xl border border-[var(--kova-line)] hover:border-[var(--kova-signal)] font-mono text-[11px] uppercase text-[var(--kova-muted)] hover:text-[var(--kova-text)] inline-flex items-center gap-1.5 transition"
+                className="h-10 px-3.5 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] backdrop-blur-md hover:border-[var(--kova-signal)] font-mono text-[11px] uppercase text-[var(--kova-text)] inline-flex items-center gap-1.5 transition"
               >
                 Artist Source
                 <ExternalLink className="w-3 h-3 text-[var(--kova-signal)]" />
               </a>
             )}
           </div>
-        </div>
-      </ScrollReveal>
+        </ScrollReveal>
+      </section>
+
+      <div className="max-w-6xl space-y-8">
 
       {loading && !data ? (
         <div className="py-16 flex flex-col items-center justify-center gap-3 font-mono text-xs text-[var(--kova-muted)]">
@@ -397,15 +448,15 @@ export function ArtistDetailView({
                 <h2 className="text-lg font-semibold text-[var(--kova-text)]">Fans Also Like</h2>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3.5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 2xl:grid-cols-6 gap-3.5">
                 {relatedArtists.map((rel, idx) => (
                   <RevealItem key={rel.id} index={idx}>
                   <button
                     type="button"
                     onClick={() => onOpenArtist(rel)}
-                    className="group w-full h-full rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/70 hover:bg-[var(--kova-surface-alt)]/80 p-3 text-center transition cursor-pointer space-y-2.5"
+                    className="group w-full h-full overflow-hidden rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/70 hover:bg-[var(--kova-surface-alt)]/80 p-3 text-center transition cursor-pointer space-y-2.5"
                   >
-                    <div className="relative w-24 h-24 mx-auto rounded-full overflow-hidden border border-[var(--kova-line)] bg-[var(--kova-bg)]">
+                    <div className="relative w-full max-w-[84px] aspect-square mx-auto rounded-full overflow-hidden border border-[var(--kova-line)] bg-[var(--kova-bg)]">
                       <AlbumArt
                         src={rel.imageUrl}
                         alt={rel.name}
@@ -431,6 +482,7 @@ export function ArtistDetailView({
           )}
         </>
       )}
+      </div>
     </div>
   );
 }

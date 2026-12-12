@@ -5,6 +5,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import { ListEnd, ListPlus, Pause, Play } from 'lucide-react';
 import type { SeasonId, Track } from '@/lib/types';
 import { AlbumArt } from './AlbumArt';
+import { ArtistLinks } from './ArtistLinks';
 import { useRevealVisible } from './ScrollReveal';
 
 interface TrackCardProps {
@@ -17,6 +18,7 @@ interface TrackCardProps {
   inPlaylist?: boolean;
   onAddToPlaylist?: (track: Track) => void;
   onAddToQueue?: (track: Track) => void;
+  onOpenArtist?: (artistName: string) => void;
   season?: SeasonId | null;
 }
 
@@ -30,6 +32,7 @@ function TrackCardInner({
   inPlaylist = true,
   onAddToPlaylist,
   onAddToQueue,
+  onOpenArtist,
 }: TrackCardProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const prefersReduced = useReducedMotion();
@@ -122,22 +125,20 @@ function TrackCardInner({
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => onPlay(track)}
-          className="w-full text-left space-y-0.5 min-w-0 px-0.5 cursor-pointer block"
-        >
-          <div
-            className={`text-[13px] sm:text-sm font-semibold truncate leading-snug ${
+        <div className="space-y-0.5 min-w-0 px-0.5">
+          <button
+            type="button"
+            onClick={() => onPlay(track)}
+            className={`w-full text-left text-[13px] sm:text-sm font-semibold truncate leading-snug cursor-pointer block ${
               active ? 'text-[var(--kova-signal)]' : 'text-[var(--kova-text)]'
             }`}
           >
             {track.title}
-          </div>
+          </button>
           <div className="text-[11px] sm:text-xs text-[var(--kova-muted)] truncate leading-snug">
-            {track.artist}
+            <ArtistLinks artist={track.artist} onOpenArtist={onOpenArtist} />
           </div>
-        </button>
+        </div>
       </div>
     </motion.div>
   );
@@ -154,6 +155,7 @@ export const TrackCard = React.memo(TrackCardInner, (prev, next) => {
     (prev.active ? prev.isPlaying === next.isPlaying : true) &&
     prev.inPlaylist === next.inPlaylist &&
     prev.variant === next.variant &&
-    Boolean(prev.onAddToQueue) === Boolean(next.onAddToQueue)
+    Boolean(prev.onAddToQueue) === Boolean(next.onAddToQueue) &&
+    Boolean(prev.onOpenArtist) === Boolean(next.onOpenArtist)
   );
 });

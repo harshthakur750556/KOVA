@@ -10,9 +10,11 @@ import {
   Mic2,
   X,
 } from 'lucide-react';
-import type { LyricLine, QueueSourceInfo, RightDockTab, Track } from '@/lib/types';
+import type { LyricLine, QueueSourceInfo, RightDockTab, ThemeMode, Track } from '@/lib/types';
 import { getActiveLyricIndex } from '@/lib/lyrics-engine';
-import { AlbumArt } from './AlbumArt';
+import { useCoverPalette } from '@/lib/use-cover-palette';
+import { ArtistLinks } from './ArtistLinks';
+import { MusicCoverBackdrop } from './MusicCoverBackdrop';
 import { SpotifyQueuePanel } from './SpotifyQueuePanel';
 
 interface RightStudioDockProps {
@@ -48,6 +50,7 @@ interface RightStudioDockProps {
   onOpenArtist?: (artistName: string) => void;
   queueScrollTick?: number;
   streamSourceLabel?: string | null;
+  theme?: ThemeMode;
 }
 
 export function RightStudioDock({
@@ -83,8 +86,10 @@ export function RightStudioDock({
   onOpenArtist,
   queueScrollTick = 0,
   streamSourceLabel,
+  theme = 'dark',
 }: RightStudioDockProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const adaptiveBackdrop = useCoverPalette(track?.coverUrl, theme, track?.title || 'track');
   const queueSectionRef = useRef<HTMLDivElement | null>(null);
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
 
@@ -117,11 +122,50 @@ export function RightStudioDock({
   return (
     <aside
       data-testid="right-studio-dock"
-      className="hidden xl:flex flex-col w-[348px] shrink-0 border-l border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl h-full overflow-hidden"
+      style={
+        track
+          ? {
+              ...adaptiveBackdrop.surfaceCssVars,
+              background: adaptiveBackdrop.panelBackground,
+            }
+          : undefined
+      }
+      className={`hidden xl:flex relative flex-col w-[348px] shrink-0 border-l h-full overflow-hidden transition-[background] duration-300 ${
+        track
+          ? 'border-[var(--kova-line)] text-[var(--kova-text)]'
+          : 'border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl'
+      }`}
     >
-      {/* Clean Consumer Frosted Glass Header */}
-      <div className="px-4 py-3 border-b border-[var(--kova-glass-border)] flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-1 bg-[var(--kova-surface-alt)] rounded-xl p-1 border border-[var(--kova-glass-border)]">
+      {track && (
+        <MusicCoverBackdrop
+          coverUrl={track.coverUrl}
+          alt={track.title}
+          variant="dock"
+          palette={adaptiveBackdrop}
+          testId="dock-cover-art"
+        />
+      )}
+
+      {track && isLyricsMode && (
+        <div
+          aria-hidden="true"
+          style={{
+            backgroundColor: adaptiveBackdrop.isDark
+              ? 'rgba(0, 0, 0, 0.68)'
+              : 'rgba(255, 255, 255, 0.72)',
+          }}
+          className="pointer-events-none absolute inset-0 backdrop-blur-md z-0"
+        />
+      )}
+
+      {/* Seamless Floating Header over Top Cover (Zero Hard Divider) */}
+      <div
+        style={track ? { background: adaptiveBackdrop.headerScrim } : undefined}
+        className={`relative z-10 px-4 py-3 flex items-center justify-between gap-2 shrink-0 ${
+          track ? '' : 'border-b border-[var(--kova-glass-border)]'
+        }`}
+      >
+        <div className="flex items-center gap-1 bg-[var(--kova-glass-strong)] backdrop-blur-md rounded-xl p-1 border border-[var(--kova-glass-border)]">
           <button
             type="button"
             onClick={() => {
@@ -154,7 +198,7 @@ export function RightStudioDock({
           type="button"
           onClick={onClose}
           aria-label="Close Now Playing panel"
-          className="w-8 h-8 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition cursor-pointer"
+          className="w-8 h-8 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] backdrop-blur-md flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -163,7 +207,7 @@ export function RightStudioDock({
       {/* Main Scrollable Area: Now Playing + Scroll-Up Queue directly below */}
       <div
         ref={scrollContainerRef}
-        className="flex-1 overflow-y-auto px-4 py-4 space-y-5 scroll-smooth"
+        className="relative z-10 flex-1 overflow-y-auto px-4 py-4 space-y-5 scroll-smooth"
       >
         {isLyricsMode ? (
           <div className="space-y-3 pb-24">
@@ -218,18 +262,16 @@ export function RightStudioDock({
           </div>
         ) : (
           <>
-            {/* Top Now Playing Cover & Song Controls */}
+            {/* Top Now Playing Cover Backdrop Clear Zone & Song Controls */}
             {track ? (
               <div className="space-y-4">
-                <div
-                  data-testid="dock-cover-art"
-                  className="relative aspect-square w-full rounded-2xl overflow-hidden border border-[var(--kova-glass-border)] shadow-[0_18px_40px_rgba(0,0,0,0.32)]"
-                >
-                  <AlbumArt src={track.coverUrl} alt={track.title} sizes="316px" priority />
-                  {streamSourceLabel && (
-                    <div className="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-black/65 backdrop-blur-md border border-white/15 text-[10px] font-medium text-white/95">
+                <div className="pt-[248px] flex items-center justify-between gap-2 min-h-[272px]">
+                  {streamSourceLabel ? (
+                    <span className="px-2.5 py-1 rounded-lg bg-[var(--kova-glass-panel)] backdrop-blur-md border border-[var(--kova-glass-border)] text-[10px] font-medium text-[var(--kova-text)]">
                       {streamSourceLabel}
-                    </div>
+                    </span>
+                  ) : (
+                    <span />
                   )}
                 </div>
 
@@ -238,13 +280,9 @@ export function RightStudioDock({
                     <h2 className="text-lg font-bold tracking-tight text-[var(--kova-text)] truncate">
                       {track.title}
                     </h2>
-                    <button
-                      type="button"
-                      onClick={() => onOpenArtist?.(track.artist)}
-                      className="text-sm text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:underline truncate block text-left cursor-pointer"
-                    >
-                      {track.artist}
-                    </button>
+                    <div className="text-sm text-[var(--kova-muted)] truncate">
+                      <ArtistLinks artist={track.artist} onOpenArtist={onOpenArtist} />
+                    </div>
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0 pt-0.5">
@@ -354,6 +392,7 @@ export function RightStudioDock({
                 onRemoveFromContextQueue={onRemoveFromContextQueue}
                 onReorderContextQueue={onReorderContextQueue}
                 onAddToUserQueue={onAddToUserQueue}
+                onOpenArtist={onOpenArtist}
                 compact
               />
             </div>

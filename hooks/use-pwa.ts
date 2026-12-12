@@ -10,7 +10,7 @@ export function usePWAInstall() {
     const updateOnline = () => setIsOnline(navigator.onLine);
     updateOnline();
     if (window.matchMedia('(display-mode: standalone)').matches || (window.navigator as unknown as { standalone?: boolean }).standalone === true) queueMicrotask(() => setIsInstalled(true));
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => undefined);
     const onBefore = (e: Event) => { e.preventDefault(); setDeferredPrompt(e as BeforeInstallPromptEvent); };
     const onInst = () => { setIsInstalled(true); setDeferredPrompt(null); };
     window.addEventListener('beforeinstallprompt', onBefore); window.addEventListener('appinstalled', onInst);

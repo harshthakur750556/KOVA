@@ -26,6 +26,7 @@ import type { AudioWaveFrame } from '@/lib/audio-wave';
 import { formatTime } from '@/lib/audio-utils';
 import { getActiveLyricIndex } from '@/lib/lyrics-engine';
 import { AlbumArt } from './AlbumArt';
+import { ArtistLinks } from './ArtistLinks';
 import { TrackSourceSwitcher } from './TrackSourceSwitcher';
 import { ControllerAudioWaveBg } from './ControllerAudioWaveBg';
 
@@ -185,13 +186,9 @@ export function OledTransportDeck({
                   <div className="text-[13px] font-semibold text-[var(--kova-text)] truncate leading-snug">
                     {track.title}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onOpenArtist?.(track.artist)}
-                    className="text-xs text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:underline truncate block max-w-full text-left cursor-pointer leading-snug"
-                  >
-                    {track.artist}
-                  </button>
+                  <div className="text-xs text-[var(--kova-muted)] truncate leading-snug">
+                    <ArtistLinks artist={track.artist} onOpenArtist={onOpenArtist} />
+                  </div>
                   {activeLyric && (
                     <button
                       type="button"

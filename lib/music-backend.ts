@@ -23,6 +23,7 @@ import type {
   RankedArtistEntry,
   Track,
 } from './types';
+import { splitArtistNames } from './artist-parser';
 
 export const DEFAULT_SPOTIFY_PLAYLIST_ID = '6YVn50ZF1VGzCdFD6T98eJ';
 export const DEFAULT_SPOTIFY_PLAYLIST_URL = `https://open.spotify.com/playlist/${DEFAULT_SPOTIFY_PLAYLIST_ID}`;
@@ -2404,7 +2405,10 @@ export async function fetchArtistPageData(params: {
   name: string;
   artistId?: string;
 }): Promise<ArtistPageData> {
-  const cleanName = cleanSpaces(params.name || '');
+  const rawInput = cleanSpaces(params.name || '');
+  const splitCandidates = splitArtistNames(rawInput);
+  const isMulti = splitCandidates.length > 1;
+  const cleanName = isMulti ? splitCandidates[0] : rawInput;
   const cacheKey = cleanName.toLowerCase();
   const cached = artistPageCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
@@ -2413,7 +2417,7 @@ export async function fetchArtistPageData(params: {
 
   // 1. Resolve Deezer artist ID (either from passed art-dz-XXX or live search)
   let dzArtistId: string | null = null;
-  if (params.artistId) {
+  if (params.artistId && !isMulti) {
     const m = params.artistId.match(/(\d{2,})$/);
     if (m && (params.artistId.startsWith('art-dz-') || params.artistId.startsWith('art-srch-') || /^\d+$/.test(params.artistId))) {
       dzArtistId = m[1];

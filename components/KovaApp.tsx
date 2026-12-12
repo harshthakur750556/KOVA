@@ -65,6 +65,7 @@ import {
 import {
   formatCodecBadge,
 } from '@/lib/audio-utils';
+import { splitArtistNames } from '@/lib/artist-parser';
 import { decodeSharedPlaylist } from '@/lib/playlist-share';
 import { HEADPHONE_PROFILE_EQ, KovaAudioEngine } from '@/lib/audio-engine';
 import { KovaBackgroundDaemon } from '@/lib/background-daemon';
@@ -244,7 +245,11 @@ export function KovaApp() {
   const [activeNav, setActiveNav] = useState<NavSection>('home');
 
   // Dedicated Individual Artist Page state
-  const [selectedArtist, setSelectedArtist] = useState<{ name: string; id?: string } | null>(null);
+  const [selectedArtist, setSelectedArtist] = useState<{
+    name: string;
+    id?: string;
+    coArtists?: string[];
+  } | null>(null);
   const [artistPageData, setArtistPageData] = useState<ArtistPageData | null>(null);
   const [artistPageLoading, setArtistPageLoading] = useState<boolean>(false);
   const [prevNavBeforeArtist, setPrevNavBeforeArtist] = useState<NavSection>('home');
@@ -1860,14 +1865,25 @@ export function KovaApp() {
   // Dedicated Individual Artist Page Loader (instant cache hit or parallel live scrape)
   const openArtistPage = useCallback(
     async (artistOrName: ArtistProfile | string, forceRefresh = false) => {
-      const name = (typeof artistOrName === 'string' ? artistOrName : artistOrName.name).trim();
-      const id = typeof artistOrName === 'string' ? undefined : artistOrName.id;
+      const rawName = (typeof artistOrName === 'string' ? artistOrName : artistOrName.name).trim();
+      const parsedNames = splitArtistNames(rawName);
+      const isMulti = parsedNames.length > 1;
+      const name = (isMulti ? parsedNames[0] : rawName).trim();
+      const id = isMulti ? undefined : typeof artistOrName === 'string' ? undefined : artistOrName.id;
       if (!name) return;
 
       setSearchQuery('');
       setMobileSearchOpen(false);
       setPrevNavBeforeArtist((cur) => (activeNav !== 'artist' ? activeNav : cur));
-      setSelectedArtist({ name, id });
+      setSelectedArtist((prev) => ({
+        name,
+        id,
+        coArtists: isMulti
+          ? parsedNames
+          : prev?.coArtists?.some((c) => c.toLowerCase() === name.toLowerCase())
+            ? prev.coArtists
+            : undefined,
+      }));
       setActiveNav('artist');
 
       const cacheKey = name.toLowerCase();
@@ -1904,7 +1920,7 @@ export function KovaApp() {
   useEffect(() => {
     const runtimeKind = getAppRuntimeKind(readBrowserPlatformSignals());
     if (runtimeKind !== 'desktop_app' && runtimeKind !== 'mobile_app' && 'serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
+      navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => {});
     }
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
@@ -3635,7 +3651,7 @@ export function KovaApp() {
           )}
 
           {/* Scrollable Main Content Viewport (with mobile thumb-zone bottom clearance) */}
-          <main ref={mainScrollRef} className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 pt-5 pb-40 lg:py-6">
+          <main ref={mainScrollRef} className="flex-1 overflow-y-auto overflow-x-hidden px-4 sm:px-6 lg:px-8 pt-5 pb-40 lg:py-6">
             {/* Redesigned Global Search Studio View */}
             {searchQuery.trim() ? (
               <SearchStudioView
@@ -3660,6 +3676,7 @@ export function KovaApp() {
               /* DEDICATED SYNCED INDIVIDUAL ARTIST PAGE */
               <ArtistDetailView
                 artistName={selectedArtist?.name || artistPageData?.artist.name || 'Artist'}
+                coArtists={selectedArtist?.coArtists}
                 data={artistPageData}
                 loading={artistPageLoading}
                 currentTrackId={currentTrackId}
@@ -3687,6 +3704,7 @@ export function KovaApp() {
                 onPlayAlbum={(al) => void handlePlayLiveAlbum(al)}
                 onOpenArtist={(rel) => void openArtistPage(rel)}
                 onAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
+                theme={theme}
               />
             ) : activeNav === 'home' ? (
               /* REDESIGNED HOME VIEW — Pixel Block Hero Card + Latest Music + Trending + Top Artists + Albums */
@@ -3770,6 +3788,7 @@ export function KovaApp() {
                               }
                               onAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
                               onAddToQueue={handleAddToUserQueue}
+                              onOpenArtist={(name) => void openArtistPage({ name } as ArtistProfile)}
                             />
                           </div>
                         ))}
@@ -3875,6 +3894,7 @@ export function KovaApp() {
                                 }
                                 onAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
                                 onAddToQueue={handleAddToUserQueue}
+                                onOpenArtist={(name) => void openArtistPage({ name } as ArtistProfile)}
                               />
                             </div>
                           ))}
@@ -3907,6 +3927,7 @@ export function KovaApp() {
                               }
                               onAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
                               onAddToQueue={handleAddToUserQueue}
+                              onOpenArtist={(name) => void openArtistPage({ name } as ArtistProfile)}
                             />
                           </div>
                         ))}
@@ -3951,6 +3972,7 @@ export function KovaApp() {
                                 }
                                 onAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
                                 onAddToQueue={handleAddToUserQueue}
+                                onOpenArtist={(name) => void openArtistPage({ name } as ArtistProfile)}
                               />
                             </div>
                           ))}
@@ -3970,15 +3992,15 @@ export function KovaApp() {
                           </span>
                         </div>
 
-                        <div className="flex overflow-x-auto snap-x snap-mandatory gap-3 -mx-4 px-4 pb-2 no-scrollbar sm:grid sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 sm:gap-3.5 sm:mx-0 sm:px-0 sm:overflow-visible">
+                        <div className="flex overflow-x-auto snap-x snap-mandatory gap-3 -mx-4 px-4 pb-2 no-scrollbar sm:grid sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 sm:gap-3.5 sm:mx-0 sm:px-0 sm:overflow-visible">
                           {homeHub.topArtists.slice(0, 12).map((artist) => (
                             <button
                               key={artist.id}
                               type="button"
                               onClick={() => void openArtistPage(artist)}
-                              className="group w-[136px] sm:w-auto shrink-0 snap-start rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/70 hover:bg-[var(--kova-surface-alt)]/80 p-3 text-center transition cursor-pointer"
+                              className="group w-[136px] sm:w-auto shrink-0 snap-start overflow-hidden rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/70 hover:bg-[var(--kova-surface-alt)]/80 p-3 text-center transition cursor-pointer"
                             >
-                              <div className="relative w-24 h-24 sm:w-28 sm:h-28 mx-auto rounded-full overflow-hidden border border-[var(--kova-line)] bg-[var(--kova-bg)] mb-2.5">
+                              <div className="relative w-full max-w-[88px] sm:max-w-[96px] aspect-square mx-auto rounded-full overflow-hidden border border-[var(--kova-line)] bg-[var(--kova-bg)] mb-2.5">
                                 <AlbumArt src={artist.imageUrl} alt={artist.name} sizes="112px" />
                               </div>
                               <div className="text-xs sm:text-sm font-semibold text-[var(--kova-text)] truncate group-hover:text-[var(--kova-signal)] transition">
@@ -4304,6 +4326,7 @@ export function KovaApp() {
                               }
                               onAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
                               onAddToQueue={handleAddToUserQueue}
+                              onOpenArtist={(name) => void openArtistPage({ name } as ArtistProfile)}
                             />
                           ))}
                         </div>
@@ -4376,6 +4399,7 @@ export function KovaApp() {
                   onDownloadAllOffline={(list) => void handleDownloadAllOffline(list)}
                   onSyncWithSpotify={() => void syncDefaultSpotifyPlaylist(false)}
                   onSharePlaylist={(pl, list) => setSharePlaylistTarget({ playlist: pl, tracks: list })}
+                  onOpenArtist={(name) => void openArtistPage({ name } as ArtistProfile)}
                 />
               ) : (
                 <PlaylistsHubView
@@ -4546,15 +4570,15 @@ export function KovaApp() {
                             Artists in {discoverActiveVibe || discoverGenreLabel}
                           </h2>
                         </div>
-                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3.5">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 2xl:grid-cols-6 gap-3.5">
                           {discoverArtists.slice(0, 6).map((artist) => (
                             <button
                               key={artist.id}
                               type="button"
                               onClick={() => void openArtistPage(artist)}
-                              className="group rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/70 p-3.5 text-center transition cursor-pointer space-y-2.5"
+                              className="group overflow-hidden rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/70 p-3.5 text-center transition cursor-pointer space-y-2.5"
                             >
-                              <div className="relative w-20 h-20 mx-auto rounded-full overflow-hidden border border-[var(--kova-line)] bg-[var(--kova-bg)]">
+                              <div className="relative w-full max-w-[80px] aspect-square mx-auto rounded-full overflow-hidden border border-[var(--kova-line)] bg-[var(--kova-bg)]">
                                 <AlbumArt src={artist.imageUrl} alt={artist.name} sizes="80px" />
                               </div>
                               <div className="text-xs font-semibold text-[var(--kova-text)] truncate group-hover:text-[var(--kova-signal)]">
@@ -4625,6 +4649,7 @@ export function KovaApp() {
                             }
                             onAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
                             onAddToQueue={handleAddToUserQueue}
+                            onOpenArtist={(name) => void openArtistPage({ name } as ArtistProfile)}
                           />
                         ))}
                       </div>
@@ -4873,6 +4898,7 @@ export function KovaApp() {
           onOpenArtist={(name) => void openArtistPage({ name } as ArtistProfile)}
           queueScrollTick={queueScrollTick}
           streamSourceLabel={activeSourceLabel}
+          theme={theme}
         />
       </div>
 
@@ -5027,6 +5053,7 @@ export function KovaApp() {
         onReorderContextQueue={handleReorderContextQueue}
         onAddToUserQueue={handleAddToUserQueue}
         onOpenArtist={(name) => void openArtistPage({ name } as ArtistProfile)}
+        onRetryLyrics={() => setLyricsRetryTick((n) => n + 1)}
         streamSourceLabel={activeSourceLabel}
         audioSources={sourcesState.sources}
         switchingSource={switchingSource}
@@ -5035,6 +5062,7 @@ export function KovaApp() {
           setMobileSheetOpen(false);
           setActiveNav('settings');
         }}
+        theme={theme}
       />
 
       <AddToPlaylistModal

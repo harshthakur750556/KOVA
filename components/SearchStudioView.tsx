@@ -18,6 +18,7 @@ import type { ArtistProfile, LiveAlbumCard, Track } from '@/lib/types';
 import type { SearchMode } from '@/lib/search-engine';
 import { formatTime } from '@/lib/audio-utils';
 import { AlbumArt } from './AlbumArt';
+import { ArtistLinks } from './ArtistLinks';
 import { RevealItem, ScrollReveal } from './ScrollReveal';
 
 interface SearchStudioViewProps {
@@ -201,7 +202,10 @@ export function SearchStudioView({
                           {topTrack.title}
                         </div>
                         <div className="text-xs text-[var(--kova-muted)] truncate mt-1">
-                          {topTrack.artist}
+                          <ArtistLinks
+                            artist={topTrack.artist}
+                            onOpenArtist={(artistName) => onSelectArtist({ name: artistName } as ArtistProfile)}
+                          />
                         </div>
                       </div>
                     </div>
@@ -274,27 +278,34 @@ export function SearchStudioView({
                             : 'border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)]'
                         }`}
                       >
-                        <button
-                          type="button"
-                          onClick={() => onPlayTrack(track, tracks)}
-                          className="flex items-center gap-3.5 min-w-0 flex-1 text-left cursor-pointer"
-                        >
-                          <div className="relative w-12 h-12 rounded-xl overflow-hidden border border-[var(--kova-glass-border)] shrink-0">
+                        <div className="flex items-center gap-3.5 min-w-0 flex-1 text-left">
+                          <button
+                            type="button"
+                            onClick={() => onPlayTrack(track, tracks)}
+                            aria-label={`Play ${track.title}`}
+                            className="relative w-12 h-12 rounded-xl overflow-hidden border border-[var(--kova-glass-border)] shrink-0 cursor-pointer"
+                          >
                             <AlbumArt src={track.coverUrl} alt={track.album} sizes="48px" />
-                          </div>
-                          <div className="min-w-0">
-                            <div
-                              className={`text-sm font-semibold truncate ${
+                          </button>
+                          <div className="min-w-0 flex-1">
+                            <button
+                              type="button"
+                              onClick={() => onPlayTrack(track, tracks)}
+                              className={`text-sm font-semibold truncate block max-w-full text-left cursor-pointer ${
                                 active ? 'text-[var(--kova-signal)]' : 'text-[var(--kova-text)]'
                               }`}
                             >
                               {track.title}
-                            </div>
+                            </button>
                             <div className="text-xs text-[var(--kova-muted)] truncate mt-0.5">
-                              {track.artist} · {track.album}
+                              <ArtistLinks
+                                artist={track.artist}
+                                onOpenArtist={(artistName) => onSelectArtist({ name: artistName } as ArtistProfile)}
+                              />
+                              <span className="opacity-70"> · {track.album}</span>
                             </div>
                           </div>
-                        </button>
+                        </div>
 
                         <div className="flex items-center gap-2 shrink-0">
                           <span className="hidden sm:inline text-xs font-mono text-[var(--kova-muted)] tabular-nums pr-1">
@@ -345,15 +356,15 @@ export function SearchStudioView({
                 <UserRound className="w-4 h-4 text-[var(--kova-signal)]" />
                 <h2 className="text-base font-semibold text-[var(--kova-text)]">Artists</h2>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3.5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 2xl:grid-cols-6 gap-3.5">
                 {artists.map((artist, idx) => (
                   <RevealItem key={artist.id} index={idx}>
                     <button
                       type="button"
                       onClick={() => onSelectArtist(artist)}
-                      className="group w-full h-full rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] backdrop-blur-xl p-3.5 text-center transition cursor-pointer space-y-2.5"
+                      className="group w-full h-full overflow-hidden rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] backdrop-blur-xl p-3.5 text-center transition cursor-pointer space-y-2.5"
                     >
-                      <div className="relative w-24 h-24 mx-auto rounded-full overflow-hidden border border-[var(--kova-glass-border)]">
+                      <div className="relative w-full max-w-[84px] aspect-square mx-auto rounded-full overflow-hidden border border-[var(--kova-glass-border)]">
                         <AlbumArt
                           src={artist.imageUrl}
                           alt={artist.name}

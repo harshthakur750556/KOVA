@@ -53,6 +53,22 @@
   --kova-disp: #0d1018;
 }
 
+/* Scoped YT Music Cover-to-Black Surface Tokens (preserves user theme --kova-signal accent) */
+.kova-cover-fade-surface {
+  --kova-surface: #121216;
+  --kova-surface-alt: rgba(255, 255, 255, 0.12);
+  --kova-glass: rgba(255, 255, 255, 0.08);
+  --kova-glass-strong: rgba(255, 255, 255, 0.14);
+  --kova-glass-panel: rgba(8, 8, 12, 0.84);
+  --kova-glass-deck: #050507;
+  --kova-glass-border: rgba(255, 255, 255, 0.14);
+  --kova-glass-border-hover: rgba(255, 255, 255, 0.28);
+  --kova-line: rgba(255, 255, 255, 0.12);
+  --kova-text: #ffffff;
+  --kova-muted: rgba(255, 255, 255, 0.72);
+  --kova-signal-text: rgba(255, 255, 255, 0.90);
+}
+
 /* Global Interface Skin Corner Geometry (excludes miniature skin preview thumbnails) */
 :root[data-skin] .rounded-3xl:not([data-skin-preview]):not([data-skin-preview] *) {
   border-radius: var(--kova-radius-card) !important;

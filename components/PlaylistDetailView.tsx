@@ -25,6 +25,7 @@ import {
   type PlaylistSortOption,
 } from '@/lib/playlist-filters';
 import { AlbumArt } from './AlbumArt';
+import { ArtistLinks } from './ArtistLinks';
 import { RevealItem, ScrollReveal } from './ScrollReveal';
 import { SortRadioDropdown } from './SortRadioDropdown';
 
@@ -45,6 +46,7 @@ interface PlaylistDetailViewProps {
   onDownloadAllOffline: (tracks: Track[]) => void;
   onSyncWithSpotify: () => void;
   onSharePlaylist: (playlist: Playlist, tracks: Track[]) => void;
+  onOpenArtist?: (artistName: string) => void;
 }
 
 const FILTER_TABS: Array<{ id: PlaylistFilterOption; label: string }> = [
@@ -69,6 +71,7 @@ export function PlaylistDetailView({
   onDownloadAllOffline,
   onSyncWithSpotify,
   onSharePlaylist,
+  onOpenArtist,
 }: PlaylistDetailViewProps) {
   const [playlistSearch, setPlaylistSearch] = useState('');
   const [activeFilter, setActiveFilter] = useState<PlaylistFilterOption>('all');
@@ -398,10 +401,17 @@ export function PlaylistDetailView({
                   y={8}
                   scale={0.994}
                 >
-                  <button
-                    type="button"
+                  <div
+                    role="button"
+                    tabIndex={0}
                     data-testid={`playlist-track-row-${idx}`}
                     onClick={() => onPlayTrack(track, visibleTracks)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onPlayTrack(track, visibleTracks);
+                      }
+                    }}
                     className={`group w-full text-left rounded-2xl border transition-all grid grid-cols-[32px_minmax(0,1fr)_54px] md:grid-cols-[44px_minmax(0,2.4fr)_minmax(0,1.4fr)_110px_68px] gap-3 md:gap-4 items-center px-3 md:px-4 py-2.5 cursor-pointer ${
                       active
                         ? 'border-[var(--kova-signal)]/50 bg-[var(--kova-signal)]/[0.07]'
@@ -442,7 +452,7 @@ export function PlaylistDetailView({
                           {track.title}
                         </div>
                         <div className="text-xs text-[var(--kova-muted)] truncate mt-0.5 leading-snug">
-                          {track.artist}
+                          <ArtistLinks artist={track.artist} onOpenArtist={onOpenArtist} />
                         </div>
                       </div>
                     </div>
@@ -458,7 +468,7 @@ export function PlaylistDetailView({
                     <div className="text-right font-mono text-xs text-[var(--kova-muted)] tabular-nums">
                       {formatTime(track.durationSec)}
                     </div>
-                  </button>
+                  </div>
                 </RevealItem>
               );
             })}
