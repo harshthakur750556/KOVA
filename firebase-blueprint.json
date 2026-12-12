@@ -187,13 +187,13 @@
     },
     "OnlineDirectoryEntry": {
       "title": "OnlineDirectoryEntry",
-      "description": "Non-PII live online member presence entry for finding active members in the app.",
+      "description": "Non-PII live online session presence entry (including signed-in users and unlogged guests) readable exclusively by the Creator Admin.",
       "type": "object",
       "properties": {
         "sessionId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "uid": { "type": "string", "maxLength": 128 },
         "displayName": { "type": "string", "minLength": 1, "maxLength": 64 },
-        "roleBadge": { "type": "string", "enum": ["Creator", "Chosen One", "Member"] },
+        "roleBadge": { "type": "string", "enum": ["Creator", "Chosen One", "Member", "Guest"] },
         "status": { "type": "string", "enum": ["listening", "browsing"] },
         "currentSection": { "type": "string", "maxLength": 60 },
         "trackTitle": { "type": "string", "maxLength": 180 },
@@ -244,7 +244,7 @@
     "/presence/{sessionId}": { "schema": { "$ref": "#/entities/PresenceSession" }, "description": "Live listener presence heartbeats, readable only by Admin." },
     "/activityLogs/{logId}": { "schema": { "$ref": "#/entities/ActivityLog" }, "description": "Visitor and play event logs, readable only by Admin." },
     "/chosenCircle/{userId}": { "schema": { "$ref": "#/entities/ChosenMember" }, "description": "Creator & Chosen Ones exclusive live status & listening stats, accessible only to Chosen Ones & Creator." },
-    "/onlineDirectory/{sessionId}": { "schema": { "$ref": "#/entities/OnlineDirectoryEntry" }, "description": "Non-PII live online member directory for finding active users." },
+    "/onlineDirectory/{sessionId}": { "schema": { "$ref": "#/entities/OnlineDirectoryEntry" }, "description": "Non-PII live online member & guest directory readable exclusively by the Creator Admin." },
     "/analyticsEvents/{eventId}": { "schema": { "$ref": "#/entities/VercelAnalyticsEvent" }, "description": "Write-only live @vercel/analytics telemetry stream readable exclusively by Creator Admin." }
   }
 }

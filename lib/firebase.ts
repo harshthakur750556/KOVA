@@ -900,7 +900,7 @@ export async function deleteChosenMemberProfile(uid: string): Promise<void> {
 export async function reportOnlineDirectoryHeartbeat(params: {
   sessionId: string;
   displayName: string;
-  roleBadge: 'Creator' | 'Chosen One' | 'Member';
+  roleBadge: 'Creator' | 'Chosen One' | 'Member' | 'Guest';
   status: 'listening' | 'browsing';
   currentSection?: string;
   track?: Track | null;
@@ -910,7 +910,7 @@ export async function reportOnlineDirectoryHeartbeat(params: {
   const iso = new Date().toISOString();
   const payload: Record<string, unknown> = {
     sessionId: safeSessionId,
-    displayName: params.displayName.trim().slice(0, 64) || 'Listener',
+    displayName: params.displayName.trim().slice(0, 64) || 'Guest Listener',
     roleBadge: params.roleBadge,
     status: params.status,
     lastSeenAt: iso,
@@ -945,12 +945,16 @@ export function subscribeOnlineDirectory(
       onMembers(
         snap.docs.map((d): OnlineDirectoryRecord => {
           const x = d.data();
-          const roleBadge =
-            x.roleBadge === 'Creator' || x.roleBadge === 'Chosen One' ? x.roleBadge : 'Member';
+          const roleBadge: OnlineDirectoryRecord['roleBadge'] =
+            x.roleBadge === 'Creator' || x.roleBadge === 'Chosen One' || x.roleBadge === 'Guest'
+              ? x.roleBadge
+              : x.uid
+                ? 'Member'
+                : 'Guest';
           return {
             sessionId: String(x.sessionId || d.id),
             uid: x.uid ? String(x.uid) : undefined,
-            displayName: String(x.displayName || 'Listener'),
+            displayName: String(x.displayName || (x.uid ? 'Member' : 'Guest Listener')),
             roleBadge,
             status: x.status === 'listening' ? 'listening' : 'browsing',
             currentSection: x.currentSection ? String(x.currentSection) : undefined,

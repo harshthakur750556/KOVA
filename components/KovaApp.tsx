@@ -679,9 +679,14 @@ export function KovaApp() {
       // Non-blocking platform play analytics + Chosen Ones & Online Directory live sync
       const sessionId = analyticsSessionIdRef.current || getOrCreateClientSessionId();
       analyticsSessionIdRef.current = sessionId;
-      const displayName = cloudUserRef.current?.displayName || cloudUserRef.current?.email?.split('@')[0] || 'Listener';
-      const roleBadge: 'Creator' | 'Chosen One' | 'Member' =
-        userRoleRef.current === 'admin'
+      const isSignedIn = Boolean(cloudUserRef.current?.uid);
+      const displayName =
+        cloudUserRef.current?.displayName ||
+        cloudUserRef.current?.email?.split('@')[0] ||
+        'Guest Listener';
+      const roleBadge: 'Creator' | 'Chosen One' | 'Member' | 'Guest' = !isSignedIn
+        ? 'Guest'
+        : userRoleRef.current === 'admin'
           ? 'Creator'
           : canAccessChosenSpace(userRoleRef.current)
             ? 'Chosen One'
@@ -2046,12 +2051,14 @@ export function KovaApp() {
     activeNavRef.current = activeNav;
     const sessionId = analyticsSessionIdRef.current || getOrCreateClientSessionId();
     analyticsSessionIdRef.current = sessionId;
+    const isSignedIn = Boolean(cloudUserRef.current?.uid);
     const displayName =
       cloudUserRef.current?.displayName ||
       cloudUserRef.current?.email?.split('@')[0] ||
-      'Listener';
-    const roleBadge: 'Creator' | 'Chosen One' | 'Member' =
-      userRoleRef.current === 'admin'
+      'Guest Listener';
+    const roleBadge: 'Creator' | 'Chosen One' | 'Member' | 'Guest' = !isSignedIn
+      ? 'Guest'
+      : userRoleRef.current === 'admin'
         ? 'Creator'
         : canAccessChosenSpace(userRoleRef.current)
           ? 'Chosen One'
@@ -2086,16 +2093,41 @@ export function KovaApp() {
   useEffect(() => {
     const sessionId = getOrCreateClientSessionId();
     analyticsSessionIdRef.current = sessionId;
-    const displayName = cloudUserRef.current?.displayName || cloudUserRef.current?.email?.split('@')[0] || 'Listener';
+    const initialSignedIn = Boolean(cloudUserRef.current?.uid);
+    const displayName =
+      cloudUserRef.current?.displayName ||
+      cloudUserRef.current?.email?.split('@')[0] ||
+      'Guest Listener';
+    const initialRoleBadge: 'Creator' | 'Chosen One' | 'Member' | 'Guest' = !initialSignedIn
+      ? 'Guest'
+      : userRoleRef.current === 'admin'
+        ? 'Creator'
+        : canAccessChosenSpace(userRoleRef.current)
+          ? 'Chosen One'
+          : 'Member';
+    const initialSection = activeNavRef.current.charAt(0).toUpperCase() + activeNavRef.current.slice(1);
     void recordPlatformActivity({ type: 'visit', sessionId, displayName });
     void reportPresenceHeartbeat({ sessionId, displayName, status: 'browsing' });
+    void reportOnlineDirectoryHeartbeat({
+      sessionId,
+      displayName,
+      roleBadge: initialRoleBadge,
+      status: 'browsing',
+      currentSection: initialSection,
+      track: null,
+    });
 
     const interval = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return;
       const curTrack = tracksRef.current.find((t) => t.id === currentTrackIdRef.current) || null;
-      const name = cloudUserRef.current?.displayName || cloudUserRef.current?.email?.split('@')[0] || 'Listener';
-      const roleBadge: 'Creator' | 'Chosen One' | 'Member' =
-        userRoleRef.current === 'admin'
+      const isSignedIn = Boolean(cloudUserRef.current?.uid);
+      const name =
+        cloudUserRef.current?.displayName ||
+        cloudUserRef.current?.email?.split('@')[0] ||
+        'Guest Listener';
+      const roleBadge: 'Creator' | 'Chosen One' | 'Member' | 'Guest' = !isSignedIn
+        ? 'Guest'
+        : userRoleRef.current === 'admin'
           ? 'Creator'
           : canAccessChosenSpace(userRoleRef.current)
             ? 'Chosen One'
@@ -2636,12 +2668,14 @@ export function KovaApp() {
         flushSessionRef.current();
         persistLastPlayback();
         const sessionId = analyticsSessionIdRef.current || getOrCreateClientSessionId();
+        const isSignedIn = Boolean(cloudUserRef.current?.uid);
         const displayName =
           cloudUserRef.current?.displayName ||
           cloudUserRef.current?.email?.split('@')[0] ||
-          'Listener';
-        const roleBadge: 'Creator' | 'Chosen One' | 'Member' =
-          userRoleRef.current === 'admin'
+          'Guest Listener';
+        const roleBadge: 'Creator' | 'Chosen One' | 'Member' | 'Guest' = !isSignedIn
+          ? 'Guest'
+          : userRoleRef.current === 'admin'
             ? 'Creator'
             : canAccessChosenSpace(userRoleRef.current)
               ? 'Chosen One'

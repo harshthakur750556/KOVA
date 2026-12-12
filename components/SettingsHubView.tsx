@@ -198,14 +198,15 @@ export function SettingsHubView({
         </ScrollReveal>
       )}
 
-      {/* Live Online Member Finder */}
-      <ScrollReveal y={14} immediate>
-        <OnlineMemberFinderCard
-          isSignedIn={Boolean(cloudUserUid)}
-          onOpenCloudSync={() => onNavigate('sync')}
-          onPlayTrack={onPlaySharedTrack}
-        />
-      </ScrollReveal>
+      {/* Exclusive Live Online Member Finder — Creator sees all active sessions (including guests), Chosen Ones see Chosen Circle only */}
+      {showChosenSpace && (
+        <ScrollReveal y={14} immediate>
+          <OnlineMemberFinderCard
+            userRole={userRole}
+            onPlayTrack={onPlaySharedTrack}
+          />
+        </ScrollReveal>
+      )}
 
       {/* Ordered Full-Track Audio Sources Manager */}
       <ScrollReveal y={16} immediate>

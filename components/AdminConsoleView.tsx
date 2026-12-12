@@ -952,7 +952,7 @@ export function AdminConsoleView({
                           Find Online Members Live
                         </h2>
                         <p className="text-xs text-[var(--kova-muted)]">
-                          Search any active listener in KOVA by name, role, section, or currently playing track.
+                          Creator view — inspect and search every active session in KOVA, including signed-in members, Chosen Ones, and not-logged-in guests.
                         </p>
                       </div>
                       <div className="relative w-full sm:w-64">
@@ -961,7 +961,7 @@ export function AdminConsoleView({
                           type="search"
                           value={listenerSearch}
                           onChange={(e) => setListenerSearch(e.target.value)}
-                          placeholder="Find member, song, or section..."
+                          placeholder="Find member, guest, song, or section..."
                           aria-label="Find online members"
                           className="w-full h-9 pl-8.5 pr-3 rounded-xl bg-[var(--kova-surface)] border border-[var(--kova-glass-border)] focus:border-[var(--kova-signal)] outline-none text-xs text-[var(--kova-text)]"
                         />
@@ -991,8 +991,14 @@ export function AdminConsoleView({
                                   <span className="text-xs sm:text-sm font-semibold text-[var(--kova-text)] truncate">
                                     {m.displayName}
                                   </span>
-                                  <span className="text-[10px] font-medium text-[var(--kova-signal-text)]">
-                                    {m.roleBadge}
+                                  <span
+                                    className={`text-[10px] font-medium ${
+                                      m.roleBadge === 'Guest'
+                                        ? 'text-[var(--kova-muted)]'
+                                        : 'text-[var(--kova-signal-text)]'
+                                    }`}
+                                  >
+                                    {m.roleBadge === 'Guest' ? 'Guest (Not Logged In)' : m.roleBadge}
                                   </span>
                                 </div>
                                 <div className="text-xs text-[var(--kova-muted)] truncate">

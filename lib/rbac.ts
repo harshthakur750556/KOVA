@@ -76,7 +76,7 @@ export interface OnlineDirectoryRecord {
   sessionId: string;
   uid?: string;
   displayName: string;
-  roleBadge: 'Creator' | 'Chosen One' | 'Member';
+  roleBadge: 'Creator' | 'Chosen One' | 'Member' | 'Guest';
   status: 'listening' | 'browsing';
   currentSection?: string;
   trackTitle?: string;
@@ -263,6 +263,35 @@ export function searchOnlineMembers(
 
   return list.filter((m) =>
     `${m.displayName} ${m.roleBadge} ${m.trackTitle || ''} ${m.trackArtist || ''} ${m.currentSection || ''}`
+      .toLowerCase()
+      .includes(q),
+  );
+}
+
+/**
+ * Filters live online members strictly within the Creator & Chosen Ones circle.
+ * Offline or stale heartbeats are excluded; active listeners sort ahead of browsing members.
+ */
+export function searchChosenOnlineMembers(
+  members: ChosenMemberRecord[],
+  query: string,
+  nowMs: number = Date.now(),
+): ChosenMemberRecord[] {
+  const q = query.trim().toLowerCase();
+
+  const online = members
+    .filter((m) => deriveChosenMemberStatus(m, nowMs).isOnline)
+    .sort((a, b) => {
+      const sa = deriveChosenMemberStatus(a, nowMs);
+      const sb = deriveChosenMemberStatus(b, nowMs);
+      if (sa.isListening !== sb.isListening) return sa.isListening ? -1 : 1;
+      return Date.parse(b.updatedAt || '') - Date.parse(a.updatedAt || '');
+    });
+
+  if (!q) return online;
+
+  return online.filter((m) =>
+    `${m.displayName} ${m.badge} ${m.statusText || ''} ${m.currentlyPlayingTitle || ''} ${m.currentlyPlayingArtist || ''} ${m.currentSection || ''}`
       .toLowerCase()
       .includes(q),
   );

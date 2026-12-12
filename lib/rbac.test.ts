@@ -10,6 +10,7 @@ import {
   emailToDocKey,
   isCreatorAccount,
   resolveEffectiveRole,
+  searchChosenOnlineMembers,
   searchOnlineMembers,
   type ActivityLogRecord,
   type ChosenMemberRecord,
@@ -147,6 +148,15 @@ describe('rbac, Chosen Ones space & online member directory', () => {
         updatedAt: new Date(nowMs - 30_000).toISOString(),
       },
       {
+        sessionId: 's-guest-anon',
+        displayName: 'Guest Listener',
+        roleBadge: 'Guest',
+        status: 'browsing',
+        currentSection: 'Discover',
+        lastSeenAt: new Date(nowMs - 20_000).toISOString(),
+        updatedAt: new Date(nowMs - 20_000).toISOString(),
+      },
+      {
         sessionId: 's-stale',
         uid: 'u-stale',
         displayName: 'Ghost Listener',
@@ -159,7 +169,7 @@ describe('rbac, Chosen Ones space & online member directory', () => {
     ];
 
     const allOnline = searchOnlineMembers(records, '', nowMs);
-    assert.equal(allOnline.length, 2);
+    assert.equal(allOnline.length, 3);
     // Multi-tab deduplication prefers the active listening session for Aria
     const aria = allOnline.find((r) => r.uid === 'u-aria');
     assert.equal(aria?.status, 'listening');
@@ -172,6 +182,59 @@ describe('rbac, Chosen Ones space & online member directory', () => {
     const bySong = searchOnlineMembers(records, 'starboy', nowMs);
     assert.equal(bySong.length, 1);
     assert.equal(bySong[0].uid, 'u-aria');
+
+    const byGuest = searchOnlineMembers(records, 'guest', nowMs);
+    assert.equal(byGuest.length, 1);
+    assert.equal(byGuest[0].roleBadge, 'Guest');
+  });
+
+  it('filters live Chosen Ones strictly to online circle members and sorts listeners first', () => {
+    const nowMs = Date.parse('2026-12-09T18:00:00Z');
+    const chosen: ChosenMemberRecord[] = [
+      {
+        uid: 'u-browsing',
+        displayName: 'Mina',
+        badge: 'Chosen One',
+        statusText: 'Exploring catalog',
+        currentSection: 'Discover',
+        totalMinutes: 30,
+        isOnline: true,
+        updatedAt: new Date(nowMs - 10_000).toISOString(),
+      },
+      {
+        uid: 'u-listening',
+        displayName: 'Harsh',
+        badge: 'Creator',
+        statusText: 'Mastering',
+        currentSection: 'Home',
+        currentlyPlayingTitle: 'Blinding Lights',
+        currentlyPlayingArtist: 'The Weeknd',
+        totalMinutes: 120,
+        isOnline: true,
+        updatedAt: new Date(nowMs - 25_000).toISOString(),
+      },
+      {
+        uid: 'u-offline',
+        displayName: 'Kai',
+        badge: 'Chosen One',
+        statusText: 'Away',
+        totalMinutes: 15,
+        isOnline: true,
+        updatedAt: new Date(nowMs - CHOSEN_ONLINE_WINDOW_MS - 30_000).toISOString(),
+      },
+    ];
+
+    const onlineOnly = searchChosenOnlineMembers(chosen, '', nowMs);
+    assert.equal(onlineOnly.length, 2);
+    assert.equal(onlineOnly[0].uid, 'u-listening');
+    assert.equal(onlineOnly[1].uid, 'u-browsing');
+
+    const byTrack = searchChosenOnlineMembers(chosen, 'blinding', nowMs);
+    assert.equal(byTrack.length, 1);
+    assert.equal(byTrack[0].uid, 'u-listening');
+
+    const offlineQuery = searchChosenOnlineMembers(chosen, 'kai', nowMs);
+    assert.equal(offlineQuery.length, 0);
   });
 
   it('produces Firestore-safe document keys from emails', () => {

@@ -2,121 +2,62 @@
 
 import { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
-import { track } from '@vercel/analytics';
-import { Analytics, type BeforeSendEvent } from '@vercel/analytics/next';
-import {
-  getOrCreateClientSessionId,
-  getOrCreateVisitorId,
-  recordVercelAnalyticsEvent,
-} from '@/lib/firebase';
-import {
-  deriveRegionFromLocaleAndTimezone,
-  normalizeReferrerHost,
-  parseUserAgentInfo,
-  type WebVitalMetricName,
-} from '@/lib/vercel-analytics-bridge';
-
-function collectClientContext(overrideUrl?: string) {
-  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-  const viewportWidth = typeof window !== 'undefined' ? Math.max(100, window.innerWidth || 1280) : 1280;
-  const { device, os, browser } = parseUserAgentInfo(ua, viewportWidth);
-
-  let route = '/';
-  let utmSource: string | undefined;
-  let utmMedium: string | undefined;
-  let utmCampaign: string | undefined;
-  let currentHost: string | undefined;
-
-  if (typeof window !== 'undefined') {
-    currentHost = window.location.hostname;
-    try {
-      const parsed = overrideUrl ? new URL(overrideUrl, window.location.origin) : new URL(window.location.href);
-      route = parsed.pathname || '/';
-      utmSource = parsed.searchParams.get('utm_source') || undefined;
-      utmMedium = parsed.searchParams.get('utm_medium') || undefined;
-      utmCampaign = parsed.searchParams.get('utm_campaign') || undefined;
-    } catch {
-      route = window.location.pathname || '/';
-    }
-  }
-
-  const referrer = normalizeReferrerHost(
-    typeof document !== 'undefined' ? document.referrer : '',
-    currentHost,
-  );
-  const timezone =
-    typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined;
-  const language = typeof navigator !== 'undefined' ? navigator.language : undefined;
-  const region = deriveRegionFromLocaleAndTimezone(timezone, language);
-
-  return {
-    route,
-    referrer,
-    utmSource,
-    utmMedium,
-    utmCampaign,
-    device,
-    os,
-    browser,
-    region,
-    viewportWidth,
-    sessionId: getOrCreateClientSessionId(),
-    visitorId: getOrCreateVisitorId(),
-  };
-}
-
-/**
- * Emits a real custom event to BOTH `@vercel/analytics` (`track()`) AND
- * KOVA's live real-time Firestore Vercel Analytics stream for `/admin`.
- */
-export function trackKovaAnalyticsEvent(
-  name: string,
-  props?: Record<string, string | number | boolean | null | undefined>,
-): void {
-  const cleanName = name.trim().slice(0, 80);
-  if (!cleanName || typeof window === 'undefined') return;
-
-  const cleanProps: Record<string, string | number | boolean> = {};
-  if (props) {
-    for (const [k, v] of Object.entries(props)) {
-      if (v !== null && v !== undefined && v !== '') {
-        cleanProps[k] = v;
-      }
-    }
-  }
-
-  try {
-    track(cleanName, Object.keys(cleanProps).length > 0 ? cleanProps : undefined);
-  } catch {
-    // Non-blocking if Vercel Analytics script is blocked by browser privacy extensions
-  }
-
-  const ctx = collectClientContext();
-  const propsSummary =
-    Object.keys(cleanProps).length > 0
-      ? Object.entries(cleanProps)
-          .map(([k, v]) => `${k}=${String(v)}`)
-          .join(', ')
-          .slice(0, 280)
-      : undefined;
-
-  void recordVercelAnalyticsEvent({
-    kind: 'event',
-    name: cleanName,
-    ...ctx,
-    propsSummary,
-  });
-}
+import { inject, pageview, track, type BeforeSendEvent } from '@vercel/analytics';
+import { recordVercelAnalyticsEvent } from '@/lib/firebase';
+import { collectClientContext } from '@/lib/kova-analytics-client';
+import type { WebVitalMetricName } from '@/lib/vercel-analytics-bridge';
 
 export function KovaVercelAnalytics() {
   const pathname = usePathname();
+  const injectedRef = useRef(false);
   const lastRecordedRouteRef = useRef<string>('');
   const lastRecordedAtRef = useRef<number>(0);
   const sessionStartedAtRef = useRef<number>(0);
   const vitalsSentRef = useRef<Set<WebVitalMetricName>>(new Set());
 
-  // Mirror real route pageviews immediately into Firestore (even on local/preview origins
-  // where Vercel's edge beacon script may be deferred or blocked) and deduplicate with beforeSend.
+  // Initialize @vercel/analytics cleanly on the client using its root inject() API
+  // with framework: 'next' so SSR/Webpack never trips on @vercel/analytics/next's nested client boundary.
+  useEffect(() => {
+    if (typeof window === 'undefined' || injectedRef.current) return;
+    injectedRef.current = true;
+    if (sessionStartedAtRef.current === 0) {
+      sessionStartedAtRef.current = Date.now();
+    }
+
+    const handleBeforeSend = (event: BeforeSendEvent): BeforeSendEvent | null => {
+      try {
+        const ctx = collectClientContext(event.url);
+        const now = Date.now();
+        if (event.type === 'pageview') {
+          if (lastRecordedRouteRef.current !== ctx.route || now - lastRecordedAtRef.current >= 1500) {
+            lastRecordedRouteRef.current = ctx.route;
+            lastRecordedAtRef.current = now;
+            void recordVercelAnalyticsEvent({
+              kind: 'pageview',
+              name: 'pageview',
+              ...ctx,
+              durationMs: Math.max(0, now - (sessionStartedAtRef.current || now)),
+            });
+          }
+        }
+      } catch {
+        // Never drop Vercel Analytics event due to telemetry mirror error
+      }
+      return event;
+    };
+
+    try {
+      inject({
+        framework: 'next',
+        disableAutoTrack: true,
+        beforeSend: handleBeforeSend,
+      });
+    } catch {
+      // Non-blocking if script injection is restricted
+    }
+  }, []);
+
+  // Track every App Router route transition in both @vercel/analytics and real-time Firestore stream
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (sessionStartedAtRef.current === 0) {
@@ -129,6 +70,12 @@ export function KovaVercelAnalytics() {
     }
     lastRecordedRouteRef.current = route;
     lastRecordedAtRef.current = now;
+
+    try {
+      pageview({ route, path: route });
+    } catch {
+      // Non-blocking
+    }
 
     const ctx = collectClientContext();
     void recordVercelAnalyticsEvent({
@@ -165,7 +112,6 @@ export function KovaVercelAnalytics() {
       });
     };
 
-    // 1. TTFB from Navigation Timing
     try {
       const navEntries = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
       if (navEntries && navEntries.length > 0) {
@@ -178,7 +124,6 @@ export function KovaVercelAnalytics() {
       // Unsupported
     }
 
-    // 2. FCP from Paint Timing
     try {
       const paintEntries = performance.getEntriesByType('paint');
       const fcp = paintEntries.find((e) => e.name === 'first-contentful-paint');
@@ -283,28 +228,7 @@ export function KovaVercelAnalytics() {
     };
   }, []);
 
-  const handleBeforeSend = (event: BeforeSendEvent): BeforeSendEvent | null => {
-    try {
-      const ctx = collectClientContext(event.url);
-      const now = Date.now();
-      if (event.type === 'pageview') {
-        // Deduplicate if our pathname effect just recorded the exact same route
-        if (lastRecordedRouteRef.current !== ctx.route || now - lastRecordedAtRef.current >= 1500) {
-          lastRecordedRouteRef.current = ctx.route;
-          lastRecordedAtRef.current = now;
-          void recordVercelAnalyticsEvent({
-            kind: 'pageview',
-            name: 'pageview',
-            ...ctx,
-            durationMs: Math.max(0, now - sessionStartedAtRef.current),
-          });
-        }
-      }
-    } catch {
-      // Never drop Vercel Analytics event due to telemetry mirror error
-    }
-    return event;
-  };
-
-  return <Analytics beforeSend={handleBeforeSend} />;
+  return null;
 }
+
+export default KovaVercelAnalytics;
