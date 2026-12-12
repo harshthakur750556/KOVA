@@ -107,18 +107,16 @@ describe('playback-sync, background daemon WAV, and zero-motion idle wave', () =
   it('returns strictly zero amplitude wave frame when paused so hero wave & studio cats never move on their own', () => {
     const pausedFrame = buildClockSyncedWaveFrame({
       isPlaying: false,
-      currentTimeSec: 32.4,
-      durationSec: 210,
-      trackId: 'track-1',
-      volume: 0.9,
-      muted: false,
-      bassBoostDb: 2,
+      songTimeSec: 32.4,
+      bpm: 120,
+      barCount: 24,
+      waveformCount: 32,
     });
-    assert.equal(pausedFrame.level, 0);
+    assert.equal(pausedFrame.amplitude, 0);
+    assert.equal(pausedFrame.peak, 0);
     assert.equal(pausedFrame.bass, 0);
     assert.equal(pausedFrame.mid, 0);
     assert.equal(pausedFrame.treble, 0);
-    assert.equal(pausedFrame.beat, 0);
     assert.ok(pausedFrame.bands.every((b) => b === 0));
     assert.ok(pausedFrame.waveform.every((w) => w === 0));
   });

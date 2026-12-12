@@ -23,7 +23,7 @@ export function OnlineMemberFinderCard({
   const [members, setMembers] = useState<OnlineDirectoryRecord[]>([]);
   const [queryText, setQueryText] = useState('');
   const [nowTick, setNowTick] = useState(() => Date.now());
-  const [loading, setLoading] = useState(isSignedIn);
+  const [loadedSignedIn, setLoadedSignedIn] = useState(false);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowTick(Date.now()), 20_000);
@@ -32,27 +32,28 @@ export function OnlineMemberFinderCard({
 
   useEffect(() => {
     if (!isSignedIn) {
-      setMembers([]);
-      setLoading(false);
       return;
     }
-    setLoading(true);
     const unsub = subscribeOnlineDirectory(
       (list) => {
         setMembers(list);
-        setLoading(false);
+        setLoadedSignedIn(true);
       },
       () => {
-        setLoading(false);
+        setLoadedSignedIn(true);
       },
     );
-    return () => unsub();
+    return () => {
+      unsub();
+    };
   }, [isSignedIn]);
 
-  const activeAll = useMemo(() => searchOnlineMembers(members, '', nowTick), [members, nowTick]);
+  const loading = isSignedIn && !loadedSignedIn;
+  const visibleMembers = useMemo(() => (isSignedIn ? members : []), [isSignedIn, members]);
+  const activeAll = useMemo(() => searchOnlineMembers(visibleMembers, '', nowTick), [visibleMembers, nowTick]);
   const filtered = useMemo(
-    () => searchOnlineMembers(members, queryText, nowTick),
-    [members, queryText, nowTick],
+    () => searchOnlineMembers(visibleMembers, queryText, nowTick),
+    [visibleMembers, queryText, nowTick],
   );
 
   return (

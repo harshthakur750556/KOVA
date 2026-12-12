@@ -2,7 +2,8 @@
 
 import { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
-import { Analytics, track, type BeforeSendEvent } from '@vercel/analytics/next';
+import { track } from '@vercel/analytics';
+import { Analytics, type BeforeSendEvent } from '@vercel/analytics/next';
 import {
   getOrCreateClientSessionId,
   getOrCreateVisitorId,
@@ -111,13 +112,16 @@ export function KovaVercelAnalytics() {
   const pathname = usePathname();
   const lastRecordedRouteRef = useRef<string>('');
   const lastRecordedAtRef = useRef<number>(0);
-  const sessionStartedAtRef = useRef<number>(Date.now());
+  const sessionStartedAtRef = useRef<number>(0);
   const vitalsSentRef = useRef<Set<WebVitalMetricName>>(new Set());
 
   // Mirror real route pageviews immediately into Firestore (even on local/preview origins
   // where Vercel's edge beacon script may be deferred or blocked) and deduplicate with beforeSend.
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    if (sessionStartedAtRef.current === 0) {
+      sessionStartedAtRef.current = Date.now();
+    }
     const route = pathname || window.location.pathname || '/';
     const now = Date.now();
     if (lastRecordedRouteRef.current === route && now - lastRecordedAtRef.current < 1500) {

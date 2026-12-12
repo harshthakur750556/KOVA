@@ -137,18 +137,19 @@ export function VercelAnalyticsPanel({ events, vercelMeta }: VercelAnalyticsPane
     return m;
   }, [summary.series, chartMode]);
 
+  const { series } = summary;
   const seriesPoints = useMemo(() => {
-    const n = Math.max(1, summary.series.length);
+    const n = Math.max(1, series.length);
     const xFor = (i: number) => padLeft + (n === 1 ? plotW / 2 : (i / (n - 1)) * plotW);
     const yFor = (val: number) => padTop + plotH - (val / maxY) * plotH;
 
-    const toLine = (getter: (b: (typeof summary.series)[number]) => number) =>
-      summary.series.map((b, i) => `${i === 0 ? 'M' : 'L'}${xFor(i).toFixed(1)},${yFor(getter(b)).toFixed(1)}`).join(' ');
+    const toLine = (getter: (b: (typeof series)[number]) => number) =>
+      series.map((b, i) => `${i === 0 ? 'M' : 'L'}${xFor(i).toFixed(1)},${yFor(getter(b)).toFixed(1)}`).join(' ');
 
-    const toArea = (getter: (b: (typeof summary.series)[number]) => number) => {
-      if (summary.series.length === 0) return '';
+    const toArea = (getter: (b: (typeof series)[number]) => number) => {
+      if (series.length === 0) return '';
       const line = toLine(getter);
-      const lastX = xFor(summary.series.length - 1).toFixed(1);
+      const lastX = xFor(series.length - 1).toFixed(1);
       const firstX = xFor(0).toFixed(1);
       const baseY = (padTop + plotH).toFixed(1);
       return `${line} L${lastX},${baseY} L${firstX},${baseY} Z`;
@@ -163,7 +164,7 @@ export function VercelAnalyticsPanel({ events, vercelMeta }: VercelAnalyticsPane
       visArea: toArea((b) => b.visitors),
       evtLine: toLine((b) => b.events),
     };
-  }, [summary.series, maxY, plotW, plotH]);
+  }, [series, maxY, plotW, plotH]);
 
   const hoveredBucket =
     hoveredIdx !== null && hoveredIdx >= 0 && hoveredIdx < summary.series.length

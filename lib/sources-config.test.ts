@@ -19,7 +19,7 @@ test('default sources include all 7 full-track sources with always-on YouTube Mu
   const state = getDefaultSourcesState();
   assert.deepEqual(
     state.sources.map((s) => s.id),
-    ['jiosaavn', 'saavn_mirror', 'audius', 'invidious', 'piped', 'jamendo', 'youtube_music'],
+    ['jiosaavn', 'saavn_mirror', 'invidious', 'piped', 'audius', 'jamendo', 'youtube_music'],
   );
   const yt = state.sources.find((s) => s.id === 'youtube_music');
   assert.equal(yt?.alwaysOn, true);
@@ -40,7 +40,7 @@ test('moveSourcePriority reorders sources cleanly and serializes order param', (
   assert.equal(state.sources[0].id, 'saavn_mirror');
   assert.equal(state.sources[1].id, 'jiosaavn');
   const qs = serializeSourcesQueryParams(state);
-  assert.ok(qs.includes('order=saavn_mirror%2Cjiosaavn%2Caudius%2Cinvidious%2Cpiped%2Cjamendo%2Cyoutube_music'));
+  assert.ok(qs.includes('order=saavn_mirror%2Cjiosaavn%2Cinvidious%2Cpiped%2Caudius%2Cjamendo%2Cyoutube_music'));
 });
 
 test('buildPreferredSourceOrder places chosen source strictly first for player source switching', () => {

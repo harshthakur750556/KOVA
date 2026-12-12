@@ -4718,6 +4718,7 @@ export function KovaApp() {
                     coverUrl: shared.coverUrl || '/covers/solstice-drift.jpg',
                     source: 'backend',
                     genre: shared.genre || 'Music',
+                    synthPreset: 'solstice',
                     liked: false,
                     offlineCached: false,
                     addedAt: new Date().toISOString(),
