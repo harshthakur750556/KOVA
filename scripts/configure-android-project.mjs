@@ -106,6 +106,7 @@ if (fs.existsSync(manifestPath)) {
             android:name=".KovaMediaPlaybackService"
             android:enabled="true"
             android:exported="false"
+            android:stopWithTask="false"
             android:foregroundServiceType="mediaPlayback" />
     </application>`,
     );
@@ -133,7 +134,7 @@ if (fs.existsSync(manifestPath)) {
   fs.writeFileSync(manifestPath, manifest);
 }
 
-// 4a. Generate real Android Foreground Media Service (PARTIAL_WAKE_LOCK + WifiLock + Lockscreen Notification)
+// 4a. Generate real Android Foreground Media Service (AudioFocus + MediaSession + PARTIAL_WAKE_LOCK + WifiLock + Lockscreen Notification)
 const javaPkgDir = path.join(androidDir, 'app', 'src', 'main', 'java', 'com', 'xeno', 'kova');
 fs.mkdirSync(javaPkgDir, { recursive: true });
 fs.writeFileSync(
@@ -148,6 +149,12 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
+import android.media.MediaMetadata;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.IBinder;
@@ -164,11 +171,104 @@ public class KovaMediaPlaybackService extends Service {
 
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
+    private AudioManager audioManager;
+    private AudioFocusRequest audioFocusRequest;
+    private MediaSession mediaSession;
+    private final AudioManager.OnAudioFocusChangeListener focusListener = focusChange -> {
+        if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
+            MainActivity.dispatchJsMediaEvent("kova-media-play-pause");
+        }
+    };
 
     @Override
     public void onCreate() {
         super.onCreate();
         ensureChannel();
+        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        initMediaSession();
+    }
+
+    private void initMediaSession() {
+        try {
+            mediaSession = new MediaSession(this, "KovaStudioMediaSession");
+            mediaSession.setCallback(new MediaSession.Callback() {
+                @Override
+                public void onPlay() {
+                    MainActivity.dispatchJsMediaEvent("kova-media-play-pause");
+                }
+
+                @Override
+                public void onPause() {
+                    MainActivity.dispatchJsMediaEvent("kova-media-play-pause");
+                }
+
+                @Override
+                public void onSkipToNext() {
+                    MainActivity.dispatchJsMediaEvent("kova-media-next");
+                }
+
+                @Override
+                public void onSkipToPrevious() {
+                    MainActivity.dispatchJsMediaEvent("kova-media-prev");
+                }
+            });
+            mediaSession.setActive(true);
+        } catch (Exception ignored) {}
+    }
+
+    private void updateMediaSession(String title, String artist, String album, boolean isPlaying) {
+        if (mediaSession == null) return;
+        try {
+            MediaMetadata.Builder meta = new MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_TITLE, title != null && !title.isEmpty() ? title : "KOVA Studio Audio")
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, artist != null && !artist.isEmpty() ? artist : "KOVA")
+                .putString(MediaMetadata.METADATA_KEY_ALBUM, album != null ? album : "KOVA");
+            mediaSession.setMetadata(meta.build());
+
+            long actions = PlaybackState.ACTION_PLAY
+                | PlaybackState.ACTION_PAUSE
+                | PlaybackState.ACTION_PLAY_PAUSE
+                | PlaybackState.ACTION_SKIP_TO_NEXT
+                | PlaybackState.ACTION_SKIP_TO_PREVIOUS;
+            PlaybackState state = new PlaybackState.Builder()
+                .setActions(actions)
+                .setState(isPlaying ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, PlaybackState.PLAYBACK_POSITION_UNKNOWN, isPlaying ? 1.0f : 0.0f)
+                .build();
+            mediaSession.setPlaybackState(state);
+            mediaSession.setActive(isPlaying);
+        } catch (Exception ignored) {}
+    }
+
+    private void requestAudioFocus() {
+        if (audioManager == null) return;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (audioFocusRequest == null) {
+                    AudioAttributes attrs = new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build();
+                    audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                        .setAudioAttributes(attrs)
+                        .setOnAudioFocusChangeListener(focusListener)
+                        .build();
+                }
+                audioManager.requestAudioFocus(audioFocusRequest);
+            } else {
+                audioManager.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void abandonAudioFocus() {
+        if (audioManager == null) return;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequest != null) {
+                audioManager.abandonAudioFocusRequest(audioFocusRequest);
+            } else {
+                audioManager.abandonAudioFocus(focusListener);
+            }
+        } catch (Exception ignored) {}
     }
 
     private void ensureChannel() {
@@ -264,6 +364,12 @@ public class KovaMediaPlaybackService extends Service {
             ).build())
             .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_next, "Next", actionPendingIntent(ACTION_NEXT, 103)).build());
 
+        if (mediaSession != null) {
+            builder.setStyle(new Notification.MediaStyle()
+                .setMediaSession(mediaSession.getSessionToken())
+                .setShowActionsInCompactView(0, 1, 2));
+        }
+
         return builder.build();
     }
 
@@ -271,7 +377,11 @@ public class KovaMediaPlaybackService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : ACTION_UPDATE;
         if (ACTION_STOP.equals(action)) {
+            abandonAudioFocus();
             releaseLocks();
+            if (mediaSession != null) {
+                try { mediaSession.setActive(false); } catch (Exception ignored) {}
+            }
             stopForeground(true);
             stopSelf();
             return START_NOT_STICKY;
@@ -291,13 +401,17 @@ public class KovaMediaPlaybackService extends Service {
 
         String title = intent != null ? intent.getStringExtra("title") : "KOVA Studio";
         String artist = intent != null ? intent.getStringExtra("artist") : "Playing in background";
+        String album = intent != null ? intent.getStringExtra("album") : "KOVA";
         boolean isPlaying = intent == null || intent.getBooleanExtra("isPlaying", true);
 
         if (isPlaying) {
+            requestAudioFocus();
             acquireLocks();
         } else {
+            abandonAudioFocus();
             releaseLocks();
         }
+        updateMediaSession(title, artist, album, isPlaying);
 
         Notification notif = buildNotification(title, artist, isPlaying);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -309,8 +423,27 @@ public class KovaMediaPlaybackService extends Service {
     }
 
     @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        if (!MainActivity.isActiveInstanceAlive()) {
+            abandonAudioFocus();
+            releaseLocks();
+            stopForeground(true);
+            stopSelf();
+        }
+        super.onTaskRemoved(rootIntent);
+    }
+
+    @Override
     public void onDestroy() {
+        abandonAudioFocus();
         releaseLocks();
+        if (mediaSession != null) {
+            try {
+                mediaSession.setActive(false);
+                mediaSession.release();
+            } catch (Exception ignored) {}
+            mediaSession = null;
+        }
         super.onDestroy();
     }
 
@@ -322,18 +455,23 @@ public class KovaMediaPlaybackService extends Service {
 `,
 );
 
-// 4b. Configure MainActivity.java with KovaAndroidAuth + KovaAndroidBackground bridges + background WebView continuity
+// 4b. Configure MainActivity.java with KovaAndroidAuth + KovaAndroidBackground bridges + full background WebView continuity
 const mainActivityPath = path.join(javaPkgDir, 'MainActivity.java');
 fs.writeFileSync(
   mainActivityPath,
   `package com.xeno.kova;
 
+import android.Manifest;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
+import androidx.activity.OnBackPressedCallback;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
 import org.json.JSONObject;
 
@@ -341,6 +479,11 @@ public class MainActivity extends BridgeActivity {
     private static volatile MainActivity activeInstance = null;
     private String pendingAuthUrl = null;
     private volatile boolean backgroundPlaybackActive = false;
+
+    public static boolean isActiveInstanceAlive() {
+        MainActivity inst = activeInstance;
+        return inst != null && !inst.isDestroyed();
+    }
 
     public static void dispatchJsMediaEvent(final String eventName) {
         MainActivity inst = activeInstance;
@@ -351,10 +494,40 @@ public class MainActivity extends BridgeActivity {
         });
     }
 
+    private void keepWebViewActiveInBackground() {
+        if (!backgroundPlaybackActive || this.bridge == null || this.bridge.getWebView() == null) return;
+        WebView webView = this.bridge.getWebView();
+        webView.onResume();
+        webView.resumeTimers();
+        dispatchJsMediaEvent("kova-bg-recover");
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         activeInstance = this;
+
+        // Request POST_NOTIFICATIONS on Android 13+ so background media controls appear in lockscreen & shade
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 4109);
+            }
+        }
+
+        // Android 13+ predictive back gesture & hardware back: minimize to background when audio is playing
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (backgroundPlaybackActive) {
+                    moveTaskToBack(true);
+                    return;
+                }
+                setEnabled(false);
+                getOnBackPressedDispatcher().onBackPressed();
+                setEnabled(true);
+            }
+        });
+
         if (this.bridge != null && this.bridge.getWebView() != null) {
             WebView webView = this.bridge.getWebView();
             webView.getSettings().setMediaPlaybackRequiresUserGesture(false);
@@ -368,19 +541,14 @@ public class MainActivity extends BridgeActivity {
     public void onPause() {
         super.onPause();
         // Keep WebView timers and JS playback queue running when screen turns off or app backgrounds!
-        if (backgroundPlaybackActive && this.bridge != null && this.bridge.getWebView() != null) {
-            this.bridge.getWebView().onResume();
-            this.bridge.getWebView().resumeTimers();
-        }
+        keepWebViewActiveInBackground();
     }
 
     @Override
-    public void onBackPressed() {
-        if (backgroundPlaybackActive) {
-            moveTaskToBack(true);
-            return;
-        }
-        super.onBackPressed();
+    public void onStop() {
+        super.onStop();
+        // Capacitor BridgeActivity pauses WebView onStop — immediately resume when background audio is active!
+        keepWebViewActiveInBackground();
     }
 
     @Override

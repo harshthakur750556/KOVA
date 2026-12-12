@@ -18,6 +18,7 @@ import {
   buildInPlaceResumeUrl,
   shouldTriggerMidStreamRecovery,
 } from './playback-sync';
+import { shouldAutoRecoverBackgroundPause } from './background-daemon';
 
 export interface YTPlayerInstance {
   loadVideoById: (opts: { videoId: string; startSeconds?: number; suggestedQuality?: string } | string) => void;
@@ -204,6 +205,10 @@ export class KovaAudioEngine {
 
   private sourceConfig: AudioSourcesState = getDefaultSourcesState();
   private backgroundRunning = true;
+  private wantsPlayback = false;
+  private userPaused = false;
+  private ytHiddenPausedTicks = 0;
+  private bgResumeTimer: ReturnType<typeof setTimeout> | null = null;
   private isBufferingState = false;
   private currentHtmlUrl: string | null = null;
   private currentHtmlEnforceFull = true;
@@ -251,6 +256,9 @@ export class KovaAudioEngine {
     if (this.endedDispatchedForSeq === this.loadSeq) return;
     this.endedDispatchedForSeq = this.loadSeq;
     this.isPlaying = false;
+    this.wantsPlayback = false;
+    this.userPaused = false;
+    this.ytHiddenPausedTicks = 0;
     this.emitBuffering(false);
     this.stopProgressTick();
     this.onPlayStateCallback?.(false);
@@ -270,11 +278,18 @@ export class KovaAudioEngine {
     if (this.disposed) {
       return { currentTime: 0, duration: 0, shouldPrefetchNext: false };
     }
-    if (this.ctx && this.ctx.state !== 'running' && this.isPlaying) {
+    if (this.ctx && this.ctx.state !== 'running' && (this.isPlaying || (this.wantsPlayback && !this.userPaused))) {
       void this.ctx.resume().catch(() => {});
     }
 
     const nowMs = Date.now();
+    const shouldRecover = shouldAutoRecoverBackgroundPause({
+      backgroundRunning: this.backgroundRunning,
+      wantsPlayback: this.wantsPlayback,
+      userPaused: this.userPaused,
+      isResolving: this.isResolvingTrack,
+    });
+
     if (this.playbackMode === 'webaudio_stream' && this.htmlAudio) {
       const el = this.htmlAudio;
       const cur = Number.isFinite(el.currentTime) ? el.currentTime : this.currentTimeSec;
@@ -284,7 +299,8 @@ export class KovaAudioEngine {
 
       // 1. Detect missed track completion while screen was off / tab suspended
       if (
-        this.isPlaying &&
+        (this.isPlaying || this.wantsPlayback) &&
+        !this.userPaused &&
         !this.isResolvingTrack &&
         (el.ended || (dur > 10 && cur >= dur - 0.35 && el.paused))
       ) {
@@ -292,15 +308,17 @@ export class KovaAudioEngine {
         return { currentTime: cur, duration: dur, shouldPrefetchNext: false };
       }
 
-      // 2. Recover unexpected OS pause while user expects active playback
+      // 2. Recover unexpected OS/window-hide pause while user expects active playback
       if (
-        this.isPlaying &&
+        (this.isPlaying || shouldRecover) &&
+        !this.userPaused &&
         !this.isResolvingTrack &&
         el.paused &&
         !el.ended &&
         el.src &&
         el.readyState >= 2
       ) {
+        this.isPlaying = true;
         void el.play().catch(() => {});
       }
 
@@ -346,9 +364,37 @@ export class KovaAudioEngine {
         const st = this.ytPlayer.getPlayerState();
         const cur = this.ytPlayer.getCurrentTime() || this.currentTimeSec;
         const dur = this.getDuration();
-        if (st === 0 && this.isPlaying && !this.ytAutoPlayPending && nowMs >= this.ytIgnoreEndUntilMs) {
+        if (st === 1) {
+          this.ytHiddenPausedTicks = 0;
+        }
+        if (st === 0 && (this.isPlaying || this.wantsPlayback) && !this.userPaused && !this.ytAutoPlayPending && nowMs >= this.ytIgnoreEndUntilMs) {
           this.dispatchEndedOnce();
           return { currentTime: cur, duration: dur, shouldPrefetchNext: false };
+        }
+        // Recover unexpected YouTube IFrame auto-pause when window is closed to tray / app is backgrounded
+        if (shouldRecover && (st === 2 || st === 5 || st === -1) && !this.ytAutoPlayPending) {
+          this.ytHiddenPausedTicks += 1;
+          this.isPlaying = true;
+          try {
+            this.ytPlayer.unMute();
+            this.ytPlayer.playVideo();
+          } catch {
+            /* ignore */
+          }
+          // If YouTube actively blocks playback while hidden and we have a direct native <audio> stream, seamlessly hand off
+          if (this.ytHiddenPausedTicks >= 2 && this.directCandidates.length > 0 && this.currentTrack) {
+            this.ytHiddenPausedTicks = 0;
+            const fallbackCand = this.directCandidates[0];
+            this.pendingSeekSec = cur > 1 ? cur : null;
+            this.activeSourceLabel = fallbackCand.sourceLabel;
+            this.onSourceResolvedCallback?.(this.activeSourceLabel, this.currentTrack.id);
+            void this.loadHtmlAudioUrl(
+              resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(fallbackCand.url)}`),
+              true,
+              this.loadSeq,
+              true,
+            );
+          }
         }
         return {
           currentTime: cur,
@@ -613,7 +659,12 @@ export class KovaAudioEngine {
       this.analyser.connect(this.masterGain);
       this.masterGain.connect(this.ctx.destination);
       this.ctx.onstatechange = () => {
-        if (!this.disposed && this.isPlaying && this.ctx && this.ctx.state !== 'running') {
+        if (
+          !this.disposed &&
+          (this.isPlaying || (this.backgroundRunning && this.wantsPlayback && !this.userPaused)) &&
+          this.ctx &&
+          this.ctx.state !== 'running'
+        ) {
           void this.ctx.resume().catch(() => {});
         }
       };
@@ -647,6 +698,34 @@ export class KovaAudioEngine {
       el.onended = () => {
         if (this.disposed || this.playbackMode !== 'webaudio_stream') return;
         this.dispatchEndedOnce();
+      };
+      el.onpause = () => {
+        if (this.disposed || this.playbackMode !== 'webaudio_stream') return;
+        if (
+          shouldAutoRecoverBackgroundPause({
+            backgroundRunning: this.backgroundRunning,
+            wantsPlayback: this.wantsPlayback,
+            userPaused: this.userPaused,
+            ended: el.ended,
+            isResolving: this.isResolvingTrack,
+          })
+        ) {
+          if (this.bgResumeTimer) clearTimeout(this.bgResumeTimer);
+          this.bgResumeTimer = setTimeout(() => {
+            this.bgResumeTimer = null;
+            if (
+              !this.disposed &&
+              this.playbackMode === 'webaudio_stream' &&
+              this.wantsPlayback &&
+              !this.userPaused &&
+              this.htmlAudio &&
+              this.htmlAudio.paused &&
+              !this.htmlAudio.ended
+            ) {
+              void this.htmlAudio.play().catch(() => {});
+            }
+          }, 120);
+        }
       };
       this.htmlAudio = el;
     }
@@ -683,6 +762,10 @@ export class KovaAudioEngine {
     if (this.pauseFadeTimer) {
       clearTimeout(this.pauseFadeTimer);
       this.pauseFadeTimer = null;
+    }
+    if (this.bgResumeTimer) {
+      clearTimeout(this.bgResumeTimer);
+      this.bgResumeTimer = null;
     }
   }
 
@@ -944,6 +1027,42 @@ export class KovaAudioEngine {
                   this.emitBuffering(false);
                 } else if (ev.data === 2) {
                   if (this.ytAutoPlayPending || Date.now() < this.ytIgnoreEndUntilMs) return;
+                  // Counter involuntary YouTube IFrame auto-pause when the window is hidden/closed to background
+                  if (
+                    shouldAutoRecoverBackgroundPause({
+                      backgroundRunning: this.backgroundRunning,
+                      wantsPlayback: this.wantsPlayback,
+                      userPaused: this.userPaused,
+                      isResolving: this.isResolvingTrack,
+                    })
+                  ) {
+                    try {
+                      ev.target.playVideo();
+                    } catch {
+                      /* ignore */
+                    }
+                    if (this.bgResumeTimer) clearTimeout(this.bgResumeTimer);
+                    this.bgResumeTimer = setTimeout(() => {
+                      this.bgResumeTimer = null;
+                      if (
+                        !this.disposed &&
+                        this.playbackMode === 'youtube_full' &&
+                        this.wantsPlayback &&
+                        !this.userPaused &&
+                        this.ytPlayer &&
+                        this.ytReady
+                      ) {
+                        try {
+                          if (this.ytPlayer.getPlayerState() === 2) {
+                            this.ytPlayer.playVideo();
+                          }
+                        } catch {
+                          /* ignore */
+                        }
+                      }
+                    }, 180);
+                    return;
+                  }
                   this.isPlaying = false;
                   this.emitBuffering(false);
                   this.onPlayStateCallback?.(false);
@@ -1034,6 +1153,9 @@ export class KovaAudioEngine {
     this.ytLoadingForTrackId = track.id;
     this.ytAutoPlayPending = autoPlay;
     this.isPlaying = autoPlay;
+    this.wantsPlayback = autoPlay;
+    this.userPaused = !autoPlay;
+    this.ytHiddenPausedTicks = 0;
 
     if (this.activeObjectUrl && !track.localObjectUrl) {
       URL.revokeObjectURL(this.activeObjectUrl);
@@ -1652,6 +1774,8 @@ export class KovaAudioEngine {
     // If loadTrack is still fetching /api/full-audio, simply mark autoplay desired — NEVER start a duplicate player!
     if (this.isResolvingTrack) {
       this.isPlaying = true;
+      this.wantsPlayback = true;
+      this.userPaused = false;
       this.ytAutoPlayPending = true;
       return;
     }
@@ -1659,6 +1783,9 @@ export class KovaAudioEngine {
     const seq = this.loadSeq;
     const attemptId = this.activeAttemptId;
     this.isPlaying = true;
+    this.wantsPlayback = true;
+    this.userPaused = false;
+    this.ytHiddenPausedTicks = 0;
     this.ytAutoPlayPending = true;
 
     if (this.playbackMode === 'youtube_full' && this.ytPlayer && this.ytReady) {
@@ -1691,6 +1818,9 @@ export class KovaAudioEngine {
     this.activeAttemptId += 1;
     this.isResolvingTrack = false;
     this.isPlaying = false;
+    this.wantsPlayback = false;
+    this.userPaused = true;
+    this.ytHiddenPausedTicks = 0;
     this.ytAutoPlayPending = false;
     this.emitBuffering(false);
     this.clearAllWatchdogs();

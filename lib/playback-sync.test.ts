@@ -5,7 +5,10 @@ import {
   resolvePlayButtonVisualState,
   shouldTriggerMidStreamRecovery,
 } from './playback-sync';
-import { buildSilentKeepAliveWavBytes } from './background-daemon';
+import {
+  buildSilentKeepAliveWavBytes,
+  shouldAutoRecoverBackgroundPause,
+} from './background-daemon';
 import { buildClockSyncedWaveFrame } from './audio-wave';
 
 describe('playback-sync, background daemon WAV, and zero-motion idle wave', () => {
@@ -119,5 +122,46 @@ describe('playback-sync, background daemon WAV, and zero-motion idle wave', () =
     assert.equal(pausedFrame.treble, 0);
     assert.ok(pausedFrame.bands.every((b) => b === 0));
     assert.ok(pausedFrame.waveform.every((w) => w === 0));
+  });
+
+  it('auto-recovers involuntary OS/window-hide pauses when background daemon is enabled but respects manual user pauses', () => {
+    assert.equal(
+      shouldAutoRecoverBackgroundPause({
+        backgroundRunning: true,
+        wantsPlayback: true,
+        userPaused: false,
+        ended: false,
+        isResolving: false,
+      }),
+      true,
+    );
+
+    assert.equal(
+      shouldAutoRecoverBackgroundPause({
+        backgroundRunning: true,
+        wantsPlayback: false,
+        userPaused: true,
+      }),
+      false,
+    );
+
+    assert.equal(
+      shouldAutoRecoverBackgroundPause({
+        backgroundRunning: false,
+        wantsPlayback: true,
+        userPaused: false,
+      }),
+      false,
+    );
+
+    assert.equal(
+      shouldAutoRecoverBackgroundPause({
+        backgroundRunning: true,
+        wantsPlayback: true,
+        userPaused: false,
+        ended: true,
+      }),
+      false,
+    );
   });
 });

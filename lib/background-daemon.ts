@@ -4,6 +4,43 @@ interface WakeLockSentinelLike {
   release: () => Promise<void>;
 }
 
+interface AndroidBackgroundBridge {
+  syncPlayback?: (
+    enabled: boolean,
+    isPlaying: boolean,
+    title: string,
+    artist: string,
+    album: string,
+  ) => void;
+}
+
+interface DesktopBackgroundBridge {
+  setBackgroundState?: (payload: {
+    enabled: boolean;
+    isPlaying: boolean;
+    trackTitle?: string | null;
+    trackArtist?: string | null;
+  }) => Promise<boolean>;
+}
+
+/**
+ * Pure decision helper: determines whether a pause event from HTMLAudioElement or YouTube IFrame
+ * was an involuntary OS/window-hide/occlusion pause that the background daemon must immediately recover,
+ * vs. an intentional user pause or natural track end.
+ */
+export function shouldAutoRecoverBackgroundPause(params: {
+  backgroundRunning: boolean;
+  wantsPlayback: boolean;
+  userPaused: boolean;
+  ended?: boolean;
+  isResolving?: boolean;
+}): boolean {
+  if (!params.backgroundRunning) return false;
+  if (!params.wantsPlayback || params.userPaused) return false;
+  if (params.ended || params.isResolving) return false;
+  return true;
+}
+
 /**
  * Generates a real 2-second silent 8kHz 8-bit mono PCM WAV Blob URL.
  * Unlike 1-sample data URIs (which browsers drop or throttle immediately),
@@ -42,10 +79,11 @@ export function buildSilentKeepAliveWavBytes(durationSec = 2, sampleRate = 8000)
 }
 
 /**
- * Keeps KOVA audio playing smoothly in the background across Web, PWA, Mobile & Electron:
+ * Keeps KOVA audio playing smoothly in the background across Web, PWA, Mobile (Android Capacitor) & Electron:
  * - Synthesizes a valid 2-second silent PCM WAV anchor so browsers never drop audio focus between tracks
  * - Runs an unthrottled Blob Web Worker heartbeat while hidden so background playback & queue transitions never freeze
- * - Re-acquires Wake Lock on visibility changes and syncs playback state to Electron main & PWA Service Worker
+ * - Fires immediate + staggered recovery bursts on hide/blur transitions to counter delayed YouTube/OS pauses
+ * - Syncs playback state to Electron main (tray + powerSaveBlocker), Android KovaMediaPlaybackService, & PWA Service Worker
  */
 export class KovaBackgroundDaemon {
   private wakeLock: WakeLockSentinelLike | null = null;
@@ -53,11 +91,13 @@ export class KovaBackgroundDaemon {
   private keepAliveBlobUrl: string | null = null;
   private heartbeatWorker: Worker | null = null;
   private heartbeatBlobUrl: string | null = null;
+  private recoveryBurstTimers: ReturnType<typeof setTimeout>[] = [];
   private onHeartbeatTick: (() => void) | null = null;
   private enabled = true;
   private isPlaying = false;
   private lastTrack: Track | null = null;
   private boundVisibilityHandler: (() => void) | null = null;
+  private boundBlurHandler: (() => void) | null = null;
 
   constructor(onHeartbeatTick?: () => void) {
     this.onHeartbeatTick = onHeartbeatTick ?? null;
@@ -66,20 +106,33 @@ export class KovaBackgroundDaemon {
         if (!this.enabled || !this.isPlaying) return;
         this.onHeartbeatTick?.();
         if (document.visibilityState === 'visible') {
+          this.clearRecoveryBurst();
           void this.requestWakeLock();
         } else {
           this.startKeepAlive();
           this.startWorkerHeartbeat();
+          this.scheduleRecoveryBurst();
         }
       };
       document.addEventListener('visibilitychange', this.boundVisibilityHandler);
     }
+    if (typeof window !== 'undefined') {
+      this.boundBlurHandler = () => {
+        if (!this.enabled || !this.isPlaying) return;
+        this.startKeepAlive();
+        this.startWorkerHeartbeat();
+        this.scheduleRecoveryBurst();
+      };
+      window.addEventListener('blur', this.boundBlurHandler);
+    }
+    this.syncNativeBridges();
   }
 
   public setEnabled(next: boolean) {
     this.enabled = next;
-    this.syncDesktopNativeState();
+    this.syncNativeBridges();
     if (!next) {
+      this.clearRecoveryBurst();
       this.stopKeepAlive();
       this.stopWorkerHeartbeat();
       void this.releaseWakeLock();
@@ -103,13 +156,14 @@ export class KovaBackgroundDaemon {
     if (typeof window === 'undefined') return;
     this.isPlaying = isPlaying;
     this.lastTrack = track;
-    this.syncDesktopNativeState();
+    this.syncNativeBridges();
 
     if (isPlaying && this.enabled) {
       this.startKeepAlive();
       this.startWorkerHeartbeat();
       await this.requestWakeLock();
     } else {
+      this.clearRecoveryBurst();
       this.stopKeepAlive();
       this.stopWorkerHeartbeat();
       await this.releaseWakeLock();
@@ -158,19 +212,35 @@ export class KovaBackgroundDaemon {
     }
   }
 
+  private clearRecoveryBurst() {
+    for (const timer of this.recoveryBurstTimers) {
+      clearTimeout(timer);
+    }
+    this.recoveryBurstTimers = [];
+  }
+
+  private scheduleRecoveryBurst() {
+    this.clearRecoveryBurst();
+    const delays = [140, 420, 950];
+    for (const ms of delays) {
+      const id = setTimeout(() => {
+        if (this.enabled && this.isPlaying) {
+          this.onHeartbeatTick?.();
+        }
+      }, ms);
+      this.recoveryBurstTimers.push(id);
+    }
+  }
+
+  private syncNativeBridges() {
+    this.syncDesktopNativeState();
+    this.syncAndroidNativeState();
+  }
+
   private syncDesktopNativeState() {
     if (typeof window === 'undefined') return;
     try {
-      const desktop = (window as unknown as {
-        kovaDesktop?: {
-          setBackgroundState?: (payload: {
-            enabled: boolean;
-            isPlaying: boolean;
-            trackTitle?: string | null;
-            trackArtist?: string | null;
-          }) => Promise<boolean>;
-        };
-      }).kovaDesktop;
+      const desktop = (window as unknown as { kovaDesktop?: DesktopBackgroundBridge }).kovaDesktop;
       if (desktop?.setBackgroundState) {
         void desktop
           .setBackgroundState({
@@ -183,6 +253,25 @@ export class KovaBackgroundDaemon {
       }
     } catch {
       /* ignore non-electron */
+    }
+  }
+
+  private syncAndroidNativeState() {
+    if (typeof window === 'undefined') return;
+    try {
+      const androidBg = (window as unknown as { KovaAndroidBackground?: AndroidBackgroundBridge })
+        .KovaAndroidBackground;
+      if (androidBg?.syncPlayback) {
+        androidBg.syncPlayback(
+          this.enabled,
+          this.isPlaying,
+          this.lastTrack?.title ?? '',
+          this.lastTrack?.artist ?? '',
+          this.lastTrack?.album ?? '',
+        );
+      }
+    } catch {
+      /* ignore non-android */
     }
   }
 
@@ -270,10 +359,17 @@ export class KovaBackgroundDaemon {
   }
 
   public dispose() {
+    this.clearRecoveryBurst();
     if (typeof document !== 'undefined' && this.boundVisibilityHandler) {
       document.removeEventListener('visibilitychange', this.boundVisibilityHandler);
       this.boundVisibilityHandler = null;
     }
+    if (typeof window !== 'undefined' && this.boundBlurHandler) {
+      window.removeEventListener('blur', this.boundBlurHandler);
+      this.boundBlurHandler = null;
+    }
+    this.isPlaying = false;
+    this.syncNativeBridges();
     this.stopKeepAlive();
     this.stopWorkerHeartbeat();
     if (this.keepAliveBlobUrl) {

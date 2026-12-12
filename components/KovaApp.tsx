@@ -3024,6 +3024,41 @@ export function KovaApp() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleTogglePlay, stepTrack]);
 
+  // Native Electron Tray / Global Media Keys / Android Lockscreen Notification & Background Recovery Events
+  useEffect(() => {
+    const recoveryTimers: ReturnType<typeof setTimeout>[] = [];
+    const onBgRecover = () => {
+      engineRef.current?.recoverPlaybackOnVisibility();
+      for (const delay of [180, 620]) {
+        const id = setTimeout(() => {
+          engineRef.current?.recoverPlaybackOnVisibility();
+        }, delay);
+        recoveryTimers.push(id);
+      }
+    };
+    const onMediaPlayPause = () => {
+      void handleTogglePlay();
+    };
+    const onMediaNext = () => {
+      stepTrack(1);
+    };
+    const onMediaPrev = () => {
+      stepTrack(-1);
+    };
+
+    window.addEventListener('kova-bg-recover', onBgRecover);
+    window.addEventListener('kova-media-play-pause', onMediaPlayPause);
+    window.addEventListener('kova-media-next', onMediaNext);
+    window.addEventListener('kova-media-prev', onMediaPrev);
+    return () => {
+      for (const id of recoveryTimers) clearTimeout(id);
+      window.removeEventListener('kova-bg-recover', onBgRecover);
+      window.removeEventListener('kova-media-play-pause', onMediaPlayPause);
+      window.removeEventListener('kova-media-next', onMediaNext);
+      window.removeEventListener('kova-media-prev', onMediaPrev);
+    };
+  }, [handleTogglePlay, stepTrack]);
+
   // Install / Add track into a playlist (defaults to XenoSong default set + auto-caches offline!)
   const handleInstallTrackToPlaylist = useCallback(
     async (track: Track, targetPlaylistId?: string) => {

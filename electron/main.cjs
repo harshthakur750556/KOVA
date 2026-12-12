@@ -14,7 +14,7 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
-app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,IntensiveWakeUpThrottling');
 
 app.setName('KOVA');
 if (process.platform === 'win32') {
@@ -46,6 +46,30 @@ function syncPowerSaveBlocker() {
       powerSaveBlocker.stop(powerSaveId);
     }
     powerSaveId = null;
+  }
+}
+
+function keepRendererAliveInBackground() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  try {
+    mainWindow.webContents.setBackgroundThrottling(false);
+    mainWindow.webContents.setAudioMuted(false);
+  } catch {
+    /* ignore */
+  }
+  syncPowerSaveBlocker();
+  for (const delayMs of [0, 200, 650]) {
+    setTimeout(() => {
+      if (!mainWindow || mainWindow.isDestroyed() || isQuitting) return;
+      try {
+        mainWindow.webContents.setBackgroundThrottling(false);
+        mainWindow.webContents
+          .executeJavaScript("window.dispatchEvent(new CustomEvent('kova-bg-recover'))")
+          .catch(() => {});
+      } catch {
+        /* ignore */
+      }
+    }, delayMs);
   }
 }
 
@@ -297,12 +321,15 @@ function createTray() {
     ]);
 
     tray.setContextMenu(contextMenu);
-    tray.on('double-click', () => {
-      if (mainWindow) {
+    const restoreWindow = () => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
         mainWindow.show();
         mainWindow.focus();
       }
-    });
+    };
+    tray.on('click', restoreWindow);
+    tray.on('double-click', restoreWindow);
   } catch {
     /* Graceful fallback on restricted desktop environments */
   }
@@ -330,17 +357,31 @@ function createMainWindow() {
   });
 
   mainWindow.webContents.setBackgroundThrottling(false);
+  mainWindow.webContents.on('did-finish-load', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.setBackgroundThrottling(false);
+    }
+  });
   mainWindow.loadURL(buildSplashDataUrl());
 
   mainWindow.on('close', (event) => {
-    if (!isQuitting && (backgroundRunningEnabled || tray)) {
+    if (!isQuitting && backgroundRunningEnabled) {
       event.preventDefault();
+      if (!tray) createTray();
       mainWindow.hide();
-      mainWindow.webContents.setBackgroundThrottling(false);
-      syncPowerSaveBlocker();
-      mainWindow.webContents
-        .executeJavaScript("window.dispatchEvent(new CustomEvent('kova-bg-recover'))")
-        .catch(() => {});
+      keepRendererAliveInBackground();
+    }
+  });
+
+  mainWindow.on('hide', () => {
+    if (!isQuitting && backgroundRunningEnabled) {
+      keepRendererAliveInBackground();
+    }
+  });
+
+  mainWindow.on('minimize', () => {
+    if (!isQuitting && backgroundRunningEnabled) {
+      keepRendererAliveInBackground();
     }
   });
 
@@ -527,17 +568,10 @@ app.whenReady().then(async () => {
 
   try {
     powerMonitor.on('lock-screen', () => {
-      syncPowerSaveBlocker();
-      mainWindow?.webContents.setBackgroundThrottling(false);
-      mainWindow?.webContents
-        .executeJavaScript("window.dispatchEvent(new CustomEvent('kova-bg-recover'))")
-        .catch(() => {});
+      keepRendererAliveInBackground();
     });
     powerMonitor.on('resume', () => {
-      syncPowerSaveBlocker();
-      mainWindow?.webContents
-        .executeJavaScript("window.dispatchEvent(new CustomEvent('kova-bg-recover'))")
-        .catch(() => {});
+      keepRendererAliveInBackground();
     });
   } catch {
     /* ignore unsupported powerMonitor events */
@@ -553,6 +587,16 @@ app.whenReady().then(async () => {
       }
     }
   });
+});
+
+app.on('window-all-closed', (event) => {
+  if (backgroundRunningEnabled && !isQuitting) {
+    event.preventDefault();
+    return;
+  }
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
 });
 
 app.on('before-quit', () => {
