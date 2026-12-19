@@ -3,8 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import { inject, pageview, track, type BeforeSendEvent } from '@vercel/analytics';
-import { recordVercelAnalyticsEvent } from '@/lib/firebase';
-import { collectClientContext } from '@/lib/kova-analytics-client';
+import { collectClientContext, dispatchKovaAnalyticsEvent } from '@/lib/kova-analytics-client';
 import type { WebVitalMetricName } from '@/lib/vercel-analytics-bridge';
 
 export function KovaVercelAnalytics() {
@@ -32,7 +31,7 @@ export function KovaVercelAnalytics() {
           if (lastRecordedRouteRef.current !== ctx.route || now - lastRecordedAtRef.current >= 1500) {
             lastRecordedRouteRef.current = ctx.route;
             lastRecordedAtRef.current = now;
-            void recordVercelAnalyticsEvent({
+            void dispatchKovaAnalyticsEvent({
               kind: 'pageview',
               name: 'pageview',
               ...ctx,
@@ -78,7 +77,7 @@ export function KovaVercelAnalytics() {
     }
 
     const ctx = collectClientContext();
-    void recordVercelAnalyticsEvent({
+    void dispatchKovaAnalyticsEvent({
       kind: 'pageview',
       name: 'pageview',
       ...ctx,
@@ -102,7 +101,7 @@ export function KovaVercelAnalytics() {
       } catch {
         // Ignore if blocked
       }
-      void recordVercelAnalyticsEvent({
+      void dispatchKovaAnalyticsEvent({
         kind: 'vital',
         name: `vital_${vitalName}`,
         ...ctx,

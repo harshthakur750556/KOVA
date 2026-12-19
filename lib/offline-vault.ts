@@ -1,31 +1,114 @@
 const DB_NAME = 'kova-offline-vault';
 const DB_VERSION = 1;
 const AUDIO_STORE = 'audio_blobs';
-interface StoredAudioRecord { trackId: string; blob: Blob; mimeType: string; sizeBytes: number; cachedAt: string; }
+
+export const MIN_VALID_OFFLINE_AUDIO_BYTES = 32_000;
+export const MAX_OFFLINE_AUTO_CACHE_BYTES = 350 * 1024 * 1024; // 350 MB
+
+export interface StoredAudioMeta {
+  title?: string;
+  artist?: string;
+  playlistId?: string;
+  pinned?: boolean;
+  lastPlayedAt?: string;
+}
+
+export interface StoredAudioRecord {
+  trackId: string;
+  blob: Blob;
+  mimeType: string;
+  sizeBytes: number;
+  cachedAt: string;
+  lastPlayedAt?: string;
+  title?: string;
+  artist?: string;
+  playlistIds?: string[];
+  pinned?: boolean;
+}
+
+export function pickEvictionCandidates(
+  records: Array<Pick<StoredAudioRecord, 'trackId' | 'sizeBytes' | 'cachedAt' | 'lastPlayedAt' | 'pinned'>>,
+  incomingBytes: number,
+  maxBytes = MAX_OFFLINE_AUTO_CACHE_BYTES,
+): string[] {
+  const totalExisting = records.reduce((acc, r) => acc + Math.max(0, r.sizeBytes || 0), 0);
+  if (totalExisting + incomingBytes <= maxBytes) return [];
+
+  let overage = totalExisting + incomingBytes - maxBytes;
+  const evictable = records
+    .filter((r) => !r.pinned)
+    .sort((a, b) => {
+      const ta = Date.parse(a.lastPlayedAt || a.cachedAt || '') || 0;
+      const tb = Date.parse(b.lastPlayedAt || b.cachedAt || '') || 0;
+      return ta - tb;
+    });
+
+  const victims: string[] = [];
+  for (const rec of evictable) {
+    if (overage <= 0) break;
+    victims.push(rec.trackId);
+    overage -= Math.max(0, rec.sizeBytes || 0);
+  }
+  return victims;
+}
 
 function openVaultDb(): Promise<IDBDatabase | null> {
   if (typeof window === 'undefined' || !('indexedDB' in window)) return Promise.resolve(null);
   return new Promise((resolve) => {
     try {
       const req = window.indexedDB.open(DB_NAME, DB_VERSION);
-      req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(AUDIO_STORE)) req.result.createObjectStore(AUDIO_STORE, { keyPath: 'trackId' }); };
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains(AUDIO_STORE)) {
+          req.result.createObjectStore(AUDIO_STORE, { keyPath: 'trackId' });
+        }
+      };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => resolve(null);
-    } catch { resolve(null); }
+    } catch {
+      resolve(null);
+    }
   });
 }
 
-export async function saveOfflineAudioBlob(trackId: string, blob: Blob): Promise<boolean> {
+export async function saveOfflineAudioBlob(
+  trackId: string,
+  blob: Blob,
+  meta?: StoredAudioMeta,
+): Promise<boolean> {
   const db = await openVaultDb();
   if (!db) return false;
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(AUDIO_STORE, 'readwrite');
-      const rec: StoredAudioRecord = { trackId, blob, mimeType: blob.type || 'audio/wav', sizeBytes: blob.size, cachedAt: new Date().toISOString() };
-      tx.objectStore(AUDIO_STORE).put(rec);
+      const store = tx.objectStore(AUDIO_STORE);
+      const existingReq = store.get(trackId);
+
+      existingReq.onsuccess = () => {
+        const existing = existingReq.result as StoredAudioRecord | undefined;
+        const playlistIds = new Set<string>(existing?.playlistIds || []);
+        if (meta?.playlistId) playlistIds.add(meta.playlistId);
+        const nowIso = new Date().toISOString();
+
+        const rec: StoredAudioRecord = {
+          trackId,
+          blob,
+          mimeType: blob.type || existing?.mimeType || 'audio/mpeg',
+          sizeBytes: blob.size,
+          cachedAt: existing?.cachedAt || nowIso,
+          lastPlayedAt: meta?.lastPlayedAt || nowIso,
+          title: meta?.title || existing?.title,
+          artist: meta?.artist || existing?.artist,
+          playlistIds: Array.from(playlistIds),
+          pinned: meta?.pinned ?? existing?.pinned ?? false,
+        };
+        store.put(rec);
+      };
+
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => resolve(false);
-    } catch { resolve(false); }
+    } catch {
+      resolve(false);
+    }
   });
 }
 
@@ -37,7 +120,39 @@ export async function getOfflineAudioBlob(trackId: string): Promise<Blob | null>
       const req = db.transaction(AUDIO_STORE, 'readonly').objectStore(AUDIO_STORE).get(trackId);
       req.onsuccess = () => resolve((req.result as StoredAudioRecord | undefined)?.blob || null);
       req.onerror = () => resolve(null);
-    } catch { resolve(null); }
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export async function touchOfflineAudioRecord(
+  trackId: string,
+  meta?: Pick<StoredAudioMeta, 'playlistId' | 'title' | 'artist'>,
+): Promise<void> {
+  const db = await openVaultDb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(AUDIO_STORE, 'readwrite');
+      const store = tx.objectStore(AUDIO_STORE);
+      const req = store.get(trackId);
+      req.onsuccess = () => {
+        const existing = req.result as StoredAudioRecord | undefined;
+        if (!existing) return;
+        const playlistIds = new Set<string>(existing.playlistIds || []);
+        if (meta?.playlistId) playlistIds.add(meta.playlistId);
+        existing.lastPlayedAt = new Date().toISOString();
+        existing.playlistIds = Array.from(playlistIds);
+        if (meta?.title) existing.title = meta.title;
+        if (meta?.artist) existing.artist = meta.artist;
+        store.put(existing);
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
   });
 }
 
@@ -50,7 +165,9 @@ export async function removeOfflineAudioBlob(trackId: string): Promise<boolean> 
       tx.objectStore(AUDIO_STORE).delete(trackId);
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => resolve(false);
-    } catch { resolve(false); }
+    } catch {
+      resolve(false);
+    }
   });
 }
 
@@ -62,7 +179,9 @@ export async function listOfflineTrackIds(): Promise<string[]> {
       const req = db.transaction(AUDIO_STORE, 'readonly').objectStore(AUDIO_STORE).getAllKeys();
       req.onsuccess = () => resolve((req.result as string[]) || []);
       req.onerror = () => resolve([]);
-    } catch { resolve([]); }
+    } catch {
+      resolve([]);
+    }
   });
 }
 
@@ -76,7 +195,10 @@ export async function getOfflineVaultStats(): Promise<{ count: number; totalByte
         const rows = (req.result as StoredAudioRecord[] | undefined) || [];
         let totalBytes = 0;
         for (const r of rows) {
-          const size = typeof r.sizeBytes === 'number' && Number.isFinite(r.sizeBytes) ? r.sizeBytes : r.blob?.size || 0;
+          const size =
+            typeof r.sizeBytes === 'number' && Number.isFinite(r.sizeBytes)
+              ? r.sizeBytes
+              : r.blob?.size || 0;
           totalBytes += Math.max(0, size);
         }
         resolve({ count: rows.length, totalBytes });
@@ -88,23 +210,153 @@ export async function getOfflineVaultStats(): Promise<{ count: number; totalByte
   });
 }
 
+async function evictIfOverBudget(incomingBytes: number): Promise<void> {
+  const db = await openVaultDb();
+  if (!db) return;
+  const rows: StoredAudioRecord[] = await new Promise((resolve) => {
+    try {
+      const req = db.transaction(AUDIO_STORE, 'readonly').objectStore(AUDIO_STORE).getAll();
+      req.onsuccess = () => resolve((req.result as StoredAudioRecord[] | undefined) || []);
+      req.onerror = () => resolve([]);
+    } catch {
+      resolve([]);
+    }
+  });
+  const victims = pickEvictionCandidates(rows, incomingBytes, MAX_OFFLINE_AUTO_CACHE_BYTES);
+  if (victims.length === 0) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(AUDIO_STORE, 'readwrite');
+      const store = tx.objectStore(AUDIO_STORE);
+      for (const id of victims) store.delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+const inFlightAutoCaches = new Set<string>();
+let autoCacheChain: Promise<void> = Promise.resolve();
+
+/**
+ * Automatically caches a real played audio stream into IndexedDB so it plays offline later.
+ * Serializes downloads (max 1 at a time) so background caching never slows playback buffering.
+ * Never overwrites storage with fake procedural audio or broken error responses.
+ */
+export async function cacheDirectStreamForOffline(params: {
+  trackId: string;
+  proxiedOrDirectUrl: string;
+  title?: string;
+  artist?: string;
+  playlistId?: string;
+  pinned?: boolean;
+}): Promise<boolean> {
+  const { trackId, proxiedOrDirectUrl, title, artist, playlistId, pinned = false } = params;
+  if (!trackId || !proxiedOrDirectUrl || typeof window === 'undefined') return false;
+  if (inFlightAutoCaches.has(trackId)) return false;
+
+  const existing = await getOfflineAudioBlob(trackId);
+  if (existing && existing.size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {
+    await touchOfflineAudioRecord(trackId, { playlistId, title, artist });
+    return true;
+  }
+
+  inFlightAutoCaches.add(trackId);
+
+  const runDownload = async (): Promise<boolean> => {
+    try {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 60_000);
+      const res = await fetch(proxiedOrDirectUrl, { signal: controller.signal });
+      window.clearTimeout(timer);
+      if (!res.ok) return false;
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (contentType.includes('application/json') || contentType.includes('text/html')) {
+        return false;
+      }
+      const blob = await res.blob();
+      if (!blob || blob.size < MIN_VALID_OFFLINE_AUDIO_BYTES) return false;
+      await evictIfOverBudget(blob.size);
+      return await saveOfflineAudioBlob(trackId, blob, {
+        title,
+        artist,
+        playlistId,
+        pinned,
+        lastPlayedAt: new Date().toISOString(),
+      });
+    } catch {
+      return false;
+    } finally {
+      inFlightAutoCaches.delete(trackId);
+    }
+  };
+
+  if (pinned) {
+    return runDownload();
+  }
+
+  return new Promise<boolean>((resolve) => {
+    autoCacheChain = autoCacheChain
+      .then(async () => {
+        const ok = await runDownload();
+        resolve(ok);
+      })
+      .catch(() => resolve(false));
+  });
+}
+
 export function renderProceduralWavBlob(seed: string, durationSec = 4): Blob {
-  const sampleRate = 44100, numChannels = 2, numSamples = sampleRate * durationSec, bps = 2, dataSize = numSamples * numChannels * bps;
-  const buffer = new ArrayBuffer(44 + dataSize), view = new DataView(buffer);
-  const ws = (o: number, s: string) => { for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i)); };
-  ws(0, 'RIFF'); view.setUint32(4, 36 + dataSize, true); ws(8, 'WAVE'); ws(12, 'fmt ');
-  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, numChannels, true);
-  view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * numChannels * bps, true);
-  view.setUint16(32, numChannels * bps, true); view.setUint16(34, 16, true); ws(36, 'data'); view.setUint32(40, dataSize, true);
-  let hash = 0; for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
-  const root = [130.81, 146.83, 164.81, 174.61, 196.0, 220.0][hash % 6], fifth = root * 1.498, ninth = root * 2.245;
+  const sampleRate = 44100,
+    numChannels = 2,
+    numSamples = sampleRate * durationSec,
+    bps = 2,
+    dataSize = numSamples * numChannels * bps;
+  const buffer = new ArrayBuffer(44 + dataSize),
+    view = new DataView(buffer);
+  const ws = (o: number, s: string) => {
+    for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i));
+  };
+  ws(0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  ws(8, 'WAVE');
+  ws(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, numChannels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * numChannels * bps, true);
+  view.setUint16(32, numChannels * bps, true);
+  view.setUint16(34, 16, true);
+  ws(36, 'data');
+  view.setUint32(40, dataSize, true);
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  const root = [130.81, 146.83, 164.81, 174.61, 196.0, 220.0][hash % 6],
+    fifth = root * 1.498,
+    ninth = root * 2.245;
   let offset = 44;
   for (let i = 0; i < numSamples; i++) {
-    const t = i / sampleRate, env = Math.min(1, t * 4) * Math.min(1, (durationSec - t) * 4), lfo = 0.7 + 0.3 * Math.sin(Math.PI * t);
-    const l = (Math.sin(2 * Math.PI * root * t) * 0.45 + Math.sin(2 * Math.PI * fifth * t) * 0.28 * lfo + Math.sin(2 * Math.PI * ninth * t) * 0.14) * 0.35 * env;
-    const r = (Math.sin(2 * Math.PI * root * 1.003 * t) * 0.45 + Math.sin(2 * Math.PI * fifth * 0.998 * t) * 0.28 * lfo + Math.sin(2 * Math.PI * ninth * t + 0.5) * 0.14) * 0.35 * env;
-    view.setInt16(offset, Math.max(-1, Math.min(1, l)) * 32767, true); offset += 2;
-    view.setInt16(offset, Math.max(-1, Math.min(1, r)) * 32767, true); offset += 2;
+    const t = i / sampleRate,
+      env = Math.min(1, t * 4) * Math.min(1, (durationSec - t) * 4),
+      lfo = 0.7 + 0.3 * Math.sin(Math.PI * t);
+    const l =
+      (Math.sin(2 * Math.PI * root * t) * 0.45 +
+        Math.sin(2 * Math.PI * fifth * t) * 0.28 * lfo +
+        Math.sin(2 * Math.PI * ninth * t) * 0.14) *
+      0.35 *
+      env;
+    const r =
+      (Math.sin(2 * Math.PI * root * 1.003 * t) * 0.45 +
+        Math.sin(2 * Math.PI * fifth * 0.998 * t) * 0.28 * lfo +
+        Math.sin(2 * Math.PI * ninth * t + 0.5) * 0.14) *
+      0.35 *
+      env;
+    view.setInt16(offset, Math.max(-1, Math.min(1, l)) * 32767, true);
+    offset += 2;
+    view.setInt16(offset, Math.max(-1, Math.min(1, r)) * 32767, true);
+    offset += 2;
   }
   return new Blob([buffer], { type: 'audio/wav' });
 }

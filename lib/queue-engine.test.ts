@@ -162,5 +162,31 @@ describe('queue-engine', () => {
     const upcoming = mod.getUpcomingFromContext([a, b, c, d], 'a', userQueue);
     assert.deepEqual(upcoming.map((t) => t.id), ['d']);
   });
+
+  it('preserves full 120-song playlist queue and exact remaining order when jumping directly to a song from the queue', async () => {
+    const mod = await import('./queue-engine');
+    const fullPlaylist = Array.from({ length: 120 }, (_, i) =>
+      makeTrack(`pl-${i + 1}`, `Track ${i + 1}`, `Artist ${i + 1}`),
+    );
+    const active = buildPlaylistQueue({
+      currentTrack: fullPlaylist[0],
+      playlistTracks: fullPlaylist,
+      shuffle: false,
+    });
+    assert.equal(active.length, 120);
+
+    // Selecting song #45 in the queue keeps the exact queue order without shuffling
+    const jumped = mod.selectTrackInExistingQueue(active, fullPlaylist[44]);
+    assert.deepEqual(
+      jumped.map((t) => t.id),
+      active.map((t) => t.id),
+    );
+
+    // Upcoming after song #45 strictly contains tracks #46..#120 (75 songs, zero 28-track cap!)
+    const upcoming = mod.getUpcomingFromContext(jumped, fullPlaylist[44].id, []);
+    assert.equal(upcoming.length, 75);
+    assert.equal(upcoming[0].id, 'pl-46');
+    assert.equal(upcoming[upcoming.length - 1].id, 'pl-120');
+  });
 });
 

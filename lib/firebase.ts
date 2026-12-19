@@ -1124,6 +1124,7 @@ export interface AdminRealtimeSnapshot {
  */
 export function subscribeAdminRealtimeData(
   onData: (snap: AdminRealtimeSnapshot) => void,
+  onError?: (err: unknown, source: string) => void,
 ): Unsubscribe {
   let presence: PresenceRecord[] = [];
   let activityLogs: ActivityLogRecord[] = [];
@@ -1336,11 +1337,14 @@ export function subscribeAdminRealtimeData(
       received.onlineDirectory = true;
       scheduleEmit();
     }),
-    subscribeVercelAnalyticsEvents((events) => {
-      analyticsEvents = events;
-      received.analyticsEvents = true;
-      scheduleEmit();
-    }),
+    subscribeVercelAnalyticsEvents(
+      (events) => {
+        analyticsEvents = events;
+        received.analyticsEvents = true;
+        scheduleEmit();
+      },
+      (err) => onError?.(err, 'analyticsEvents'),
+    ),
   ];
 
   return () => {

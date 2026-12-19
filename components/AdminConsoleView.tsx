@@ -71,7 +71,18 @@ interface AdminConsoleViewProps {
     deploymentEnv?: string;
     region?: string;
     vercelApiConnected?: boolean;
-    projectInfo?: { name?: string; framework?: string; latestDeploymentState?: string } | null;
+    hasToken?: boolean;
+    hasProjectId?: boolean;
+    hasTeamId?: boolean;
+    missingEnvVars?: string[];
+    apiError?: string | null;
+    checkedAt?: string;
+    projectInfo?: {
+      name?: string;
+      framework?: string;
+      latestDeploymentState?: string;
+      analyticsEnabled?: boolean;
+    } | null;
   } | null;
   theme: ThemeMode;
   onToggleTheme: () => void;
@@ -81,6 +92,7 @@ interface AdminConsoleViewProps {
   moodTheme: MoodThemeId;
   uiSkin?: InterfaceSkinId;
   refreshing: boolean;
+  syncError?: string | null;
   onRefresh: () => void;
   onGrantChosen: (payload: { email: string; note?: string }) => Promise<{ ok: boolean; error?: string }>;
   onRevokeChosen: (payload: { email?: string; uid?: string }) => Promise<{ ok: boolean; error?: string }>;
@@ -532,7 +544,13 @@ export function AdminConsoleView({
 
               {/* TAB 1: FULL LIVE REAL-TIME VERCEL ANALYTICS */}
               {tab === 'vercel' && (
-                <VercelAnalyticsPanel events={analyticsEvents} vercelMeta={vercelMeta} />
+                <VercelAnalyticsPanel
+                  events={analyticsEvents}
+                  vercelMeta={vercelMeta}
+                  onRefresh={onRefresh}
+                  refreshing={refreshing}
+                  syncError={syncError}
+                />
               )}
 
               {/* TAB 2: STUDIO OVERVIEW */}

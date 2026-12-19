@@ -16,7 +16,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import type { ConnectedAccount, Playlist, Track } from '@/lib/types';
-import { getApiOrigin } from '@/lib/api-url';
+import { getApiOrigin, resolveApiUrl } from '@/lib/api-url';
 import { formatTime } from '@/lib/audio-utils';
 import { isInstalledAppEnvironment, readBrowserPlatformSignals } from '@/lib/platform-env';
 import { AlbumArt } from './AlbumArt';
@@ -119,7 +119,7 @@ export function HarvestPanel({
     setServiceNotice(null);
     const inInstalledApp = isInstalledAppEnvironment(readBrowserPlatformSignals());
     try {
-      const res = await fetch(`/api/oauth/${target}/url`);
+      const res = await fetch(resolveApiUrl(`/api/oauth/${target}/url`));
       const data = (await res.json()) as { configured?: boolean; url?: string; message?: string };
       if (data.configured && data.url && !inInstalledApp) {
         const popup = window.open(data.url, `kova_${target}_oauth`, 'width=520,height=680');
@@ -165,7 +165,7 @@ export function HarvestPanel({
     setPlaylistError(null);
     setImportedResult(null);
     try {
-      const res = await fetch('/api/playlists/sync', {
+      const res = await fetch(resolveApiUrl('/api/playlists/sync'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -206,7 +206,7 @@ export function HarvestPanel({
     setSearchingTrack(true);
     setTrackNotice(null);
     try {
-      const res = await fetch('/api/harvest', {
+      const res = await fetch(resolveApiUrl('/api/harvest'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

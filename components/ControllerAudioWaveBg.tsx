@@ -2,6 +2,13 @@
 
 import React, { useEffect, useRef } from 'react';
 import { buildClockSyncedWaveFrame, type AudioWaveFrame } from '@/lib/audio-wave';
+import {
+  computeSmoothFactor,
+  createFrameStepDownGuard,
+  getCachedSignalTheme,
+  getInitialMotionTier,
+  subscribeThemeChange,
+} from '@/lib/motion-tier';
 
 interface ControllerAudioWaveBgProps {
   isPlaying: boolean;
@@ -15,31 +22,11 @@ interface ControllerAudioWaveBgProps {
 
 const BAND_COUNT = 32;
 
-function parseHexToRgb(color: string): [number, number, number] {
-  const trimmed = color.trim();
-  if (trimmed.startsWith('#')) {
-    const hex = trimmed.slice(1);
-    if (hex.length === 3) {
-      return [
-        parseInt(hex[0] + hex[0], 16),
-        parseInt(hex[1] + hex[1], 16),
-        parseInt(hex[2] + hex[2], 16),
-      ];
-    }
-    if (hex.length >= 6) {
-      return [
-        parseInt(hex.slice(0, 2), 16),
-        parseInt(hex.slice(2, 4), 16),
-        parseInt(hex.slice(4, 6), 16),
-      ];
-    }
-  }
-  const rgbMatch = trimmed.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
-  if (rgbMatch) {
-    return [Number(rgbMatch[1]), Number(rgbMatch[2]), Number(rgbMatch[3])];
-  }
-  return [229, 83, 26];
-}
+const LAYER_CONFIGS = [
+  { offset: 0, freq: 0.85, amp: 1.05, fillAlpha: 0.11, strokeAlpha: 0.16, lineWidth: 1.1 },
+  { offset: 1, freq: 1.2, amp: 0.92, fillAlpha: 0.14, strokeAlpha: 0.26, lineWidth: 1.35 },
+  { offset: 2, freq: 1.65, amp: 0.72, fillAlpha: 0.08, strokeAlpha: 0.34, lineWidth: 1.5 },
+] as const;
 
 export function ControllerAudioWaveBg({
   isPlaying,
@@ -68,122 +55,147 @@ export function ControllerAudioWaveBg({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || typeof window === 'undefined') return;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: true });
     if (!ctx) return;
 
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     const smoothed = new Float32Array(BAND_COUNT).fill(0.06);
+    const ptsX = new Float32Array(BAND_COUNT);
+    const ptsY = new Float32Array(BAND_COUNT);
+    const cachedGrads: Array<CanvasGradient | null> = [null, null, null];
+    const stepGuard = createFrameStepDownGuard({
+      slowThresholdMs: 28,
+      consecutiveLimit: 16,
+      initialLite: getInitialMotionTier() === 'lite',
+    });
+
     let smoothEnergy = 0.06;
     let rafId = 0;
-
     let width = 0;
     let height = 0;
-    let cachedRgb: [number, number, number] = [229, 83, 26];
-    let isDarkTheme = false;
-    let lastThemeCheck = 0;
+    let lastNow = performance.now();
+    let lastDrawMs = 0;
 
-    const refreshThemeColors = () => {
-      const rootStyle = window.getComputedStyle(document.documentElement);
-      const sig = rootStyle.getPropertyValue('--kova-signal') || '#e5531a';
-      cachedRgb = parseHexToRgb(sig);
-      isDarkTheme = document.documentElement.classList.contains('dark');
+    let { rgb: cachedRgb, isDark: isDarkTheme } = getCachedSignalTheme();
+
+    const getBaseYRatio = (layerOffset: number): number => {
+      if (layerOffset === 0) return variant === 'hero' ? 0.82 : variant === 'sheet' ? 0.86 : 0.74;
+      if (layerOffset === 1) return variant === 'hero' ? 0.87 : variant === 'sheet' ? 0.9 : 0.79;
+      return variant === 'hero' ? 0.91 : variant === 'sheet' ? 0.93 : 0.83;
+    };
+
+    const heightFactor = variant === 'hero' ? 0.34 : variant === 'sheet' ? 0.24 : compact ? 0.38 : 0.42;
+
+    const rebuildGradients = () => {
+      if (height <= 1) return;
+      const [r, g, b] = cachedRgb;
+      for (let i = 0; i < LAYER_CONFIGS.length; i++) {
+        const cfg = LAYER_CONFIGS[i];
+        const baseY = height * getBaseYRatio(cfg.offset);
+        const maxAmp = height * heightFactor * cfg.amp;
+        const grad = ctx.createLinearGradient(0, Math.max(0, baseY - maxAmp), 0, height);
+        grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 1)`);
+        grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+        cachedGrads[i] = grad;
+      }
     };
 
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, stepGuard.isLite() ? 1.0 : 1.5);
       width = Math.max(1, rect.width);
       height = Math.max(1, rect.height);
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
+      const targetW = Math.round(width * dpr);
+      const targetH = Math.round(height * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      for (let i = 0; i < BAND_COUNT; i++) {
+        ptsX[i] = (i / (BAND_COUNT - 1)) * width;
+      }
+      rebuildGradients();
     };
 
-    refreshThemeColors();
+    const unsubscribeTheme = subscribeThemeChange(() => {
+      const next = getCachedSignalTheme();
+      cachedRgb = next.rgb;
+      isDarkTheme = next.isDark;
+      rebuildGradients();
+    });
+
     resize();
 
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
     ro?.observe(canvas);
 
     const drawRibbonWave = (
-      layerOffset: number,
-      freqScale: number,
-      ampScale: number,
-      fillAlpha: number,
-      strokeAlpha: number,
-      lineWidth: number,
-      baseYRatio: number,
+      layerIdx: number,
       syncedPhase: number,
       waveform: readonly number[],
+      alphaMult: number,
     ) => {
+      const cfg = LAYER_CONFIGS[layerIdx];
+      const grad = cachedGrads[layerIdx];
+      if (!grad) return;
+
       const [r, g, b] = cachedRgb;
-      const baseY = height * baseYRatio;
-      const heightFactor = variant === 'hero' ? 0.34 : variant === 'sheet' ? 0.24 : compact ? 0.38 : 0.42;
-      const maxAmp = height * heightFactor * ampScale;
-      const pts: Array<{ x: number; y: number }> = [];
+      const baseY = height * getBaseYRatio(cfg.offset);
+      const maxAmp = height * heightFactor * cfg.amp;
+      const wfLen = waveform.length;
+      const phaseTerm = syncedPhase * (0.55 + cfg.offset * 0.18) + cfg.offset * 1.9;
+      const freqTerm = Math.PI * (3.0 * cfg.freq);
 
       for (let i = 0; i < BAND_COUNT; i++) {
         const t = i / (BAND_COUNT - 1);
-        const x = t * width;
         const edgeFade = Math.sin(t * Math.PI);
         const bandVal = smoothed[i];
-        const wfIdx = Math.min(waveform.length - 1, Math.floor(t * waveform.length));
-        const wfSample = waveform.length > 0 ? waveform[wfIdx] : 0;
-
-        const carrier =
-          Math.sin(t * Math.PI * (3.0 * freqScale) + syncedPhase * (0.55 + layerOffset * 0.18) + layerOffset * 1.9) *
-            0.52 +
-          wfSample * 0.48;
-
+        const wfSample = wfLen > 0 ? waveform[Math.min(wfLen - 1, Math.floor(t * wfLen))] : 0;
+        const carrier = Math.sin(t * freqTerm + phaseTerm) * 0.52 + wfSample * 0.48;
         const displacement =
           (bandVal * 0.72 + smoothEnergy * 0.42) * carrier * maxAmp * (0.35 + 0.65 * edgeFade);
         const lift = bandVal * maxAmp * 0.28 * edgeFade;
-        pts.push({
-          x,
-          y: Math.max(4, Math.min(height - 3, baseY - lift + displacement)),
-        });
+        ptsY[i] = Math.max(4, Math.min(height - 3, baseY - lift + displacement));
       }
-
-      if (pts.length < 2) return;
 
       ctx.beginPath();
       ctx.moveTo(0, height);
-      ctx.lineTo(pts[0].x, pts[0].y);
-      for (let i = 0; i < pts.length - 1; i++) {
-        const midX = (pts[i].x + pts[i + 1].x) * 0.5;
-        const midY = (pts[i].y + pts[i + 1].y) * 0.5;
-        ctx.quadraticCurveTo(pts[i].x, pts[i].y, midX, midY);
+      ctx.lineTo(ptsX[0], ptsY[0]);
+      for (let i = 0; i < BAND_COUNT - 1; i++) {
+        ctx.quadraticCurveTo(
+          ptsX[i],
+          ptsY[i],
+          (ptsX[i] + ptsX[i + 1]) * 0.5,
+          (ptsY[i] + ptsY[i + 1]) * 0.5,
+        );
       }
-      const last = pts[pts.length - 1];
-      ctx.lineTo(last.x, last.y);
+      ctx.lineTo(ptsX[BAND_COUNT - 1], ptsY[BAND_COUNT - 1]);
       ctx.lineTo(width, height);
       ctx.closePath();
 
-      const grad = ctx.createLinearGradient(0, baseY - maxAmp, 0, height);
-      grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${fillAlpha.toFixed(3)})`);
-      grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+      ctx.globalAlpha = Math.min(1, cfg.fillAlpha * alphaMult);
       ctx.fillStyle = grad;
       ctx.fill();
 
       ctx.beginPath();
-      ctx.moveTo(pts[0].x, pts[0].y);
-      for (let i = 0; i < pts.length - 1; i++) {
-        const midX = (pts[i].x + pts[i + 1].x) * 0.5;
-        const midY = (pts[i].y + pts[i + 1].y) * 0.5;
-        ctx.quadraticCurveTo(pts[i].x, pts[i].y, midX, midY);
+      ctx.moveTo(ptsX[0], ptsY[0]);
+      for (let i = 0; i < BAND_COUNT - 1; i++) {
+        ctx.quadraticCurveTo(
+          ptsX[i],
+          ptsY[i],
+          (ptsX[i] + ptsX[i + 1]) * 0.5,
+          (ptsY[i] + ptsY[i + 1]) * 0.5,
+        );
       }
-      ctx.lineTo(last.x, last.y);
-      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${strokeAlpha.toFixed(3)})`;
-      ctx.lineWidth = lineWidth;
+      ctx.lineTo(ptsX[BAND_COUNT - 1], ptsY[BAND_COUNT - 1]);
+      ctx.globalAlpha = Math.min(1, cfg.strokeAlpha * alphaMult);
+      ctx.strokeStyle = `rgb(${r}, ${g}, ${b})`;
+      ctx.lineWidth = cfg.lineWidth;
       ctx.stroke();
     };
 
-    const render = (now: number) => {
-      if (now - lastThemeCheck > 600) {
-        lastThemeCheck = now;
-        refreshThemeColors();
-      }
-
+    const drawFrame = (now: number, dtSec: number): boolean => {
       const playing = isPlayingRef.current;
       const syncedFrame =
         getWaveFrameRef.current?.(BAND_COUNT) ??
@@ -196,82 +208,110 @@ export function ControllerAudioWaveBg({
           });
           const legacyBands = playing ? getAudioBandsRef.current?.(BAND_COUNT) : null;
           if (legacyBands && legacyBands.length === BAND_COUNT) {
-            const avg = legacyBands.reduce((a, b) => a + b, 0) / BAND_COUNT;
-            return { ...fallback, bands: legacyBands, amplitude: Math.max(0.08, Math.min(1, avg * 1.4)) };
+            let sum = 0;
+            for (let i = 0; i < BAND_COUNT; i++) sum += legacyBands[i];
+            return {
+              ...fallback,
+              bands: legacyBands,
+              amplitude: Math.max(0.08, Math.min(1, (sum / BAND_COUNT) * 1.4)),
+            };
           }
           return fallback;
         })();
 
       const syncedPhase = reducedMotion ? 0 : syncedFrame.phase;
+      const upRate = computeSmoothFactor(0.38, dtSec);
+      const downRate = computeSmoothFactor(0.2, dtSec);
+      const energyUp = computeSmoothFactor(0.34, dtSec);
+      const energyDown = computeSmoothFactor(0.2, dtSec);
+      const halfSpan = (BAND_COUNT - 1) / 2;
+      const bandsLen = syncedFrame.bands.length;
+      let stillMoving = false;
 
       for (let i = 0; i < BAND_COUNT; i++) {
-        const distFromCenter = Math.abs(i - (BAND_COUNT - 1) / 2) / ((BAND_COUNT - 1) / 2);
-        const mappedIdx = Math.min(syncedFrame.bands.length - 1, Math.floor(distFromCenter * (syncedFrame.bands.length - 1)));
+        const distFromCenter = Math.abs(i - halfSpan) / halfSpan;
+        const mappedIdx = Math.min(bandsLen - 1, Math.floor(distFromCenter * (bandsLen - 1)));
         const bandSample = Math.max(0, Math.min(1, syncedFrame.bands[mappedIdx] ?? 0));
         const target =
           playing && syncedFrame.amplitude > 0.01
             ? Math.pow(bandSample, 0.85) * (0.68 + syncedFrame.amplitude * 0.42)
             : 0;
-        const rate = target > smoothed[i] ? 0.36 : 0.16;
+        const rate = target > smoothed[i] ? upRate : downRate;
         smoothed[i] += (target - smoothed[i]) * rate;
-        if (smoothed[i] < 0.002) smoothed[i] = 0;
+        if (smoothed[i] < 0.004) smoothed[i] = 0;
+        else stillMoving = true;
       }
 
       const targetEnergy = playing && syncedFrame.amplitude > 0.01 ? syncedFrame.amplitude : 0;
-      smoothEnergy += (targetEnergy - smoothEnergy) * (targetEnergy > smoothEnergy ? 0.32 : 0.16);
-      if (smoothEnergy < 0.002) smoothEnergy = 0;
+      smoothEnergy += (targetEnergy - smoothEnergy) * (targetEnergy > smoothEnergy ? energyUp : energyDown);
+      if (smoothEnergy < 0.004) smoothEnergy = 0;
+      else stillMoving = true;
 
       ctx.clearRect(0, 0, width, height);
 
       const themeBoost = isDarkTheme ? 1.2 : 1.0;
       const surfaceScale = variant === 'hero' ? 0.78 : variant === 'sheet' ? 0.85 : 1.0;
       const activeBoost = (playing ? Math.min(1, 0.35 + smoothEnergy * 0.85) : 0.25) * surfaceScale;
+      const alphaMult = themeBoost * activeBoost;
 
-      drawRibbonWave(
-        0,
-        0.85,
-        1.05,
-        0.11 * themeBoost * activeBoost,
-        0.16 * themeBoost * activeBoost,
-        1.1,
-        variant === 'hero' ? 0.82 : variant === 'sheet' ? 0.86 : 0.74,
-        syncedPhase,
-        syncedFrame.waveform,
-      );
-      drawRibbonWave(
-        1,
-        1.2,
-        0.92,
-        0.14 * themeBoost * activeBoost,
-        0.26 * themeBoost * activeBoost,
-        1.35,
-        variant === 'hero' ? 0.87 : variant === 'sheet' ? 0.90 : 0.79,
-        syncedPhase,
-        syncedFrame.waveform,
-      );
+      drawRibbonWave(0, syncedPhase, syncedFrame.waveform, alphaMult);
+      drawRibbonWave(1, syncedPhase, syncedFrame.waveform, alphaMult);
       if (!compact) {
-        drawRibbonWave(
-          2,
-          1.65,
-          0.72,
-          0.08 * themeBoost * activeBoost,
-          0.34 * themeBoost * activeBoost,
-          1.5,
-          variant === 'hero' ? 0.91 : variant === 'sheet' ? 0.93 : 0.83,
-          syncedPhase,
-          syncedFrame.waveform,
-        );
+        drawRibbonWave(2, syncedPhase, syncedFrame.waveform, alphaMult);
+      }
+      ctx.globalAlpha = 1;
+
+      return playing || stillMoving;
+    };
+
+    const render = (now: number) => {
+      if (document.hidden) {
+        rafId = 0;
+        return;
       }
 
+      const isLite = stepGuard.isLite();
+      // Native 60fps on capable hardware; gentle ~30fps cadence only on low-power / sustained slow frames
+      if (!isLite || now - lastDrawMs >= 32) {
+        const dtSec = Math.min(0.08, Math.max(0.001, (now - lastNow) / 1000));
+        lastNow = now;
+        lastDrawMs = now;
+        const frameStart = performance.now();
+        const keepRunning = drawFrame(now, dtSec);
+        stepGuard.recordFrameDuration(performance.now() - frameStart);
+        if (!keepRunning) {
+          rafId = 0;
+          return;
+        }
+      }
       rafId = window.requestAnimationFrame(render);
     };
 
-    rafId = window.requestAnimationFrame(render);
+    const startLoopIfNeeded = () => {
+      if (rafId || document.hidden) return;
+      lastNow = performance.now();
+      rafId = window.requestAnimationFrame(render);
+    };
+
+    const onVisibilityChange = () => {
+      if (!document.hidden && isPlayingRef.current) {
+        startLoopIfNeeded();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    const active = drawFrame(performance.now(), 1 / 60);
+    if (active && !reducedMotion) {
+      startLoopIfNeeded();
+    }
+
     return () => {
-      window.cancelAnimationFrame(rafId);
+      unsubscribeTheme();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (rafId) window.cancelAnimationFrame(rafId);
       ro?.disconnect();
     };
-  }, [compact, variant]);
+  }, [compact, variant, isPlaying]);
 
   return (
     <div

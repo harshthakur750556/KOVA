@@ -251,7 +251,7 @@ export function SpotifyQueuePanel({
           </div>
         ) : (
           <div className="space-y-1">
-            {upcomingContextTracks.slice(0, 28).map((track, idx) => (
+            {upcomingContextTracks.map((track, idx) => (
               <div
                 key={`ctx-${track.id}-${idx}`}
                 draggable
@@ -270,7 +270,7 @@ export function SpotifyQueuePanel({
                   setDragOverIdx(null);
                 }}
                 data-testid="queue-context-item"
-                className={`group flex items-center gap-2 p-2 rounded-xl border transition-all ${
+                className={`group flex items-center gap-2 p-2 rounded-xl border transition-colors ${
                   dragSection === 'context' && dragOverIdx === idx
                     ? 'border-[var(--kova-signal)] bg-[var(--kova-signal)]/10'
                     : 'border-transparent hover:border-[var(--kova-glass-border)] hover:bg-[var(--kova-glass)]'

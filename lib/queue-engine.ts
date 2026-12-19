@@ -102,6 +102,18 @@ export function buildPlaylistQueue(params: {
 }
 
 /**
+ * Keeps the active queue order intact when a user picks any song directly from the Queue panel.
+ * NEVER re-shuffles remaining tracks or replaces the playlist with a random taste queue:
+ * playback jumps directly to `track` and continues sequentially through the exact queue order shown.
+ */
+export function selectTrackInExistingQueue(currentQueue: Track[], track: Track): Track[] {
+  if (!currentQueue || currentQueue.length === 0) return [track];
+  const exists = currentQueue.some((t) => t.id === track.id);
+  if (exists) return currentQueue;
+  return mergeUniqueTracks([track], currentQueue);
+}
+
+/**
  * Builds an instant Spotify-style taste-matched queue whenever playback starts OUTSIDE a playlist
  * (e.g., Home, Search, Discover, or Artist page).
  * Excludes the currently playing song from duplicates and ranks candidates strictly by user taste.

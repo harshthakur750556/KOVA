@@ -16,6 +16,12 @@ export async function GET(req: NextRequest) {
   const token = (process.env.VERCEL_API_TOKEN || '').trim();
   const projectId = (process.env.VERCEL_PROJECT_ID || '').trim();
   const teamId = (process.env.VERCEL_TEAM_ID || '').trim();
+  const hasToken = Boolean(token);
+  const hasProjectId = Boolean(projectId);
+  const hasTeamId = Boolean(teamId);
+  const missingEnvVars: string[] = [];
+  if (!hasToken) missingEnvVars.push('VERCEL_API_TOKEN');
+  if (!hasProjectId) missingEnvVars.push('VERCEL_PROJECT_ID');
 
   let vercelApiDeploymentInfo: {
     projectName?: string;
@@ -24,12 +30,13 @@ export async function GET(req: NextRequest) {
     latestDeploymentState?: string;
     analyticsEnabled?: boolean;
   } | null = null;
+  let apiError: string | null = null;
 
-  if (token && projectId) {
+  if (hasToken && hasProjectId) {
     try {
       const qs = teamId ? `?teamId=${encodeURIComponent(teamId)}` : '';
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 3500);
+      const timer = setTimeout(() => controller.abort(), 4000);
       const res = await fetch(`https://api.vercel.com/v9/projects/${encodeURIComponent(projectId)}${qs}`, {
         headers: { Authorization: `Bearer ${token}` },
         signal: controller.signal,
@@ -50,9 +57,13 @@ export async function GET(req: NextRequest) {
           latestDeploymentState: proj.latestDeployments?.[0]?.readyState,
           analyticsEnabled: Boolean(proj.analytics?.id || proj.analytics?.enabledAt),
         };
+      } else {
+        apiError = `Vercel API returned HTTP ${res.status}. Verify VERCEL_API_TOKEN, VERCEL_PROJECT_ID, and VERCEL_TEAM_ID.`;
       }
-    } catch {
-      /* Optional Vercel REST API enrichment — live SDK stream still works seamlessly */
+    } catch (err) {
+      apiError = err instanceof Error && err.name === 'AbortError'
+        ? 'Vercel API request timed out.'
+        : 'Unable to reach Vercel REST API from this environment.';
     }
   }
 
@@ -65,12 +76,18 @@ export async function GET(req: NextRequest) {
       region: process.env.VERCEL_REGION || 'local',
       liveSyncMode: 'vercel_sdk_beforeSend_plus_first_party_collect_and_realtime_firestore',
       vercelApiConnected: Boolean(vercelApiDeploymentInfo),
+      hasToken,
+      hasProjectId,
+      hasTeamId,
+      missingEnvVars,
+      apiError,
       deployment: vercelApiDeploymentInfo,
       projectInfo: vercelApiDeploymentInfo
         ? {
             name: vercelApiDeploymentInfo.projectName,
             framework: vercelApiDeploymentInfo.framework,
             latestDeploymentState: vercelApiDeploymentInfo.latestDeploymentState,
+            analyticsEnabled: vercelApiDeploymentInfo.analyticsEnabled,
           }
         : null,
       checkedAt: new Date().toISOString(),

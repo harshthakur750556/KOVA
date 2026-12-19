@@ -45,9 +45,21 @@ export default function AdminConsolePage() {
     deploymentEnv?: string;
     region?: string;
     vercelApiConnected?: boolean;
-    projectInfo?: { name?: string; framework?: string; latestDeploymentState?: string } | null;
+    hasToken?: boolean;
+    hasProjectId?: boolean;
+    hasTeamId?: boolean;
+    missingEnvVars?: string[];
+    apiError?: string | null;
+    checkedAt?: string;
+    projectInfo?: {
+      name?: string;
+      framework?: string;
+      latestDeploymentState?: string;
+      analyticsEnabled?: boolean;
+    } | null;
   } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -102,6 +114,7 @@ export default function AdminConsolePage() {
         }).catch(() => null),
       ]);
       if (res.ok) {
+        setSyncError(null);
         const json = (await res.json()) as AdminOverviewPayload;
         setOverview((prev) => ({
           ...json,
@@ -110,11 +123,15 @@ export default function AdminConsolePage() {
             prev?.analyticsEvents || [],
           ),
         }));
+      } else {
+        setSyncError(`Admin analytics endpoint returned HTTP ${res.status}. Sign out and sign back in if your session expired.`);
       }
       if (vaRes && vaRes.ok) {
         const meta = (await vaRes.json()) as NonNullable<typeof vercelMeta>;
         setVercelMeta(meta);
       }
+    } catch {
+      setSyncError('Unable to reach /api/admin/overview. Check your network connection and retry.');
     } finally {
       setRefreshing(false);
     }
@@ -155,36 +172,86 @@ export default function AdminConsolePage() {
       }
     })();
 
-    const unsubRealtime = subscribeAdminRealtimeData((snap) => {
-      if (cancelled) return;
-      setOverview((prev) => {
-        const hasAnalyticsInputs = snap.received.presence || snap.received.activityLogs;
-        return {
-          admin: prev?.admin || {
-            uid: user.uid,
-            email: user.email || '',
-            displayName: user.displayName || 'xeno',
-          },
-          analytics: hasAnalyticsInputs ? snap.analytics : prev?.analytics || snap.analytics,
-          roles: snap.received.roles ? snap.roles : prev?.roles || snap.roles,
-          invites: snap.received.invites ? snap.invites : prev?.invites || snap.invites,
-          users: snap.received.users ? snap.users : prev?.users || snap.users,
-          feedback: snap.received.feedback ? snap.feedback : prev?.feedback || snap.feedback,
-          chosenCircle: snap.received.chosenCircle
-            ? snap.chosenCircle
-            : prev?.chosenCircle || snap.chosenCircle,
-          onlineDirectory: snap.received.onlineDirectory
-            ? snap.onlineDirectory
-            : prev?.onlineDirectory || snap.onlineDirectory,
-          analyticsEvents: snap.received.analyticsEvents
-            ? mergeUniqueAnalyticsEvents(snap.analyticsEvents, prev?.analyticsEvents || [])
-            : prev?.analyticsEvents || snap.analyticsEvents,
-          generatedAt: snap.updatedAt,
-        };
-      });
-    });
+    const unsubRealtime = subscribeAdminRealtimeData(
+      (snap) => {
+        if (cancelled) return;
+        setOverview((prev) => {
+          const hasAnalyticsInputs = snap.received.presence || snap.received.activityLogs;
+          return {
+            admin: prev?.admin || {
+              uid: user.uid,
+              email: user.email || '',
+              displayName: user.displayName || 'xeno',
+            },
+            analytics: hasAnalyticsInputs ? snap.analytics : prev?.analytics || snap.analytics,
+            roles: snap.received.roles ? snap.roles : prev?.roles || snap.roles,
+            invites: snap.received.invites ? snap.invites : prev?.invites || snap.invites,
+            users: snap.received.users ? snap.users : prev?.users || snap.users,
+            feedback: snap.received.feedback ? snap.feedback : prev?.feedback || snap.feedback,
+            chosenCircle: snap.received.chosenCircle
+              ? snap.chosenCircle
+              : prev?.chosenCircle || snap.chosenCircle,
+            onlineDirectory: snap.received.onlineDirectory
+              ? snap.onlineDirectory
+              : prev?.onlineDirectory || snap.onlineDirectory,
+            analyticsEvents: snap.received.analyticsEvents
+              ? mergeUniqueAnalyticsEvents(snap.analyticsEvents, prev?.analyticsEvents || [])
+              : prev?.analyticsEvents || snap.analyticsEvents,
+            generatedAt: snap.updatedAt,
+          };
+        });
+      },
+      (err) => {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : 'Realtime analytics listener failed.';
+        setSyncError(`Firestore live stream (${msg})`);
+      },
+    );
+    const pollLatest = () => {
+      if (cancelled || document.hidden) return;
+      void (async () => {
+        try {
+          const idToken = await user.getIdToken();
+          const [res, vaRes] = await Promise.all([
+            fetch('/api/admin/overview', {
+              headers: { Authorization: `Bearer ${idToken}` },
+              cache: 'no-store',
+            }),
+            fetch('/api/admin/vercel-analytics', {
+              headers: { Authorization: `Bearer ${idToken}` },
+              cache: 'no-store',
+            }).catch(() => null),
+          ]);
+          if (res.ok && !cancelled) {
+            const json = (await res.json()) as AdminOverviewPayload;
+            setOverview((prev) => ({
+              ...json,
+              analyticsEvents: mergeUniqueAnalyticsEvents(
+                json.analyticsEvents || [],
+                prev?.analyticsEvents || [],
+              ),
+            }));
+          }
+          if (vaRes && vaRes.ok && !cancelled) {
+            const meta = (await vaRes.json()) as NonNullable<typeof vercelMeta>;
+            setVercelMeta(meta);
+          }
+        } catch {
+          /* silent retry on next poll tick */
+        }
+      })();
+    };
+
+    const pollTimer = window.setInterval(pollLatest, 15_000);
+    const onVisibility = () => {
+      if (!document.hidden) pollLatest();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
     return () => {
       cancelled = true;
+      window.clearInterval(pollTimer);
+      document.removeEventListener('visibilitychange', onVisibility);
       unsubRealtime();
     };
   }, [isCreator, user]);
@@ -458,6 +525,7 @@ export default function AdminConsolePage() {
       moodTheme={moodTheme}
       uiSkin={uiSkin}
       refreshing={refreshing}
+      syncError={syncError}
       onRefresh={() => void fetchOverview(user)}
       onGrantChosen={handleGrantChosen}
       onRevokeChosen={handleRevokeChosen}

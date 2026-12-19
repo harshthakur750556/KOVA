@@ -451,3 +451,184 @@ export function selectCatPoseGrid(mode: CatAnimationMode, frameTick: number): st
   }
 }
 
+// High-craft 18x16 rounded-dot cat sprites for the Home Hero canvas studio pod.
+// Legend:
+//   W = primary fur   S = soft fur shade / belly   I = blush inner ear
+//   E = open eye      H = happy arc eye (^ ^)      B = blinked closed eye
+//   N = nose / bell   C = collar band              K = whisker dot
+//   P = paw           T = articulated tail
+export const CAT_HQ_COLS = 18;
+export const CAT_HQ_ROWS = 16;
+
+export const HQ_CAT_IDLE_A: string[] = [
+  '..W..........W....',
+  '..WW........WW....',
+  '.WIW..WWWW..WIW...',
+  '.WIIWWWWWWWWIIW...',
+  '.WWWWWWWWWWWWWW...',
+  'KWWWEWWWWWWEWWWK..',
+  '.WWWWWWNNWWWWWW...',
+  'KWWWWWWSSWWWWWWK..',
+  '...CCCCCNCCCC.....',
+  '..WWWWWWWWWWWW..T.',
+  '.WWWWWWSSWWWWWW.TT',
+  '.WWWWWWSSWWWWWW..T',
+  '.WWWWWSSSSWWWWW.TT',
+  '..WWWWWWWWWWWW.TT.',
+  '..PWWP....PWWP.T..',
+  '...PP......PP.....',
+];
+
+export const HQ_CAT_IDLE_B: string[] = [
+  '..W..........W....',
+  '..WW........WW....',
+  '.WIW..WWWW..WIW...',
+  '.WIIWWWWWWWWIIW...',
+  '.WWWWWWWWWWWWWW...',
+  'KWWWEWWWWWWEWWWK..',
+  '.WWWWWWNNWWWWWW...',
+  'KWWWWWWSSWWWWWWK..',
+  '...CCCCCNCCCC.....',
+  '..WWWWWWWWWWWW...T',
+  '.WWWWWWSSWWWWWW.TT',
+  '.WWWWWWSSWWWWWW.T.',
+  '.WWWWWSSSSWWWWWTT.',
+  '..WWWWWWWWWWWW.T..',
+  '..PWWP....PWWP....',
+  '...PP......PP.....',
+];
+
+export const HQ_CAT_BLINK: string[] = [
+  '..W..........W....',
+  '..WW........WW....',
+  '.WIW..WWWW..WIW...',
+  '.WIIWWWWWWWWIIW...',
+  '.WWWWWWWWWWWWWW...',
+  'KWWWBWWWWWWBWWWK..',
+  '.WWWWWWNNWWWWWW...',
+  'KWWWWWWSSWWWWWWK..',
+  '...CCCCCNCCCC.....',
+  '..WWWWWWWWWWWW..T.',
+  '.WWWWWWSSWWWWWW.TT',
+  '.WWWWWWSSWWWWWW..T',
+  '.WWWWWSSSSWWWWW.TT',
+  '..WWWWWWWWWWWW.TT.',
+  '..PWWP....PWWP.T..',
+  '...PP......PP.....',
+];
+
+export const HQ_CAT_DANCE_L: string[] = [
+  '..W..........W....',
+  '..WW........WW....',
+  '.WIW..WWWW..WIW...',
+  '.WIIWWWWWWWWIIW...',
+  '.WWWWWWWWWWWWWW...',
+  'KWWWHWWWWWWHWWWK..',
+  '.WWWWWWNNWWWWWW...',
+  'KWWWWWWSSWWWWWWK..',
+  '...CCCCCNCCCC.....',
+  'PP.WWWWWWWWWWW..T.',
+  'P.WWWWWSSWWWWWW.TT',
+  '..WWWWWSSWWWWWW.T.',
+  '..WWWWSSSSWWWW.TT.',
+  '...WWWWWWWWWWW.T..',
+  '...PWWP...PWWP....',
+  '....PP.....PP.....',
+];
+
+export const HQ_CAT_DANCE_R: string[] = [
+  '..W..........W....',
+  '..WW........WW....',
+  '.WIW..WWWW..WIW...',
+  '.WIIWWWWWWWWIIW...',
+  '.WWWWWWWWWWWWWW...',
+  'KWWWHWWWWWWHWWWK..',
+  '.WWWWWWNNWWWWWW...',
+  'KWWWWWWSSWWWWWWK..',
+  '...CCCCCNCCCC.....',
+  '.T..WWWWWWWWWW.PP.',
+  'TT.WWWWSSWWWWWW.P.',
+  '.T.WWWWSSWWWWWW...',
+  '.TTWWWSSSSWWWWW...',
+  '..TWWWWWWWWWWW....',
+  '...PWWP...PWWP....',
+  '....PP.....PP.....',
+];
+
+export const HQ_CAT_SWAT: string[] = [
+  '..................',
+  '..W..........W....',
+  '..WW........WW....',
+  '.WIW..WWWW..WIW...',
+  '.WIIWWWWWWWWIIW...',
+  '.WWWWWWWWWWWWWW...',
+  'KWWWEWWWWWWEWWWK..',
+  '.WWWWWWNNWWWWWW...',
+  '...CCCCCNCCCC..PP.',
+  '.T.WWWWWWWWWWWW.P.',
+  'TT.WWWWSSWWWWW....',
+  '.T.WWWWSSWWWWW....',
+  '..WWWWSSSSWWWW....',
+  '..WWWWWWWWWWW.....',
+  '...PWWP..PWWP.....',
+  '....PP....PP......',
+];
+
+export const HQ_CAT_POUNCE_A: string[] = [
+  '..W..........W....',
+  '..WW........WW....',
+  '.WIW..WWWW..WIW...',
+  '.WIIWWWWWWWWIIW...',
+  'KWWWHWWWWWWHWWWK..',
+  '.WWWWWWNNWWWWWW...',
+  '...CCCCCNCCCC.....',
+  'P.WWWWWWWWWWWW.P..',
+  '.PWWWWSSSSWWWWP.TT',
+  '..WWWWSSSSWWWW.TT.',
+  '...WWWWWWWWWW..T..',
+  '...PWWP..PWWP.....',
+  '....PP....PP......',
+  '..................',
+  '..................',
+  '..................',
+];
+
+export const HQ_CAT_FRAMES = {
+  idleA: HQ_CAT_IDLE_A,
+  idleB: HQ_CAT_IDLE_B,
+  blink: HQ_CAT_BLINK,
+  danceL: HQ_CAT_DANCE_L,
+  danceR: HQ_CAT_DANCE_R,
+  swat: HQ_CAT_SWAT,
+  pounce: HQ_CAT_POUNCE_A,
+} as const;
+
+export const MUSIC_NOTE_GRID: string[] = [
+  '..MMM',
+  '..M.M',
+  '..M..',
+  '.MM..',
+  'MMM..',
+];
+
+export function selectHqCatPoseGrid(
+  mode: CatAnimationMode,
+  frameTick: number,
+  options?: { blinking?: boolean; happyPeak?: boolean },
+): string[] {
+  if (options?.blinking) return HQ_CAT_BLINK;
+  const step = Math.abs(frameTick) % 4;
+  switch (mode) {
+    case 'dancing':
+      if (step === 1 || step === 3) return step === 1 ? HQ_CAT_DANCE_L : HQ_CAT_DANCE_R;
+      return options?.happyPeak ? HQ_CAT_DANCE_L : HQ_CAT_IDLE_A;
+    case 'ball_play':
+      return step === 0 || step === 2 ? HQ_CAT_SWAT : HQ_CAT_IDLE_B;
+    case 'pouncing':
+      return step === 0 || step === 2 ? HQ_CAT_POUNCE_A : HQ_CAT_IDLE_A;
+    case 'tail_groove':
+    default:
+      if (options?.happyPeak) return step % 2 === 0 ? HQ_CAT_DANCE_L : HQ_CAT_DANCE_R;
+      return step % 2 === 0 ? HQ_CAT_IDLE_A : HQ_CAT_IDLE_B;
+  }
+}

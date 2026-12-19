@@ -2,8 +2,8 @@
 
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { createFrameStepDownGuard } from '@/lib/motion-tier';
 import type { SeasonId, ThemeMode } from '@/lib/types';
 
 interface ThreeSeasonalSceneProps {
@@ -32,8 +32,22 @@ interface ParticleState {
 
 let cachedSoftwareGl: boolean | null = null;
 
+function probeLowPowerDevice(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return true;
+  const cores = typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : 8;
+  const mem = typeof (navigator as Navigator & { deviceMemory?: number }).deviceMemory === 'number'
+    ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory!
+    : 8;
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  return reduced || cores <= 4 || mem <= 4;
+}
+
 function probeSoftwareWebGL(): boolean {
   if (cachedSoftwareGl !== null) return cachedSoftwareGl;
+  if (probeLowPowerDevice()) {
+    cachedSoftwareGl = true;
+    return true;
+  }
   try {
     const probe = document.createElement('canvas');
     const gl = probe.getContext('webgl2');
@@ -45,7 +59,7 @@ function probeSoftwareWebGL(): boolean {
     const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
     const gpu = String(gl.getParameter(param) || '');
     gl.getExtension('WEBGL_lose_context')?.loseContext();
-    cachedSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render|Mesa Offscreen/i.test(gpu);
+    cachedSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render|Mesa Offscreen|Intel\(R\) HD Graphics|Intel\(R\) UHD Graphics 6|Mali-4|Adreno 3/i.test(gpu);
     return cachedSoftwareGl;
   } catch {
     cachedSoftwareGl = true;
@@ -334,8 +348,9 @@ export function ThreeSeasonalScene({ season, theme = 'dark' }: ThreeSeasonalScen
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.1;
-    renderer.setPixelRatio(isSoftwareGl ? 0.75 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.toneMappingExposure = 1.08;
+    // Cap pixel ratio to 1 for buttery smoothness on laptops & older GPUs
+    renderer.setPixelRatio(1);
     renderer.setClearColor(0x000000, 0);
 
     const canvas = renderer.domElement;
@@ -356,15 +371,10 @@ export function ThreeSeasonalScene({ season, theme = 'dark' }: ThreeSeasonalScen
     const camera = new THREE.PerspectiveCamera(44, width / height, 0.5, 45);
     camera.position.set(0, 0, 14);
 
-    // Procedural studio environment lighting (identical across GPU and software WebGL)
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    const envRT = pmremGenerator.fromScene(roomEnv, 0.04);
-    scene.environment = envRT.texture;
-    roomEnv.dispose();
-    pmremGenerator.dispose();
+    // Lightweight studio ambient + directional lighting (skips heavy RoomEnvironment PMREM bake for old PCs)
+    const envRT: { dispose: () => void } = { dispose: () => {} };
 
-    const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x0f172a, 1.25);
+    const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x0f172a, 1.65);
     scene.add(hemiLight);
 
     const keyLight = new THREE.DirectionalLight(0xe0f2fe, 2.2);
@@ -645,6 +655,13 @@ export function ThreeSeasonalScene({ season, theme = 'dark' }: ThreeSeasonalScen
       timerId = setTimeout(cb, 260);
     };
 
+    const stepGuard = createFrameStepDownGuard({
+      slowThresholdMs: 28,
+      consecutiveLimit: 12,
+      initialLite: false,
+    });
+    let lastDrawMs = 0;
+
     const tick = () => {
       if (disposed) return;
       if (contextLost || document.hidden) {
@@ -653,25 +670,48 @@ export function ThreeSeasonalScene({ season, theme = 'dark' }: ThreeSeasonalScen
       }
 
       const now = performance.now();
-      const dt = Math.min(isSoftwareGl ? 0.16 : 0.05, Math.max(0.001, (now - lastTime) / 1000));
-      lastTime = now;
-      const elapsed = now / 1000;
+      const shouldSkip = !isSoftwareGl && stepGuard.isLite() && now - lastDrawMs < 32;
+      if (!shouldSkip) {
+        const dt = Math.min(isSoftwareGl ? 0.16 : 0.05, Math.max(0.001, (now - lastTime) / 1000));
+        lastTime = now;
+        lastDrawMs = now;
+        const elapsed = now / 1000;
 
-      if (!reducedMotion) {
-        if (primaryMesh) stepInstances(primaryMesh, primaryStates, elapsed, dt);
-        if (secondaryMesh) stepInstances(secondaryMesh, secondaryStates, elapsed, dt * 0.78);
+        if (!reducedMotion) {
+          if (primaryMesh) stepInstances(primaryMesh, primaryStates, elapsed, dt);
+          if (secondaryMesh) stepInstances(secondaryMesh, secondaryStates, elapsed, dt * 0.78);
+        }
+
+        const renderStart = performance.now();
+        renderer.render(scene, camera);
+        if (!isSoftwareGl) {
+          stepGuard.recordFrameDuration(performance.now() - renderStart);
+        }
       }
-
-      renderer.render(scene, camera);
 
       if (reducedMotion) return;
 
+      // Native 60fps on capable GPUs; automatic step-down only for slow or software-WebGL hardware
       if (isSoftwareGl) {
         afterDraw(tick);
       } else {
         rafId = window.requestAnimationFrame(tick);
       }
     };
+
+    if (probeLowPowerDevice()) {
+      // Skip continuous WebGL loop entirely on low-core / low-memory machines; static CSS gradients remain active
+      return () => {
+        disposed = true;
+        rebuildFnRef.current = null;
+        resizeObserver.disconnect();
+        envRT.dispose();
+        renderer.dispose();
+        if (canvas.parentElement === container) {
+          container.removeChild(canvas);
+        }
+      };
+    }
 
     rafId = window.requestAnimationFrame(tick);
 

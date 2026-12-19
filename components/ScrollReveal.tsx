@@ -39,31 +39,22 @@ export function useRevealVisible(
                 obs.disconnect();
               }
             },
-            { rootMargin: '60px 0px 60px 0px', threshold: 0.01 },
+            { rootMargin: '80px 0px 80px 0px', threshold: 0.01 },
           )
         : null;
 
-    observer?.observe(node);
-
-    const onScroll = () => {
-      if (revealIfInView()) {
-        observer?.disconnect();
-      }
-    };
-
-    window.addEventListener('scroll', onScroll, { passive: true, capture: true });
-    window.addEventListener('resize', onScroll, { passive: true });
+    if (observer) {
+      observer.observe(node);
+    }
 
     const safetyTimer = window.setTimeout(() => {
-      revealIfInView();
-    }, 320);
+      setVisible(true);
+    }, 360);
 
     return () => {
       window.cancelAnimationFrame(rafId);
       window.clearTimeout(safetyTimer);
       observer?.disconnect();
-      window.removeEventListener('scroll', onScroll, true);
-      window.removeEventListener('resize', onScroll);
     };
   }, [isShown, ref]);
 

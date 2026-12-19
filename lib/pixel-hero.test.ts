@@ -3,16 +3,21 @@ import assert from 'node:assert/strict';
 import {
   buildPixelTextGrid,
   CAT_ANIMATION_MODES,
+  CAT_HQ_COLS,
+  CAT_HQ_ROWS,
   computeLogoMaxBounds,
   computePixelGridViewBox,
   getLogoConduitSegments,
   getNextCatAnimationMode,
   getTimeGreeting,
+  HQ_CAT_FRAMES,
   KOVA_LOGO_FRAMES,
   KOVA_LOGO_VIEWBOX,
   KOVA_MORPH_SEQUENCE,
   mapLogoBlockCenter,
+  MUSIC_NOTE_GRID,
   selectCatPoseGrid,
+  selectHqCatPoseGrid,
   WHITE_CAT_GRID_A,
 } from './pixel-hero';
 
@@ -78,4 +83,26 @@ test('WHITE_CAT_GRID_A and all cat animation modes return 12-row sprites and cyc
   }
   assert.equal(getNextCatAnimationMode('dancing'), 'ball_play');
   assert.equal(getNextCatAnimationMode('tail_groove'), 'dancing');
+});
+
+test('HQ 18x16 dot-matrix hero cats keep uniform geometry across all poses, blink, and music note', () => {
+  for (const [name, grid] of Object.entries(HQ_CAT_FRAMES)) {
+    assert.equal(grid.length, CAT_HQ_ROWS, `Expected ${CAT_HQ_ROWS} rows for ${name}`);
+    for (const row of grid) {
+      assert.equal(row.length, CAT_HQ_COLS, `Expected ${CAT_HQ_COLS} cols for ${name}`);
+    }
+  }
+  const idleJoin = HQ_CAT_FRAMES.idleA.join('');
+  for (const marker of ['W', 'S', 'I', 'E', 'N', 'C', 'K', 'P', 'T']) {
+    assert.ok(idleJoin.includes(marker), `HQ idle cat missing ${marker}`);
+  }
+  assert.ok(selectHqCatPoseGrid('dancing', 0, { blinking: true }).join('').includes('B'));
+  for (const mode of CAT_ANIMATION_MODES) {
+    for (let tick = 0; tick < 4; tick++) {
+      const g = selectHqCatPoseGrid(mode.id, tick, { happyPeak: tick === 1 });
+      assert.equal(g.length, CAT_HQ_ROWS);
+      assert.equal(g[0].length, CAT_HQ_COLS);
+    }
+  }
+  assert.equal(MUSIC_NOTE_GRID.length, 5);
 });

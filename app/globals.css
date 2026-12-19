@@ -168,6 +168,38 @@
   animation: kova-ice-shimmer 7s ease-in-out infinite;
 }
 
+/* Lightweight rendering utilities for older / low-end GPUs */
+.kova-cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
+}
+
+/* Cap extreme GPU backdrop blurs globally so older laptops & integrated GPUs stay silky smooth */
+.backdrop-blur-2xl,
+.backdrop-blur-3xl {
+  --tw-backdrop-blur: blur(8px);
+}
+
+.backdrop-blur-xl {
+  --tw-backdrop-blur: blur(6px);
+}
+
+@media (max-width: 768px) {
+  .backdrop-blur-2xl,
+  .backdrop-blur-3xl,
+  .backdrop-blur-xl {
+    --tw-backdrop-blur: blur(4px);
+  }
+}
+
+.kova-perf-lite .backdrop-blur-2xl,
+.kova-perf-lite .backdrop-blur-3xl,
+.kova-perf-lite .backdrop-blur-xl,
+.kova-perf-lite .backdrop-blur-md {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .kova-rv-focus,
   .kova-ice-crystal {

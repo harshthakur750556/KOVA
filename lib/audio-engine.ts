@@ -1,5 +1,5 @@
 import type { AudioSourceId, AudioSourcesState, EqBands, HeadphoneProfile, QualityMode, Track } from './types';
-import { getOfflineAudioBlob } from './offline-vault';
+import { getOfflineAudioBlob, MIN_VALID_OFFLINE_AUDIO_BYTES } from './offline-vault';
 import {
   buildPreferredSourceOrder,
   getDefaultSourcesState,
@@ -191,6 +191,10 @@ export class KovaAudioEngine {
   private eqBands: EqBands = { sub: 0, low: 0, mid: 0, presence: 0, air: 0 };
   private freqBins = new Uint8Array(128);
   private timeDomainBins = new Uint8Array(256);
+  private waveBandsBuf: number[] = new Array<number>(32).fill(0);
+  private waveWaveformBuf: number[] = new Array<number>(48).fill(0);
+  private zeroBandsBuf: number[] = new Array<number>(32).fill(0);
+  private zeroWaveformBuf: number[] = new Array<number>(48).fill(0);
   private cachedWaveFrame: { ts: number; frame: AudioWaveFrame } | null = null;
   private tickTimer: ReturnType<typeof setInterval> | null = null;
   private stallRecoveryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -201,6 +205,7 @@ export class KovaAudioEngine {
   private onBufferingCallback: ((buffering: boolean) => void) | null = null;
   private onDurationCallback: ((durationSec: number) => void) | null = null;
   private onSourceResolvedCallback: ((sourceLabel: string | null, trackId: string) => void) | null = null;
+  private onDirectStreamResolvedCallback: ((track: Track, proxiedUrl: string) => void) | null = null;
   private onPlaybackErrorCallback: ((message: string, trackId: string) => void) | null = null;
 
   private sourceConfig: AudioSourcesState = getDefaultSourcesState();
@@ -440,6 +445,10 @@ export class KovaAudioEngine {
 
   public onSourceResolved(cb: (sourceLabel: string | null, trackId: string) => void): void {
     this.onSourceResolvedCallback = cb;
+  }
+
+  public setOnDirectStreamResolved(cb: (track: Track, proxiedUrl: string) => void): void {
+    this.onDirectStreamResolvedCallback = cb;
   }
 
   public setOnPlaybackError(cb: (message: string, trackId: string) => void): void {
@@ -1176,10 +1185,10 @@ export class KovaAudioEngine {
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         const cachedBlob = await getOfflineAudioBlob(track.id);
         if (seq !== this.loadSeq || this.disposed) return;
-        if (cachedBlob && cachedBlob.size > 200_000) {
+        if (cachedBlob && cachedBlob.size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {
           this.isResolvingTrack = false;
           this.activeObjectUrl = URL.createObjectURL(cachedBlob);
-          this.activeSourceLabel = 'Offline Vault';
+          this.activeSourceLabel = 'Offline Cache';
           this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
           await this.loadHtmlAudioUrl(this.activeObjectUrl, autoPlay, seq, false);
           return;
@@ -1245,14 +1254,11 @@ export class KovaAudioEngine {
         // Priority A: Verified full-length direct streams (JioSaavn -> Audius -> Piped -> Addons)
         if (this.directCandidates.length > 0) {
           const firstDirect = this.directCandidates[0];
+          const proxiedUrl = resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(firstDirect.url)}`);
           this.activeSourceLabel = firstDirect.sourceLabel;
           this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
-          await this.loadHtmlAudioUrl(
-            resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(firstDirect.url)}`),
-            shouldPlayNow,
-            seq,
-            true,
-          );
+          this.onDirectStreamResolvedCallback?.(track, proxiedUrl);
+          await this.loadHtmlAudioUrl(proxiedUrl, shouldPlayNow, seq, true);
           return;
         }
 
@@ -1263,6 +1269,17 @@ export class KovaAudioEngine {
           await this.startYouTubeCandidatesPlayback(track, this.ytCandidates, shouldPlayNow, seq);
           return;
         }
+      }
+
+      // 4. Fallback: If online resolution failed (spotty/lost internet), seamlessly play from IndexedDB Offline Cache!
+      const cachedFallback = await getOfflineAudioBlob(track.id);
+      if (seq === this.loadSeq && !this.disposed && cachedFallback && cachedFallback.size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {
+        this.isResolvingTrack = false;
+        this.activeObjectUrl = URL.createObjectURL(cachedFallback);
+        this.activeSourceLabel = 'Offline Cache';
+        this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
+        await this.loadHtmlAudioUrl(this.activeObjectUrl, autoPlay, seq, false);
+        return;
       }
 
       // If no verified full-length source exists anywhere -> NEVER play a 30s preview!
@@ -1285,14 +1302,11 @@ export class KovaAudioEngine {
       this.directCandidateIdx += 1;
       this.inPlaceRetryCount = 0;
       const nextCand = this.directCandidates[this.directCandidateIdx];
+      const proxiedUrl = resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(nextCand.url)}`);
       this.activeSourceLabel = nextCand.sourceLabel;
       this.onSourceResolvedCallback?.(this.activeSourceLabel, this.currentTrack.id);
-      await this.loadHtmlAudioUrl(
-        resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(nextCand.url)}`),
-        autoPlay,
-        seq,
-        true,
-      );
+      this.onDirectStreamResolvedCallback?.(this.currentTrack, proxiedUrl);
+      await this.loadHtmlAudioUrl(proxiedUrl, autoPlay, seq, true);
       return;
     }
 
@@ -1312,14 +1326,11 @@ export class KovaAudioEngine {
         this.directCandidateIdx = 0;
         this.inPlaceRetryCount = 0;
         const first = freshDirect[0];
+        const proxiedUrl = resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(first.url)}`);
         this.activeSourceLabel = first.sourceLabel;
         this.onSourceResolvedCallback?.(this.activeSourceLabel, this.currentTrack.id);
-        await this.loadHtmlAudioUrl(
-          resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(first.url)}`),
-          autoPlay,
-          seq,
-          true,
-        );
+        this.onDirectStreamResolvedCallback?.(this.currentTrack, proxiedUrl);
+        await this.loadHtmlAudioUrl(proxiedUrl, autoPlay, seq, true);
         return;
       }
     }
@@ -1332,7 +1343,17 @@ export class KovaAudioEngine {
       return;
     }
 
-    // 4. No verified full-length sources remain -> cleanly notify instead of playing 30s clips
+    // 4. Final safety net: play from IndexedDB Offline Cache if this song was previously cached!
+    const cachedFallback = await getOfflineAudioBlob(this.currentTrack.id);
+    if (seq === this.loadSeq && !this.disposed && cachedFallback && cachedFallback.size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {
+      this.activeObjectUrl = URL.createObjectURL(cachedFallback);
+      this.activeSourceLabel = 'Offline Cache';
+      this.onSourceResolvedCallback?.(this.activeSourceLabel, this.currentTrack.id);
+      await this.loadHtmlAudioUrl(this.activeObjectUrl, autoPlay, seq, false);
+      return;
+    }
+
+    // 5. No verified full-length sources remain -> cleanly notify instead of playing 30s clips
     this.handleFullSongUnavailable(seq);
   }
 
@@ -2002,7 +2023,7 @@ export class KovaAudioEngine {
    */
   public getAudioWaveFrame(barCount = 32): AudioWaveFrame {
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    if (this.cachedWaveFrame && now - this.cachedWaveFrame.ts < 12) {
+    if (this.cachedWaveFrame && now - this.cachedWaveFrame.ts < 10) {
       const cached = this.cachedWaveFrame.frame;
       return cached.bands.length === barCount
         ? cached
@@ -2023,8 +2044,8 @@ export class KovaAudioEngine {
         treble: 0,
         phase: 0,
         songTimeSec: songTime,
-        bands: Array.from({ length: 32 }, () => 0),
-        waveform: Array.from({ length: 48 }, () => 0),
+        bands: this.zeroBandsBuf,
+        waveform: this.zeroWaveformBuf,
       };
     } else if (this.analyser && this.mediaSource && this.playbackMode === 'webaudio_stream') {
       this.analyser.getByteFrequencyData(this.freqBins);
@@ -2032,17 +2053,33 @@ export class KovaAudioEngine {
 
       const { amplitude, peak } = computeTimeDomainAmplitude(this.timeDomainBins);
       const usableBins = Math.min(this.freqBins.length, 88);
-      const baseBands = Array.from({ length: 32 }, (_, i) => {
+      const bands = this.waveBandsBuf;
+      let bassSum = 0;
+      let midSum = 0;
+      let trebleSum = 0;
+
+      for (let i = 0; i < 32; i++) {
         const binIdx = Math.min(usableBins - 1, Math.floor((i / 32) * usableBins) + 1);
         const nextIdx = Math.min(usableBins - 1, binIdx + 1);
         const avg = ((this.freqBins[binIdx] || 0) + (this.freqBins[nextIdx] || 0)) * 0.5;
         const bandGain = 1 + (i / 32) * 0.35;
-        return Math.max(0, Math.min(1, (avg / 192) * bandGain));
-      });
+        const v = Math.max(0, Math.min(1, (avg / 192) * bandGain));
+        bands[i] = v;
+        if (i < 8) bassSum += v;
+        else if (i < 22) midSum += v;
+        else trebleSum += v;
+      }
 
-      const bass = baseBands.slice(0, 8).reduce((a, b) => a + b, 0) / 8;
-      const mid = baseBands.slice(8, 22).reduce((a, b) => a + b, 0) / 14;
-      const treble = baseBands.slice(22).reduce((a, b) => a + b, 0) / 10;
+      const waveform = this.waveWaveformBuf;
+      const wfSrcLen = this.timeDomainBins.length;
+      for (let i = 0; i < 48; i++) {
+        const srcIdx = Math.min(wfSrcLen - 1, Math.floor((i / 48) * wfSrcLen));
+        waveform[i] = ((this.timeDomainBins[srcIdx] ?? 128) - 128) / 128;
+      }
+
+      const bass = bassSum / 8;
+      const mid = midSum / 14;
+      const treble = trebleSum / 10;
       const bpm = this.currentTrack?.bpm && this.currentTrack.bpm > 60 ? this.currentTrack.bpm : 114;
       const liveAmp = Math.max(amplitude, bass * 0.55 + mid * 0.35);
       frame = {
@@ -2055,8 +2092,8 @@ export class KovaAudioEngine {
         treble,
         phase: ((songTime * bpm) / 60) * Math.PI * 2,
         songTimeSec: songTime,
-        bands: baseBands,
-        waveform: sampleNormalizedWaveform(this.timeDomainBins, 48),
+        bands,
+        waveform,
       };
     } else {
       // Cross-origin YouTube IFrame playback (browser blocks direct AnalyserNode tap)
