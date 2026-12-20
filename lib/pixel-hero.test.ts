@@ -116,7 +116,7 @@ test('HQ 18x16 dot-matrix hero cats keep uniform geometry across all poses, blin
   assert.equal(MUSIC_NOTE_GRID.length, 5);
 });
 
-test('Lazy pixel-art cat defines uniform 24x14 sprites, dangling tail, state animations, and theme-adaptive colors', () => {
+test('Lazy pixel-art cat defines uniform 44x26 sprites, seamless dangling tail junction, state animations, and theme-adaptive colors', () => {
   for (const [name, grid] of Object.entries(LAZY_CAT_FRAMES)) {
     assert.equal(grid.length, LAZY_CAT_ROWS, `Expected ${LAZY_CAT_ROWS} rows for ${name}`);
     for (const row of grid) {
@@ -130,16 +130,32 @@ test('Lazy pixel-art cat defines uniform 24x14 sprites, dangling tail, state ani
     }
   }
 
-  assert.ok(selectLazyCatPoseGrid('idle', 0).join('').includes('B'), 'sleeping cat has closed eyes');
-  assert.ok(selectLazyCatPoseGrid('idle', 0).join('').includes('M'), 'sleeping cat has defined mouth');
-  assert.ok(selectLazyCatPoseGrid('idle', 0).join('').includes('T'), 'sleeping cat has tail');
-  assert.ok(selectLazyCatPoseGrid('playing', 1).join('').includes('E'), 'playing cat has open eyes');
-  assert.ok(selectLazyCatPoseGrid('buffering', 0).join('').includes('L'), 'bored cat has half-lidded eyes');
-  assert.ok(selectLazyCatTailGrid(0).join('').includes('T'));
+  const sleepA = selectLazyCatPoseGrid('idle', 0);
+  const sleepJoin = sleepA.join('');
+  for (const marker of ['F', 'S', 'G', 'O', 'I', 'B', 'N', 'C', 'M', 'W', 'P', 'T']) {
+    assert.ok(sleepJoin.includes(marker), `sleeping cat missing pixel marker ${marker}`);
+  }
+  // Exact 4px wide tail exit seam connecting row 25 of sleeping cat to row 0 of dangling tail
+  assert.equal(sleepA[LAZY_CAT_ROWS - 1].slice(34, 38), 'TTTT', 'sleeping cat tail exits row 25 at cols 34..37');
+  assert.equal(selectLazyCatTailGrid(0)[0].slice(6, 10), 'TTTT', 'dangling tail enters row 0 at cols 6..9');
+  // Exactly 8 closed-eye pixels (two symmetric 4px arcs) on sleeping face
+  assert.equal((sleepJoin.match(/B/g) || []).length, 8, 'sleeping cat has exactly two symmetric closed eyes');
+
+  const playA = selectLazyCatPoseGrid('playing', 0).join('');
+  assert.ok(playA.includes('E'), 'playing cat has open eyes');
+  assert.ok(playA.includes('H'), 'playing cat has eye sparkle glint');
+  assert.ok(playA.includes('M'), 'playing cat has smiling mouth');
+
+  const boredA = selectLazyCatPoseGrid('buffering', 0).join('');
+  assert.ok(boredA.includes('L'), 'bored cat has half-lidded eyes');
+  assert.ok(boredA.includes('M'), 'bored cat has flat mouth');
+  assert.ok(selectLazyCatPoseGrid('buffering', 3).join('').includes('B'), 'bored blink frame closes eyes');
+
   assert.notDeepEqual(selectLazyCatTailGrid(0), selectLazyCatTailGrid(1), 'dangling tail sways between frames');
+  assert.notDeepEqual(selectLazyCatPoseGrid('playing', 0), selectLazyCatPoseGrid('playing', 2), 'playing cat animates batting paw');
 
   const light = resolveLazyCatThemePalette('light');
   const dark = resolveLazyCatThemePalette('dark');
-  assert.equal(light.fur, '#111827', 'light theme renders black cat');
-  assert.equal(dark.fur, '#f8fafc', 'dark theme renders white cat');
+  assert.equal(light.fur, '#18181b', 'light theme renders sleek black cat');
+  assert.equal(dark.fur, '#f8fafc', 'dark theme renders crisp white cat');
 });

@@ -1,0 +1,1668 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Neko</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;min-height:100dvh;display:grid;place-items:center;
+ overflow:hidden;background:#0d0d10;
+ transition:background .5s;
+}
+body.day{background:#f3f1ec}
+canvas{
+ width:min(100vw,1050px,145dvh);
+ image-rendering:pixelated;
+ display:block;touch-action:manipulation;
+ -webkit-tap-highlight-color:transparent;
+}
+button{
+ position:fixed;right:20px;top:20px;
+ width:44px;height:44px;border-radius:50%;
+ border:1px solid #ffffff20;
+ background:#ffffff06;color:#ddd;
+ display:grid;place-items:center;
+ cursor:pointer;transition:.3s;
+}
+button:hover{background:#ffffff15}
+.day button{
+ color:#333;border-color:#0002;background:#00000004
+}
+svg{
+ width:21px;height:21px;fill:none;
+ stroke:currentColor;stroke-width:1.6;
+ stroke-linecap:round;stroke-linejoin:round
+}
+.day #sun,#moon{display:none}
+.day #moon{display:block}
+</style>
+</head>
+<body>
+
+<canvas id="cat" width="224" height="148"
+ aria-label="Animated pixel cat playing, yawning and sleeping">
+</canvas>
+
+<button id="theme" aria-label="Toggle day and night">
+<svg id="sun" viewBox="0 0 24 24">
+<circle cx="12" cy="12" r="4"/>
+<path d="M12 2V5M12 19V22M2 12H5M19 12H22M5 5L7 7M17 17L19 19M19 5L17 7M7 17L5 19"/>
+</svg>
+<svg id="moon" viewBox="0 0 24 24">
+<path d="M20 15A9 9 0 0 1 9 3A9 9 0 1 0 20 15Z"/>
+</svg>
+</button>
+
+<script>
+const canvas=document.querySelector("canvas"),
+screen=canvas.getContext("2d"),
+layer=document.createElement("canvas"),
+mask=document.createElement("canvas");
+
+layer.width=mask.width=224;
+layer.height=mask.height=148;
+
+const cat=layer.getContext("2d"),
+mc=mask.getContext("2d");
+
+let c=screen,day=false,start=performance.now(),last=0;
+let gazeX=0,gazeY=0;
+
+const {
+ sin,cos,PI,abs,min,max,round:R,sqrt,atan2
+}=Math;
+
+const clamp=(v,a=0,b=1)=>max(a,min(b,v));
+const mix=(a,b,t)=>a+(b-a)*t;
+const ease=x=>(x=clamp(x),x*x*(3-2*x));
+const pulse=(t,a,b,d,e)=>
+ ease((t-a)/(b-a))*(1-ease((t-d)/(e-d)));
+
+let F,D,M,H,W,S,K,E,G,T;
+
+function palette(){
+ [F,D,M,H,W,S,K,E,G,T]=day?
+ ["#dedbd4","#aaa7a0","#bdbab4","#f2efe8",
+ "#fffefa","#d4d1cb","#202024","#77746e",
+ "#c6c3bc","#af9295"]:
+ ["#28282e","#16161b","#42424b","#62626d",
+ "#f5f5f7","#c9c9d0","#101014","#d5d5de",
+ "#393941","#a3a3ae"];
+}
+palette();
+
+document.querySelector("button").onclick=()=>{
+ day=!day;
+ document.body.classList.toggle("day",day);
+ palette();
+};
+
+function rect(x,y,w,h,color){
+ if(w<1||h<1)return;
+ c.fillStyle=color;
+ c.fillRect(R(x),R(y),R(w),R(h));
+}
+
+function oval(x,y,w,h,color){
+ w=R(w);h=R(h);
+ if(w<1||h<1)return;
+ for(let i=-h;i<=h;i++){
+  let a=R(w*sqrt(max(0,1-i*i/(h*h))));
+  rect(x-a,y+i,a*2+1,1,color);
+ }
+}
+
+function line(x,y,X,Y,color,size=1){
+ let n=max(abs(X-x),abs(Y-y),1);
+ for(let i=0;i<=n;i++){
+  rect(mix(x,X,i/n),mix(y,Y,i/n),size,size,color);
+ }
+}
+
+function poly(points,color){
+ let ys=points.map(p=>p[1]);
+ for(let y=Math.floor(min(...ys));y<=max(...ys);y++){
+  let xs=[];
+  points.forEach(([x1,y1],i)=>{
+   let [x2,y2]=points[(i+1)%points.length];
+   if((y1<=y&&y2>y)||(y2<=y&&y1>y))
+    xs.push(x1+(y-y1)*(x2-x1)/(y2-y1));
+  });
+  xs.sort((a,b)=>a-b);
+  for(let i=0;i+1<xs.length;i+=2)
+   rect(Math.ceil(xs[i]),y,
+   Math.floor(xs[i+1])-Math.ceil(xs[i])+1,1,color);
+ }
+}
+
+function local(x,y,fn){
+ c.save();
+ c.translate(R(x),R(y));
+ fn();
+ c.restore();
+}
+
+function mirror(side,fn){
+ c.save();c.scale(side,1);fn();c.restore();
+}
+
+function curve(a,b,d,e,n=20){
+ let result=[];
+ for(let i=0;i<=n;i++){
+  let u=i/n,v=1-u;
+  result.push([0,1].map(j=>R(
+   a[j]*v*v*v+3*b[j]*v*v*u+
+   3*d[j]*v*u*u+e[j]*u*u*u
+  )));
+ }
+ return result;
+}
+
+function strip(points,w,color){
+ points.forEach(([x,y])=>oval(x,y,w,w,color));
+}
+
+function sparkle(x,y,s,color){
+ rect(x-s,y,s*2+1,1,color);
+ rect(x,y-s,1,s*2+1,color);
+}
+
+/* BACKGROUND */
+
+function background(t){
+ screen.clearRect(0,0,224,148);
+
+ if(!day){
+  [[17,47],[46,25],[105,19],[151,30],
+   [195,42],[207,77],[28,84],[99,128]]
+  .forEach(([x,y],i)=>{
+   let n=sin(t*1.3+i*2.7);
+   if(n>.7)sparkle(x,y,2,"#43434c");
+   else rect(x,y,1,1,n>0?"#303038":"#222229");
+  });
+ }
+
+ rect(15,116,165,1,day?"#aaa8a1":"#777780");
+ rect(15,117,165,2,day?"#dedbd5":"#24242b");
+ rect(179,118,1,13,day?"#d4d1ca":"#35353b");
+ rect(25,121,36,1,day?"#e8e5df":"#1b1b21");
+
+ oval(112,115,66,2,day?"#d3d0ca":"#09090b");
+}
+
+/* TAIL: RESTING, RAISED, CURLED */
+
+function tail(t,s,front=false){
+ let wave=sin(t*(s.play?4:s.sleep?.7:1.6));
+ let u=s.up,z=s.sleep;
+
+ let a=[153,s.hip+2];
+
+ let b=[
+  191-8*z,
+  87-27*u+6*z
+ ];
+
+ let d=[
+  208+wave*5-42*z,
+  143-112*u-22*z
+ ];
+
+ let e=[
+  175+wave*6-65*z,
+  132-106*u-25*z
+ ];
+
+ if(front){
+  if(z<.05)return;
+
+  let points=curve(
+   [161,97],
+   [173,113],
+   [136,114],
+   [116,107],35
+  );
+
+  points=points.slice(0,max(1,R(points.length*z)));
+
+  strip(points,7,D);
+  strip(points,6,F);
+
+  points.forEach(([x,y],i)=>{
+   if(i>points.length-7)oval(x,y,5,5,W);
+   else if(i%12<3)oval(x,y,5,5,M);
+  });
+
+  return;
+ }
+
+ let points=curve(a,b,d,e,55);
+
+ strip(points,7,D);
+ strip(points,6,F);
+
+ points.forEach(([x,y],i)=>{
+  if(i>=47)oval(x,y,6,6,W);
+  else if(
+   (i>12&&i<17)||
+   (i>25&&i<30)||
+   (i>37&&i<41)
+  )oval(x,y,6,6,M);
+ });
+
+ let [x,y]=points[55];
+
+ rect(x-3,y+3,6,2,S);
+
+ points.forEach(([x,y],i)=>{
+  if(i%7===0&&i<45)
+   rect(x+3,y-3,2,2,H);
+ });
+}
+
+/* PAWS */
+
+function paw(x,y,far=false,raised=false){
+ local(x,y,()=>{
+  let white=far?S:W;
+
+  if(raised){
+   oval(0,0,7,6,white);
+   oval(-3,-2,1,2,G);
+   oval(0,-3,1,2,G);
+   oval(3,-2,1,2,G);
+   oval(0,2,3,2,G);
+   return;
+  }
+
+  rect(-6,-4,12,2,white);
+  rect(-8,-2,16,5,white);
+  rect(-7,3,14,2,far?M:S);
+
+  rect(-4,0,1,4,"#96969f");
+  rect(2,0,1,4,"#96969f");
+  rect(-5,-3,5,1,W);
+ });
+}
+
+/* CONNECTED FRONT LEG */
+
+function foreleg(s,far=false){
+
+ let x=s.shoulder+(far?12:-3);
+ let y=s.chest+3;
+
+ let px=far?
+  mix(87,104,s.up)-9*s.stretch:
+  62+24*s.up-18*s.stretch-32*s.reach;
+
+ let py=110-(far?0:s.lift);
+
+ let bend=mix(8,3,s.up);
+
+ let ex=mix(x,px,.5)+bend;
+ let ey=mix(y,py,.5)-3*s.reach;
+
+ let outer=curve(
+  [x-10,y-7],
+  [x-12,y+3],
+  [ex-9,ey+2],
+  [px-6,py],18
+ );
+
+ let inner=curve(
+  [px+6,py],
+  [ex+7,ey+3],
+  [x+12,y+5],
+  [x+10,y-8],18
+ );
+
+ // Connected tapered leg, not separated cylinders.
+ poly([...outer,...inner],far?D:F);
+
+ let cuff=curve(
+  [mix(ex,px,.35)-5,mix(ey,py,.35)],
+  [px-7,py-6],
+  [px-6,py-3],
+  [px-5,py+2],8
+ );
+
+ let cuff2=curve(
+  [px+6,py+2],
+  [px+6,py-3],
+  [mix(ex,px,.35)+6,mix(ey,py,.35)+2],
+  [mix(ex,px,.35)+5,mix(ey,py,.35)],8
+ );
+
+ poly([...cuff,...cuff2],far?M:W);
+
+ paw(px,py,far,!far&&s.lift>10);
+
+ // Short crease only at the elbow.
+ if(!far&&s.up>.35){
+  line(ex+5,ey,ex+6,ey+4,D);
+ }
+}
+
+/* HIND LEGS */
+
+function hindleg(s,far=false){
+ let x=far?154:136;
+ let y=s.hip;
+ let up=s.up;
+
+ let px=far?157+4*up:137-6*up;
+ let py=110;
+
+ let kneeX=x-9-5*up;
+ let kneeY=y+13;
+
+ let hockX=x+6;
+ let hockY=mix(105,94,up);
+
+ let color=far?D:F;
+
+ let outer=curve(
+  [x-14,y-3],
+  [kneeX-7,kneeY],
+  [kneeX-5,kneeY+7],
+  [hockX-7,hockY],16
+ );
+
+ let lower=curve(
+  [hockX-7,hockY],
+  [hockX-7,hockY+4],
+  [px-6,py-7],
+  [px-7,py],12
+ );
+
+ let back=curve(
+  [px+7,py],
+  [hockX+7,hockY],
+  [x+16,y+9],
+  [x+12,y-5],20
+ );
+
+ poly([...outer,...lower,...back],color);
+
+ poly([
+  [px-6,py-9],[px+6,py-10],
+  [px+7,py+2],[px-7,py+2]
+ ],far?M:W);
+
+ paw(px,py,far);
+}
+
+/* SINGLE CONTINUOUS BODY SILHOUETTE */
+
+function body(t,s){
+ let x=s.shoulder;
+ let y=s.chest;
+ let h=s.hip;
+
+ let back=curve(
+  [x-12,y-13],
+  [x+12,y-28],
+  [130,h-28],
+  [152,h-21],26
+ );
+
+ let rump=curve(
+  [152,h-21],
+  [174,h-15],
+  [176,h+14],
+  [153,h+20],23
+ );
+
+ let belly=curve(
+  [153,h+20],
+  [129,h+23],
+  [105,y+19],
+  [x-3,y+20],25
+ );
+
+ let neck=curve(
+  [x-3,y+20],
+  [x-22,y+15],
+  [x-25,y-5],
+  [x-12,y-13],18
+ );
+
+ poly([...back,...rump,...belly,...neck],F);
+
+ // Continuous back highlight.
+ back.slice(4,21).forEach(([x,y],i)=>{
+  rect(x,y+1,3,2,i%5===0?H:M);
+ });
+
+ // White chest and belly.
+ let chest=curve(
+  [x-18,y-1],
+  [x-13,y+17],
+  [109,y+8],
+  [122,y+16],18
+ );
+
+ let underside=curve(
+  [122,y+16],
+  [109,y+22],
+  [x+1,y+21],
+  [x-12,y+15],18
+ );
+
+ poly([...chest,...underside],W);
+
+ // Back stripes follow the spine.
+ for(let i of [9,14,19]){
+  let [a,b]=back[i];
+  poly([
+   [a-3,b+2],[a+3,b+1],
+   [a+7,b+7],[a+6,b+13],
+   [a+3,b+9],[a,b+5]
+  ],M);
+ }
+
+ // Rounded haunch.
+ oval(143,h+2,19,18,day?"#d1cec7":"#303037");
+ oval(141,h+4,17,16,F);
+
+ // Hindquarter crease.
+ let crease=curve(
+  [134,h-7],
+  [121,h-2],
+  [120,h+11],
+  [130,h+16],15
+ );
+
+ crease.forEach(([a,b])=>rect(a,b,2,2,D));
+
+ line(151,h-11,158,h-5,M,3);
+ line(156,h-3,161,h+2,M,2);
+
+ // Chest tufts overlap the leg roots.
+ poly([
+  [x-7,y+3],[x+8,y+6],[x+4,y+12],
+  [x+1,y+10],[x-4,y+15],[x-5,y+10],
+  [x-10,y+13]
+ ],W);
+}
+
+/* EARS WITH HEAD TURN AND RELAXATION */
+
+function ear(side,t,s){
+ mirror(side,()=>{
+
+  let far=side*s.turn>0;
+  let shrink=far?abs(s.turn)*5:0;
+
+  let drop=R(s.sleep*7+s.yawn*2);
+  let twitch=R(
+   max(0,sin(t*1.8+side*1.8))**22*4
+  );
+
+  let tip=20+twitch-shrink;
+
+  poly([
+   [6,-14],[tip-3,-34+drop],
+   [tip+2,-34+drop],[26-shrink,-13],
+   [24-shrink,-6]
+  ],W);
+
+  poly([
+   [9,-15],[tip-2,-31+drop],
+   [tip+1,-31+drop],[24-shrink,-13],
+   [21,-9]
+  ],F);
+
+  poly([
+   [14,-15],[tip,-26+drop],
+   [22-shrink,-15],[19,-12]
+  ],day?"#bfaeaa":"#777782");
+
+  line(16,-16,tip,-22+drop,S,2);
+
+  rect(13,-15,4,2,W);
+  rect(17,-13,4,2,W);
+ });
+}
+
+/* EXPRESSIVE EYES */
+
+function eye(x,y,w,s,far){
+ if(w<2)return;
+
+ local(x,y,()=>{
+  let close=max(s.sleep,s.blink,s.yawn*1.4);
+
+  if(close>.72){
+   let d=s.yawn>.25?-1:1;
+   line(-w,-d,-w+2,d,K,2);
+   rect(-w+2,d,w*2-3,2,K);
+   line(w-2,d,w,-d,K,2);
+
+   if(s.sleep>.5)
+    rect(-w+2,4,w*2-3,1,S);
+
+   return;
+  }
+
+  let h=R((s.play?8:7)*(1-close*.85));
+  let gx=R(gazeX*1.5),gy=R(gazeY);
+
+  oval(0,0,w,h,K);
+
+  if(h>3){
+   oval(gx,gy+1,max(1,w-2),h-2,"#606069");
+   oval(gx,gy-1,max(1,w-3),h-2,"#101014");
+
+   if(w>=4){
+    rect(-3+gx,-5+gy,3,3,"#fff");
+    rect(-4+gx,-4+gy,2,2,"#fff");
+    rect(2+gx,1+gy,2,2,"#fff");
+    rect(-2+gx,h-2,3,1,"#bcbcc5");
+   }else rect(-1,-3,2,2,W);
+  }
+ });
+}
+
+/* YAWN AND MOUTH */
+
+function mouth(x,y,t,s){
+ local(x,y,()=>{
+
+  let open=max(
+   s.yawn,
+   s.meow*max(0,sin(t*5))*.55
+  );
+
+  // Muzzle pads.
+  oval(-5,3,6,4,"#e5e5e9");
+  oval(5,3,6,4,"#e5e5e9");
+
+  // Nose.
+  rect(-3,-1,7,2,K);
+  rect(-2,1,5,1,K);
+  rect(-1,2,3,1,K);
+  rect(-2,-1,3,1,"#777780");
+  rect(0,3,1,2,K);
+
+  if(s.sleep>.65){
+   oval(0,7,2,1+R(max(0,sin(t*2))),K);
+   return;
+  }
+
+  if(open>.08){
+   let h=3+R(open*10);
+   let w=4+R(open*3);
+
+   // Lower jaw.
+   oval(0,6+h/2,w+2,h/2+3,W);
+
+   // Deep open mouth.
+   oval(0,6+h/2,w,h/2+1,K);
+   oval(0,7+h/2,w-2,max(1,h/2-1),"#34343c");
+
+   if(open>.45){
+    rect(-5,6,3,2,W);
+    rect(-4,8,2,2,W);
+    rect(3,6,3,2,W);
+    rect(3,8,2,2,W);
+   }
+
+   // Tongue and center groove.
+   let ty=5+h-3;
+   oval(0,ty,4,3,T);
+   rect(-3,ty-1,6,1,"#cfcfd7");
+   rect(0,ty,1,2,"#777780");
+  }
+
+  // Upper lip remains attached to the nose.
+  line(0,4,-2,6,K);
+  rect(-5,6,4,1,K);
+  line(-5,6,-7,4,K);
+
+  line(0,4,2,6,K);
+  rect(2,6,4,1,K);
+  line(5,6,7,4,K);
+
+  if(open<.08)
+   rect(-2,8,5,1,"#ababaf");
+ });
+}
+
+/* HEAD ROTATION AND THREE-QUARTER VIEW */
+
+function head(t,s){
+ local(s.hx,s.hy,()=>{
+
+  // Physical head tilt, not just moving pupils.
+  c.rotate(s.angle);
+
+  ear(-1,t,s);
+  ear(1,t,s);
+
+  let turn=s.turn;
+  let amount=abs(turn);
+  let center=R(turn*7);
+
+  let shape=[
+   [-17,-18],[-9,-21],[8,-21],[17,-18],
+   [23,-12],[26,-4],[26,1],[29,5],
+   [26,7],[29,10],[25,11],[24,14],
+   [18,17],[10,19],[4,21],[0,20],
+   [-5,21],[-12,19],[-20,16],
+   [-25,13],[-27,10],[-26,8],
+   [-29,5],[-26,1],[-25,-5],[-22,-13]
+  ];
+
+  // Head becomes narrower as it turns sideways.
+  shape=shape.map(([x,y])=>[
+   R(x*(1-.12*amount)),
+   y
+  ]);
+
+  poly(shape,W);
+
+  // Shaded chin.
+  poly([
+   [-20,15],[-11,17],[0,19],[11,17],
+   [20,15],[13,19],[5,21],[0,20],
+   [-6,21],[-13,19]
+  ],S);
+
+  // Cap moves around the skull as the head turns.
+  poly([
+   [-24,-5],[-20,-14],[-14,-18],
+   [-7,-21],[8,-21],[16,-18],
+   [22,-13],[24,-5],
+   [19,-8],[15,-12],
+   [center+7,-11],[center+4,-13],
+   [center,-6],[center-5,-13],
+   [center-9,-11],[-17,-12],[-21,-7]
+  ],F);
+
+  // Fur tuft.
+  poly([
+   [-8,-18],[-5,-25],[-1,-21],
+   [2,-26],[6,-21],[9,-23],[10,-18]
+  ],W);
+
+  poly([
+   [-6,-18],[-4,-22],[0,-19],
+   [2,-23],[5,-19],[8,-20],[9,-18]
+  ],F);
+
+  rect(center-3,-17,2,5,M);
+  rect(center+2,-17,2,4,M);
+
+  // Different eye sizes and spacing during turns.
+  for(let side of [-1,1]){
+   let far=side*turn>0;
+
+   let eyeX=R(
+    center+side*10*(1-.25*amount)
+   );
+
+   let width=R(
+    6-(far?4.5:1)*amount
+   );
+
+   if(!(far&&amount>.85)){
+    eye(eyeX,-1,width,s,far);
+    rect(eyeX-3,-11,7,1,"#81818b");
+   }
+  }
+
+  // Nose travels further than the eyes.
+  let muzzle=R(turn*13);
+
+  for(let side of [-1,1]){
+
+   if(side*turn>.7)continue;
+
+   let base=muzzle+side*10;
+   let tip=side*(32-amount*4)+center;
+   let wiggle=R(sin(t*2)*1.5);
+
+   line(base,5,tip,1+wiggle,day?G:"#bcbcc4");
+   line(base,8,tip+side*2,8+wiggle,day?G:"#d6d6dc");
+   line(base,11,tip,16+wiggle,day?G:"#bcbcc4");
+
+   rect(base,6,1,1,"#85858e");
+   rect(base+side*3,8,1,1,"#85858e");
+   rect(base,10,1,1,"#85858e");
+  }
+
+  mouth(muzzle,4,t,s);
+
+ });
+}
+
+/* ROTATING YARN BALL */
+
+function ball(x,y,angle){
+ local(x,y,()=>{
+  oval(0,0,8,8,day?"#77747c":W);
+  oval(0,0,7,7,day?"#9c9ca7":"#565663");
+
+  c.save();
+  c.rotate(angle);
+
+  for(let i=-6;i<=6;i++){
+   let v=R(2.2*sin(i*.45));
+   rect(i,v,1,2,W);
+   if(abs(i)<5)rect(-v,i,1,1,"#c9c9d3");
+  }
+
+  c.restore();
+
+  rect(-4,-5,3,2,W);
+  rect(-5,-4,2,2,W);
+ });
+}
+
+function sleepLetters(t,sleep){
+ for(let i=0;i<3;i++){
+  let u=(t*.3+i/3)%1;
+  let x=R(79+u*28);
+  let y=R(64-u*35);
+  let a=3+R(u*4);
+
+  c.globalAlpha=sin(u*PI)*sleep;
+
+  rect(x,y,a,1,E);
+  line(x+a-1,y,x,y+a-1,E);
+  rect(x,y+a-1,a,1,E);
+
+  c.globalAlpha=1;
+ }
+}
+
+/* OUTLINE ONLY THE EXTERNAL CHARACTER SILHOUETTE */
+
+function composite(){
+ mc.clearRect(0,0,224,148);
+ mc.globalCompositeOperation="source-over";
+ mc.drawImage(layer,0,0);
+
+ mc.globalCompositeOperation="source-in";
+ mc.fillStyle=E;
+ mc.fillRect(0,0,224,148);
+
+ mc.globalCompositeOperation="source-over";
+
+ for(let [x,y] of [[1,0],[-1,0],[0,1],[0,-1]])
+  screen.drawImage(mask,x,y);
+
+ screen.drawImage(layer,0,0);
+}
+
+/* ANIMATION TIMELINE */
+
+const duration=32;
+
+function animate(now){
+ requestAnimationFrame(animate);
+
+ if(now-last<1000/30)return;
+ last=now;
+
+ let t=now/1000;
+ let q=((now-start)/1000)%duration;
+
+ // The hips and chest rise at different times.
+ let hips=pulse(q,3,4.2,14.6,16.2);
+ let chest=pulse(q,3.5,5,14,15.7);
+
+ let play=pulse(q,5,5.7,13.2,14);
+ let stretch=pulse(q,15.8,17,18.1,19.5);
+
+ let yawn=pulse(q,19.7,21,21.8,23.3);
+ let sleep=pulse(q,23,24.8,29.8,31.8);
+
+ let meow=pulse(q,.5,1,2,2.7);
+
+ let u=((q-5.7)%2.55+2.55)%2.55/2.55;
+
+ // Paw lifts before contact and follows through.
+ let reach=play*pulse(u,.16,.41,.48,.75);
+ let lift=play*pulse(u,.10,.29,.37,.67)*15;
+
+ // Ball rolls in and rebounds after contact.
+ let hit=clamp((u-.42)/.58);
+
+ let ballX=u<.42?
+  mix(8,38,ease(u/.42)):
+  mix(38,8,1-(1-hit)**2);
+
+ let ballY=107-
+  abs(sin(hit*PI*2))*18*(1-hit);
+
+ let breath=sin(t*(sleep>.5?1.45:2.4));
+
+ let shoulder=90-8*stretch-5*reach;
+ let chestY=92-27*chest+
+  breath*(sleep>.5?1.7:1)+4*reach;
+
+ let hipY=92-27*hips-12*stretch+
+  breath*.7;
+
+ // Looking towards the ball changes the entire skull pose.
+ let hx=69-7*play-5*reach-8*stretch;
+ let hy=82-29*chest+
+  5*reach+5*stretch+
+  7*sleep-8*yawn+breath;
+
+ let dx=ballX-hx,dy=ballY-hy;
+
+ let turn=play*clamp(dx/35,-1,1)
+  -.32*sleep-.15*stretch;
+
+ let angle=play*clamp(
+  -atan2(dy,max(10,-dx))*.48,-.45,.1
+ )+.14*yawn-.08*sleep;
+
+ gazeX+=(play*clamp(dx/28,-1,1)-gazeX)*.18;
+ gazeY+=(play*clamp(dy/35,-1,1)-gazeY)*.18;
+
+ let blinkTime=t%3.9;
+ let blink=blinkTime<.22?
+  sin(blinkTime/.22*PI):0;
+
+ let s={
+  up:chest,hip:hipY,chest:chestY,
+  shoulder,play,reach,lift,
+  stretch,sleep,yawn,meow,
+  hx,hy,turn,angle,blink
+ };
+
+ c=screen;
+ background(t);
+
+ cat.clearRect(0,0,224,148);
+ c=cat;
+
+ // Correct drawing order.
+ tail(t,s);
+
+ hindleg(s,true);
+ foreleg(s,true);
+
+ body(t,s);
+
+ if(chest>.08)hindleg(s);
+ else paw(139,110);
+
+ foreleg(s);
+
+ // Blend the shoulder into the torso.
+ oval(shoulder-2,chestY-1,12,10,F);
+
+ // Small chest-fur transition.
+ poly([
+  [shoulder-13,chestY],
+  [shoulder-4,chestY+4],
+  [shoulder+3,chestY+1],
+  [shoulder+5,chestY+8],
+  [shoulder-3,chestY+12],
+  [shoulder-10,chestY+9]
+ ],W);
+
+ // Sleeping tail wraps in front of the body.
+ tail(t,s,true);
+
+ // Head always remains above the paws.
+ head(t,s);
+
+ c=screen;
+ composite();
+
+ if(play>.01){
+  c.globalAlpha=play;
+  oval(ballX,115,7,1,day?"#d1cec8":"#25252b");
+  ball(ballX,ballY,-ballX*.2);
+  c.globalAlpha=1;
+ }
+
+ if(sleep>.05)sleepLetters(t,sleep);
+}
+
+/* TAP TO SKIP TO ANIMATION */
+
+const scenes=[0,3,5.7,15.8,19.7,23.3,29.8];
+
+canvas.addEventListener("click",()=>{
+ let now=performance.now();
+ let q=((now-start)/1000)%duration;
+
+ let next=scenes.find(v=>v>q+.2)??0;
+
+ start=now-next*1000;
+});
+
+document.addEventListener("keydown",e=>{
+ let positions={
+  "1":0,"2":3,"3":5.7,
+  "4":15.8,"5":19.7,
+  "6":23.3,"7":29.8
+ };
+
+ if(e.key in positions)
+  start=performance.now()-positions[e.key]*1000;
+
+ if(e.key.toLowerCase()==="d")
+  document.querySelector("button").click();
+
+ if(e.key==="Escape")
+  start=performance.now();
+});
+
+requestAnimationFrame(animate);
+</script>
+<script>
+/* ============================================
+   NEKO — PIXEL RENDERER & ANIMATION FIX
+   Paste after the original script.
+============================================ */
+
+const spriteCanvas=document.createElement("canvas");
+const rotatedCanvas=document.createElement("canvas");
+
+spriteCanvas.width=spriteCanvas.height=96;
+rotatedCanvas.width=rotatedCanvas.height=96;
+
+const spriteCtx=spriteCanvas.getContext("2d",{
+ willReadFrequently:true
+});
+
+const rotatedCtx=rotatedCanvas.getContext("2d");
+
+const rotatedFrame=rotatedCtx.createImageData(96,96);
+const rotatedPixels=new Uint32Array(rotatedFrame.data.buffer);
+
+[screen,cat,mc,spriteCtx,rotatedCtx].forEach(ctx=>{
+ ctx.imageSmoothingEnabled=false;
+});
+
+const originalHead=head;
+const originalBody=body;
+
+/* ============================================
+   TRUE PIXEL ART ROTATION
+   No antialiased transparent seams.
+============================================ */
+
+function pixelRotate(source,target,x,y,angle){
+
+ const src=source.getImageData(0,0,96,96);
+ const pixels=new Uint32Array(src.data.buffer);
+
+ const co=cos(angle),si=sin(angle);
+
+ rotatedPixels.fill(0);
+
+ for(let Y=0;Y<96;Y++){
+  let dy=Y-48;
+
+  for(let X=0;X<96;X++){
+
+   let dx=X-48;
+
+   let sx=R(dx*co+dy*si)+48;
+   let sy=R(-dx*si+dy*co)+48;
+
+   if(sx<0||sy<0||sx>=96||sy>=96)continue;
+
+   let index=sy*96+sx;
+
+   if(src.data[index*4+3]>127){
+
+    rotatedPixels[Y*96+X]=pixels[index];
+
+    // Restore completely opaque pixels.
+    rotatedFrame.data[(Y*96+X)*4+3]=255;
+   }
+  }
+ }
+
+ rotatedCtx.putImageData(rotatedFrame,0,0);
+
+ target.save();
+ target.globalAlpha=1;
+ target.imageSmoothingEnabled=false;
+
+ target.drawImage(
+  rotatedCanvas,
+  R(x)-48,
+  R(y)-48
+ );
+
+ target.restore();
+}
+
+/* ============================================
+   FIXED HEAD
+============================================ */
+
+head=function(t,s){
+
+ const target=c;
+
+ // Prevent excessive rotation and eye collapse.
+ const turn=clamp(s.turn,-.72,.72);
+
+ const angle=R(
+  clamp(s.angle,-.31,.18)*24
+ )/24;
+
+ spriteCtx.setTransform(1,0,0,1,0,0);
+ spriteCtx.globalAlpha=1;
+ spriteCtx.globalCompositeOperation="source-over";
+ spriteCtx.clearRect(0,0,96,96);
+
+ c=spriteCtx;
+
+ // Draw the complete head without rotating
+ // individual pixels.
+ originalHead(t,{
+  ...s,
+  hx:48,
+  hy:48,
+  angle:0,
+  turn
+ });
+
+ c=target;
+
+ pixelRotate(
+  spriteCtx,
+  target,
+  s.hx,
+  s.hy,
+  angle
+ );
+};
+
+/* ============================================
+   EXPRESSIVE EYES
+============================================ */
+
+eye=function(x,y,w,s,far){
+
+ w=max(4,R(w));
+
+ local(x,y,()=>{
+
+  let close=max(
+   s.sleep,
+   s.blink,
+   s.yawn*1.4
+  );
+
+  // Sleeping and yawning eyelids.
+  if(close>.65){
+
+   let direction=s.yawn>.2?-1:1;
+
+   line(-w,-direction,-w+2,direction,K,2);
+
+   rect(
+    -w+2,
+    direction,
+    w*2-3,
+    2,
+    K
+   );
+
+   line(w-2,direction,w,-direction,K,2);
+
+   if(s.sleep>.5)
+    rect(-w+2,4,w*2-3,1,S);
+
+   return;
+  }
+
+  let h=max(3,R(
+   (s.play>.2?8:7)*(1-close*.8)
+  ));
+
+  let gx=R(clamp(gazeX,-1,1));
+  let gy=R(clamp(gazeY,-1,1));
+
+  // Outer eye.
+  oval(0,0,w,h,K);
+
+  if(h<=3){
+   rect(-2,-1,4,1,W);
+   return;
+  }
+
+  // Iris.
+  oval(
+   gx,
+   gy+1,
+   max(2,w-2),
+   h-2,
+   "#62626c"
+  );
+
+  // Dark pupil.
+  oval(
+   gx,
+   gy-1,
+   max(2,w-3),
+   h-2,
+   "#0c0c10"
+  );
+
+  // Lower iris reflections.
+  rect(-2+gx,h-2,4,1,"#aaaab4");
+  rect(-1+gx,h-1,2,1,"#d5d5dc");
+
+  // Large eye sparkle.
+  rect(-3+gx,-5+gy,3,3,"#ffffff");
+  rect(-2+gx,-6+gy,2,2,"#ffffff");
+
+  // Secondary sparkle.
+  rect(1+gx,1+gy,2,2,"#ffffff");
+
+  // Tiny reflection.
+  rect(-2+gx,3+gy,1,1,"#bfbfc9");
+ });
+};
+
+/* ============================================
+   MOUTH — SLEEP, MEOW AND YAWN
+============================================ */
+
+mouth=function(x,y,t,s){
+
+ local(x,y,()=>{
+
+  let open=max(
+   s.yawn,
+   s.meow*max(0,sin(t*5))*.65
+  );
+
+  // Opaque muzzle pads.
+  oval(-5,3,6,4,"#e7e7eb");
+  oval(5,3,6,4,"#e7e7eb");
+
+  // Nose.
+  rect(-3,-1,7,2,K);
+  rect(-2,1,5,1,K);
+  rect(-1,2,3,1,K);
+
+  rect(-2,-1,3,1,"#777782");
+
+  // Center line.
+  rect(0,3,1,2,K);
+
+  // Sleeping expression.
+  if(s.sleep>.55){
+
+   line(0,4,-2,6,K);
+   rect(-5,6,4,1,K);
+
+   line(0,4,2,6,K);
+   rect(2,6,4,1,K);
+
+   rect(-2,8,5,1,S);
+
+   return;
+  }
+
+  // Opening jaw.
+  if(open>.08){
+
+   let h=4+R(open*11);
+   let w=4+R(open*4);
+
+   // Chin extends with the jaw.
+   oval(
+    0,
+    6+h/2,
+    w+2,
+    h/2+3,
+    W
+   );
+
+   // Mouth cavity.
+   oval(
+    0,
+    6+h/2,
+    w,
+    h/2+1,
+    K
+   );
+
+   oval(
+    0,
+    7+h/2,
+    max(2,w-2),
+    max(1,h/2-1),
+    "#303037"
+   );
+
+   // Fangs.
+   if(open>.4){
+
+    rect(-6,6,3,2,W);
+    rect(-5,8,2,2,W);
+    rect(-4,10,1,1,W);
+
+    rect(4,6,3,2,W);
+    rect(4,8,2,2,W);
+    rect(4,10,1,1,W);
+   }
+
+   // Tongue.
+   let ty=6+h-4;
+
+   oval(0,ty,4,3,T);
+
+   rect(-3,ty-1,6,1,"#d0d0d8");
+   rect(0,ty,1,2,"#777780");
+
+   rect(-2,ty+2,5,1,"#bfbfc7");
+  }
+
+  // Upper lip stays fixed.
+  line(0,4,-2,6,K);
+
+  rect(-5,6,4,1,K);
+  line(-5,6,-7,4,K);
+
+  line(0,4,2,6,K);
+
+  rect(2,6,4,1,K);
+  line(5,6,7,4,K);
+
+  if(open<.08)
+   rect(-2,8,5,1,"#ababaf");
+ });
+};
+
+/* ============================================
+   CONNECTED NECK AND SHOULDERS
+============================================ */
+
+body=function(t,s){
+
+ originalBody(t,s);
+
+ let sx=s.shoulder;
+ let sy=s.chest;
+
+ let hx=s.hx;
+ let hy=s.hy;
+
+ // Continuous neck from skull to torso.
+ let upper=curve(
+  [hx+6,hy-12],
+  [hx+18,hy-17],
+  [sx+1,sy-19],
+  [sx+20,sy-16],
+  20
+ );
+
+ let lower=curve(
+  [sx+19,sy+9],
+  [sx+6,sy+17],
+  [hx+8,hy+24],
+  [hx-3,hy+13],
+  20
+ );
+
+ poly([...upper,...lower],F);
+
+ // Rounded shoulder mass.
+ oval(
+  sx+2,
+  sy-1,
+  17,
+  17,
+  F
+ );
+
+ // Natural white chest bib.
+ poly([
+  [hx+8,hy+8],
+  [hx+20,hy+9],
+  [sx+7,sy+1],
+  [sx+11,sy+6],
+  [sx+5,sy+7],
+  [sx+8,sy+12],
+  [sx+1,sy+10],
+  [sx-4,sy+15],
+  [sx-11,sy+10],
+  [hx+3,hy+13]
+ ],W);
+
+ // Shoulder fur texture.
+ line(
+  sx+10,sy-13,
+  sx+15,sy-8,
+  M,2
+ );
+
+ line(
+  sx+13,sy-7,
+  sx+17,sy-4,
+  M,2
+ );
+};
+
+/* ============================================
+   NATURAL FRONT PAWS
+============================================ */
+
+paw=function(x,y,far=false,raised=false){
+
+ local(x,y,()=>{
+
+  const color=far?S:W;
+
+  if(raised){
+
+   // Side-facing paw instead of a floating fist.
+   oval(0,0,8,5,color);
+
+   rect(-7,-2,14,5,color);
+   rect(-6,3,12,2,S);
+
+   rect(-5,0,1,3,"#93939d");
+   rect(-1,1,1,3,"#93939d");
+   rect(3,1,1,3,"#93939d");
+
+   rect(-4,-3,5,1,W);
+
+   return;
+  }
+
+  rect(-6,-5,13,3,color);
+  rect(-8,-3,17,6,color);
+
+  rect(-7,3,15,2,far?M:S);
+
+  // Individual toes.
+  rect(-4,0,1,4,"#94949e");
+  rect(2,0,1,4,"#94949e");
+
+  rect(-5,-1,2,1,S);
+  rect(2,-1,2,1,S);
+
+  rect(-5,-4,6,1,W);
+ });
+};
+
+/* ============================================
+   TAPERED FRONT LEGS
+============================================ */
+
+foreleg=function(s,far=false){
+
+ let sx=s.shoulder+(far?10:-4);
+ let sy=s.chest-2;
+
+ let px=far?
+  mix(87,102,s.up)-10*s.stretch:
+  61+23*s.up-19*s.stretch-32*s.reach;
+
+ let py=110;
+
+ // Lift the paw before striking the ball.
+ if(!far)
+  py-=s.lift*.8;
+
+ let ex=mix(sx,px,.5)+
+  mix(6,2,s.up);
+
+ let ey=mix(sy,py,.5)-2*s.reach;
+
+ let dx=px-sx;
+ let dy=py-sy;
+
+ let length=max(1,Math.hypot(dx,dy));
+
+ // Perpendicular direction for the tapered limb.
+ let nx=-dy/length;
+ let ny=dx/length;
+
+ let a=curve(
+  [sx+nx*11,sy+ny*11],
+  [sx+nx*10,sy+ny*10+4],
+  [ex+nx*7,ey+ny*7],
+  [px+nx*5,py+ny*5],
+  22
+ );
+
+ let b=curve(
+  [px-nx*5,py-ny*5],
+  [ex-nx*7,ey-ny*7],
+  [sx-nx*11,sy-ny*11+5],
+  [sx-nx*11,sy-ny*11],
+  22
+ );
+
+ poly([...a,...b],far?D:F);
+
+ // Shoulder blends into the torso.
+ oval(sx,sy,11,11,far?D:F);
+
+ // White sock follows the wrist.
+ let wx=mix(ex,px,.4);
+ let wy=mix(ey,py,.4);
+
+ let sock=curve(
+  [wx,wy],
+  [mix(wx,px,.4),mix(wy,py,.4)],
+  [px,py-2],
+  [px,py],
+  12
+ );
+
+ strip(sock,5,far?M:W);
+
+ paw(
+  px,
+  py,
+  far,
+  !far&&s.lift>8
+ );
+
+ // Only a tiny crease, no internal outline.
+ if(!far&&s.up>.6&&s.reach<.2){
+
+  line(
+   ex+6,ey,
+   ex+6,ey+4,
+   D
+  );
+ }
+};
+
+/* ============================================
+   SINGLE CONTINUOUS TAIL
+============================================ */
+
+tail=function(t,s,front=false){
+
+ let z=s.sleep;
+ let u=s.up;
+
+ let wave=sin(
+  t*(s.play>.2?3.5:z>.5?.8:1.5)
+ );
+
+ // Tail behind the body.
+ if(!front){
+
+  let a=[151,s.hip+2];
+
+  let b=[
+   189-12*z,
+   87-27*u+4*z
+  ];
+
+  let d=[
+   207+wave*5-30*z,
+   143-110*u-23*z
+  ];
+
+  let e=[
+   175+wave*5-14*z,
+   132-105*u-33*z
+  ];
+
+  let points=curve(a,b,d,e,60);
+
+  strip(points,7,D);
+  strip(points,6,F);
+
+  points.forEach(([x,y],i)=>{
+
+   if(i>50&&z<.5)
+    oval(x,y,6,6,W);
+
+   else if(
+    (i>12&&i<17)||
+    (i>26&&i<31)||
+    (i>39&&i<44)
+   )
+    oval(x,y,6,6,M);
+  });
+
+  // Soft pixel highlights.
+  points.forEach(([x,y],i)=>{
+   if(i%8===0&&i<46)
+    rect(x+3,y-3,2,2,H);
+  });
+
+  if(z<.5){
+   let [x,y]=points[60];
+   rect(x-3,y+3,6,2,S);
+  }
+
+  return;
+ }
+
+ // Curl the end inward during sleep.
+ if(z<.1)return;
+
+ let root=[
+  175+wave*5-14*z,
+  132-33*z
+ ];
+
+ let points=curve(
+  root,
+  [169,114],
+  [136,113],
+  [113,106],
+  45
+ );
+
+ points=points.slice(
+  0,
+  max(1,R(points.length*z))
+ );
+
+ strip(points,7,D);
+ strip(points,6,F);
+
+ points.forEach(([x,y],i)=>{
+
+  if(i>points.length-8)
+   oval(x,y,5,5,W);
+
+  else if(i%14<4)
+   oval(x,y,5,5,M);
+ });
+};
+
+/* ============================================
+   CRISP ROTATING BALL
+============================================ */
+
+ball=function(x,y,angle){
+
+ local(x,y,()=>{
+
+  oval(0,0,8,8,day?"#77747c":W);
+
+  oval(
+   0,0,7,7,
+   day?"#9999a4":"#555561"
+  );
+
+  // Rotate pattern coordinates explicitly.
+  // Do not rotate the canvas.
+  let co=cos(angle),si=sin(angle);
+
+  for(let j=-6;j<=6;j++){
+   for(let i=-6;i<=6;i++){
+
+    if(i*i+j*j>42)continue;
+
+    let u=i*co+j*si;
+    let v=-i*si+j*co;
+
+    if(abs(v-2*sin(u*.45))<.8)
+     rect(i,j,1,1,W);
+
+    else if(abs(u+2*sin(v*.5))<.65)
+     rect(i,j,1,1,"#bdbdc9");
+   }
+  }
+
+  rect(-4,-5,3,2,W);
+  rect(-5,-4,2,2,W);
+ });
+};
+
+/* ============================================
+   CLEAN FINAL COMPOSITING
+============================================ */
+
+composite=function(){
+
+ screen.save();
+
+ screen.globalAlpha=1;
+ screen.globalCompositeOperation="source-over";
+
+ screen.imageSmoothingEnabled=false;
+
+ mc.setTransform(1,0,0,1,0,0);
+
+ mc.globalAlpha=1;
+ mc.globalCompositeOperation="source-over";
+
+ mc.clearRect(0,0,224,148);
+ mc.drawImage(layer,0,0);
+
+ mc.globalCompositeOperation="source-in";
+ mc.fillStyle=E;
+ mc.fillRect(0,0,224,148);
+
+ mc.globalCompositeOperation="source-over";
+
+ // One continuous external silhouette.
+ for(let [x,y] of [
+  [1,0],[-1,0],[0,1],[0,-1]
+ ]){
+  screen.drawImage(mask,x,y);
+ }
+
+ // Fully opaque completed character.
+ screen.drawImage(layer,0,0);
+
+ screen.restore();
+};
+
+</script>
+</body>
+</html>

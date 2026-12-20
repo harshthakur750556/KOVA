@@ -8,15 +8,8 @@ import {
   buildPixelTextGrid,
   computePixelGridViewBox,
   getTimeGreeting,
-  LAZY_CAT_COLS,
-  LAZY_CAT_ROWS,
-  LAZY_CAT_TAIL_COLS,
-  LAZY_CAT_TAIL_ROWS,
-  resolveLazyCatThemePalette,
-  selectLazyCatPoseGrid,
-  selectLazyCatTailGrid,
-  type LazyCatState,
 } from '@/lib/pixel-hero';
+import type { NekoCatState } from '@/lib/neko-cat';
 
 import type { AudioWaveFrame } from '@/lib/audio-wave';
 import {
@@ -27,6 +20,7 @@ import {
   subscribeThemeChange,
 } from '@/lib/motion-tier';
 import { ControllerAudioWaveBg } from './ControllerAudioWaveBg';
+import { NekoHeroCat } from './NekoHeroCat';
 
 interface HomeHeroCardProps {
   theme: ThemeMode;
@@ -322,266 +316,6 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
   );
 });
 
-function drawPixelGrid(
-  ctx: CanvasRenderingContext2D,
-  grid: string[],
-  palette: ReturnType<typeof resolveLazyCatThemePalette>,
-  signalColor: string,
-  originX: number,
-  originY: number,
-  pixelSize: number,
-) {
-  for (let r = 0; r < grid.length; r++) {
-    const row = grid[r];
-    for (let c = 0; c < row.length; c++) {
-      const ch = row[c];
-      if (ch === '.') continue;
-      switch (ch) {
-        case 'F':
-        case 'P':
-        case 'T':
-          ctx.fillStyle = palette.fur;
-          break;
-        case 'S':
-          ctx.fillStyle = palette.shade;
-          break;
-        case 'I':
-          ctx.fillStyle = palette.innerEar;
-          break;
-        case 'E':
-        case 'B':
-        case 'L':
-          ctx.fillStyle = palette.eye;
-          break;
-        case 'M':
-          ctx.fillStyle = palette.mouth;
-          break;
-        case 'N':
-          ctx.fillStyle = palette.nose;
-          break;
-        case 'W':
-          ctx.fillStyle = palette.whisker;
-          break;
-        default:
-          ctx.fillStyle = signalColor;
-          break;
-      }
-      ctx.fillRect(
-        Math.round(originX + c * pixelSize),
-        Math.round(originY + r * pixelSize),
-        Math.ceil(pixelSize),
-        Math.ceil(pixelSize),
-      );
-    }
-  }
-}
-
-const HeroLazyPixelCat = React.memo(function HeroLazyPixelCat({
-  theme,
-  catState,
-  getWaveFrame,
-}: {
-  theme: ThemeMode;
-  catState: LazyCatState;
-  getWaveFrame?: (bars?: number) => AudioWaveFrame;
-}) {
-  const bodyCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const tailCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const stateRef = useRef<LazyCatState>(catState);
-  const themeRef = useRef<ThemeMode>(theme);
-  const getWaveFrameRef = useRef(getWaveFrame);
-
-  useEffect(() => {
-    stateRef.current = catState;
-  }, [catState]);
-  useEffect(() => {
-    themeRef.current = theme;
-  }, [theme]);
-  useEffect(() => {
-    getWaveFrameRef.current = getWaveFrame;
-  }, [getWaveFrame]);
-
-  useEffect(() => {
-    const bodyCanvas = bodyCanvasRef.current;
-    if (!bodyCanvas) return;
-    const bodyCtx = bodyCanvas.getContext('2d');
-    if (!bodyCtx) return;
-
-    const tailCanvas = tailCanvasRef.current;
-    const tailCtx = tailCanvas ? tailCanvas.getContext('2d') : null;
-
-    const px = 6;
-    const bodyCssW = LAZY_CAT_COLS * px + 24; // 168px (room for ball & zZz)
-    const bodyCssH = LAZY_CAT_ROWS * px + 14; // 98px
-    const tailCssW = LAZY_CAT_TAIL_COLS * px; // 48px
-    const tailCssH = LAZY_CAT_TAIL_ROWS * px; // 48px
-
-    const stepGuard = createFrameStepDownGuard({
-      slowThresholdMs: 28,
-      consecutiveLimit: 16,
-      initialLite: getInitialMotionTier() === 'lite',
-    });
-    const dpr = Math.min(window.devicePixelRatio || 1, stepGuard.isLite() ? 1.0 : 2);
-
-    bodyCanvas.width = Math.round(bodyCssW * dpr);
-    bodyCanvas.height = Math.round(bodyCssH * dpr);
-    bodyCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    bodyCtx.imageSmoothingEnabled = false;
-
-    if (tailCanvas && tailCtx) {
-      tailCanvas.width = Math.round(tailCssW * dpr);
-      tailCanvas.height = Math.round(tailCssH * dpr);
-      tailCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      tailCtx.imageSmoothingEnabled = false;
-    }
-
-    let cachedSignal = getCachedSignalTheme().signal;
-    const unsubTheme = subscribeThemeChange(() => {
-      cachedSignal = getCachedSignalTheme().signal;
-    });
-
-    let rafId = 0;
-    let lastTickMs = 0;
-    let lastDrawMs = 0;
-    let frameTick = 0;
-
-    const renderFrame = (now: number) => {
-      const state = stateRef.current;
-      const palette = resolveLazyCatThemePalette(themeRef.current);
-      const grid = selectLazyCatPoseGrid(state, frameTick);
-
-      bodyCtx.clearRect(0, 0, bodyCssW, bodyCssH);
-      const catOriginX = 4;
-      const catOriginY = bodyCssH - LAZY_CAT_ROWS * px;
-
-      drawPixelGrid(bodyCtx, grid, palette, cachedSignal, catOriginX, catOriginY, px);
-
-      if (state === 'idle') {
-        // Soft floating pixel "Z z" above the sleeping cat
-        const phase = (now * 0.0018) % 2;
-        const bob = Math.sin(now * 0.003) * 3;
-        bodyCtx.fillStyle = palette.zzz;
-        bodyCtx.font = 'bold 11px ui-monospace, SFMono-Regular, monospace';
-        bodyCtx.globalAlpha = 0.55 + Math.sin(phase * Math.PI) * 0.35;
-        bodyCtx.fillText('z', catOriginX + 76, catOriginY + 18 + bob);
-        bodyCtx.font = 'bold 14px ui-monospace, SFMono-Regular, monospace';
-        bodyCtx.globalAlpha = 0.45 + Math.cos(phase * Math.PI) * 0.35;
-        bodyCtx.fillText('Z', catOriginX + 92, catOriginY + 8 - bob * 0.6);
-        bodyCtx.globalAlpha = 1;
-
-        // Articulated dangling tail hanging outside the hero banner bottom edge
-        if (tailCtx) {
-          tailCtx.clearRect(0, 0, tailCssW, tailCssH);
-          const tailGrid = selectLazyCatTailGrid(Math.floor(now / 700));
-          drawPixelGrid(tailCtx, tailGrid, palette, cachedSignal, 0, 0, px);
-        }
-      } else if (state === 'playing') {
-        // Playful pixel ball bouncing in sync with live audio amplitude
-        const audioFrame = getWaveFrameRef.current?.(8);
-        const amp = audioFrame && audioFrame.isPlaying ? audioFrame.amplitude : 0.35;
-        const bouncePhase = (now * 0.0055) % (Math.PI * 2);
-        const ballX = Math.round(catOriginX + 104 + Math.sin(bouncePhase * 0.5) * 18);
-        const ballBounce = Math.abs(Math.sin(bouncePhase)) * (18 + amp * 28);
-        const ballY = Math.round(bodyCssH - 18 - ballBounce);
-
-        // Crisp 3x3 pixel-art ball with highlight pixel
-        bodyCtx.fillStyle = cachedSignal;
-        bodyCtx.fillRect(ballX, ballY, 12, 12);
-        bodyCtx.fillRect(ballX - 2, ballY + 2, 16, 8);
-        bodyCtx.fillRect(ballX + 2, ballY - 2, 8, 16);
-        bodyCtx.fillStyle = themeRef.current === 'light' ? '#ffffff' : '#0f172a';
-        bodyCtx.fillRect(ballX + 2, ballY + 2, 4, 4);
-
-        if (tailCtx) tailCtx.clearRect(0, 0, tailCssW, tailCssH);
-      } else {
-        // Buffering / slow network: bored waiting indicator dots near the cat
-        const dotCount = (Math.floor(now / 420) % 3) + 1;
-        bodyCtx.fillStyle = cachedSignal;
-        for (let i = 0; i < 3; i++) {
-          bodyCtx.globalAlpha = i < dotCount ? 0.95 : 0.25;
-          bodyCtx.fillRect(catOriginX + 94 + i * 10, catOriginY + 20, 6, 6);
-        }
-        bodyCtx.globalAlpha = 1;
-        if (tailCtx) tailCtx.clearRect(0, 0, tailCssW, tailCssH);
-      }
-    };
-
-    const tick = (now: number) => {
-      if (document.hidden) {
-        rafId = 0;
-        return;
-      }
-      const interval =
-        stateRef.current === 'playing'
-          ? 240
-          : stateRef.current === 'buffering'
-            ? 450
-            : 650;
-      if (now - lastTickMs >= interval) {
-        frameTick += 1;
-        lastTickMs = now;
-      }
-      const drawMinGap = stepGuard.isLite() ? 90 : 32;
-      if (now - lastDrawMs >= drawMinGap) {
-        lastDrawMs = now;
-        const start = performance.now();
-        renderFrame(now);
-        stepGuard.recordFrameDuration(performance.now() - start);
-      }
-      rafId = window.requestAnimationFrame(tick);
-    };
-
-    renderFrame(performance.now());
-    rafId = window.requestAnimationFrame(tick);
-
-    const onVisibility = () => {
-      if (!document.hidden && !rafId) {
-        rafId = window.requestAnimationFrame(tick);
-      }
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-
-    return () => {
-      unsubTheme();
-      document.removeEventListener('visibilitychange', onVisibility);
-      if (rafId) window.cancelAnimationFrame(rafId);
-    };
-  }, [theme, catState]);
-
-  const stateLabel =
-    catState === 'playing'
-      ? 'Playing with ball'
-      : catState === 'buffering'
-        ? 'Waiting (buffering)'
-        : 'Sleeping';
-
-  return (
-    <div
-      data-testid="cat-mode-button"
-      data-cat-state={catState}
-      data-audio-reactive="true"
-      data-audio-active={catState === 'playing' ? 'true' : 'false'}
-      aria-label={`Pixel lazy cat: ${stateLabel}`}
-      className="relative flex items-end shrink-0 select-none pointer-events-none"
-    >
-      <canvas
-        ref={bodyCanvasRef}
-        data-testid="square-white-cat"
-        className="w-[168px] h-[98px] block [image-rendering:pixelated]"
-        aria-label={`Pixel-art lazy cat (${stateLabel})`}
-      />
-      {/* Tail hangs cleanly outside the hero banner bottom container edge when sleeping */}
-      <canvas
-        ref={tailCanvasRef}
-        aria-hidden="true"
-        className={`absolute -bottom-[48px] right-[0px] w-[48px] h-[48px] block z-30 [image-rendering:pixelated] transition-opacity duration-200 ${
-          catState === 'idle' ? 'opacity-100' : 'opacity-0'
-        }`}
-      />
-    </div>
-  );
-});
-
 export const HomeHeroCard = React.memo(function HomeHeroCard({
   theme,
   season = null,
@@ -614,7 +348,7 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
   const isLight = theme === 'light';
   const isWinter = season === 'winter';
   const isAutumn = season === 'autumn';
-  const catState: LazyCatState = isBuffering ? 'buffering' : isPlaying ? 'playing' : 'idle';
+  const catState: NekoCatState = isBuffering ? 'buffering' : isPlaying ? 'playing' : 'idle';
 
   return (
     <motion.section
@@ -660,8 +394,8 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
       </div>
 
       {/* Main Content */}
-      <div className="relative z-10 px-5 pt-5 pb-0 sm:px-7 sm:pt-7 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-        <div className="space-y-3.5 min-w-0 flex-1 pb-5 sm:pb-7">
+      <div className="relative z-10 px-5 pt-5 pb-0 sm:px-7 sm:pt-7 flex flex-col lg:flex-row lg:items-stretch justify-between gap-4 lg:gap-6">
+        <div className="space-y-3.5 min-w-0 flex-1 pb-2 lg:pb-7 flex flex-col justify-center">
           {currentTrack && (
             <div className="inline-flex items-center gap-2 text-xs font-medium text-[var(--kova-muted)] max-w-sm">
               <Disc3 className={`w-3.5 h-3.5 text-[var(--kova-signal)] shrink-0 ${isPlaying ? 'animate-spin' : ''}`} />
@@ -736,9 +470,9 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
           </div>
         </div>
 
-        {/* Seamless Visualizer & Pixel-Art Lazy Cat (no hardcoded dark box) */}
-        <div className="w-full lg:w-auto shrink-0 flex items-end justify-between gap-5 pr-1">
-          <div className="pb-5 sm:pb-7">
+        {/* Seamless Visualizer & Animated Neko Pixel Cat (paws flush on banner edge, tail overhangs below) */}
+        <div className="w-full lg:w-[224px] shrink-0 flex flex-row lg:flex-col items-end justify-between gap-2 lg:gap-1">
+          <div className="pb-5 lg:pb-0 lg:self-end lg:pr-2">
             <HeroSquareWaveCanvas
               isPlaying={isPlaying}
               isLight={isLight}
@@ -747,7 +481,7 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
               getWaveFrame={getWaveFrame}
             />
           </div>
-          <HeroLazyPixelCat theme={theme} catState={catState} getWaveFrame={getWaveFrame} />
+          <NekoHeroCat theme={theme} catState={catState} getWaveFrame={getWaveFrame} />
         </div>
       </div>
     </motion.section>
