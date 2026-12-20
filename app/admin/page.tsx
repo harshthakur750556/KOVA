@@ -26,6 +26,7 @@ import {
 } from '@/lib/firebase';
 import { canAccessAdmin, isCreatorAccount } from '@/lib/rbac';
 import { mergeUniqueAnalyticsEvents } from '@/lib/vercel-analytics-bridge';
+import { resolveApiUrl } from '@/lib/api-url';
 import { getMoodTheme, getSeasonDisplayName } from '@/lib/atmosphere';
 import { useKovaThemeSync } from '@/hooks/use-kova-theme';
 import { AdminConsoleView, type AdminOverviewPayload } from '@/components/AdminConsoleView';
@@ -104,11 +105,11 @@ export default function AdminConsolePage() {
     try {
       let idToken = await u.getIdToken();
       let [res, vaRes] = await Promise.all([
-        fetch('/api/admin/overview', {
+        fetch(resolveApiUrl('/api/admin/overview'), {
           headers: { Authorization: `Bearer ${idToken}` },
           cache: 'no-store',
         }),
-        fetch('/api/admin/vercel-analytics', {
+        fetch(resolveApiUrl('/api/admin/vercel-analytics'), {
           headers: { Authorization: `Bearer ${idToken}` },
           cache: 'no-store',
         }).catch(() => null),
@@ -116,11 +117,11 @@ export default function AdminConsolePage() {
       if (res.status === 401 || vaRes?.status === 401) {
         idToken = await u.getIdToken(true);
         [res, vaRes] = await Promise.all([
-          fetch('/api/admin/overview', {
+          fetch(resolveApiUrl('/api/admin/overview'), {
             headers: { Authorization: `Bearer ${idToken}` },
             cache: 'no-store',
           }),
-          fetch('/api/admin/vercel-analytics', {
+          fetch(resolveApiUrl('/api/admin/vercel-analytics'), {
             headers: { Authorization: `Bearer ${idToken}` },
             cache: 'no-store',
           }).catch(() => null),
@@ -169,11 +170,11 @@ export default function AdminConsolePage() {
       try {
         const idToken = await user.getIdToken();
         const [res, vaRes] = await Promise.all([
-          fetch('/api/admin/overview', {
+          fetch(resolveApiUrl('/api/admin/overview'), {
             headers: { Authorization: `Bearer ${idToken}` },
             cache: 'no-store',
           }),
-          fetch('/api/admin/vercel-analytics', {
+          fetch(resolveApiUrl('/api/admin/vercel-analytics'), {
             headers: { Authorization: `Bearer ${idToken}` },
             cache: 'no-store',
           }).catch(() => null),
@@ -244,11 +245,11 @@ export default function AdminConsolePage() {
         try {
           const idToken = await user.getIdToken();
           const [res, vaRes] = await Promise.all([
-            fetch('/api/admin/overview', {
+            fetch(resolveApiUrl('/api/admin/overview'), {
               headers: { Authorization: `Bearer ${idToken}` },
               cache: 'no-store',
             }),
-            fetch('/api/admin/vercel-analytics', {
+            fetch(resolveApiUrl('/api/admin/vercel-analytics'), {
               headers: { Authorization: `Bearer ${idToken}` },
               cache: 'no-store',
             }).catch(() => null),
@@ -290,7 +291,7 @@ export default function AdminConsolePage() {
   const handleGrantChosen = async (payload: { email: string; note?: string }) => {
     if (!user) return { ok: false, error: 'Not authenticated' };
     const idToken = await user.getIdToken();
-    const res = await fetch('/api/admin/roles', {
+    const res = await fetch(resolveApiUrl('/api/admin/roles'), {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${idToken}`,
@@ -309,7 +310,7 @@ export default function AdminConsolePage() {
     const qs = new URLSearchParams();
     if (payload.email) qs.set('email', payload.email);
     if (payload.uid) qs.set('uid', payload.uid);
-    const res = await fetch(`/api/admin/roles?${qs.toString()}`, {
+    const res = await fetch(resolveApiUrl(`/api/admin/roles?${qs.toString()}`), {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${idToken}` },
     });

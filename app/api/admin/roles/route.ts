@@ -18,14 +18,23 @@ import {
 
 export const runtime = 'nodejs';
 
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, DELETE, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+};
+
+function jsonCors(body: unknown, init?: { status?: number }) {
+  return NextResponse.json(body, {
+    status: init?.status ?? 200,
+    headers: CORS_HEADERS,
+  });
+}
+
 export async function OPTIONS() {
   return new NextResponse(null, {
     status: 204,
-    headers: {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'POST, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-    },
+    headers: CORS_HEADERS,
   });
 }
 
@@ -53,10 +62,10 @@ async function resolveUidsForEmail(email: string, idToken: string): Promise<stri
 export async function POST(req: NextRequest) {
   const session = await verifyFirebaseRequest(req);
   if (!session) {
-    return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    return jsonCors({ error: 'Authentication required' }, { status: 401 });
   }
   if (!canAccessAdmin(session.role) || !isCreatorAccount(session.email, session.emailVerified)) {
-    return NextResponse.json({ error: 'Forbidden — Creator access only' }, { status: 403 });
+    return jsonCors({ error: 'Forbidden — Creator access only' }, { status: 403 });
   }
 
   let body: {
@@ -156,7 +165,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  return NextResponse.json({
+  return jsonCors({
     ok: true,
     action: 'granted',
     email,
@@ -168,10 +177,10 @@ export async function POST(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   const session = await verifyFirebaseRequest(req);
   if (!session) {
-    return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    return jsonCors({ error: 'Authentication required' }, { status: 401 });
   }
   if (!canAccessAdmin(session.role) || !isCreatorAccount(session.email, session.emailVerified)) {
-    return NextResponse.json({ error: 'Forbidden — Creator access only' }, { status: 403 });
+    return jsonCors({ error: 'Forbidden — Creator access only' }, { status: 403 });
   }
 
   const { searchParams } = new URL(req.url);
@@ -179,10 +188,10 @@ export async function DELETE(req: NextRequest) {
   const uid = (searchParams.get('uid') || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
 
   if (!email && !uid) {
-    return NextResponse.json({ error: 'Missing email or uid parameter.' }, { status: 400 });
+    return jsonCors({ error: 'Missing email or uid parameter.' }, { status: 400 });
   }
   if (email === PRIMARY_ADMIN_EMAIL) {
-    return NextResponse.json({ error: 'Primary creator admin cannot be revoked.' }, { status: 400 });
+    return jsonCors({ error: 'Primary creator admin cannot be revoked.' }, { status: 400 });
   }
 
   const matchedUids = new Set<string>(email ? await resolveUidsForEmail(email, session.idToken) : []);
@@ -199,8 +208,8 @@ export async function DELETE(req: NextRequest) {
 
   const results = await Promise.all(ops);
   if (results.some((r) => !r.ok)) {
-    return NextResponse.json({ error: 'Failed to revoke access.' }, { status: 500 });
+    return jsonCors({ error: 'Failed to revoke access.' }, { status: 500 });
   }
 
-  return NextResponse.json({ ok: true, revoked: true, email, uid });
+  return jsonCors({ ok: true, revoked: true, email, uid });
 }

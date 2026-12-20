@@ -129,6 +129,8 @@ import { OledTransportDeck } from './OledTransportDeck';
 import { RightStudioDock } from './RightStudioDock';
 import { PlaylistDetailView } from './PlaylistDetailView';
 import { PlaylistsHubView } from './PlaylistsHubView';
+import { MixDetailView } from './MixDetailView';
+import { LyricsDrawer } from './LyricsDrawer';
 import { MobileNowPlayingSheet } from './MobileNowPlayingSheet';
 import { MobileBottomBar } from './MobileBottomBar';
 import { TrackCard } from './TrackCard';
@@ -145,14 +147,25 @@ import { DiscoverRankingSection } from './DiscoverRankingSection';
 import { DiscoverLiveCharts } from './DiscoverLiveCharts';
 import { KovaAmbientBackdrop } from './SeasonalAtmosphere';
 
-const InsightsPanel = dynamic(() => import('./InsightsPanel').then((m) => m.InsightsPanel), { ssr: false });
-const LyricsDrawer = dynamic(() => import('./LyricsDrawer').then((m) => m.LyricsDrawer), { ssr: false });
-const HarvestPanel = dynamic(() => import('./HarvestPanel').then((m) => m.HarvestPanel), { ssr: false });
-const CloudSyncPanel = dynamic(() => import('./CloudSyncPanel').then((m) => m.CloudSyncPanel), { ssr: false });
-const DeviceShowcasePanel = dynamic(() => import('./DeviceShowcasePanel').then((m) => m.DeviceShowcasePanel), { ssr: false });
-const SearchStudioView = dynamic(() => import('./SearchStudioView').then((m) => m.SearchStudioView), { ssr: false });
-const SettingsHubView = dynamic(() => import('./SettingsHubView').then((m) => m.SettingsHubView), { ssr: false });
-const ArtistDetailView = dynamic(() => import('./ArtistDetailView').then((m) => m.ArtistDetailView), { ssr: false });
+// One-shot retry helper prevents transient chunk load failures during dev rebuilds / flaky mobile networks
+function retryImport<T>(loader: () => Promise<T>, retries = 1): Promise<T> {
+  return loader().catch((err) => {
+    if (retries <= 0) throw err;
+    return new Promise<T>((resolve, reject) => {
+      setTimeout(() => {
+        retryImport(loader, retries - 1).then(resolve, reject);
+      }, 350);
+    });
+  });
+}
+
+const InsightsPanel = dynamic(() => retryImport(() => import('./InsightsPanel')).then((m) => m.InsightsPanel), { ssr: false });
+const HarvestPanel = dynamic(() => retryImport(() => import('./HarvestPanel')).then((m) => m.HarvestPanel), { ssr: false });
+const CloudSyncPanel = dynamic(() => retryImport(() => import('./CloudSyncPanel')).then((m) => m.CloudSyncPanel), { ssr: false });
+const DeviceShowcasePanel = dynamic(() => retryImport(() => import('./DeviceShowcasePanel')).then((m) => m.DeviceShowcasePanel), { ssr: false });
+const SearchStudioView = dynamic(() => retryImport(() => import('./SearchStudioView')).then((m) => m.SearchStudioView), { ssr: false });
+const SettingsHubView = dynamic(() => retryImport(() => import('./SettingsHubView')).then((m) => m.SettingsHubView), { ssr: false });
+const ArtistDetailView = dynamic(() => retryImport(() => import('./ArtistDetailView')).then((m) => m.ArtistDetailView), { ssr: false });
 import {
   KOVA_SEASON_STORAGE_KEY,
   getAutoMoodForSeason,
@@ -170,6 +183,8 @@ import {
   buildPlaylistQueue,
   buildTasteQueue,
   enqueueTrackLater,
+  getEarlierFromContext,
+  getTrackDedupeKey,
   getUpcomingFromContext,
   mergeUniqueTracks,
   removeTrackFromQueue,
@@ -247,6 +262,9 @@ export function KovaApp() {
   const [catalogLoading, setCatalogLoading] = useState<boolean>(true);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [activePlaylistId, setActivePlaylistId] = useState<string | null>(null);
+  const [selectedMixId, setSelectedMixId] = useState<string | null>(null);
+  const [mixTracksCache, setMixTracksCache] = useState<Record<string, Track[]>>({});
+  const [mixLoadingId, setMixLoadingId] = useState<string | null>(null);
   const [activeNav, setActiveNav] = useState<NavSection>('home');
 
   // Dedicated Individual Artist Page state
@@ -1532,8 +1550,24 @@ export function KovaApp() {
         latest: homeHub.latestReleases,
         library: tracks,
         recent: recentlyPlayedTracks,
+        events: listeningEvents,
+        likedTracks: tracks.filter((t) => t.liked),
+        perMixOverrides: mixTracksCache,
       }),
-    [homeHub.trending, homeHub.latestReleases, trendingTracks, tracks, recentlyPlayedTracks],
+    [
+      homeHub.trending,
+      homeHub.latestReleases,
+      trendingTracks,
+      tracks,
+      recentlyPlayedTracks,
+      listeningEvents,
+      mixTracksCache,
+    ],
+  );
+
+  const selectedMix = useMemo(
+    () => (selectedMixId ? homeMixCards.find((m) => m.id === selectedMixId) ?? null : null),
+    [selectedMixId, homeMixCards],
   );
 
   const recommendedHomeTracks = useMemo(() => {
@@ -3003,6 +3037,17 @@ export function KovaApp() {
   }, [isPlaying, flushActiveListeningSession, persistLastPlayback]);
 
   // Background Running: Media Session API + Wake Lock + Dynamic Title
+  const lastHiddenAtRef = useRef<number>(0);
+  useEffect(() => {
+    const onVisTrack = () => {
+      if (document.visibilityState === 'hidden') {
+        lastHiddenAtRef.current = Date.now();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisTrack);
+    return () => document.removeEventListener('visibilitychange', onVisTrack);
+  }, []);
+
   useEffect(() => {
     try {
       window.localStorage.setItem(STORAGE_BG_KEY, String(backgroundRunning));
@@ -3018,8 +3063,10 @@ export function KovaApp() {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: currentTrack.title,
         artist: currentTrack.artist,
-        album: `${currentTrack.album} · ${formatCodecBadge(currentTrack, qualityMode)}`,
-        artwork: [{ src: currentTrack.coverUrl, sizes: '512x512', type: 'image/jpeg' }],
+        album: `${currentTrack.album || 'KOVA Studio'} · ${formatCodecBadge(currentTrack, qualityMode)}`,
+        artwork: currentTrack.coverUrl
+          ? [{ src: currentTrack.coverUrl, sizes: '512x512', type: 'image/jpeg' }]
+          : [],
       });
       navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
       try {
@@ -3038,6 +3085,14 @@ export function KovaApp() {
         });
         navigator.mediaSession.setActionHandler('pause', () => {
           if (!isPlayingRef.current) return;
+          // Ignore involuntary OS/browser focus-loss pause fired immediately upon leaving the app
+          if (
+            backgroundRunning &&
+            document.visibilityState === 'hidden' &&
+            Date.now() - lastHiddenAtRef.current < 750
+          ) {
+            return;
+          }
           engineRef.current?.pause();
           setIsPlaying(false);
           persistLastPlayback();
@@ -3063,8 +3118,10 @@ export function KovaApp() {
       void wakeLockRef.current.release().catch(() => {});
       wakeLockRef.current = null;
     }
+    const keepDaemonAlive =
+      isPlaying || Boolean(backgroundRunning && engineRef.current?.isTrackResolving());
     void daemonRef.current?.onPlaybackStateChange(
-      isPlaying,
+      keepDaemonAlive,
       currentTrack,
       currentTimeRef.current,
       playbackRate,
@@ -3461,6 +3518,11 @@ export function KovaApp() {
     [effectiveQueue, currentTrackId, userQueue],
   );
 
+  const earlierContextTracks = useMemo(
+    () => getEarlierFromContext(effectiveQueue, currentTrackId, userQueue),
+    [effectiveQueue, currentTrackId, userQueue],
+  );
+
   const handleAddToUserQueue = useCallback(
     (track: Track) => {
       setUserQueue((prev) => {
@@ -3670,17 +3732,103 @@ export function KovaApp() {
     [playTrack],
   );
 
+  const enrichMixTracks = useCallback(
+    async (mix: HomeMixCard, options?: { force?: boolean }) => {
+      const existing = mixTracksCache[mix.id] || mix.seedTracks;
+      if (!options?.force && existing.length >= 16) return;
+      setMixLoadingId(mix.id);
+      try {
+        // Exclude tracks currently belonging to OTHER mixes so refreshed mixes stay genuinely distinct
+        const otherKeys = new Set<string>();
+        const otherIds: string[] = [];
+        for (const card of homeMixCards) {
+          if (card.id === mix.id) continue;
+          const list = mixTracksCache[card.id] || card.seedTracks;
+          for (const t of list) {
+            otherIds.push(t.id);
+            otherKeys.add(getTrackDedupeKey(t));
+          }
+        }
+        const offset = options?.force ? Math.floor(Math.random() * 24) : 0;
+        const res = await fetch('/api/recommendations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            playlistTracks: options?.force ? [] : existing.slice(0, 6),
+            listeningHistory: listeningEventsRef.current.slice(0, 30),
+            likedTracks: tracksRef.current.filter((t) => t.liked).slice(0, 20),
+            excludeTrackIds: otherIds.slice(0, 120),
+            excludeKeys: Array.from(otherKeys).slice(0, 120),
+            mode: mix.mode,
+            seedQuery: mix.seedQuery,
+            offset,
+            limit: 20,
+          }),
+        });
+        let incoming: Track[] = [];
+        if (res.ok) {
+          const data = (await res.json()) as { recommendations?: Track[]; tracks?: Track[] };
+          incoming = Array.isArray(data.recommendations)
+            ? data.recommendations
+            : Array.isArray(data.tracks)
+              ? data.tracks
+              : [];
+        }
+        if (incoming.length < 6) {
+          const fallbackRes = await fetch(
+            `/api/catalog?category=discover&vibe=${encodeURIComponent(mix.seedQuery)}&offset=${offset}&limit=24`,
+          );
+          if (fallbackRes.ok) {
+            const fb = (await fallbackRes.json()) as { tracks?: Track[] };
+            if (Array.isArray(fb.tracks)) {
+              incoming = mergeUniqueTracks(incoming, fb.tracks);
+            }
+          }
+        }
+        const distinctIncoming = incoming.filter((t) => !otherKeys.has(getTrackDedupeKey(t)));
+        const nextList = options?.force
+          ? mergeUniqueTracks(distinctIncoming, incoming, existing).slice(0, 24)
+          : mergeUniqueTracks(existing, distinctIncoming, incoming).slice(0, 24);
+        if (nextList.length > 0) {
+          setMixTracksCache((prev) => ({ ...prev, [mix.id]: nextList }));
+        }
+      } catch {
+        // Keep existing local distinct tracks smoothly if live enrichment is temporarily unreachable
+      } finally {
+        setMixLoadingId((cur) => (cur === mix.id ? null : cur));
+      }
+    },
+    [homeMixCards, mixTracksCache],
+  );
+
+  const handleOpenMix = useCallback(
+    (mix: HomeMixCard) => {
+      setSelectedMixId(mix.id);
+      setActiveNav('home');
+      setSearchQuery('');
+      setMobileSearchOpen(false);
+      void enrichMixTracks(mix, { force: false });
+    },
+    [enrichMixTracks],
+  );
+
   const handleStartHomeMix = useCallback(
-    async (mix: HomeMixCard) => {
+    async (mix: HomeMixCard, tracksOverride?: Track[], shouldShuffle = false) => {
       remixSeedRef.current = mix.seedQuery;
       remixPageRef.current = 0;
       const modeType = mix.mode === 'remix' ? 'remix' : 'endless_mix';
-      if (mix.seedTracks.length > 0) {
-        void playTrack(mix.seedTracks[0], mix.seedTracks, {
+      const baseList =
+        tracksOverride && tracksOverride.length > 0
+          ? tracksOverride
+          : mixTracksCache[mix.id] || mix.seedTracks;
+      if (baseList.length > 0) {
+        const listToPlay = shouldShuffle
+          ? [...baseList].sort(() => Math.random() - 0.5)
+          : baseList;
+        void playTrack(listToPlay[0], listToPlay, {
           type: modeType,
           label: mix.title,
         });
-        // Proactively warm up the next infinite batch in the background
         void loadMoreInfiniteMixBatch(mix.mode);
         return;
       }
@@ -3693,10 +3841,11 @@ export function KovaApp() {
         });
       }
     },
-    [playTrack, loadMoreInfiniteMixBatch, showToast],
+    [playTrack, loadMoreInfiniteMixBatch, mixTracksCache, showToast],
   );
 
   const inPlaylistDetail = activeNav === 'playlists' && Boolean(selectedPlaylist);
+  const inMixDetail = activeNav === 'home' && Boolean(selectedMix);
 
   return (
     <div
@@ -3721,6 +3870,7 @@ export function KovaApp() {
           onSelectNav={(nav) => {
             setActiveNav(nav);
             if (nav === 'playlists') setActivePlaylistId(null);
+            if (nav === 'home') setSelectedMixId(null);
             setSearchQuery('');
           }}
           playlists={playlists}
@@ -3751,6 +3901,7 @@ export function KovaApp() {
                 type="button"
                 onClick={() => {
                   setActiveNav('home');
+                  setSelectedMixId(null);
                   setSearchQuery('');
                   setMobileSearchOpen(false);
                 }}
@@ -3766,7 +3917,7 @@ export function KovaApp() {
                 </span>
               </button>
 
-              {!inPlaylistDetail && (
+              {!inPlaylistDetail && !inMixDetail && (
                 <div className="hidden lg:block relative flex-1">
                   <Search className="w-4 h-4 text-[var(--kova-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
@@ -3793,7 +3944,7 @@ export function KovaApp() {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              {!inPlaylistDetail && (
+              {!inPlaylistDetail && !inMixDetail && (
                 <button
                   type="button"
                   data-testid="mobile-search-toggle"
@@ -3972,6 +4123,28 @@ export function KovaApp() {
                 onAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
                 theme={theme}
               />
+            ) : activeNav === 'home' && selectedMix ? (
+              <MixDetailView
+                mix={selectedMix}
+                tracks={mixTracksCache[selectedMix.id] || selectedMix.seedTracks}
+                loading={mixLoadingId === selectedMix.id}
+                currentTrackId={currentTrackId}
+                isPlaying={isPlaying}
+                onBack={() => setSelectedMixId(null)}
+                onPlayTrack={(t, list) =>
+                  void playTrack(t, list, {
+                    type: selectedMix.mode === 'remix' ? 'remix' : 'endless_mix',
+                    label: selectedMix.title,
+                  })
+                }
+                onPlayMix={(m, list, doShuffle) =>
+                  void handleStartHomeMix(m, list, doShuffle)
+                }
+                onRefreshMix={(m) => void enrichMixTracks(m, { force: true })}
+                onToggleLike={handleToggleLike}
+                onAddToQueue={handleAddToUserQueue}
+                onOpenArtist={(name) => void openArtistPage({ name } as ArtistProfile)}
+              />
             ) : activeNav === 'home' ? (
               /* REDESIGNED HOME VIEW — Pixel Block Hero Card + Latest Music + Trending + Top Artists + Albums */
               <div className="space-y-8 max-w-6xl" data-testid="home-view">
@@ -4070,40 +4243,62 @@ export function KovaApp() {
                         icon={<InfinityIcon className="w-4 h-4" />}
                         testId="home-mixes-section"
                       >
-                        {homeMixCards.map((mix) => (
-                          <button
-                            key={mix.id}
-                            type="button"
-                            data-testid={`mix-card-${mix.id}`}
-                            onClick={() => void handleStartHomeMix(mix)}
-                            className="group relative w-[220px] sm:w-[238px] shrink-0 snap-start rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/70 p-3.5 text-left transition shadow-xs hover:shadow-md cursor-pointer flex flex-col gap-3"
-                          >
+                        {homeMixCards.map((mix) => {
+                          const mixTracks = mixTracksCache[mix.id] || mix.seedTracks;
+                          return (
                             <div
-                              className="relative w-full aspect-[16/10] rounded-xl overflow-hidden p-3 flex items-end justify-between"
-                              style={{
-                                background: `linear-gradient(135deg, ${mix.accentHex}e6, ${mix.accentHex}75)`,
+                              key={mix.id}
+                              role="button"
+                              tabIndex={0}
+                              data-testid={`mix-card-${mix.id}`}
+                              onClick={() => handleOpenMix(mix)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  handleOpenMix(mix);
+                                }
                               }}
+                              className="group relative w-[220px] sm:w-[238px] shrink-0 snap-start rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/70 p-3.5 text-left transition shadow-xs hover:shadow-md cursor-pointer flex flex-col gap-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--kova-signal)]"
                             >
-                              <div className="relative w-16 h-16 rounded-xl overflow-hidden border border-white/25 shadow-lg shrink-0">
-                                <AlbumArt src={mix.coverUrl} alt={mix.title} sizes="64px" />
+                              <div
+                                className="relative w-full aspect-[16/10] rounded-xl overflow-hidden p-3 flex items-end justify-between"
+                                style={{
+                                  background: `linear-gradient(135deg, ${mix.accentHex}e6, ${mix.accentHex}75)`,
+                                }}
+                              >
+                                <div className="relative w-16 h-16 rounded-xl overflow-hidden border border-white/25 shadow-lg shrink-0">
+                                  <AlbumArt src={mixTracks[0]?.coverUrl || mix.coverUrl} alt={mix.title} sizes="64px" />
+                                </div>
+                                <button
+                                  type="button"
+                                  data-testid={`mix-play-btn-${mix.id}`}
+                                  aria-label={`Play ${mix.title}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleStartHomeMix(mix, mixTracks, false);
+                                  }}
+                                  className="w-10 h-10 rounded-full bg-white text-black shadow-lg flex items-center justify-center hover:scale-110 active:scale-95 transition cursor-pointer"
+                                >
+                                  <Play className="w-4 h-4 fill-current ml-0.5" />
+                                </button>
+                                <span className="absolute top-2.5 left-3 px-2 py-0.5 rounded-md bg-black/35 backdrop-blur-md text-[10px] font-semibold uppercase tracking-wider text-white">
+                                  {mix.mode === 'remix' ? '∞ Infinite Remix' : 'Non-Stop Mix'}
+                                </span>
                               </div>
-                              <div className="w-10 h-10 rounded-full bg-white text-black shadow-lg flex items-center justify-center group-hover:scale-105 transition">
-                                <Play className="w-4 h-4 fill-current ml-0.5" />
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="text-sm font-bold text-[var(--kova-text)] truncate group-hover:text-[var(--kova-signal)] transition">
+                                  {mix.title}
+                                </div>
+                                <div className="text-xs text-[var(--kova-muted)] line-clamp-2 leading-snug">
+                                  {mix.subtitle}
+                                </div>
+                                <div className="text-[11px] font-medium text-[var(--kova-muted)]/85 tabular-nums pt-0.5">
+                                  {mixTracks.length} {mixTracks.length === 1 ? 'song' : 'songs'} · Open mix
+                                </div>
                               </div>
-                              <span className="absolute top-2.5 left-3 px-2 py-0.5 rounded-md bg-black/35 backdrop-blur-md text-[10px] font-semibold uppercase tracking-wider text-white">
-                                {mix.mode === 'remix' ? '∞ Infinite Remix' : 'Non-Stop Mix'}
-                              </span>
                             </div>
-                            <div className="min-w-0 space-y-0.5">
-                              <div className="text-sm font-bold text-[var(--kova-text)] truncate group-hover:text-[var(--kova-signal)] transition">
-                                {mix.title}
-                              </div>
-                              <div className="text-xs text-[var(--kova-muted)] line-clamp-2 leading-snug">
-                                {mix.subtitle}
-                              </div>
-                            </div>
-                          </button>
-                        ))}
+                          );
+                        })}
                       </HomeCategoryShelf>
                     )}
 
@@ -5075,6 +5270,7 @@ export function KovaApp() {
                 onNavigate={(nav) => {
                   setActiveNav(nav);
                   if (nav === 'playlists') setActivePlaylistId(null);
+                  if (nav === 'home') setSelectedMixId(null);
                 }}
                 onOpenShortcuts={() => setShortcutsOpen(true)}
                 onPersistFeedback={submitFeedbackToCloud}
@@ -5148,6 +5344,7 @@ export function KovaApp() {
           }}
           userQueue={userQueue}
           upcomingContextTracks={upcomingContextTracks}
+          earlierContextTracks={earlierContextTracks}
           queueSource={queueSource}
           smartAutoplayEnabled={autoplayEnabled}
           smartAutoplayTracks={autoplayQueue}
@@ -5185,7 +5382,7 @@ export function KovaApp() {
         lyricsOpen={lyricsOpen}
         dockOpen={dockOpen}
         widgetOpen={widgetOpen}
-        queueCount={userQueue.length + upcomingContextTracks.length}
+        queueCount={userQueue.length + upcomingContextTracks.length + earlierContextTracks.length}
         lyrics={lyricLines}
         getAudioBands={getSpectrum}
         getWaveFrame={getWaveFrame}
@@ -5227,6 +5424,7 @@ export function KovaApp() {
         onSelectNav={(nav) => {
           setActiveNav(nav);
           if (nav === 'playlists') setActivePlaylistId(null);
+          if (nav === 'home') setSelectedMixId(null);
           setSearchQuery('');
           setMobileSearchOpen(false);
         }}
@@ -5294,6 +5492,7 @@ export function KovaApp() {
         lyricsSource={lyricSourceLabel}
         userQueue={userQueue}
         upcomingContextTracks={upcomingContextTracks}
+        earlierContextTracks={earlierContextTracks}
         queueSource={queueSource}
         smartAutoplayEnabled={autoplayEnabled}
         smartAutoplayTracks={autoplayQueue}

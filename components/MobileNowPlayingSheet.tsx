@@ -49,6 +49,7 @@ interface MobileNowPlayingSheetProps {
   lyricsSource: string;
   userQueue: Track[];
   upcomingContextTracks: Track[];
+  earlierContextTracks?: Track[];
   queueSource: QueueSourceInfo;
   smartAutoplayEnabled: boolean;
   smartAutoplayTracks: Track[];
@@ -97,6 +98,7 @@ export function MobileNowPlayingSheet({
   lyricsSource,
   userQueue,
   upcomingContextTracks,
+  earlierContextTracks = [],
   queueSource,
   smartAutoplayEnabled,
   smartAutoplayTracks,
@@ -157,7 +159,7 @@ export function MobileNowPlayingSheet({
     onClose();
   };
 
-  const totalUpNextCount = userQueue.length + upcomingContextTracks.length;
+  const totalUpNextCount = userQueue.length + upcomingContextTracks.length + earlierContextTracks.length;
   const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
 
   return (
@@ -652,6 +654,7 @@ export function MobileNowPlayingSheet({
                       isPlaying={isPlaying}
                       userQueue={userQueue}
                       upcomingContextTracks={upcomingContextTracks}
+                      earlierContextTracks={earlierContextTracks}
                       queueSource={queueSource}
                       smartAutoplayEnabled={smartAutoplayEnabled}
                       smartAutoplayTracks={smartAutoplayTracks}
@@ -729,6 +732,7 @@ export function MobileNowPlayingSheet({
                         isPlaying={isPlaying}
                         userQueue={userQueue}
                         upcomingContextTracks={upcomingContextTracks}
+                        earlierContextTracks={earlierContextTracks}
                         queueSource={queueSource}
                         smartAutoplayEnabled={smartAutoplayEnabled}
                         smartAutoplayTracks={smartAutoplayTracks}

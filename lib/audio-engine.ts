@@ -225,6 +225,7 @@ export class KovaAudioEngine {
   private directCandidates: DirectAudioCandidate[] = [];
   private directCandidateIdx = 0;
   private activeSourceLabel: string | null = null;
+  private triedDirectProxyFallback = new Set<string>();
   private inFlightApiFetches = new Map<string, Promise<FullAudioApiPayload | null>>();
   private prefetchedAudio = new Map<
     string,
@@ -249,6 +250,16 @@ export class KovaAudioEngine {
         (window as unknown as { KovaAndroidAuth?: unknown }).KovaAndroidAuth,
     );
     return isMobileUa || hasNativeAndroid;
+  }
+
+  private getPreferredStreamUrl(rawUrl: string): string {
+    const clean = (rawUrl || '').trim();
+    if (!clean) return clean;
+    const isHttpsCdn = /^https:\/\//i.test(clean);
+    if (this.shouldPreferNativeHtmlOutput() && !this.mediaSource && isHttpsCdn && !this.triedDirectProxyFallback.has(clean)) {
+      return clean;
+    }
+    return resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(clean)}`);
   }
 
   private emitBuffering(buffering: boolean): void {
@@ -342,7 +353,7 @@ export class KovaAudioEngine {
           lastProgressSec: this.lastProgressSec,
           lastProgressAtMs: this.lastProgressAtMs,
           nowMs,
-          stallThresholdMs: 5500,
+          stallThresholdMs: 11000,
         })
       ) {
         const resumeAt = Math.max(this.lastProgressSec, cur);
@@ -350,7 +361,7 @@ export class KovaAudioEngine {
         this.lastProgressAtMs = nowMs;
         const seq = this.loadSeq;
         this.activeAttemptId += 1;
-        if (this.inPlaceRetryCount < 2 && this.currentHtmlUrl && !this.currentHtmlUrl.startsWith('blob:')) {
+        if (this.inPlaceRetryCount < 4 && this.currentHtmlUrl && !this.currentHtmlUrl.startsWith('blob:')) {
           void this.attemptInPlaceHtmlReconnect(resumeAt, seq);
         } else {
           void this.failoverNextDirectOrYouTube(true, seq);
@@ -394,7 +405,7 @@ export class KovaAudioEngine {
             this.activeSourceLabel = fallbackCand.sourceLabel;
             this.onSourceResolvedCallback?.(this.activeSourceLabel, this.currentTrack.id);
             void this.loadHtmlAudioUrl(
-              resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(fallbackCand.url)}`),
+              this.getPreferredStreamUrl(fallbackCand.url),
               true,
               this.loadSeq,
               true,
@@ -720,21 +731,26 @@ export class KovaAudioEngine {
             isResolving: this.isResolvingTrack,
           })
         ) {
+          this.isPlaying = true;
           if (this.bgResumeTimer) clearTimeout(this.bgResumeTimer);
-          this.bgResumeTimer = setTimeout(() => {
-            this.bgResumeTimer = null;
-            if (
-              !this.disposed &&
-              this.playbackMode === 'webaudio_stream' &&
-              this.wantsPlayback &&
-              !this.userPaused &&
-              this.htmlAudio &&
-              this.htmlAudio.paused &&
-              !this.htmlAudio.ended
-            ) {
-              void this.htmlAudio.play().catch(() => {});
-            }
-          }, 120);
+          const attemptResume = (delayMs: number) => {
+            this.bgResumeTimer = setTimeout(() => {
+              this.bgResumeTimer = null;
+              if (
+                !this.disposed &&
+                this.playbackMode === 'webaudio_stream' &&
+                this.wantsPlayback &&
+                !this.userPaused &&
+                this.htmlAudio &&
+                this.htmlAudio.paused &&
+                !this.htmlAudio.ended
+              ) {
+                void this.htmlAudio.play().catch(() => {});
+                if (delayMs < 500) attemptResume(delayMs + 280);
+              }
+            }, delayMs);
+          };
+          attemptResume(80);
         }
       };
       this.htmlAudio = el;
@@ -1158,6 +1174,7 @@ export class KovaAudioEngine {
     this.ytCandidateIdx = 0;
     this.directCandidates = [];
     this.directCandidateIdx = 0;
+    this.triedDirectProxyFallback.clear();
     this.activeSourceLabel = null;
     this.ytIgnoreEndUntilMs = Date.now() + 1400;
     this.ytLoadingForTrackId = track.id;
@@ -1252,14 +1269,15 @@ export class KovaAudioEngine {
 
         const shouldPlayNow = this.ytAutoPlayPending || autoPlay;
 
-        // Priority A: Verified full-length direct streams (JioSaavn -> Audius -> Piped -> Addons)
+        // Priority A: Verified full-length direct streams (direct CDN on native HTML5 -> proxy fallback)
         if (this.directCandidates.length > 0) {
           const firstDirect = this.directCandidates[0];
+          const streamUrl = this.getPreferredStreamUrl(firstDirect.url);
           const proxiedUrl = resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(firstDirect.url)}`);
           this.activeSourceLabel = firstDirect.sourceLabel;
           this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
           this.onDirectStreamResolvedCallback?.(track, proxiedUrl);
-          await this.loadHtmlAudioUrl(proxiedUrl, shouldPlayNow, seq, true);
+          await this.loadHtmlAudioUrl(streamUrl, shouldPlayNow, seq, true);
           return;
         }
 
@@ -1298,16 +1316,32 @@ export class KovaAudioEngine {
   private async failoverNextDirectOrYouTube(autoPlay: boolean, seq: number): Promise<void> {
     if (seq !== this.loadSeq || this.disposed || !this.currentTrack) return;
 
+    // 0. If the current direct HTTPS CDN URL failed on native HTML5 output, retry THAT exact track via proxy first!
+    const activeCand = this.directCandidates[this.directCandidateIdx];
+    if (
+      activeCand &&
+      this.currentHtmlUrl &&
+      this.currentHtmlUrl === activeCand.url &&
+      !this.triedDirectProxyFallback.has(activeCand.url)
+    ) {
+      this.triedDirectProxyFallback.add(activeCand.url);
+      this.inPlaceRetryCount = 0;
+      const proxiedUrl = resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(activeCand.url)}`);
+      await this.loadHtmlAudioUrl(proxiedUrl, autoPlay, seq, true);
+      return;
+    }
+
     // 1. Try next verified direct full-length source in user priority order
     if (this.directCandidateIdx + 1 < this.directCandidates.length) {
       this.directCandidateIdx += 1;
       this.inPlaceRetryCount = 0;
       const nextCand = this.directCandidates[this.directCandidateIdx];
+      const streamUrl = this.getPreferredStreamUrl(nextCand.url);
       const proxiedUrl = resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(nextCand.url)}`);
       this.activeSourceLabel = nextCand.sourceLabel;
       this.onSourceResolvedCallback?.(this.activeSourceLabel, this.currentTrack.id);
       this.onDirectStreamResolvedCallback?.(this.currentTrack, proxiedUrl);
-      await this.loadHtmlAudioUrl(proxiedUrl, autoPlay, seq, true);
+      await this.loadHtmlAudioUrl(streamUrl, autoPlay, seq, true);
       return;
     }
 
@@ -1327,11 +1361,12 @@ export class KovaAudioEngine {
         this.directCandidateIdx = 0;
         this.inPlaceRetryCount = 0;
         const first = freshDirect[0];
+        const streamUrl = this.getPreferredStreamUrl(first.url);
         const proxiedUrl = resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(first.url)}`);
         this.activeSourceLabel = first.sourceLabel;
         this.onSourceResolvedCallback?.(this.activeSourceLabel, this.currentTrack.id);
         this.onDirectStreamResolvedCallback?.(this.currentTrack, proxiedUrl);
-        await this.loadHtmlAudioUrl(proxiedUrl, autoPlay, seq, true);
+        await this.loadHtmlAudioUrl(streamUrl, autoPlay, seq, true);
         return;
       }
     }
@@ -1720,6 +1755,7 @@ export class KovaAudioEngine {
     };
 
     this.playbackMode = 'webaudio_stream';
+    audio.preload = autoPlay ? 'auto' : this.qualityMode === 'data_saver' ? 'metadata' : 'auto';
     audio.src = url;
     audio.playbackRate = this.playbackRate;
     if (this.pendingSeekSec !== null && this.pendingSeekSec > 0) {

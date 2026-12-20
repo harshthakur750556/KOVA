@@ -1329,7 +1329,7 @@ export async function resolveFullAudioCandidates(
       resolveRace();
     };
 
-    const hardCapTimer = setTimeout(finish, 3200);
+    const hardCapTimer = setTimeout(finish, 2300);
 
     const onDirectHit = (sourceId: AudioSourceId | null) => {
       if (settled || youtubeForcedFirst) return;
@@ -1338,7 +1338,7 @@ export async function resolveFullAudioCandidates(
         return;
       }
       if (!graceTimer) {
-        graceTimer = setTimeout(finish, 360);
+        graceTimer = setTimeout(finish, 160);
       }
     };
 

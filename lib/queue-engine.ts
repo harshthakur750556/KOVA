@@ -249,3 +249,27 @@ export function getUpcomingFromContext(
   );
 }
 
+/**
+ * Returns the earlier tracks from the active playback queue strictly BEFORE `currentTrackId`,
+ * excluding duplicates already sitting in the user's priority queue. Allows displaying the full playlist.
+ */
+export function getEarlierFromContext(
+  activeQueue: Track[],
+  currentTrackId: string | null,
+  userQueue: Track[],
+): Track[] {
+  if (activeQueue.length === 0 || !currentTrackId) return [];
+  const idx = activeQueue.findIndex((t) => t.id === currentTrackId);
+  if (idx <= 0) return [];
+  const earlier = activeQueue.slice(0, idx);
+  const priorityIds = new Set(userQueue.map((t) => t.id));
+  const priorityKeys = new Set(userQueue.map((t) => getTrackDedupeKey(t)));
+  return earlier.filter(
+    (t) =>
+      t.id !== currentTrackId &&
+      !priorityIds.has(t.id) &&
+      !priorityKeys.has(getTrackDedupeKey(t)),
+  );
+}
+
+

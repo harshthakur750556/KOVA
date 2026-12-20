@@ -46,7 +46,7 @@ export async function GET(req: NextRequest) {
     try {
       const qs = teamId ? `?teamId=${encodeURIComponent(teamId)}` : '';
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4000);
+      const timer = setTimeout(() => controller.abort(), 8000);
       const res = await fetch(`https://api.vercel.com/v9/projects/${encodeURIComponent(projectId)}${qs}`, {
         headers: { Authorization: `Bearer ${token}` },
         signal: controller.signal,

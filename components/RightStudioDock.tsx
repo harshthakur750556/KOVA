@@ -31,6 +31,7 @@ interface RightStudioDockProps {
   onSeek: (sec: number) => void;
   userQueue: Track[];
   upcomingContextTracks: Track[];
+  earlierContextTracks?: Track[];
   queueSource: QueueSourceInfo;
   smartAutoplayEnabled: boolean;
   smartAutoplayTracks: Track[];
@@ -67,6 +68,7 @@ export function RightStudioDock({
   onSeek,
   userQueue,
   upcomingContextTracks,
+  earlierContextTracks = [],
   queueSource,
   smartAutoplayEnabled,
   smartAutoplayTracks,
@@ -357,7 +359,7 @@ export function RightStudioDock({
                     Up Next · Scroll for Queue
                   </span>
                   <span className="inline-flex items-center gap-1 text-[11px] text-[var(--kova-muted)] tabular-nums">
-                    {userQueue.length + upcomingContextTracks.length}
+                    {userQueue.length + upcomingContextTracks.length + earlierContextTracks.length}
                     <ChevronDown className="w-3.5 h-3.5" />
                   </span>
                 </button>
@@ -379,6 +381,7 @@ export function RightStudioDock({
                 isPlaying={isPlaying}
                 userQueue={userQueue}
                 upcomingContextTracks={upcomingContextTracks}
+                earlierContextTracks={earlierContextTracks}
                 queueSource={queueSource}
                 smartAutoplayEnabled={smartAutoplayEnabled}
                 smartAutoplayTracks={smartAutoplayTracks}

@@ -128,4 +128,91 @@ describe('infinite-mix engine', () => {
     assert.equal(mixes[0].mode, 'remix');
     assert.ok(mixes[0].seedTracks.length > 0);
   });
+
+  it('personalizes Daily Mix, Chill Mix, and Liked Radio around user listening history and likes', () => {
+    const likedArtist = { ...makeTrack('fav1', 'Midnight Echo', 'Tame Impala'), liked: true, genre: 'Indie Psych' };
+    const chillTrack = { ...makeTrack('ch1', 'Rainy Tape', 'Nujabes'), genre: 'Lo-Fi Chill' };
+    const energyTrack = { ...makeTrack('en1', 'Festival Drop', 'Fred again..'), genre: 'EDM Dance' };
+    const randomTrack = { ...makeTrack('rd1', 'Chart Filler', 'Random Pop'), genre: 'Pop' };
+    const events: ListeningEvent[] = Array.from({ length: 4 }, (_, i) => ({
+      id: `ev-${i}`,
+      trackId: 'fav1',
+      title: 'Midnight Echo',
+      artist: 'Tame Impala',
+      genre: 'Indie Psych',
+      codec: 'FLAC',
+      qualityMode: 'original',
+      durationListenedSec: 210,
+      playedAt: '2026-12-19T12:00:00Z',
+    }));
+
+    const mixes = buildHomeMixes({
+      trending: [randomTrack, energyTrack],
+      latest: [randomTrack, likedArtist],
+      library: [randomTrack, chillTrack, energyTrack, likedArtist],
+      recent: [likedArtist],
+      events,
+      likedTracks: [likedArtist],
+    });
+
+    const daily = mixes.find((m) => m.id === 'daily-mix-1')!;
+    const chill = mixes.find((m) => m.id === 'chill-focus-mix')!;
+    const likedRadio = mixes.find((m) => m.id === 'xeno-essential-mix')!;
+    assert.ok(daily.subtitle.includes('Tame Impala'), 'Daily Mix anchors to top taste artist');
+    assert.equal(daily.seedTracks[0].id, 'fav1');
+    assert.equal(chill.seedTracks[0].id, 'ch1', 'Chill Mix prioritizes lo-fi/chill genres');
+    assert.equal(likedRadio.title, 'Liked & Favorites Radio');
+    assert.equal(likedRadio.seedTracks[0].id, 'fav1');
+  });
+
+  it('assigns genuinely distinct non-overlapping tracks across themed mixes when pool is rich', () => {
+    const genres = ['Lo-Fi Chill', 'EDM Dance', 'Indie Psych', 'Pop', 'House', 'Acoustic'];
+    const catalog: Track[] = Array.from({ length: 120 }, (_, i) => ({
+      ...makeTrack(`cat-${i + 1}`, `Distinct Song ${i + 1}`, `Artist ${(i % 35) + 1}`),
+      genre: i % 10 === 0 ? 'XenoSong' : genres[i % genres.length],
+      year: i < 20 ? 2026 : 2024,
+    }));
+
+    const mixes = buildHomeMixes({
+      trending: catalog.slice(20, 60),
+      latest: catalog.slice(0, 20),
+      library: catalog,
+      recent: catalog.slice(10, 14),
+      perMixOverrides: {
+        'daily-mix-1': [
+          { ...makeTrack('ov-1', 'Custom Daily Track', 'Special Artist'), genre: 'Indie Psych' },
+        ],
+      },
+    });
+
+    assert.equal(mixes.length, 6);
+    const themedIds = [
+      'infinite-remix-radio',
+      'daily-mix-1',
+      'new-wave-mix',
+      'energy-remix-session',
+      'chill-focus-mix',
+    ];
+    const seenAcrossMixes = new Set<string>();
+    for (const id of themedIds) {
+      const mix = mixes.find((m) => m.id === id)!;
+      assert.ok(mix.seedTracks.length >= 12, `Expected ${id} to be well populated`);
+      assert.ok(mix.description.length > 10, `Expected ${id} to have a description`);
+      assert.ok(mix.tags.length >= 2, `Expected ${id} to have tags`);
+      for (const t of mix.seedTracks) {
+        assert.ok(
+          !seenAcrossMixes.has(t.id),
+          `Track ${t.id} should not overlap between distinct themed mixes`,
+        );
+        seenAcrossMixes.add(t.id);
+      }
+    }
+
+    const daily = mixes.find((m) => m.id === 'daily-mix-1')!;
+    assert.equal(daily.seedTracks[0].id, 'ov-1', 'perMixOverrides seeds lead track cleanly');
+    assert.ok(
+      !mixes.some((m) => m.tags.some((tag) => tag.toLowerCase() === 'xenosong')),
+      'xenosong placeholder genre is filtered out of mix taste tags',
+    );
+  });
 });

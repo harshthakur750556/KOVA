@@ -187,6 +187,13 @@ describe('queue-engine', () => {
     assert.equal(upcoming.length, 75);
     assert.equal(upcoming[0].id, 'pl-46');
     assert.equal(upcoming[upcoming.length - 1].id, 'pl-120');
+
+    // Earlier tracks strictly contains #1..#44 so every single song in the 120-song playlist is visible in Queue
+    const earlier = mod.getEarlierFromContext(jumped, fullPlaylist[44].id, []);
+    assert.equal(earlier.length, 44);
+    assert.equal(earlier[0].id, 'pl-1');
+    assert.equal(earlier[earlier.length - 1].id, 'pl-44');
+    assert.equal(upcoming.length + earlier.length + 1, 120);
   });
 });
 

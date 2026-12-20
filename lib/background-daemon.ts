@@ -282,9 +282,9 @@ export class KovaBackgroundDaemon {
         androidBg.syncPlayback(
           this.enabled,
           this.isPlaying,
-          this.lastTrack?.title ?? '',
-          this.lastTrack?.artist ?? '',
-          this.lastTrack?.album ?? '',
+          (this.lastTrack?.title || (this.isPlaying ? 'KOVA Audio' : '')).slice(0, 140),
+          (this.lastTrack?.artist || (this.isPlaying ? 'Streaming' : '')).slice(0, 140),
+          (this.lastTrack?.album || 'KOVA Studio').slice(0, 140),
         );
       }
     } catch {

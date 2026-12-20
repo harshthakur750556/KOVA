@@ -4,7 +4,7 @@ import { KovaVercelAnalytics } from '@/components/KovaVercelAnalytics';
 import './globals.css';
 
 const GOOGLE_FONTS_STYLESHEET =
-  'https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&family=Great+Vibes&family=JetBrains+Mono:wght@400;500;600;700&family=Oswald:wght@500;600;700&family=Silkscreen:wght@400;700&display=swap';
+  'https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&family=JetBrains+Mono:wght@400;500;600;700&family=Oswald:wght@500;600;700&family=Silkscreen:wght@400;700&family=Space+Grotesk:wght@500;600;700&display=swap';
 
 export const metadata: Metadata = {
   title: 'KOVA — Studio Music Player by xeno',

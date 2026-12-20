@@ -38,42 +38,6 @@ interface HomeHeroCardProps {
 const WAVE_COLS = 20;
 const WAVE_ROWS = 10;
 
-function HeroWinterFrostStructure({ isLight }: { isLight: boolean }) {
-  const strokeMain = isLight ? '#0284c7' : '#bae6fd';
-  const fillFacet = isLight ? 'rgba(186,230,253,0.34)' : 'rgba(186,230,253,0.12)';
-
-  return (
-    <div
-      data-testid="hero-winter-frost-structure"
-      aria-hidden="true"
-      className="pointer-events-none select-none absolute inset-0 overflow-hidden z-[1]"
-    >
-      <svg
-        viewBox="0 0 240 120"
-        fill="none"
-        className="absolute -top-1 -left-1 w-[160px] sm:w-[200px] h-auto opacity-65"
-      >
-        <polygon points="0,0 70,0 42,30 14,22" fill={fillFacet} stroke={strokeMain} strokeWidth="0.9" />
-        <polygon points="0,0 14,22 28,58 0,78" fill={fillFacet} stroke={strokeMain} strokeWidth="0.9" />
-        <g transform="translate(82 24)" stroke={strokeMain} strokeWidth="1">
-          <polygon points="0,-10 8.5,-5 8.5,5 0,10 -8.5,5 -8.5,-5" fill={fillFacet} />
-          <line x1="0" y1="-14" x2="0" y2="14" />
-          <line x1="-12" y1="-7" x2="12" y2="7" />
-          <line x1="12" y1="-7" x2="-12" y2="7" />
-        </g>
-      </svg>
-      <svg
-        viewBox="0 0 240 120"
-        fill="none"
-        className="absolute -top-1 -right-1 w-[160px] sm:w-[200px] h-auto opacity-65 scale-x-[-1]"
-      >
-        <polygon points="0,0 74,0 44,32 14,20" fill={fillFacet} stroke={strokeMain} strokeWidth="0.9" />
-        <polygon points="0,0 14,20 26,56 0,80" fill={fillFacet} stroke={strokeMain} strokeWidth="0.9" />
-      </svg>
-    </div>
-  );
-}
-
 function HeroAutumnFoliageStructure({ isLight }: { isLight: boolean }) {
   const leafFill = isLight ? 'rgba(234,88,12,0.18)' : 'rgba(234,88,12,0.22)';
   const strokeWarm = isLight ? '#c2410c' : '#fb923c';
@@ -346,7 +310,6 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
   );
 
   const isLight = theme === 'light';
-  const isWinter = season === 'winter';
   const isAutumn = season === 'autumn';
   const catState: NekoCatState = isBuffering ? 'buffering' : isPlaying ? 'playing' : 'idle';
 
@@ -357,30 +320,24 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
       transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
       data-testid="home-hero-card"
       className={`relative rounded-3xl overflow-visible border transition-colors ${
-        isWinter
+        isAutumn
           ? isLight
-            ? 'border-sky-200/80 bg-white/90 shadow-[0_12px_36px_rgba(2,132,199,0.07)]'
-            : 'border-sky-400/25 bg-[#0e1626]/85 shadow-[0_20px_50px_rgba(2,132,199,0.16)]'
-          : isAutumn
-            ? isLight
-              ? 'border-orange-200/80 bg-white/90 shadow-[0_12px_36px_rgba(234,88,12,0.07)]'
-              : 'border-orange-400/25 bg-[#19120c]/85 shadow-[0_20px_50px_rgba(234,88,12,0.14)]'
-            : isLight
-              ? 'border-[var(--kova-glass-border)] bg-[var(--kova-surface)] shadow-[0_10px_34px_rgba(15,23,42,0.06)]'
-              : 'border-[var(--kova-glass-border)] bg-[var(--kova-glass)] shadow-[0_18px_48px_rgba(0,0,0,0.22)]'
+            ? 'border-orange-200/80 bg-white/90 shadow-[0_12px_36px_rgba(234,88,12,0.07)]'
+            : 'border-orange-400/25 bg-[#19120c]/85 shadow-[0_20px_50px_rgba(234,88,12,0.14)]'
+          : isLight
+            ? 'border-[var(--kova-glass-border)] bg-[var(--kova-surface)] shadow-[0_10px_34px_rgba(15,23,42,0.06)]'
+            : 'border-[var(--kova-glass-border)] bg-[var(--kova-glass)] shadow-[0_18px_48px_rgba(0,0,0,0.22)]'
       }`}
     >
       {/* Clipped inner backdrop layer so outer banner can stay overflow-visible for the cat's dangling tail */}
       <div aria-hidden="true" className="absolute inset-0 rounded-3xl overflow-hidden pointer-events-none">
-        {isWinter && <HeroWinterFrostStructure isLight={isLight} />}
         {isAutumn && <HeroAutumnFoliageStructure isLight={isLight} />}
 
         <div
           className="absolute inset-0 opacity-75"
           style={{
-            background: isWinter
-              ? 'radial-gradient(circle at 86% 12%, rgba(56, 189, 248, 0.14), transparent 48%), radial-gradient(circle at 12% 88%, rgba(125, 211, 252, 0.08), transparent 50%)'
-              : 'radial-gradient(circle at 86% 12%, var(--kova-glow-a), transparent 48%), radial-gradient(circle at 12% 88%, var(--kova-glow-b), transparent 50%)',
+            background:
+              'radial-gradient(circle at 86% 12%, var(--kova-glow-a), transparent 48%), radial-gradient(circle at 12% 88%, var(--kova-glow-b), transparent 50%)',
           }}
         />
 

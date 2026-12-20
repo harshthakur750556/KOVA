@@ -9,7 +9,7 @@
 /* Clean Airy Light Consumer Theme (default) */
 :root {
   --font-doto: 'Silkscreen', ui-monospace, SFMono-Regular, monospace;
-  --font-calligraphy: 'Great Vibes', cursive;
+  --font-calligraphy: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif;
   --font-shoulders: 'Oswald', ui-sans-serif, system-ui, sans-serif;
   --font-sans: 'DM Sans', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
@@ -116,7 +116,9 @@
 }
 
 .font-calligraphy {
-  font-family: var(--font-calligraphy), cursive;
+  font-family: var(--font-calligraphy), ui-sans-serif, system-ui, sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
 .font-shoulders {

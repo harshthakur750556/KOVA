@@ -3,7 +3,7 @@
 import React, { useEffect, useRef } from 'react';
 import type { AudioWaveFrame } from '@/lib/audio-wave';
 import type { ThemeMode } from '@/lib/types';
-import { computeSmoothFactor, createFrameStepDownGuard, getInitialMotionTier } from '@/lib/motion-tier';
+import { computeSmoothFactor, createFrameStepDownGuard } from '@/lib/motion-tier';
 import {
   clamp,
   computeNekoPose,
@@ -72,15 +72,21 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
 
     const rotatedFrame = rotatedCtx.createImageData(96, 96);
     const rotatedPixels = new Uint32Array(rotatedFrame.data.buffer);
+    const rotatedAlphaBytes = rotatedFrame.data;
 
     [screen, catCtx, mc, spriteCtx, rotatedCtx].forEach((ctx) => {
       ctx.imageSmoothingEnabled = false;
     });
 
+    // Honor reduced-motion preference only; otherwise run fluid 60 FPS with graceful lag step-down
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
     const stepGuard = createFrameStepDownGuard({
-      slowThresholdMs: 28,
-      consecutiveLimit: 18,
-      initialLite: getInitialMotionTier() === 'lite',
+      slowThresholdMs: 30,
+      consecutiveLimit: 24,
+      initialLite: prefersReducedMotion,
     });
 
     let c: CanvasRenderingContext2D = screen;
@@ -88,19 +94,27 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
     let day = themeRef.current === 'light';
     let gazeX = 0;
     let gazeY = 0;
+    let pointerOffsetX = 0;
+    let pointerOffsetY = 0;
     const startOrigin = performance.now();
     let lastDraw = 0;
     let lastRenderNow = startOrigin;
     let tailPhase = 0;
     let rafId = 0;
 
-    // Smoothly interpolated pose envelope (never pops between idle / playing / buffering)
+    // Cache key for nearest-neighbor head rotation so identical poses skip getImageData completely
+    let lastHeadCacheKey = '';
+    let lastHeadUsedRotation = false;
+
+    // Smoothly interpolated pose envelope (zero pops between look / groom / play / stretch / yawn / sleep)
     let smoothUp = stateRef.current === 'playing' ? 1 : 0;
     let smoothPlay = stateRef.current === 'playing' ? 1 : 0;
     let smoothSleep = 0;
     let smoothYawn = 0;
     let smoothStretch = 0;
     let smoothMeow = 0;
+    let smoothGroom = 0;
+    let smoothLook = stateRef.current === 'idle' ? 1 : 0;
     let smoothReach = 0;
     let smoothLift = 0;
     let smoothHx = 69;
@@ -112,6 +126,7 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
     let smoothAngle = 0;
     let smoothBallX = 28;
     let smoothBallY = 107;
+    let smoothBallSquash = 0;
     let smoothEarL = 0;
     let smoothEarR = 0;
     let smoothWhisker = 0;
@@ -119,6 +134,18 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
     let smoothEyeBoost = 0;
     let smoothBeatPulse = 0;
     let initialized = false;
+
+    // Subtle idle pointer gaze tracking so the resting cat notices the cursor
+    const handlePointerMove = (e: PointerEvent) => {
+      const btn = buttonRef.current;
+      if (!btn) return;
+      const r = btn.getBoundingClientRect();
+      const cx = r.left + r.width * 0.34;
+      const cy = r.top + r.height * 0.45;
+      pointerOffsetX = clamp((e.clientX - cx) / 220, -1, 1);
+      pointerOffsetY = clamp((e.clientY - cy) / 180, -1, 1);
+    };
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
 
     const rect = (x: number, y: number, w: number, h: number, color: string) => {
       if (w < 1 || h < 1) return;
@@ -194,45 +221,56 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
       points.forEach(([x, y]) => oval(x, y, w, w, color));
     };
 
-    /* Subtle grounded contact shadow (blends seamlessly into hero banner without standalone box) */
     const drawGroundShadow = () => {
       screen.clearRect(0, 0, NEKO_WIDTH, NEKO_HEIGHT);
       c = screen;
       oval(112, 115, 66, 2, p.shadow);
     };
 
-    /* SINGLE CONTINUOUS TAIL (patched override: resting, raised, wrapped forward when sleeping) */
+    /* MULTI-SEGMENT TRAVELLING-WAVE TAIL WHIP (ginger tabby rings + crisp white tip!) */
     const drawTail = (_t: number, s: NekoPose, front = false) => {
       const z = s.sleep;
       const u = s.up;
-      const wave = s.tailSwing;
-      const ampPx = 5 + s.bass * 3.5 + s.energy * 2;
+      const wp = s.tailWavePhase;
+      const energyGain = 1 + s.energy * 0.95 + s.bass * 0.65;
+      const baseAmp = (s.play > 0.2 ? 4.2 : z > 0.5 ? 1.8 : 3.2) * energyGain;
+
+      // Progressive travelling phase lag: base -> mid -> white tip for silky whip motion
+      const seg1 = sin(wp - 0.15) * baseAmp * 0.45;
+      const seg2 = sin(wp - 1.15) * baseAmp * 1.15;
+      const seg3 = sin(wp - 2.35) * baseAmp * 1.75;
 
       if (!front) {
         const a = [151, s.hip + 2];
-        const b = [189 - 12 * z, 87 - 27 * u + 4 * z];
-        const dxTip = clamp(207 + wave * ampPx - 30 * z, 155, 214);
-        const exTip = clamp(175 + wave * ampPx - 14 * z, 145, 212);
+        const b = [clamp(189 + seg1 - 12 * z, 152, 214), 87 - 27 * u + 4 * z];
+        const dxTip = clamp(206 + seg2 - 30 * z, 154, 216);
+        const exTip = clamp(176 + seg3 - 14 * z, 144, 215);
         const d = [dxTip, 143 - 110 * u - 23 * z];
         const e = [exTip, 132 - 105 * u - 33 * z];
 
-        const points = curve(a, b, d, e, 60);
+        const points = curve(a, b, d, e, 54);
+        // Shaded roasted-ginger under-thickness
         strip(points, 7, p.D);
+        // Main marmalade ginger coat
         strip(points, 6, p.F);
 
+        // Tabby cinnamon tail rings + crisp white tail tip
         points.forEach(([x, y], i) => {
-          if (i > 50 && z < 0.5) oval(x, y, 6, 6, p.W);
-          else if ((i > 12 && i < 17) || (i > 26 && i < 31) || (i > 39 && i < 44)) {
+          if (i >= 44 && z < 0.55) {
+            oval(x, y, 6, 6, p.W);
+            if (i >= 46 && i <= 51) rect(x - 2, y + 3, 4, 2, p.S);
+          } else if ((i > 10 && i < 15) || (i > 22 && i < 27) || (i > 34 && i < 39)) {
             oval(x, y, 6, 6, p.M);
           }
         });
 
+        // Sunlit apricot ridge highlights
         points.forEach(([x, y], i) => {
-          if (i % 8 === 0 && i < 46) rect(x + 3, y - 3, 2, 2, p.H);
+          if (i % 7 === 0 && i < 42) rect(x + 2, y - 3, 2, 2, p.H);
         });
 
-        if (z < 0.5) {
-          const [x, y] = points[60];
+        if (z < 0.55) {
+          const [x, y] = points[54];
           rect(x - 3, y + 3, 6, 2, p.S);
         }
         return;
@@ -240,52 +278,62 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
 
       if (z < 0.1) return;
 
-      const root = [175 + wave * ampPx - 14 * z, 132 - 33 * z];
-      let points = curve(root, [169, 114], [136, 113], [113, 106], 45);
+      const root = [clamp(176 + seg3 - 14 * z, 144, 215), 132 - 33 * z];
+      let points = curve(root, [169, 114], [136, 113], [113, 106], 42);
       points = points.slice(0, max(1, R(points.length * z)));
 
       strip(points, 7, p.D);
       strip(points, 6, p.F);
 
       points.forEach(([x, y], i) => {
-        if (i > points.length - 8) oval(x, y, 5, 5, p.W);
-        else if (i % 14 < 4) oval(x, y, 5, 5, p.M);
+        if (i >= points.length - 8) oval(x, y, 5, 5, p.W);
+        else if (i % 12 < 4) oval(x, y, 5, 5, p.M);
       });
     };
 
-    /* NATURAL FRONT & HIND PAWS (patched override) */
-    const drawPaw = (x: number, y: number, far = false, raised = false) => {
+    /* WHITE-SOCKED PAWS WITH CORAL-PINK TOE BEANS */
+    const drawPaw = (x: number, y: number, far = false, raised = false, showBeans = false) => {
       local(x, y, () => {
         const color = far ? p.S : p.W;
         if (raised) {
           oval(0, 0, 8, 5, color);
           rect(-7, -2, 14, 5, color);
           rect(-6, 3, 12, 2, p.S);
-          rect(-5, 0, 1, 3, '#93939d');
-          rect(-1, 1, 1, 3, '#93939d');
-          rect(3, 1, 1, 3, '#93939d');
-          rect(-4, -3, 5, 1, p.W);
+          if (showBeans) {
+            // Adorable visible coral-pink toe beans when raised to swat or groom!
+            oval(-4, 0, 1.5, 1.5, p.G);
+            oval(0, -1, 1.5, 1.5, p.G);
+            oval(4, 0, 1.5, 1.5, p.G);
+            oval(0, 2, 3, 1.5, p.G);
+          } else {
+            rect(-5, 0, 1, 3, p.D);
+            rect(-1, 1, 1, 3, p.D);
+            rect(3, 1, 1, 3, p.D);
+          }
+          rect(-4, -3, 5, 1, '#ffffff');
           return;
         }
         rect(-6, -5, 13, 3, color);
         rect(-8, -3, 17, 6, color);
-        rect(-7, 3, 15, 2, far ? p.M : p.S);
-        rect(-4, 0, 1, 4, '#94949e');
-        rect(2, 0, 1, 4, '#94949e');
+        rect(-7, 3, 15, 2, p.S);
+        rect(-4, 0, 1, 4, p.D);
+        rect(2, 0, 1, 4, p.D);
         rect(-5, -1, 2, 1, p.S);
         rect(2, -1, 2, 1, p.S);
-        rect(-5, -4, 6, 1, p.W);
+        rect(-5, -4, 6, 1, '#ffffff');
       });
     };
 
-    /* TAPERED FRONT LEGS (patched override) */
+    /* TAPERED GINGER FORELEG WITH CINNAMON STRIPES & WHITE SOCK */
     const drawForeleg = (s: NekoPose, far = false) => {
       const sx = s.shoulder + (far ? 10 : -4);
       const sy = s.chest - 2;
+      const groomingNear = !far && s.groom > 0.35;
+
       const px = far
         ? mix(87, 102, s.up) - 10 * s.stretch
         : 61 + 23 * s.up - 19 * s.stretch - 32 * s.reach;
-      const py = 110 - (far ? 0 : s.lift * 0.8);
+      const py = 110 - (far ? 0 : s.lift * 0.85);
 
       const ex = mix(sx, px, 0.5) + mix(6, 2, s.up);
       const ey = mix(sy, py, 0.5) - 2 * s.reach;
@@ -296,37 +344,74 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
       const nx = -dy / length;
       const ny = dx / length;
 
+      // When grooming, keep the leg slightly tucked beneath the raised cheek-washing paw
       const a = curve(
         [sx + nx * 11, sy + ny * 11],
         [sx + nx * 10, sy + ny * 10 + 4],
         [ex + nx * 7, ey + ny * 7],
         [px + nx * 5, py + ny * 5],
-        22,
+        20,
       );
       const b = curve(
         [px - nx * 5, py - ny * 5],
         [ex - nx * 7, ey - ny * 7],
         [sx - nx * 11, sy - ny * 11 + 5],
         [sx - nx * 11, sy - ny * 11],
-        22,
+        20,
       );
 
       poly([...a, ...b], far ? p.D : p.F);
       oval(sx, sy, 11, 11, far ? p.D : p.F);
 
-      const wx = mix(ex, px, 0.4);
-      const wy = mix(ey, py, 0.4);
-      const sock = curve([wx, wy], [mix(wx, px, 0.4), mix(wy, py, 0.4)], [px, py - 2], [px, py], 12);
-      strip(sock, 5, far ? p.M : p.W);
+      // Subtle tabby stripes on upper foreleg
+      if (!far && !groomingNear) {
+        line(sx - 5, sy + 6, sx + 2, sy + 7, p.M, 2);
+        line(mix(sx, ex, 0.65) - 4, mix(sy, ey, 0.65), mix(sx, ex, 0.65) + 3, mix(sy, ey, 0.65) + 1, p.M, 2);
+      }
 
-      drawPaw(px, py, far, !far && s.lift > 8);
+      // Crisp white ankle sock
+      const wx = mix(ex, px, 0.42);
+      const wy = mix(ey, py, 0.42);
+      const sock = curve([wx, wy], [mix(wx, px, 0.4), mix(wy, py, 0.4)], [px, py - 2], [px, py], 12);
+      strip(sock, 5, far ? p.S : p.W);
+
+      const raised = !far && s.lift > 7.5;
+      drawPaw(px, py, far, raised, raised && s.reach > 0.25);
 
       if (!far && s.up > 0.6 && s.reach < 0.2) {
         line(ex + 6, ey, ex + 6, ey + 4, p.D);
       }
     };
 
-    /* HIND LEGS */
+    /* DEDICATED GROOMING PAW — sweeps rhythmically across cheek in front of the head */
+    const drawGroomingPaw = (s: NekoPose) => {
+      if (s.groom < 0.35) return;
+      const g = clamp((s.groom - 0.35) / 0.65, 0, 1);
+      const sweep = sin(s.groomPhase * PI * 2);
+      const pawX = s.hx - 15 + sweep * 4;
+      const pawY = s.hy + 8 + cos(s.groomPhase * PI * 2) * 3.5;
+      const elbowX = s.shoulder - 12;
+      const elbowY = s.chest + 4;
+
+      const arm = curve(
+        [elbowX, elbowY],
+        [mix(elbowX, pawX, 0.4) - 6, mix(elbowY, pawY, 0.5) + 2],
+        [pawX - 4, pawY + 6],
+        [pawX, pawY],
+        16,
+      );
+      c.save();
+      c.globalAlpha = g;
+      strip(arm, 6, p.F);
+      // White wrist cuff sweeping up from elbow
+      strip(arm.slice(8), 5.5, p.W);
+      // Cinnamon tabby cuff stripe
+      if (arm[5]) oval(arm[5][0], arm[5][1], 4, 2, p.M);
+      drawPaw(pawX, pawY, false, true, true);
+      c.restore();
+    };
+
+    /* HIND LEGS WITH WHITE SOCKS */
     const drawHindleg = (s: NekoPose, far = false) => {
       const x = far ? 154 : 136;
       const y = s.hip;
@@ -344,12 +429,16 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
         [kneeX - 7, kneeY],
         [kneeX - 5, kneeY + 7],
         [hockX - 7, hockY],
-        16,
+        14,
       );
-      const lower = curve([hockX - 7, hockY], [hockX - 7, hockY + 4], [px - 6, py - 7], [px - 7, py], 12);
-      const back = curve([px + 7, py], [hockX + 7, hockY], [x + 16, y + 9], [x + 12, y - 5], 20);
+      const lower = curve([hockX - 7, hockY], [hockX - 7, hockY + 4], [px - 6, py - 7], [px - 7, py], 10);
+      const back = curve([px + 7, py], [hockX + 7, hockY], [x + 16, y + 9], [x + 12, y - 5], 16);
 
       poly([...outer, ...lower, ...back], color);
+      if (!far) {
+        line(x - 6, y + 6, x + 5, y + 10, p.M, 2);
+        line(x - 4, y + 12, x + 6, y + 15, p.M, 2);
+      }
       poly(
         [
           [px - 6, py - 9],
@@ -357,86 +446,93 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
           [px + 7, py + 2],
           [px - 7, py + 2],
         ],
-        far ? p.M : p.W,
+        far ? p.S : p.W,
       );
       drawPaw(px, py, far);
     };
 
-    /* CONTINUOUS BODY, NECK & SHOULDERS (base + patched override) */
+    /* LAYERED GINGER TABBY BODY — dorsal stripe, mackerel flank bars, white chest bib & belly */
     const drawBody = (s: NekoPose) => {
       const x = s.shoulder;
       const y = s.chest;
       const h = s.hip;
 
-      const back = curve([x - 12, y - 13], [x + 12, y - 28], [130, h - 28], [152, h - 21], 26);
-      const rump = curve([152, h - 21], [174, h - 15], [176, h + 14], [153, h + 20], 23);
-      const belly = curve([153, h + 20], [129, h + 23], [105, y + 19], [x - 3, y + 20], 25);
-      const neck = curve([x - 3, y + 20], [x - 22, y + 15], [x - 25, y - 5], [x - 12, y - 13], 18);
+      const back = curve([x - 12, y - 13], [x + 12, y - 28], [130, h - 28], [152, h - 21], 24);
+      const rump = curve([152, h - 21], [174, h - 15], [176, h + 14], [153, h + 20], 20);
+      const belly = curve([153, h + 20], [129, h + 23], [105, y + 19], [x - 3, y + 20], 22);
+      const neck = curve([x - 3, y + 20], [x - 22, y + 15], [x - 25, y - 5], [x - 12, y - 13], 16);
 
       poly([...back, ...rump, ...belly, ...neck], p.F);
 
-      back.slice(4, 21).forEach(([bx, by], i) => {
-        rect(bx, by + 1, 3, 2, i % 5 === 0 ? p.H : p.M);
+      // Soft sunlit apricot rim + deep cinnamon dorsal spine ticks
+      back.slice(3, 21).forEach(([bx, by], i) => {
+        rect(bx, by + 1, 3, 2, i % 4 === 0 ? p.H : p.M);
       });
 
-      const chest = curve([x - 18, y - 1], [x - 13, y + 17], [109, y + 8], [122, y + 16], 18);
-      const underside = curve([122, y + 16], [109, y + 22], [x + 1, y + 21], [x - 12, y + 15], 18);
+      // Warm cream-white chest bib & belly underside
+      const chest = curve([x - 18, y - 1], [x - 13, y + 17], [109, y + 8], [124, y + 16], 16);
+      const underside = curve([124, y + 16], [110, y + 23], [x + 1, y + 22], [x - 12, y + 15], 16);
       poly([...chest, ...underside], p.W);
+      // Soft cream shadow edge along belly curve
+      rect(x + 6, y + 19, 28, 2, p.S);
 
-      for (const i of [9, 14, 19]) {
+      // Rich layered mackerel tabby flank bars
+      for (const i of [6, 11, 16, 20]) {
         const [a, b] = back[i];
         poly(
           [
             [a - 3, b + 2],
             [a + 3, b + 1],
-            [a + 7, b + 7],
-            [a + 6, b + 13],
-            [a + 3, b + 9],
-            [a, b + 5],
+            [a + 7, b + 8],
+            [a + 6, b + 14],
+            [a + 3, b + 10],
+            [a, b + 6],
           ],
           p.M,
         );
       }
 
+      // Warm roasted-ginger haunch volume shading
       oval(143, h + 2, 19, 18, p.haunchShade);
       oval(141, h + 4, 17, 16, p.F);
-
-      const crease = curve([134, h - 7], [121, h - 2], [120, h + 11], [130, h + 16], 15);
+      const crease = curve([134, h - 7], [121, h - 2], [120, h + 11], [130, h + 16], 14);
       crease.forEach(([a, b]) => rect(a, b, 2, 2, p.D));
 
-      line(151, h - 11, 158, h - 5, p.M, 3);
-      line(156, h - 3, 161, h + 2, p.M, 2);
+      line(151, h - 11, 159, h - 5, p.M, 3);
+      line(155, h - 3, 162, h + 3, p.M, 2);
 
+      // Fluffy tufted white chest fur patch
       poly(
         [
-          [x - 7, y + 3],
-          [x + 8, y + 6],
-          [x + 4, y + 12],
+          [x - 8, y + 2],
+          [x + 9, y + 6],
+          [x + 5, y + 12],
           [x + 1, y + 10],
-          [x - 4, y + 15],
-          [x - 5, y + 10],
-          [x - 10, y + 13],
+          [x - 4, y + 16],
+          [x - 6, y + 10],
+          [x - 11, y + 13],
         ],
         p.W,
       );
 
-      // Connected neck & rounded shoulder mass (patched override)
+      // Connected ginger neck & rounded shoulder mass
       const sx = s.shoulder;
       const sy = s.chest;
       const hx = s.hx;
       const hy = s.hy;
 
-      const upper = curve([hx + 6, hy - 12], [hx + 18, hy - 17], [sx + 1, sy - 19], [sx + 20, sy - 16], 20);
-      const lower = curve([sx + 19, sy + 9], [sx + 6, sy + 17], [hx + 8, hy + 24], [hx - 3, hy + 13], 20);
+      const upper = curve([hx + 6, hy - 12], [hx + 18, hy - 17], [sx + 1, sy - 19], [sx + 20, sy - 16], 18);
+      const lower = curve([sx + 19, sy + 9], [sx + 6, sy + 17], [hx + 8, hy + 24], [hx - 3, hy + 13], 18);
       poly([...upper, ...lower], p.F);
 
       oval(sx + 2, sy - 1, 17, 17, p.F);
 
+      // Crisp white throat bib blending up under chin
       poly(
         [
           [hx + 8, hy + 8],
           [hx + 20, hy + 9],
-          [sx + 7, sy + 1],
+          [sx + 8, sy + 1],
           [sx + 11, sy + 6],
           [sx + 5, sy + 7],
           [sx + 8, sy + 12],
@@ -448,19 +544,21 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
         p.W,
       );
 
-      line(sx + 10, sy - 13, sx + 15, sy - 8, p.M, 2);
-      line(sx + 13, sy - 7, sx + 17, sy - 4, p.M, 2);
+      // Classic cinnamon tabby shoulder swirl
+      line(sx + 9, sy - 13, sx + 15, sy - 8, p.M, 2);
+      line(sx + 12, sy - 7, sx + 17, sy - 3, p.M, 2);
     };
 
-    /* EARS WITH TURN & RELAXATION */
-    const drawEar = (side: number, t: number, s: NekoPose) => {
+    /* EARS — ginger exterior, coral-pink inner ear, crisp white inner tufts */
+    const drawEar = (side: number, _t: number, s: NekoPose) => {
       mirror(side, () => {
         const far = side * s.turn > 0;
         const shrink = far ? abs(s.turn) * 5 : 0;
         const drop = R(s.sleep * 7 + s.yawn * 2);
-        const twitch = R((side < 0 ? s.earTwitchLeft : s.earTwitchRight) * 4);
+        const twitch = R((side < 0 ? s.earTwitchLeft : s.earTwitchRight) * 4.5);
         const tip = 20 + twitch - shrink;
 
+        // Crisp dark-espresso ear rim for clean contrast
         poly(
           [
             [6, -14],
@@ -469,8 +567,9 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
             [26 - shrink, -13],
             [24 - shrink, -6],
           ],
-          p.W,
+          p.D,
         );
+        // Warm marmalade ear shell
         poly(
           [
             [9, -15],
@@ -481,6 +580,9 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
           ],
           p.F,
         );
+        // Cinnamon ear tip accent
+        rect(tip - 1, -30 + drop, 2, 3, p.M);
+        // Rosy coral-pink inner ear
         poly(
           [
             [14, -15],
@@ -490,17 +592,18 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
           ],
           p.innerEar,
         );
-        line(16, -16, tip, -22 + drop, p.S, 2);
-        rect(13, -15, 4, 2, p.W);
-        rect(17, -13, 4, 2, p.W);
+        line(16, -16, tip, -22 + drop, p.T, 1);
+        // Soft white ear fluff tufts
+        rect(12, -15, 5, 2, p.W);
+        rect(16, -13, 5, 2, p.W);
       });
     };
 
-    /* EXPRESSIVE GLOSSY EYES (patched override) */
+    /* WARM AMBER-HAZEL GLOSSY EYES (zero cold gray pixels!) */
     const drawEye = (x: number, y: number, wInput: number, s: NekoPose) => {
       const w = max(4, R(wInput));
       local(x, y, () => {
-        const close = max(s.sleep, s.blink, s.yawn * 1.4);
+        const close = max(s.sleep, s.blink, s.yawn * 1.4, s.groom * 0.72);
         if (close > 0.65) {
           const direction = s.yawn > 0.2 ? -1 : 1;
           line(-w, -direction, -w + 2, direction, p.K, 2);
@@ -510,7 +613,7 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
           return;
         }
 
-        const baseH = s.play > 0.2 ? 7.5 + s.eyeBoost * 1.6 : 7;
+        const baseH = s.play > 0.2 ? 7.6 + s.eyeBoost * 1.6 : 7;
         const h = max(3, R(baseH * (1 - close * 0.8)));
         const gx = R(clamp(gazeX, -1, 1));
         const gy = R(clamp(gazeY, -1, 1));
@@ -521,32 +624,45 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
           return;
         }
 
-        oval(gx, gy + 1, max(2, w - 2), h - 2, '#62626c');
-        oval(gx, gy - 1, max(2, w - 3), h - 2, '#0c0c10');
+        // Rich warm amber-hazel iris + deep espresso pupil
+        oval(gx, gy + 1, max(2, w - 2), h - 2, p.eyeIris);
+        oval(gx, gy - 1, max(2, w - 3), h - 2, p.eyeDeep);
 
-        rect(-2 + gx, h - 2, 4, 1, '#aaaab4');
-        rect(-1 + gx, h - 1, 2, 1, '#d5d5dc');
+        // Warm golden-amber lower rim gleam
+        rect(-2 + gx, h - 2, 4, 1, p.eyeRim);
+        rect(-1 + gx, h - 1, 2, 1, '#ffd996');
 
-        rect(-3 + gx, -5 + gy, 3, 3, '#ffffff');
-        rect(-2 + gx, -6 + gy, 2, 2, '#ffffff');
-        rect(1 + gx, 1 + gy, 2, 2, '#ffffff');
-        rect(-2 + gx, 3 + gy, 1, 1, '#bfbfc9');
+        // Crisp glossy catchlights
+        rect(-3 + gx, -5 + gy, 3, 3, '#fffdf9');
+        rect(-2 + gx, -6 + gy, 2, 2, '#fffdf9');
+        rect(1 + gx, 1 + gy, 2, 2, '#fffdf9');
+        rect(-2 + gx, 3 + gy, 1, 1, '#ffd28e');
       });
     };
 
-    /* MOUTH — SLEEP, MEOW & YAWN WITH FANGS & TONGUE (patched override) */
+    /* CORAL-PINK NOSE & WARM ROSY MOUTH (zero cold gray pixels!) */
     const drawMouth = (x: number, y: number, t: number, s: NekoPose) => {
       local(x, y, () => {
-        const audioChirp = s.play > 0.2 && s.meow > 0.06 ? s.meow * (0.55 + s.beatPulse * 0.45) : 0;
-        const open = max(s.yawn, audioChirp, s.meow * max(0, sin(t * 5)) * 0.65);
+        const audioChirp = s.play > 0.2 && s.meow > 0.08 ? Math.min(0.22, s.meow * 0.85) : 0;
+        const groomLick = s.groom > 0.45 ? max(0, sin(s.groomPhase * PI * 2)) * 0.22 : 0;
+        const open = max(
+          s.yawn,
+          audioChirp,
+          groomLick,
+          s.yawn < 0.1 && s.play < 0.2 ? s.meow * max(0, sin(t * 5)) * 0.55 : 0,
+        );
 
-        oval(-5, 3, 6, 4, '#e7e7eb');
-        oval(5, 3, 6, 4, '#e7e7eb');
+        // Soft cream whisker-pad cushions
+        oval(-5, 3, 6, 4, p.S);
+        oval(5, 3, 6, 4, p.S);
 
+        // Cute coral-pink nose leather with espresso rim
         rect(-3, -1, 7, 2, p.K);
         rect(-2, 1, 5, 1, p.K);
         rect(-1, 2, 3, 1, p.K);
-        rect(-2, -1, 3, 1, '#777782');
+        rect(-2, -1, 5, 2, p.G);
+        rect(-1, 1, 3, 1, p.innerEar);
+        rect(-2, -1, 2, 1, '#ffd2cf'); // glossy pink nose highlight
         rect(0, 3, 1, 2, p.K);
 
         if (s.sleep > 0.55) {
@@ -559,27 +675,35 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
         }
 
         if (open > 0.08) {
-          const h = 4 + R(open * 11);
-          const w = 4 + R(open * 4);
+          const isSmallChirp = s.yawn < 0.15 && open <= 0.28;
+          if (isSmallChirp) {
+            rect(-2, 6, 5, 3, p.mouthInterior);
+            rect(-1, 8, 3, 2, p.T);
+            if (groomLick > 0.1) rect(0, 9, 2, 1, p.tongueLight);
+          } else {
+            const h = 4 + R(open * 11);
+            const w = 4 + R(open * 4);
 
-          oval(0, 6 + h / 2, w + 2, h / 2 + 3, p.W);
-          oval(0, 6 + h / 2, w, h / 2 + 1, p.K);
-          oval(0, 7 + h / 2, max(2, w - 2), max(1, h / 2 - 1), '#303037');
+            oval(0, 6 + h / 2, w + 2, h / 2 + 3, p.W);
+            oval(0, 6 + h / 2, w, h / 2 + 1, p.K);
+            oval(0, 7 + h / 2, max(2, w - 2), max(1, h / 2 - 1), p.mouthInterior);
 
-          if (open > 0.4) {
-            rect(-6, 6, 3, 2, p.W);
-            rect(-5, 8, 2, 2, p.W);
-            rect(-4, 10, 1, 1, p.W);
-            rect(4, 6, 3, 2, p.W);
-            rect(4, 8, 2, 2, p.W);
-            rect(4, 10, 1, 1, p.W);
+            if (open > 0.45) {
+              // Tiny ivory fangs
+              rect(-6, 6, 3, 2, p.W);
+              rect(-5, 8, 2, 2, p.W);
+              rect(-4, 10, 1, 1, p.W);
+              rect(4, 6, 3, 2, p.W);
+              rect(4, 8, 2, 2, p.W);
+              rect(4, 10, 1, 1, p.W);
+            }
+
+            const ty = 6 + h - 4;
+            oval(0, ty, 4, 3, p.T);
+            rect(-3, ty - 1, 6, 1, p.tongueLight);
+            rect(0, ty, 1, 2, p.tongueShade);
+            rect(-2, ty + 2, 5, 1, p.tongueShade);
           }
-
-          const ty = 6 + h - 4;
-          oval(0, ty, 4, 3, p.T);
-          rect(-3, ty - 1, 6, 1, '#d0d0d8');
-          rect(0, ty, 1, 2, '#777780');
-          rect(-2, ty + 2, 5, 1, '#bfbfc7');
         }
 
         line(0, 4, -2, 6, p.K);
@@ -590,11 +714,11 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
         rect(2, 6, 4, 1, p.K);
         line(5, 6, 7, 4, p.K);
 
-        if (open < 0.08) rect(-2, 8, 5, 1, '#ababaf');
+        if (open < 0.08) rect(-2, 8, 5, 1, p.S);
       });
     };
 
-    /* ORIGINAL UNROTATED HEAD */
+    /* HEAD — ginger tabby cap, classic forehead "M", white muzzle & blaze, crisp white whiskers */
     const drawHeadRaw = (t: number, s: NekoPose) => {
       local(s.hx, s.hy, () => {
         drawEar(-1, t, s);
@@ -633,8 +757,31 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
           [-22, -13],
         ];
         shape = shape.map(([x, y]) => [R(x * (1 - 0.12 * amount)), y]);
-        poly(shape, p.W);
+        // Warm marmalade head base
+        poly(shape, p.F);
 
+        // Classic white muzzle, lower cheeks & chin blaze (ginger tabby with white patches!)
+        poly(
+          [
+            [-23, 5],
+            [-17, 1],
+            [-8, -1],
+            [center, -5],
+            [9, -1],
+            [18, 1],
+            [24, 5],
+            [25, 11],
+            [22, 15],
+            [12, 19],
+            [0, 20],
+            [-12, 19],
+            [-22, 15],
+            [-25, 11],
+          ],
+          p.W,
+        );
+
+        // Soft warm cream chin shading
         poly(
           [
             [-20, 15],
@@ -651,67 +798,49 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
           p.S,
         );
 
-        poly(
-          [
-            [-24, -5],
-            [-20, -14],
-            [-14, -18],
-            [-7, -21],
-            [8, -21],
-            [16, -18],
-            [22, -13],
-            [24, -5],
-            [19, -8],
-            [15, -12],
-            [center + 7, -11],
-            [center + 4, -13],
-            [center, -6],
-            [center - 5, -13],
-            [center - 9, -11],
-            [-17, -12],
-            [-21, -7],
-          ],
-          p.F,
-        );
-
+        // Fluffy orange forehead tufts
         poly(
           [
             [-8, -18],
-            [-5, -25],
-            [-1, -21],
-            [2, -26],
-            [6, -21],
-            [9, -23],
+            [-5, -24],
+            [-1, -20],
+            [2, -25],
+            [6, -20],
+            [9, -22],
             [10, -18],
-          ],
-          p.W,
-        );
-        poly(
-          [
-            [-6, -18],
-            [-4, -22],
-            [0, -19],
-            [2, -23],
-            [5, -19],
-            [8, -20],
-            [9, -18],
           ],
           p.F,
         );
+        rect(-4, -22, 2, 2, p.H);
+        rect(2, -23, 2, 2, p.H);
 
-        rect(center - 3, -17, 2, 5, p.M);
-        rect(center + 2, -17, 2, 4, p.M);
+        // Signature tabby forehead "M" marking in deep cinnamon
+        rect(center - 6, -18, 2, 6, p.M);
+        rect(center - 4, -15, 2, 3, p.M);
+        rect(center - 1, -17, 2, 5, p.M);
+        rect(center + 2, -15, 2, 3, p.M);
+        rect(center + 4, -18, 2, 6, p.M);
 
+        // Tabby cheek stripes (framing the white muzzle!)
+        for (const side of [-1, 1]) {
+          if (side * turn > 0.72) continue;
+          const cx = R(center + side * 19 * (1 - 0.14 * amount));
+          line(cx, 0, cx + side * 5, -1, p.M, 1);
+          line(cx, 3, cx + side * 6, 4, p.M, 1);
+        }
+
+        // Expressive eyes
         for (const side of [-1, 1]) {
           const far = side * turn > 0;
           const eyeX = R(center + side * 10 * (1 - 0.25 * amount));
           const width = R(6 - (far ? 4.5 : 1) * amount);
           if (!(far && amount > 0.85)) {
             drawEye(eyeX, -1, width, s);
-            rect(eyeX - 3, -11, 7, 1, '#81818b');
+            rect(eyeX - 3, -10, 6, 1, p.D);
           }
         }
 
+        // Crisp white tabby whiskers + ginger whisker dots
         const muzzle = R(turn * 13);
         for (const side of [-1, 1]) {
           if (side * turn > 0.7) continue;
@@ -723,19 +852,20 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
           line(base, 8, tip + side * 2, 8 + wiggle, p.whiskerMid);
           line(base, 11, tip, 16 + wiggle, p.whiskerMain);
 
-          rect(base, 6, 1, 1, '#85858e');
-          rect(base + side * 3, 8, 1, 1, '#85858e');
-          rect(base, 10, 1, 1, '#85858e');
+          rect(base, 6, 1, 1, p.D);
+          rect(base + side * 3, 8, 1, 1, p.D);
+          rect(base, 10, 1, 1, p.D);
         }
 
         drawMouth(muzzle, 4, t, s);
       });
     };
 
-    /* TRUE NEAREST-NEIGHBOR PIXEL ROTATION (zero blurry seams) */
-    const pixelRotate = (target: CanvasRenderingContext2D, x: number, y: number, angle: number) => {
+    /* FAST NEAREST-NEIGHBOR PIXEL ROTATION WITH CACHE GUARD */
+    const pixelRotate = (angle: number) => {
       const src = spriteCtx.getImageData(0, 0, 96, 96);
-      const pixels = new Uint32Array(src.data.buffer);
+      const srcData = src.data;
+      const pixels = new Uint32Array(srcData.buffer);
       const co = cos(angle);
       const si = sin(angle);
 
@@ -743,63 +873,101 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
 
       for (let Y = 0; Y < 96; Y++) {
         const dy = Y - 48;
+        const rowOff = Y * 96;
         for (let X = 0; X < 96; X++) {
           const dx = X - 48;
           const sx = R(dx * co + dy * si) + 48;
           const sy = R(-dx * si + dy * co) + 48;
           if (sx < 0 || sy < 0 || sx >= 96 || sy >= 96) continue;
           const index = sy * 96 + sx;
-          if (src.data[index * 4 + 3] > 127) {
-            rotatedPixels[Y * 96 + X] = pixels[index];
-            rotatedFrame.data[(Y * 96 + X) * 4 + 3] = 255;
+          if (srcData[index * 4 + 3] > 127) {
+            rotatedPixels[rowOff + X] = pixels[index];
+            rotatedAlphaBytes[(rowOff + X) * 4 + 3] = 255;
           }
         }
       }
 
       rotatedCtx.putImageData(rotatedFrame, 0, 0);
-      target.save();
-      target.globalAlpha = 1;
-      target.imageSmoothingEnabled = false;
-      target.drawImage(rotatedCanvas, R(x) - 48, R(y) - 48);
-      target.restore();
     };
 
     const drawHead = (t: number, s: NekoPose) => {
       const target = c;
-      const turn = clamp(s.turn, -0.72, 0.72);
-      const angle = R(clamp(s.angle, -0.31, 0.18) * 24) / 24;
+      const turn = clamp(s.turn, -0.75, 0.68);
+      // Finer 36-step nearest-neighbor rotation for smoother 60 FPS head bob
+      const angle = R(clamp(s.angle, -0.32, 0.2) * 36) / 36;
+      const needsRotation = abs(angle) >= 0.015;
+      const cacheKey = [
+        R(turn * 24),
+        R(angle * 36),
+        R(s.blink * 10),
+        R(s.yawn * 10),
+        R(s.sleep * 10),
+        R(s.groom * 10),
+        R(sin(s.groomPhase * PI * 2) * 6),
+        R(s.earTwitchLeft * 8),
+        R(s.earTwitchRight * 8),
+        R(s.whiskerVib * 4),
+        R(gazeX * 2),
+        R(gazeY * 2),
+        R(s.meow * 10),
+      ].join('|');
 
-      spriteCtx.setTransform(1, 0, 0, 1, 0, 0);
-      spriteCtx.globalAlpha = 1;
-      spriteCtx.globalCompositeOperation = 'source-over';
-      spriteCtx.clearRect(0, 0, 96, 96);
+      if (cacheKey !== lastHeadCacheKey) {
+        spriteCtx.setTransform(1, 0, 0, 1, 0, 0);
+        spriteCtx.globalAlpha = 1;
+        spriteCtx.globalCompositeOperation = 'source-over';
+        spriteCtx.clearRect(0, 0, 96, 96);
 
-      c = spriteCtx;
-      drawHeadRaw(t, { ...s, hx: 48, hy: 48, angle: 0, turn });
-      c = target;
+        c = spriteCtx;
+        drawHeadRaw(t, { ...s, hx: 48, hy: 48, angle: 0, turn });
+        c = target;
 
-      pixelRotate(target, s.hx, s.hy, angle);
+        if (needsRotation) {
+          pixelRotate(angle);
+        }
+        lastHeadUsedRotation = needsRotation;
+        lastHeadCacheKey = cacheKey;
+      }
+
+      target.save();
+      target.globalAlpha = 1;
+      target.imageSmoothingEnabled = false;
+      target.drawImage(lastHeadUsedRotation ? rotatedCanvas : spriteCanvas, R(s.hx) - 48, R(s.hy) - 48);
+      target.restore();
     };
 
-    /* CRISP EXPLICITLY-ROTATED YARN BALL (patched override) */
-    const drawBall = (x: number, y: number, angle: number) => {
+    /* COMPLEMENTARY TEAL YARN BALL WITH BOUNCE SQUASH & TRAILING CURL */
+    const drawBall = (x: number, y: number, angle: number, squash = 0) => {
       local(x, y, () => {
-        oval(0, 0, 8, 8, p.ballOuter);
-        oval(0, 0, 7, 7, p.ballBody);
+        const sx = 1 + squash * 0.24;
+        const sy = 1 - squash * 0.22;
+        const yOff = squash * 2;
+        const rx = max(5, R(8 * sx));
+        const ry = max(5, R(8 * sy));
+
+        // Trailing curly yarn thread behind rolling ball
+        rect(rx, ry - 2 + yOff, 3, 1, p.ballOuter);
+        rect(rx + 2, ry - 1 + yOff, 2, 1, p.ballShade);
+        rect(rx + 4, ry - 2 + yOff, 2, 1, p.ballBody);
+
+        oval(0, yOff, rx, ry, p.ballOuter);
+        oval(0, yOff, rx - 1, ry - 1, p.ballBody);
 
         const co = cos(angle);
         const si = sin(angle);
-        for (let j = -6; j <= 6; j++) {
-          for (let i = -6; i <= 6; i++) {
-            if (i * i + j * j > 42) continue;
-            const u = i * co + j * si;
-            const v = -i * si + j * co;
-            if (abs(v - 2 * sin(u * 0.45)) < 0.8) rect(i, j, 1, 1, p.W);
-            else if (abs(u + 2 * sin(v * 0.5)) < 0.65) rect(i, j, 1, 1, '#bdbdc9');
+        for (let j = -ry + 1; j <= ry - 1; j++) {
+          for (let i = -rx + 1; i <= rx - 1; i++) {
+            const ni = i / sx;
+            const nj = j / sy;
+            if (ni * ni + nj * nj > 42) continue;
+            const u = ni * co + nj * si;
+            const v = -ni * si + nj * co;
+            if (abs(v - 2 * sin(u * 0.45)) < 0.85) rect(i, j + yOff, 1, 1, p.ballHighlight);
+            else if (abs(u + 2 * sin(v * 0.5)) < 0.7) rect(i, j + yOff, 1, 1, p.ballShade);
           }
         }
-        rect(-4, -5, 3, 2, p.W);
-        rect(-5, -4, 2, 2, p.W);
+        rect(-4, -5 + yOff, 3, 2, p.ballHighlight);
+        rect(-5, -4 + yOff, 2, 2, p.ballHighlight);
       });
     };
 
@@ -810,14 +978,41 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
         const y = R(64 - u * 35);
         const a = 3 + R(u * 4);
         c.globalAlpha = sin(u * PI) * sleep;
-        rect(x, y, a, 1, p.E);
-        line(x + a - 1, y, x, y + a - 1, p.E);
-        rect(x, y + a - 1, a, 1, p.E);
+        rect(x, y, a, 1, p.noteColor);
+        line(x + a - 1, y, x, y + a - 1, p.noteColor);
+        rect(x, y + a - 1, a, 1, p.noteColor);
         c.globalAlpha = 1;
       }
     };
 
-    /* CLEAN 1PX EXTERNAL SILHOUETTE COMPOSITE (patched override) */
+    const drawMusicNotes = (t: number, play: number, energy: number, beatPulse: number) => {
+      const intensity = clamp(0.38 + energy * 0.62, 0, 1);
+      const count = energy > 0.48 ? 3 : 2;
+      for (let i = 0; i < count; i++) {
+        const u = (t * (0.44 + energy * 0.22) + i / count) % 1;
+        const sway = sin(u * PI * 2 + i * 1.7) * 5;
+        const x = R(84 + i * 10 + u * 18 + sway);
+        const y = R(46 - u * 28 - beatPulse * 1.8);
+        const alpha = sin(u * PI) * play * intensity * 0.9;
+        if (alpha < 0.08) continue;
+        c.globalAlpha = alpha;
+        if (i % 2 === 0) {
+          rect(x, y + 4, 3, 2, p.noteColor);
+          rect(x + 2, y, 1, 5, p.noteColor);
+          rect(x + 3, y + 1, 2, 1, p.noteColor);
+          rect(x + 4, y + 2, 1, 1, p.noteColor);
+        } else {
+          rect(x, y + 5, 2, 2, p.noteColor);
+          rect(x + 5, y + 4, 2, 2, p.noteColor);
+          rect(x + 1, y + 1, 1, 5, p.noteColor);
+          rect(x + 6, y, 1, 5, p.noteColor);
+          rect(x + 1, y + 1, 6, 1, p.noteColor);
+        }
+        c.globalAlpha = 1;
+      }
+    };
+
+    /* CRISP 1PX DARK-ESPRESSO EXTERNAL SILHOUETTE OUTLINE */
     const composite = () => {
       screen.save();
       screen.globalAlpha = 1;
@@ -878,16 +1073,19 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
           ? { amplitude: 0, peak: 0, bass: 0, mid: 0, treble: 0, phase: 0, songTimeSec: 0 }
           : undefined;
 
-      // Continuously integrate tail phase so changing song amplitude never snaps or rewinds the tail
-      const liveEnergy = audioSync ? clamp(audioSync.amplitude * 0.5 + audioSync.bass * 0.35 + audioSync.mid * 0.15, 0, 1) : 0;
+      const liveEnergy = audioSync
+        ? clamp(audioSync.amplitude * 0.5 + audioSync.bass * 0.35 + audioSync.mid * 0.15, 0, 1)
+        : 0;
       const tailSpeed =
         activeState === 'playing' && !manualActive
           ? liveEnergy > 0.015
-            ? 1.8 + liveEnergy * 5.2 + (audioSync?.bass ?? 0) * 2.2
-            : 1.0
+            ? 2.2 + liveEnergy * 5.6 + (audioSync?.bass ?? 0) * 2.4
+            : 1.05
           : smoothSleep > 0.5
             ? 0.8
-            : 1.5;
+            : smoothGroom > 0.3
+              ? 1.35
+              : 1.65;
       tailPhase += dtSec * tailSpeed;
 
       const target = computeNekoPose({
@@ -899,9 +1097,10 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
         tailPhase,
       });
 
-      const poseRate = initialized ? computeSmoothFactor(stepGuard.isLite() ? 0.28 : 0.18, dtSec) : 1;
-      const attackRate = initialized ? computeSmoothFactor(stepGuard.isLite() ? 0.72 : 0.62, dtSec) : 1;
-      const releaseRate = initialized ? computeSmoothFactor(0.28, dtSec) : 1;
+      const poseRate = initialized ? computeSmoothFactor(stepGuard.isLite() ? 0.24 : 0.18, dtSec) : 1;
+      const playSmoothRate = initialized ? computeSmoothFactor(stepGuard.isLite() ? 0.36 : 0.28, dtSec) : 1;
+      const attackRate = initialized ? computeSmoothFactor(stepGuard.isLite() ? 0.5 : 0.42, dtSec) : 1;
+      const releaseRate = initialized ? computeSmoothFactor(0.24, dtSec) : 1;
       const audioBlend = (cur: number, next: number) =>
         cur + (next - cur) * (Math.abs(next) > Math.abs(cur) ? attackRate : releaseRate);
       initialized = true;
@@ -911,31 +1110,55 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
       smoothSleep += (target.sleep - smoothSleep) * poseRate;
       smoothYawn += (target.yawn - smoothYawn) * poseRate;
       smoothStretch += (target.stretch - smoothStretch) * poseRate;
+      smoothGroom += (target.groom - smoothGroom) * poseRate;
+      smoothLook += (target.look - smoothLook) * poseRate;
       smoothMeow = audioBlend(smoothMeow, target.meow);
-      smoothReach = audioBlend(smoothReach, target.reach);
-      smoothLift = audioBlend(smoothLift, target.lift);
-      smoothHx += (target.hx - smoothHx) * (activeState === 'playing' ? attackRate : poseRate);
-      smoothHy += (target.hy - smoothHy) * (activeState === 'playing' ? attackRate : poseRate);
-      smoothHip += (target.hip - smoothHip) * (activeState === 'playing' ? attackRate : poseRate);
-      smoothChest += (target.chest - smoothChest) * (activeState === 'playing' ? attackRate : poseRate);
-      smoothShoulder += (target.shoulder - smoothShoulder) * (activeState === 'playing' ? attackRate : poseRate);
+      smoothReach += (target.reach - smoothReach) * playSmoothRate;
+      smoothLift += (target.lift - smoothLift) * playSmoothRate;
+      smoothHx += (target.hx - smoothHx) * (activeState === 'playing' ? playSmoothRate : poseRate);
+      smoothHy += (target.hy - smoothHy) * (activeState === 'playing' ? playSmoothRate : poseRate);
+      smoothHip += (target.hip - smoothHip) * (activeState === 'playing' ? playSmoothRate : poseRate);
+      smoothChest += (target.chest - smoothChest) * (activeState === 'playing' ? playSmoothRate : poseRate);
+      smoothShoulder += (target.shoulder - smoothShoulder) * (activeState === 'playing' ? playSmoothRate : poseRate);
       smoothTurn += (target.turn - smoothTurn) * poseRate;
-      smoothAngle += (target.angle - smoothAngle) * (activeState === 'playing' ? attackRate : poseRate);
-      smoothBallX += (target.ballX - smoothBallX) * (activeState === 'playing' ? attackRate : poseRate);
-      smoothBallY += (target.ballY - smoothBallY) * (activeState === 'playing' ? attackRate : poseRate);
+      smoothAngle += (target.angle - smoothAngle) * poseRate;
+      smoothBallX += (target.ballX - smoothBallX) * (activeState === 'playing' ? playSmoothRate : poseRate);
+      smoothBallY += (target.ballY - smoothBallY) * (activeState === 'playing' ? playSmoothRate : poseRate);
+      smoothBallSquash = audioBlend(smoothBallSquash, target.ballSquash);
       smoothEarL = audioBlend(smoothEarL, target.earTwitchLeft);
       smoothEarR = audioBlend(smoothEarR, target.earTwitchRight);
-      smoothWhisker += (target.whiskerVib - smoothWhisker) * attackRate;
-      smoothTailSwing += (target.tailSwing - smoothTailSwing) * (activeState === 'playing' ? attackRate : poseRate);
+      smoothWhisker += (target.whiskerVib - smoothWhisker) * playSmoothRate;
+      smoothTailSwing += (target.tailSwing - smoothTailSwing) * (activeState === 'playing' ? playSmoothRate : poseRate);
       smoothEyeBoost = audioBlend(smoothEyeBoost, target.eyeBoost);
       smoothBeatPulse = audioBlend(smoothBeatPulse, target.beatPulse);
 
-      gazeX += (smoothPlay * clamp((smoothBallX - smoothHx) / 28, -1, 1) - gazeX) * 0.24;
-      gazeY += (smoothPlay * clamp((smoothBallY - smoothHy) / 35, -1, 1) - gazeY) * 0.24;
+      // Track yarn ball while playing, gently notice user cursor while idling/looking around
+      const targetGazeX =
+        smoothPlay > 0.25
+          ? clamp((smoothBallX - smoothHx) / 28, -1, 1)
+          : (target.lookDir * 0.65 + pointerOffsetX * 0.55) * (1 - smoothSleep);
+      const targetGazeY =
+        smoothPlay > 0.25
+          ? clamp((smoothBallY - smoothHy) / 35, -1, 1)
+          : pointerOffsetY * 0.45 * (1 - smoothSleep);
+      gazeX += (targetGazeX - gazeX) * 0.22;
+      gazeY += (targetGazeY - gazeY) * 0.22;
 
       if (buttonRef.current) {
         buttonRef.current.dataset.audioAmp = target.energy.toFixed(2);
         buttonRef.current.dataset.audioBeat = smoothBeatPulse.toFixed(2);
+        buttonRef.current.dataset.catActivity =
+          smoothPlay > 0.4
+            ? 'play'
+            : smoothSleep > 0.5
+              ? 'sleep'
+              : smoothYawn > 0.35
+                ? 'yawn'
+                : smoothStretch > 0.35
+                  ? 'stretch'
+                  : smoothGroom > 0.35
+                    ? 'groom'
+                    : 'look';
       }
 
       const s: NekoPose = {
@@ -945,6 +1168,8 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
         sleep: smoothSleep,
         yawn: smoothYawn,
         stretch: smoothStretch,
+        groom: smoothGroom,
+        look: smoothLook,
         meow: smoothMeow,
         reach: smoothReach,
         lift: smoothLift,
@@ -957,10 +1182,12 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
         angle: smoothAngle,
         ballX: smoothBallX,
         ballY: smoothBallY,
+        ballSquash: smoothBallSquash,
         earTwitchLeft: smoothEarL,
         earTwitchRight: smoothEarR,
         whiskerVib: smoothWhisker,
         tailSwing: smoothTailSwing,
+        tailWavePhase: tailPhase,
         eyeBoost: smoothEyeBoost,
         beatPulse: smoothBeatPulse,
       };
@@ -970,7 +1197,7 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
       catCtx.clearRect(0, 0, NEKO_WIDTH, NEKO_HEIGHT);
       c = catCtx;
 
-      // Exact Neko layer order
+      // Exact layered draw order: tail -> far legs -> body -> near legs -> chest ruff -> wrapped tail -> head -> grooming paw
       drawTail(t, s);
       drawHindleg(s, true);
       drawForeleg(s, true);
@@ -996,19 +1223,22 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
 
       drawTail(t, s, true);
       drawHead(t, s);
+      drawGroomingPaw(s);
 
       c = screen;
       composite();
 
       if (s.play > 0.01) {
         c.globalAlpha = s.play;
-        oval(s.ballX, 115, 7, 1, p.ballShadow);
-        drawBall(s.ballX, s.ballY, target.ballSpin);
+        oval(s.ballX, 115, 7 + s.ballSquash * 2, 1, p.ballShadow);
+        drawBall(s.ballX, s.ballY, target.ballSpin, s.ballSquash);
         c.globalAlpha = 1;
       }
 
       if (s.sleep > 0.05) {
         drawSleepLetters(t, s.sleep);
+      } else if (s.play > 0.25 && target.energy > 0.04 && !manualActive) {
+        drawMusicNotes(t, s.play, target.energy, s.beatPulse);
       }
     };
 
@@ -1017,7 +1247,8 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
         rafId = 0;
         return;
       }
-      const minFrameMs = stepGuard.isLite() ? 50 : 1000 / 30;
+      // Fluid 60 FPS default; step down to 24 FPS only on sustained slow frames or reduced motion
+      const minFrameMs = stepGuard.isLite() ? 1000 / 24 : 1000 / 62;
       if (now - lastDraw >= minFrameMs) {
         lastDraw = now;
         const t0 = performance.now();
@@ -1029,6 +1260,7 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
 
     const onVisibility = () => {
       if (!document.hidden && !rafId) {
+        lastRenderNow = performance.now();
         rafId = window.requestAnimationFrame(animate);
       }
     };
@@ -1039,15 +1271,17 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
 
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pointermove', handlePointerMove);
       if (rafId) window.cancelAnimationFrame(rafId);
     };
   }, []);
 
   const handleTap = () => {
     const now = performance.now();
-    const currentQ = manualStartRef.current !== null && now < manualUntilRef.current
-      ? (now - manualStartRef.current) / 1000
-      : 0;
+    const currentQ =
+      manualStartRef.current !== null && now < manualUntilRef.current
+        ? (now - manualStartRef.current) / 1000
+        : 0;
     const nextMarker = getNextSceneMarker(currentQ);
     manualStartRef.current = now - nextMarker * 1000;
     manualUntilRef.current = now + 12_000;
@@ -1055,10 +1289,10 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
 
   const stateLabel =
     catState === 'playing'
-      ? 'Playing with yarn ball'
+      ? 'Ginger tabby playing with yarn ball'
       : catState === 'buffering'
-        ? 'Resting (buffering)'
-        : 'Resting and sleeping';
+        ? 'Ginger tabby waiting'
+        : 'Ginger tabby relaxing';
 
   return (
     <button
@@ -1067,11 +1301,12 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
       onClick={handleTap}
       data-testid="cat-mode-button"
       data-cat-state={catState}
+      data-cat-coat="ginger-tabby-white"
       data-audio-reactive="true"
       data-audio-active={catState === 'playing' ? 'true' : 'false'}
       data-audio-amp="0.00"
       data-audio-beat="0.00"
-      aria-label={`Animated pixel cat (${stateLabel}). Click to skip pose.`}
+      aria-label={`Animated pixel cat (${stateLabel}). Click to change pose.`}
       title="Tap to change pose"
       className="relative shrink-0 block select-none cursor-pointer pointer-events-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--kova-signal)] rounded-xl -mb-[26px] sm:-mb-[32px] z-30"
     >

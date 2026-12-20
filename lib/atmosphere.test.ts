@@ -29,7 +29,7 @@ test('detectSeasonForDate resolves Dec/Jan/Feb as winter without christmas slate
 test('resolveActiveSeason and getAutoMoodForSeason work automatically', () => {
   const dec24 = new Date('2026-12-24T12:00:00Z');
   assert.equal(resolveActiveSeason('auto', dec24), 'winter');
-  assert.equal(getAutoMoodForSeason('winter'), 'chill');
+  assert.equal(getAutoMoodForSeason('winter'), 'studio');
   assert.equal(getAutoMoodForSeason('autumn'), 'studio');
   assert.equal(getAutoMoodForSeason('spring'), 'focus');
   assert.equal(getAutoMoodForSeason('summer'), 'euphoria');

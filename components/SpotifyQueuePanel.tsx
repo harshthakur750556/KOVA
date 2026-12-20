@@ -22,6 +22,7 @@ interface SpotifyQueuePanelProps {
   isPlaying: boolean;
   userQueue: Track[];
   upcomingContextTracks: Track[];
+  earlierContextTracks?: Track[];
   queueSource: QueueSourceInfo;
   smartAutoplayEnabled: boolean;
   smartAutoplayTracks: Track[];
@@ -44,6 +45,7 @@ export function SpotifyQueuePanel({
   isPlaying,
   userQueue,
   upcomingContextTracks,
+  earlierContextTracks = [],
   queueSource,
   smartAutoplayEnabled,
   smartAutoplayTracks,
@@ -91,7 +93,7 @@ export function SpotifyQueuePanel({
           </h3>
         </div>
         <span className="text-[11px] font-medium text-[var(--kova-muted)] tabular-nums">
-          {userQueue.length + upcomingContextTracks.length} up next
+          {userQueue.length + upcomingContextTracks.length + earlierContextTracks.length} in queue
         </span>
       </div>
 
@@ -344,6 +346,53 @@ export function SpotifyQueuePanel({
           </div>
         )}
       </div>
+
+      {/* 3b. Earlier in Playlist (Full Active Context Visibility) */}
+      {earlierContextTracks.length > 0 && (
+        <div className="space-y-1.5 pt-2 border-t border-[var(--kova-glass-border)]/60" data-testid="queue-earlier-section">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--kova-muted)] truncate">
+              Earlier in Playlist ({earlierContextTracks.length})
+            </span>
+          </div>
+          <div className="space-y-1">
+            {earlierContextTracks.map((track, idx) => (
+              <div
+                key={`ear-${track.id}-${idx}`}
+                data-testid="queue-earlier-item"
+                className="group flex items-center gap-2 p-2 rounded-xl border border-transparent hover:border-[var(--kova-glass-border)] hover:bg-[var(--kova-glass)] transition-colors"
+              >
+                <span className="text-[11px] font-mono text-[var(--kova-muted)] w-5 text-center tabular-nums shrink-0">
+                  {idx + 1}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onSelectTrack(track)}
+                  className="flex items-center gap-2.5 flex-1 min-w-0 text-left cursor-pointer"
+                >
+                  <div className="relative w-9 h-9 rounded-lg overflow-hidden shrink-0">
+                    <AlbumArt src={track.coverUrl} alt={track.title} sizes="36px" />
+                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                      <Play className="w-3.5 h-3.5 text-white fill-current ml-0.5" />
+                    </div>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-medium text-[var(--kova-text)] truncate">
+                      {track.title}
+                    </div>
+                    <div className="text-[11px] text-[var(--kova-muted)] truncate">
+                      {track.artist}
+                    </div>
+                  </div>
+                </button>
+                <span className="text-[11px] text-[var(--kova-muted)] tabular-nums shrink-0">
+                  {formatTime(track.durationSec)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* 4. Smart Autoplay */}
       <div className="pt-3 border-t border-[var(--kova-glass-border)] space-y-2.5">

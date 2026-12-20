@@ -306,7 +306,7 @@ export function detectSeasonForDate(date: Date = new Date()): SeasonId {
  * Automatically chooses the cohesive mood palette for the active season.
  */
 export function getAutoMoodForSeason(season: SeasonId | null): MoodThemeId {
-  if (season === 'winter') return 'chill';
+  if (season === 'winter') return 'studio';
   if (season === 'spring') return 'focus';
   if (season === 'summer') return 'euphoria';
   if (season === 'autumn') return 'studio';
