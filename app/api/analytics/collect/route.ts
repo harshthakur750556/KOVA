@@ -68,14 +68,14 @@ export async function POST(req: NextRequest) {
         ? body.browser.trim().slice(0, 40)
         : uaInfo.browser;
 
-    // Enrich with real Vercel Edge Geo headers whenever running on Vercel production/preview
+    // Enrich with real Edge Geo headers on both Vercel and Cloudflare Workers
     const fallbackRegion =
       typeof body.region === 'string' && body.region.trim() ? body.region.trim() : 'Global';
     const region = formatVercelGeoRegion(
       {
-        city: req.headers.get('x-vercel-ip-city'),
-        region: req.headers.get('x-vercel-ip-country-region'),
-        country: req.headers.get('x-vercel-ip-country'),
+        city: req.headers.get('x-vercel-ip-city') || req.headers.get('cf-ipcity'),
+        region: req.headers.get('x-vercel-ip-country-region') || req.headers.get('cf-region'),
+        country: req.headers.get('x-vercel-ip-country') || req.headers.get('cf-ipcountry'),
       },
       fallbackRegion,
     );

@@ -40,6 +40,7 @@ function getGitHubHeaders(): Record<string, string> {
 
 function collectLocalReleaseSizes(): Partial<Record<ReleaseTargetId, number>> {
   const sizes: Partial<Record<ReleaseTargetId, number>> = {};
+  if (typeof process.cwd !== 'function') return sizes;
   for (const spec of RELEASE_TARGET_SPECS) {
     try {
       const abs = path.join(process.cwd(), 'public', 'releases', spec.defaultFileName);
@@ -50,7 +51,7 @@ function collectLocalReleaseSizes(): Partial<Record<ReleaseTargetId, number>> {
         }
       }
     } catch {
-      /* ignore fs errors */
+      /* ignore fs errors on serverless/edge runtimes without local release assets */
     }
   }
   return sizes;

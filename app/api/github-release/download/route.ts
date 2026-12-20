@@ -98,25 +98,27 @@ export async function GET(req: NextRequest) {
   }
 
   // 1. Serve directly from public/releases if a local release package is bundled
-  try {
-    const localPath = path.join(process.cwd(), 'public', 'releases', spec.defaultFileName);
-    if (existsSync(localPath)) {
-      const stat = statSync(localPath);
-      if (stat.isFile() && stat.size > 0) {
-        const buffer = readFileSync(localPath);
-        return new NextResponse(buffer, {
-          status: 200,
-          headers: {
-            'Content-Type': spec.mimeType,
-            'Content-Disposition': `attachment; filename="${spec.defaultFileName}"`,
-            'Content-Length': String(stat.size),
-            'Cache-Control': 'no-store, no-cache, must-revalidate',
-          },
-        });
+  if (typeof process.cwd === 'function') {
+    try {
+      const localPath = path.join(process.cwd(), 'public', 'releases', spec.defaultFileName);
+      if (existsSync(localPath)) {
+        const stat = statSync(localPath);
+        if (stat.isFile() && stat.size > 0) {
+          const buffer = readFileSync(localPath);
+          return new NextResponse(buffer, {
+            status: 200,
+            headers: {
+              'Content-Type': spec.mimeType,
+              'Content-Disposition': `attachment; filename="${spec.defaultFileName}"`,
+              'Content-Length': String(stat.size),
+              'Cache-Control': 'no-store, no-cache, must-revalidate',
+            },
+          });
+        }
       }
+    } catch {
+      /* fallback to configured or GitHub Release binary */
     }
-  } catch {
-    /* fallback to configured or GitHub Release binary */
   }
 
   // 2. Redirect to explicit direct installer override URL if configured

@@ -146,12 +146,7 @@ async function deliverFeedbackEmail(
   const bodies = buildEmailBodies(payload);
   let lastDiagnostic: string | undefined;
 
-  // 1. Primary: Direct Gmail SMTP (App Password) or Custom SMTP via Nodemailer
-  const smtpResult = await deliverViaSmtp(payload, bodies);
-  if (smtpResult?.delivered) return smtpResult;
-  if (smtpResult?.diagnostic) lastDiagnostic = smtpResult.diagnostic;
-
-  // 2. Secondary: Resend transactional email API when configured
+  // 1. Prefer Resend HTTP API when configured (instant & reliable on both Cloudflare Workers and Vercel)
   const resendKey = process.env.RESEND_API_KEY?.trim();
   if (resendKey) {
     try {
@@ -180,6 +175,11 @@ async function deliverFeedbackEmail(
       lastDiagnostic = err instanceof Error ? err.message : 'Resend delivery timed out';
     }
   }
+
+  // 2. Direct Gmail SMTP (App Password) or Custom SMTP via Nodemailer (works on Node/Vercel hosts)
+  const smtpResult = await deliverViaSmtp(payload, bodies);
+  if (smtpResult?.delivered) return smtpResult;
+  if (smtpResult?.diagnostic) lastDiagnostic = smtpResult.diagnostic;
 
   // 3. Tertiary: FormSubmit.co AJAX relay with strict JSON success verification (never trust HTTP 200 blindly!)
   try {
