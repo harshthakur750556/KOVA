@@ -266,11 +266,10 @@ export async function cacheDirectStreamForOffline(params: {
   inFlightAutoCaches.add(trackId);
 
   const runDownload = async (): Promise<boolean> => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 60_000);
     try {
-      const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), 60_000);
       const res = await fetch(proxiedOrDirectUrl, { signal: controller.signal });
-      window.clearTimeout(timer);
       if (!res.ok) return false;
       const contentType = (res.headers.get('content-type') || '').toLowerCase();
       if (contentType.includes('application/json') || contentType.includes('text/html')) {
@@ -289,6 +288,7 @@ export async function cacheDirectStreamForOffline(params: {
     } catch {
       return false;
     } finally {
+      window.clearTimeout(timer);
       inFlightAutoCaches.delete(trackId);
     }
   };

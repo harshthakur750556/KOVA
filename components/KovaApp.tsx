@@ -803,26 +803,43 @@ export function KovaApp() {
   // Download single full-length track audio stream into IndexedDB offline vault (real audio only, never fake hum)
   const cacheTrackAudioToVault = useCallback(async (track: Track): Promise<boolean> => {
     try {
-      let blob: Blob | null = null;
-      let directUrl = track.directFullAudioUrl || null;
-      if (!directUrl && track.source !== 'local') {
+      const candidateUrls: string[] = [];
+      if (track.directFullAudioUrl) candidateUrls.push(track.directFullAudioUrl);
+      if (track.source !== 'local') {
         const resolved = await fetch(
           `/api/full-audio?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}&duration=${track.durationSec || 0}`,
         )
-          .then((r) => (r.ok ? (r.json() as Promise<{ directAudioUrl?: string | null }>) : null))
+          .then((r) =>
+            r.ok
+              ? (r.json() as Promise<{
+                  directAudioUrl?: string | null;
+                  directAudioCandidates?: Array<{ url?: string }>;
+                }>)
+              : null,
+          )
           .catch(() => null);
-        if (resolved?.directAudioUrl) directUrl = resolved.directAudioUrl;
-      }
-      if (directUrl) {
-        const res = await fetch(`/api/audio-proxy?url=${encodeURIComponent(directUrl)}`);
-        if (res.ok) {
-          const contentType = (res.headers.get('content-type') || '').toLowerCase();
-          if (!contentType.includes('application/json') && !contentType.includes('text/html')) {
-            blob = await res.blob();
+        if (resolved?.directAudioUrl && !candidateUrls.includes(resolved.directAudioUrl)) {
+          candidateUrls.push(resolved.directAudioUrl);
+        }
+        if (Array.isArray(resolved?.directAudioCandidates)) {
+          for (const cand of resolved.directAudioCandidates) {
+            if (cand?.url && !candidateUrls.includes(cand.url)) candidateUrls.push(cand.url);
           }
         }
       }
-      if (!blob || blob.size < MIN_VALID_OFFLINE_AUDIO_BYTES) {
+      let blob: Blob | null = null;
+      for (const directUrl of candidateUrls) {
+        const res = await fetch(`/api/audio-proxy?url=${encodeURIComponent(directUrl)}`).catch(() => null);
+        if (!res || !res.ok) continue;
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
+        if (contentType.includes('application/json') || contentType.includes('text/html')) continue;
+        const nextBlob = await res.blob().catch(() => null);
+        if (nextBlob && nextBlob.size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {
+          blob = nextBlob;
+          break;
+        }
+      }
+      if (!blob) {
         return false;
       }
       const saved = await saveOfflineAudioBlob(track.id, blob, {

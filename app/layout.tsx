@@ -56,7 +56,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="stylesheet" href={GOOGLE_FONTS_STYLESHEET} />
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem('kova_theme_v2');if(t==='dark'){document.documentElement.classList.add('dark');}else{document.documentElement.classList.remove('dark');}var s=localStorage.getItem('kova_ui_skin_v1');if(s){document.documentElement.setAttribute('data-skin',s);}else{document.documentElement.setAttribute('data-skin','xeno');}}catch(e){}})();`,
+            __html: `(function(){try{var t=localStorage.getItem('kova_theme_v2');if(t==='dark'){document.documentElement.classList.add('dark');}else{document.documentElement.classList.remove('dark');}var s=localStorage.getItem('kova_ui_skin_v1');if(s){document.documentElement.setAttribute('data-skin',s);}else{document.documentElement.setAttribute('data-skin','xeno');}var rm=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;var hc=typeof navigator.hardwareConcurrency==='number'?navigator.hardwareConcurrency:8;var dm=typeof navigator.deviceMemory==='number'?navigator.deviceMemory:8;if(rm||hc<=4||dm<=4){document.documentElement.classList.add('kova-perf-lite');}}catch(e){}})();`,
           }}
         />
       </head>

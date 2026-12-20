@@ -141,6 +141,7 @@ export function AdminConsoleView({
   moodTheme,
   uiSkin = 'xeno',
   refreshing,
+  syncError,
   onRefresh,
   onGrantChosen,
   onRevokeChosen,

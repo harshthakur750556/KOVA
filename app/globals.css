@@ -200,6 +200,10 @@
   backdrop-filter: none !important;
 }
 
+.kova-perf-lite .kova-ice-crystal {
+  animation: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .kova-rv-focus,
   .kova-ice-crystal {

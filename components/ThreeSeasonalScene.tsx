@@ -347,8 +347,8 @@ export function ThreeSeasonalScene({ season, theme = 'dark' }: ThreeSeasonalScen
     }
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.toneMappingExposure = 1.0;
     // Cap pixel ratio to 1 for buttery smoothness on laptops & older GPUs
     renderer.setPixelRatio(1);
     renderer.setClearColor(0x000000, 0);
@@ -471,13 +471,10 @@ export function ThreeSeasonalScene({ season, theme = 'dark' }: ThreeSeasonalScen
 
       if (activeSeason === 'winter') {
         const flakeGeo = createDendriticSnowflakeGeometry();
-        const flakeMat = new THREE.MeshStandardMaterial({
+        const flakeMat = new THREE.MeshLambertMaterial({
           color: isLight ? 0x0284c7 : 0xf0f9ff,
           emissive: isLight ? 0x0ea5e9 : 0x7dd3fc,
-          emissiveIntensity: isLight ? 0.22 : 0.34,
-          roughness: 0.14,
-          metalness: 0.26,
-          envMapIntensity: 1.45,
+          emissiveIntensity: isLight ? 0.28 : 0.42,
           transparent: true,
           opacity: isLight ? 0.56 : 0.64,
         });
@@ -493,13 +490,10 @@ export function ThreeSeasonalScene({ season, theme = 'dark' }: ThreeSeasonalScen
         primaryStates = initStates(primaryCount, false, 0.3, 0.56);
 
         const crystalGeo = createHexIceCrystalGeometry();
-        const crystalMat = new THREE.MeshStandardMaterial({
+        const crystalMat = new THREE.MeshLambertMaterial({
           color: isLight ? 0x0284c7 : 0xbae6fd,
           emissive: 0x0284c7,
-          emissiveIntensity: isLight ? 0.16 : 0.24,
-          roughness: 0.08,
-          metalness: 0.38,
-          envMapIntensity: 1.4,
+          emissiveIntensity: isLight ? 0.2 : 0.3,
           transparent: true,
           opacity: isLight ? 0.45 : 0.52,
         });
@@ -514,12 +508,10 @@ export function ThreeSeasonalScene({ season, theme = 'dark' }: ThreeSeasonalScen
         secondaryStates = initStates(secondaryCount, false, 0.34, 0.62);
       } else if (activeSeason === 'spring') {
         const petalGeo = createCurvedPetalGeometry();
-        const petalMat = new THREE.MeshStandardMaterial({
+        const petalMat = new THREE.MeshLambertMaterial({
           color: 0xffffff,
           emissive: 0xf472b6,
-          emissiveIntensity: 0.18,
-          roughness: 0.34,
-          metalness: 0.05,
+          emissiveIntensity: 0.22,
           transparent: true,
           opacity: 0.88,
         });
@@ -534,12 +526,10 @@ export function ThreeSeasonalScene({ season, theme = 'dark' }: ThreeSeasonalScen
         primaryStates = initStates(primaryCount, false, 0.55, 1.05);
       } else if (activeSeason === 'summer') {
         const orbGeo = new THREE.OctahedronGeometry(0.16, 0);
-        const orbMat = new THREE.MeshStandardMaterial({
+        const orbMat = new THREE.MeshLambertMaterial({
           color: 0xfde047,
           emissive: 0xf59e0b,
           emissiveIntensity: 0.92,
-          roughness: 0.16,
-          metalness: 0.22,
           transparent: true,
           opacity: 0.9,
         });
@@ -550,12 +540,10 @@ export function ThreeSeasonalScene({ season, theme = 'dark' }: ThreeSeasonalScen
       } else {
         // Autumn: Curved 3D Maple Leaves + Secondary Curved Oak/Birch Leaves
         const mapleGeo = createCurvedMapleLeafGeometry();
-        const mapleMat = new THREE.MeshStandardMaterial({
+        const mapleMat = new THREE.MeshLambertMaterial({
           color: 0xffffff,
           emissive: 0x9a3412,
-          emissiveIntensity: 0.18,
-          roughness: 0.44,
-          metalness: 0.08,
+          emissiveIntensity: 0.22,
           transparent: true,
           opacity: 0.92,
         });
@@ -570,12 +558,10 @@ export function ThreeSeasonalScene({ season, theme = 'dark' }: ThreeSeasonalScen
         primaryStates = initStates(primaryCount, false, 0.48, 0.94);
 
         const oakGeo = createCurvedAutumnOakLeafGeometry();
-        const oakMat = new THREE.MeshStandardMaterial({
+        const oakMat = new THREE.MeshLambertMaterial({
           color: 0xffffff,
           emissive: 0xb45309,
-          emissiveIntensity: 0.16,
-          roughness: 0.48,
-          metalness: 0.06,
+          emissiveIntensity: 0.2,
           transparent: true,
           opacity: 0.88,
         });
@@ -623,38 +609,6 @@ export function ThreeSeasonalScene({ season, theme = 'dark' }: ThreeSeasonalScen
     canvas.addEventListener('webglcontextlost', onContextLost);
     canvas.addEventListener('webglcontextrestored', onContextRestored);
 
-    const afterDraw = (cb: () => void) => {
-      try {
-        const gl = renderer.getContext() as WebGL2RenderingContext;
-        if (gl && typeof gl.fenceSync === 'function') {
-          const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-          gl.flush();
-          const poll = () => {
-            if (disposed) {
-              if (sync) gl.deleteSync(sync);
-              return;
-            }
-            if (!sync) {
-              timerId = setTimeout(cb, 260);
-              return;
-            }
-            const state = gl.getSyncParameter(sync, gl.SYNC_STATUS);
-            if (state === gl.UNSIGNALED) {
-              timerId = setTimeout(poll, 32);
-            } else {
-              gl.deleteSync(sync);
-              timerId = setTimeout(cb, 260);
-            }
-          };
-          timerId = setTimeout(poll, 32);
-          return;
-        }
-      } catch {
-        /* fallback timer below */
-      }
-      timerId = setTimeout(cb, 260);
-    };
-
     const stepGuard = createFrameStepDownGuard({
       slowThresholdMs: 28,
       consecutiveLimit: 12,
@@ -672,12 +626,12 @@ export function ThreeSeasonalScene({ season, theme = 'dark' }: ThreeSeasonalScen
       const now = performance.now();
       const shouldSkip = !isSoftwareGl && stepGuard.isLite() && now - lastDrawMs < 32;
       if (!shouldSkip) {
-        const dt = Math.min(isSoftwareGl ? 0.16 : 0.05, Math.max(0.001, (now - lastTime) / 1000));
+        const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
         lastTime = now;
         lastDrawMs = now;
         const elapsed = now / 1000;
 
-        if (!reducedMotion) {
+        if (!reducedMotion && !isSoftwareGl) {
           if (primaryMesh) stepInstances(primaryMesh, primaryStates, elapsed, dt);
           if (secondaryMesh) stepInstances(secondaryMesh, secondaryStates, elapsed, dt * 0.78);
         }
@@ -689,31 +643,17 @@ export function ThreeSeasonalScene({ season, theme = 'dark' }: ThreeSeasonalScen
         }
       }
 
-      if (reducedMotion) return;
+      if (reducedMotion || isSoftwareGl) return;
 
-      // Native 60fps on capable GPUs; automatic step-down only for slow or software-WebGL hardware
-      if (isSoftwareGl) {
-        afterDraw(tick);
-      } else {
-        rafId = window.requestAnimationFrame(tick);
-      }
+      rafId = window.requestAnimationFrame(tick);
     };
 
-    if (probeLowPowerDevice()) {
-      // Skip continuous WebGL loop entirely on low-core / low-memory machines; static CSS gradients remain active
-      return () => {
-        disposed = true;
-        rebuildFnRef.current = null;
-        resizeObserver.disconnect();
-        envRT.dispose();
-        renderer.dispose();
-        if (canvas.parentElement === container) {
-          container.removeChild(canvas);
-        }
-      };
+    if (isSoftwareGl || probeLowPowerDevice() || reducedMotion) {
+      // Render a single crisp static frame on software WebGL / low-power hardware so UI & wave stay 60fps
+      renderer.render(scene, camera);
+    } else {
+      rafId = window.requestAnimationFrame(tick);
     }
-
-    rafId = window.requestAnimationFrame(tick);
 
     return () => {
       disposed = true;
