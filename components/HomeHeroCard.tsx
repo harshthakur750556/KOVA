@@ -6,15 +6,16 @@ import { Play, Pause, Disc3 } from 'lucide-react';
 import type { SeasonId, ThemeMode, Track } from '@/lib/types';
 import {
   buildPixelTextGrid,
-  CAT_ANIMATION_MODES,
-  CAT_HQ_COLS,
-  CAT_HQ_ROWS,
   computePixelGridViewBox,
-  getNextCatAnimationMode,
   getTimeGreeting,
-  MUSIC_NOTE_GRID,
-  selectHqCatPoseGrid,
-  type CatAnimationMode,
+  LAZY_CAT_COLS,
+  LAZY_CAT_ROWS,
+  LAZY_CAT_TAIL_COLS,
+  LAZY_CAT_TAIL_ROWS,
+  resolveLazyCatThemePalette,
+  selectLazyCatPoseGrid,
+  selectLazyCatTailGrid,
+  type LazyCatState,
 } from '@/lib/pixel-hero';
 
 import type { AudioWaveFrame } from '@/lib/audio-wave';
@@ -31,6 +32,7 @@ interface HomeHeroCardProps {
   theme: ThemeMode;
   season?: SeasonId | null;
   isPlaying: boolean;
+  isBuffering?: boolean;
   spectrum: number[];
   getSpectrum?: (cols: number) => number[];
   getWaveFrame?: (bars?: number) => AudioWaveFrame;
@@ -122,17 +124,20 @@ function HeroAutumnFoliageStructure({ isLight }: { isLight: boolean }) {
 
 const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
   isPlaying,
+  isLight,
   spectrum,
   getSpectrum,
   getWaveFrame,
 }: {
   isPlaying: boolean;
+  isLight: boolean;
   spectrum: number[];
   getSpectrum?: (cols: number) => number[];
   getWaveFrame?: (bars?: number) => AudioWaveFrame;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const isPlayingRef = useRef(isPlaying);
+  const isLightRef = useRef(isLight);
   const spectrumRef = useRef(spectrum);
   const getSpectrumRef = useRef(getSpectrum);
   const getWaveFrameRef = useRef(getWaveFrame);
@@ -140,6 +145,9 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
   useEffect(() => {
     isPlayingRef.current = isPlaying;
   }, [isPlaying]);
+  useEffect(() => {
+    isLightRef.current = isLight;
+  }, [isLight]);
   useEffect(() => {
     spectrumRef.current = spectrum;
   }, [spectrum]);
@@ -200,9 +208,12 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
       const downRate = computeSmoothFactor(0.24, dtSec);
       let stillMoving = false;
 
+      const ink = isLightRef.current ? '#0f172a' : '#ffffff';
+      const activeBar = isLightRef.current ? '#1e293b' : '#e6e8f0';
+
       // Batch dim background dot grid once
-      ctx.fillStyle = '#ffffff';
-      ctx.globalAlpha = 0.07;
+      ctx.fillStyle = ink;
+      ctx.globalAlpha = isLightRef.current ? 0.08 : 0.07;
       for (let col = 0; col < WAVE_COLS; col++) {
         const x = col * stepX;
         for (let rowIdx = 1; rowIdx < WAVE_ROWS; rowIdx++) {
@@ -211,7 +222,7 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
       }
 
       // Draw baseline resting row
-      ctx.globalAlpha = 0.2;
+      ctx.globalAlpha = isLightRef.current ? 0.22 : 0.2;
       const baseY = cssH - stepY;
       for (let col = 0; col < WAVE_COLS; col++) {
         ctx.fillRect(col * stepX, baseY, sq, sq);
@@ -219,8 +230,8 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
 
       // Draw active body squares in one pass, then signal peaks in one pass
       const levels = new Int8Array(WAVE_COLS);
-      ctx.fillStyle = '#e6e8f0';
-      ctx.globalAlpha = 0.86;
+      ctx.fillStyle = activeBar;
+      ctx.globalAlpha = isLightRef.current ? 0.78 : 0.86;
       for (let col = 0; col < WAVE_COLS; col++) {
         let target = 0;
         if (playing && liveAmp > 0.01 && spec.length > 0) {
@@ -296,7 +307,7 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
       document.removeEventListener('visibilitychange', onVisibility);
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [isPlaying]);
+  }, [isPlaying, isLight]);
 
   return (
     <div
@@ -311,460 +322,188 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
   );
 });
 
-interface CatPalette {
-  fur: string;
-  shade: string;
-  innerEar: string;
-  eye: string;
-  collar: string;
-  whisker: string;
-}
-
-const PEARL_CAT_PALETTE: CatPalette = {
-  fur: '#ffffff',
-  shade: '#cbd5e1',
-  innerEar: '#fda4af',
-  eye: '#111827',
-  collar: '#38bdf8',
-  whisker: 'rgba(226, 232, 240, 0.72)',
-};
-
-const CREAM_KITTEN_PALETTE: CatPalette = {
-  fur: '#fef08a',
-  shade: '#eab308',
-  innerEar: '#fb7185',
-  eye: '#1c1917',
-  collar: '#a78bfa',
-  whisker: 'rgba(254, 240, 138, 0.7)',
-};
-
-function drawDotMatrixCat(
+function drawPixelGrid(
   ctx: CanvasRenderingContext2D,
   grid: string[],
-  palette: CatPalette,
+  palette: ReturnType<typeof resolveLazyCatThemePalette>,
   signalColor: string,
   originX: number,
   originY: number,
-  cellSize: number,
-  options: {
-    flipX?: boolean;
-    scaleX?: number;
-    scaleY?: number;
-    rotateRad?: number;
-    glowStrength?: number;
-    headphones?: boolean;
-  },
+  pixelSize: number,
 ) {
-  const w = CAT_HQ_COLS * cellSize;
-  const h = CAT_HQ_ROWS * cellSize;
-  const cx = originX + w / 2;
-  const bottomY = originY + h;
-  const dotRadius = cellSize * 0.42;
-
-  ctx.save();
-  ctx.translate(cx, bottomY);
-  ctx.rotate(options.rotateRad || 0);
-  ctx.scale((options.flipX ? -1 : 1) * (options.scaleX || 1), options.scaleY || 1);
-  ctx.translate(-w / 2, -h);
-
-  // Draw dots grouped without expensive per-dot DOM nodes
   for (let r = 0; r < grid.length; r++) {
     const row = grid[r];
     for (let c = 0; c < row.length; c++) {
       const ch = row[c];
       if (ch === '.') continue;
-      const px = (c + 0.5) * cellSize;
-      const py = (r + 0.5) * cellSize;
-
-      let fill = palette.fur;
-      let radius = dotRadius;
-      let alpha = 1;
-      let isSignalGlow = false;
-
       switch (ch) {
+        case 'F':
+        case 'P':
+        case 'T':
+          ctx.fillStyle = palette.fur;
+          break;
         case 'S':
-          fill = palette.shade;
-          radius = dotRadius * 0.94;
+          ctx.fillStyle = palette.shade;
           break;
         case 'I':
-          fill = palette.innerEar;
-          radius = dotRadius * 0.9;
+          ctx.fillStyle = palette.innerEar;
           break;
         case 'E':
-          fill = palette.eye;
-          radius = dotRadius * 1.05;
-          break;
         case 'B':
-          fill = palette.eye;
-          ctx.fillStyle = fill;
-          ctx.beginPath();
-          ctx.roundRect(px - dotRadius * 1.05, py - dotRadius * 0.28, dotRadius * 2.1, dotRadius * 0.56, dotRadius * 0.28);
-          ctx.fill();
-          continue;
-        case 'H':
-          fill = signalColor;
-          radius = dotRadius * 0.98;
-          isSignalGlow = true;
+        case 'L':
+          ctx.fillStyle = palette.eye;
+          break;
+        case 'M':
+          ctx.fillStyle = palette.mouth;
           break;
         case 'N':
-          fill = signalColor;
-          radius = dotRadius * 1.06;
-          isSignalGlow = true;
+          ctx.fillStyle = palette.nose;
           break;
-        case 'C':
-          fill = palette.collar;
-          radius = dotRadius * 0.88;
-          break;
-        case 'K':
-          fill = palette.whisker;
-          radius = dotRadius * 0.62;
-          alpha = 0.78;
-          break;
-        case 'T':
-          fill = palette.fur;
-          radius = dotRadius * 0.95;
-          break;
-        case 'P':
-          fill = palette.fur;
-          radius = dotRadius * 0.98;
+        case 'W':
+          ctx.fillStyle = palette.whisker;
           break;
         default:
+          ctx.fillStyle = signalColor;
           break;
       }
-
-      if (isSignalGlow && (options.glowStrength || 0) > 0.05) {
-        ctx.fillStyle = signalColor;
-        ctx.globalAlpha = 0.28 * (options.glowStrength || 0.4);
-        ctx.beginPath();
-        ctx.arc(px, py, radius * 1.75, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = fill;
-      ctx.beginPath();
-      ctx.arc(px, py, radius, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Tiny crisp specular glint inside open eyes for lively personality
-      if (ch === 'E') {
-        ctx.fillStyle = 'rgba(255,255,255,0.88)';
-        ctx.beginPath();
-        ctx.arc(px - radius * 0.28, py - radius * 0.28, radius * 0.3, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      ctx.fillRect(
+        Math.round(originX + c * pixelSize),
+        Math.round(originY + r * pixelSize),
+        Math.ceil(pixelSize),
+        Math.ceil(pixelSize),
+      );
     }
   }
-
-  // Optional sleek dot-matrix DJ Studio Headphones on the lead cat
-  if (options.headphones) {
-    const glow = Math.min(1, 0.4 + (options.glowStrength || 0.25) * 0.7);
-    ctx.globalAlpha = 1;
-    // Curved headband arc spanning over the crown between the ears
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = Math.max(2.2, cellSize * 0.62);
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.arc(w * 0.46, h * 0.34, w * 0.34, Math.PI * 1.12, Math.PI * 1.88);
-    ctx.stroke();
-
-    // Inner white sheen along headband
-    ctx.strokeStyle = 'rgba(255,255,255,0.62)';
-    ctx.lineWidth = Math.max(0.8, cellSize * 0.18);
-    ctx.beginPath();
-    ctx.arc(w * 0.46, h * 0.33, w * 0.34, Math.PI * 1.24, Math.PI * 1.76);
-    ctx.stroke();
-
-    // Left & right pulsing signal earcups
-    const cupW = cellSize * 1.55;
-    const cupH = cellSize * 2.75;
-    const leftX = w * 0.09;
-    const rightX = w * 0.77;
-    const cupY = h * 0.28;
-
-    ctx.fillStyle = signalColor;
-    ctx.globalAlpha = 0.24 * glow;
-    ctx.beginPath();
-    ctx.arc(leftX + cupW / 2, cupY + cupH / 2, cupH * 0.72, 0, Math.PI * 2);
-    ctx.arc(rightX + cupW / 2, cupY + cupH / 2, cupH * 0.72, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = '#0f172a';
-    ctx.beginPath();
-    ctx.roundRect(leftX, cupY, cupW, cupH, cupW * 0.45);
-    ctx.roundRect(rightX, cupY, cupW, cupH, cupW * 0.45);
-    ctx.fill();
-
-    ctx.fillStyle = signalColor;
-    ctx.beginPath();
-    ctx.roundRect(leftX + cupW * 0.24, cupY + cupH * 0.22, cupW * 0.52, cupH * 0.56, cupW * 0.24);
-    ctx.roundRect(rightX + cupW * 0.24, cupY + cupH * 0.22, cupW * 0.52, cupH * 0.56, cupW * 0.24);
-    ctx.fill();
-  }
-
-  ctx.globalAlpha = 1;
-  ctx.restore();
 }
 
-function drawDotMusicNote(
-  ctx: CanvasRenderingContext2D,
-  color: string,
-  originX: number,
-  originY: number,
-  dotSize: number,
-  alpha: number,
-) {
-  if (alpha <= 0.02) return;
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = color;
-  for (let r = 0; r < MUSIC_NOTE_GRID.length; r++) {
-    const row = MUSIC_NOTE_GRID[r];
-    for (let c = 0; c < row.length; c++) {
-      if (row[c] !== 'M') continue;
-      ctx.beginPath();
-      ctx.arc(originX + c * dotSize, originY + r * dotSize, dotSize * 0.42, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  ctx.restore();
-}
-
-const HeroStudioCat = React.memo(function HeroStudioCat({
-  isPlaying,
+const HeroLazyPixelCat = React.memo(function HeroLazyPixelCat({
+  theme,
+  catState,
   getWaveFrame,
 }: {
-  isPlaying: boolean;
+  theme: ThemeMode;
+  catState: LazyCatState;
   getWaveFrame?: (bars?: number) => AudioWaveFrame;
 }) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [catMode, setCatMode] = useState<CatAnimationMode>('dancing');
-  const isPlayingRef = useRef(isPlaying);
-  const catModeRef = useRef<CatAnimationMode>(catMode);
+  const bodyCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const tailCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stateRef = useRef<LazyCatState>(catState);
+  const themeRef = useRef<ThemeMode>(theme);
   const getWaveFrameRef = useRef(getWaveFrame);
 
   useEffect(() => {
-    isPlayingRef.current = isPlaying;
-  }, [isPlaying]);
+    stateRef.current = catState;
+  }, [catState]);
   useEffect(() => {
-    catModeRef.current = catMode;
-  }, [catMode]);
+    themeRef.current = theme;
+  }, [theme]);
   useEffect(() => {
     getWaveFrameRef.current = getWaveFrame;
   }, [getWaveFrame]);
 
-  // Single lightweight high-DPI canvas loop — zero 25Hz React setState re-renders!
-  // Stops RAF completely when paused or when the browser tab is hidden.
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const bodyCanvas = bodyCanvasRef.current;
+    if (!bodyCanvas) return;
+    const bodyCtx = bodyCanvas.getContext('2d');
+    if (!bodyCtx) return;
 
-    const cssW = 176;
-    const cssH = 96;
+    const tailCanvas = tailCanvasRef.current;
+    const tailCtx = tailCanvas ? tailCanvas.getContext('2d') : null;
+
+    const px = 6;
+    const bodyCssW = LAZY_CAT_COLS * px + 24; // 168px (room for ball & zZz)
+    const bodyCssH = LAZY_CAT_ROWS * px + 14; // 98px
+    const tailCssW = LAZY_CAT_TAIL_COLS * px; // 48px
+    const tailCssH = LAZY_CAT_TAIL_ROWS * px; // 48px
+
     const stepGuard = createFrameStepDownGuard({
       slowThresholdMs: 28,
       consecutiveLimit: 16,
       initialLite: getInitialMotionTier() === 'lite',
     });
-    const dpr = Math.min(window.devicePixelRatio || 1, stepGuard.isLite() ? 1.0 : 1.5);
-    canvas.width = Math.round(cssW * dpr);
-    canvas.height = Math.round(cssH * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const dpr = Math.min(window.devicePixelRatio || 1, stepGuard.isLite() ? 1.0 : 2);
 
-    let rafId = 0;
-    let lastDraw = 0;
-    let lastNow = performance.now();
+    bodyCanvas.width = Math.round(bodyCssW * dpr);
+    bodyCanvas.height = Math.round(bodyCssH * dpr);
+    bodyCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    bodyCtx.imageSmoothingEnabled = false;
+
+    if (tailCanvas && tailCtx) {
+      tailCanvas.width = Math.round(tailCssW * dpr);
+      tailCanvas.height = Math.round(tailCssH * dpr);
+      tailCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      tailCtx.imageSmoothingEnabled = false;
+    }
+
     let cachedSignal = getCachedSignalTheme().signal;
     const unsubTheme = subscribeThemeChange(() => {
       cachedSignal = getCachedSignalTheme().signal;
     });
-    let smoothAmp = 0;
-    let smoothBass = 0;
-    let smoothMid = 0;
-    let smoothTreble = 0;
-    let avgEnergy = 0.12;
-    let beatStep = 0;
-    let lastBeatAt = 0;
-    let noteRise = 0;
-    let noteAlpha = 0;
-    let blinkUntil = 0;
-    let nextBlinkAt = performance.now() + 2600;
 
-    const renderScene = (now: number, dtSec: number) => {
-      const playing = isPlayingRef.current;
-      const frame = playing ? getWaveFrameRef.current?.(16) : undefined;
-      const rawAmp = playing && frame && frame.isPlaying ? frame.amplitude : 0;
-      const rawBass = playing && frame && frame.isPlaying ? frame.bass : 0;
-      const rawMid = playing && frame && frame.isPlaying ? frame.mid : 0;
-      const rawTreble = playing && frame && frame.isPlaying ? frame.treble : 0;
+    let rafId = 0;
+    let lastTickMs = 0;
+    let lastDrawMs = 0;
+    let frameTick = 0;
 
-      const ampUp = computeSmoothFactor(0.52, dtSec);
-      const ampDown = computeSmoothFactor(0.22, dtSec);
-      const bassUp = computeSmoothFactor(0.56, dtSec);
-      const bassDown = computeSmoothFactor(0.24, dtSec);
+    const renderFrame = (now: number) => {
+      const state = stateRef.current;
+      const palette = resolveLazyCatThemePalette(themeRef.current);
+      const grid = selectLazyCatPoseGrid(state, frameTick);
 
-      smoothAmp += (rawAmp - smoothAmp) * (rawAmp > smoothAmp ? ampUp : ampDown);
-      smoothBass += (rawBass - smoothBass) * (rawBass > smoothBass ? bassUp : bassDown);
-      smoothMid += (rawMid - smoothMid) * (rawMid > smoothMid ? ampUp : ampDown);
-      smoothTreble += (rawTreble - smoothTreble) * (rawTreble > smoothTreble ? ampUp : ampDown);
-      avgEnergy = avgEnergy * (1 - computeSmoothFactor(0.06, dtSec)) + rawBass * computeSmoothFactor(0.06, dtSec);
+      bodyCtx.clearRect(0, 0, bodyCssW, bodyCssH);
+      const catOriginX = 4;
+      const catOriginY = bodyCssH - LAZY_CAT_ROWS * px;
 
-      if (smoothAmp < 0.008) smoothAmp = 0;
-      if (smoothBass < 0.008) smoothBass = 0;
-      if (smoothMid < 0.008) smoothMid = 0;
-      if (smoothTreble < 0.008) smoothTreble = 0;
+      drawPixelGrid(bodyCtx, grid, palette, cachedSignal, catOriginX, catOriginY, px);
 
-      const active = playing && smoothAmp > 0.015;
-      if (active && (rawBass > avgEnergy * 1.18 + 0.05 || rawAmp > 0.34) && now - lastBeatAt >= 230) {
-        lastBeatAt = now;
-        beatStep += 1;
-        noteRise = 0;
-        noteAlpha = 0.92;
+      if (state === 'idle') {
+        // Soft floating pixel "Z z" above the sleeping cat
+        const phase = (now * 0.0018) % 2;
+        const bob = Math.sin(now * 0.003) * 3;
+        bodyCtx.fillStyle = palette.zzz;
+        bodyCtx.font = 'bold 11px ui-monospace, SFMono-Regular, monospace';
+        bodyCtx.globalAlpha = 0.55 + Math.sin(phase * Math.PI) * 0.35;
+        bodyCtx.fillText('z', catOriginX + 76, catOriginY + 18 + bob);
+        bodyCtx.font = 'bold 14px ui-monospace, SFMono-Regular, monospace';
+        bodyCtx.globalAlpha = 0.45 + Math.cos(phase * Math.PI) * 0.35;
+        bodyCtx.fillText('Z', catOriginX + 92, catOriginY + 8 - bob * 0.6);
+        bodyCtx.globalAlpha = 1;
+
+        // Articulated dangling tail hanging outside the hero banner bottom edge
+        if (tailCtx) {
+          tailCtx.clearRect(0, 0, tailCssW, tailCssH);
+          const tailGrid = selectLazyCatTailGrid(Math.floor(now / 700));
+          drawPixelGrid(tailCtx, tailGrid, palette, cachedSignal, 0, 0, px);
+        }
+      } else if (state === 'playing') {
+        // Playful pixel ball bouncing in sync with live audio amplitude
+        const audioFrame = getWaveFrameRef.current?.(8);
+        const amp = audioFrame && audioFrame.isPlaying ? audioFrame.amplitude : 0.35;
+        const bouncePhase = (now * 0.0055) % (Math.PI * 2);
+        const ballX = Math.round(catOriginX + 104 + Math.sin(bouncePhase * 0.5) * 18);
+        const ballBounce = Math.abs(Math.sin(bouncePhase)) * (18 + amp * 28);
+        const ballY = Math.round(bodyCssH - 18 - ballBounce);
+
+        // Crisp 3x3 pixel-art ball with highlight pixel
+        bodyCtx.fillStyle = cachedSignal;
+        bodyCtx.fillRect(ballX, ballY, 12, 12);
+        bodyCtx.fillRect(ballX - 2, ballY + 2, 16, 8);
+        bodyCtx.fillRect(ballX + 2, ballY - 2, 8, 16);
+        bodyCtx.fillStyle = themeRef.current === 'light' ? '#ffffff' : '#0f172a';
+        bodyCtx.fillRect(ballX + 2, ballY + 2, 4, 4);
+
+        if (tailCtx) tailCtx.clearRect(0, 0, tailCssW, tailCssH);
+      } else {
+        // Buffering / slow network: bored waiting indicator dots near the cat
+        const dotCount = (Math.floor(now / 420) % 3) + 1;
+        bodyCtx.fillStyle = cachedSignal;
+        for (let i = 0; i < 3; i++) {
+          bodyCtx.globalAlpha = i < dotCount ? 0.95 : 0.25;
+          bodyCtx.fillRect(catOriginX + 94 + i * 10, catOriginY + 20, 6, 6);
+        }
+        bodyCtx.globalAlpha = 1;
+        if (tailCtx) tailCtx.clearRect(0, 0, tailCssW, tailCssH);
       }
-      if (noteAlpha > 0.01) {
-        const dtScale = dtSec * 60;
-        noteRise += (active ? 0.55 : 0.24) * dtScale;
-        noteAlpha *= Math.pow(active ? 0.972 : 0.935, dtScale);
-      }
-
-      if (active && now >= nextBlinkAt) {
-        blinkUntil = now + 135;
-        nextBlinkAt = now + 2600 + (beatStep % 3) * 850;
-      }
-      const isBlinking = active && now < blinkUntil;
-      const happyPeak = active && smoothBass > 0.42;
-
-      ctx.clearRect(0, 0, cssW, cssH);
-
-      // Grounded glowing equalizer floor pads under both cats
-      const mainLift = active ? Math.min(13, smoothAmp * 12 + smoothBass * 5.2) : 0;
-      const compLift = active ? Math.min(10.5, smoothMid * 9.5 + smoothTreble * 4) : 0;
-
-      ctx.fillStyle = cachedSignal;
-      ctx.globalAlpha = active ? Math.min(0.46, 0.16 + smoothBass * 0.34) : 0.14;
-      ctx.beginPath();
-      ctx.ellipse(50, cssH - 5, 29 - mainLift * 0.38, 3.8, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#fef08a';
-      ctx.globalAlpha = active ? Math.min(0.38, 0.12 + smoothTreble * 0.3) : 0.1;
-      ctx.beginPath();
-      ctx.ellipse(128, cssH - 5, 21 - compLift * 0.32, 3.1, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 1;
-
-      // Tiny rhythmic equalizer LED bars along the stage rim
-      const barCount = 12;
-      const stageStartX = 14;
-      const barStep = 12.8;
-      for (let i = 0; i < barCount; i++) {
-        const wave = frame?.bands?.[i % frame.bands.length] ?? 0;
-        const h = active ? Math.max(2, Math.min(7, 2 + wave * 6.5)) : 2;
-        ctx.fillStyle = i < 6 ? cachedSignal : '#fef08a';
-        ctx.globalAlpha = active ? Math.min(0.88, 0.38 + wave * 0.55) : 0.25;
-        ctx.beginPath();
-        ctx.roundRect(stageStartX + i * barStep, cssH - h - 1, 5.5, h, 2);
-        ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-
-      const mode = catModeRef.current;
-      const mainGrid = active
-        ? selectHqCatPoseGrid(mode, beatStep, { blinking: isBlinking, happyPeak })
-        : selectHqCatPoseGrid('tail_groove', 0);
-      const compGrid = active
-        ? selectHqCatPoseGrid(mode, beatStep + 1, { blinking: false, happyPeak: smoothTreble > 0.4 })
-        : selectHqCatPoseGrid('tail_groove', 1);
-
-      const mainCell = 4.45;
-      const compCell = 3.35;
-
-      const mainBounceX = active ? 1 - Math.min(0.055, smoothBass * 0.055) : 1;
-      const mainBounceY = active ? 1 + Math.min(0.1, smoothBass * 0.105) : 1;
-      const mainTilt = active ? (beatStep % 2 === 0 ? 1 : -1) * Math.min(0.09, smoothBass * 0.1) : 0;
-
-      // Left Main DJ Cat: Pearl White wearing glowing studio headphones (bass + amplitude driven)
-      drawDotMatrixCat(
-        ctx,
-        mainGrid,
-        PEARL_CAT_PALETTE,
-        cachedSignal,
-        9,
-        cssH - CAT_HQ_ROWS * mainCell - 7 - mainLift,
-        mainCell,
-        {
-          scaleX: mainBounceX,
-          scaleY: mainBounceY,
-          rotateRad: mainTilt,
-          glowStrength: active ? Math.min(1, 0.5 + smoothBass * 0.85) : 0.28,
-          headphones: true,
-        },
-      );
-
-      // Right Companion Kitten: Golden Cream (mid + treble driven, phase-offset)
-      const compScaleX = active ? 1 - Math.min(0.04, smoothTreble * 0.045) : 1;
-      const compScaleY = active ? 1 + Math.min(0.085, smoothTreble * 0.095) : 1;
-      const compTilt = active ? (beatStep % 2 === 0 ? -1 : 1) * Math.min(0.085, smoothTreble * 0.09) : 0;
-
-      drawDotMatrixCat(
-        ctx,
-        compGrid,
-        CREAM_KITTEN_PALETTE,
-        cachedSignal,
-        98,
-        cssH - CAT_HQ_ROWS * compCell - 7 - compLift,
-        compCell,
-        {
-          flipX: true,
-          scaleX: compScaleX,
-          scaleY: compScaleY,
-          rotateRad: compTilt,
-          glowStrength: active ? Math.min(1, 0.42 + smoothTreble * 0.85) : 0.22,
-        },
-      );
-
-      // Bouncing glowing vinyl/yarn ball in ball_play mode
-      if (mode === 'ball_play') {
-        const bx = active ? [82, 92, 87, 77][beatStep % 4] : 85;
-        const by = active ? Math.max(26, cssH - 15 - Math.round(smoothAmp * 38)) : cssH - 14;
-        ctx.fillStyle = cachedSignal;
-        ctx.globalAlpha = 0.28;
-        ctx.beginPath();
-        ctx.arc(bx, by, 10, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.globalAlpha = 1;
-        ctx.beginPath();
-        ctx.arc(bx, by, 5.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = 'rgba(255,255,255,0.76)';
-        ctx.beginPath();
-        ctx.arc(bx - 1.6, by - 1.6, 1.6, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Floating dot-matrix music notes pulsing on kick beats
-      if (noteAlpha > 0.02) {
-        drawDotMusicNote(
-          ctx,
-          cachedSignal,
-          80 + Math.sin(now * 0.008) * 3.5,
-          16 - noteRise * 0.72,
-          2.6,
-          noteAlpha,
-        );
-        drawDotMusicNote(
-          ctx,
-          '#fef08a',
-          144 + Math.cos(now * 0.009) * 3,
-          24 - noteRise * 0.6,
-          2.0,
-          noteAlpha * 0.78,
-        );
-      }
-
-      return active || noteAlpha > 0.03;
     };
 
     const tick = (now: number) => {
@@ -772,69 +511,74 @@ const HeroStudioCat = React.memo(function HeroStudioCat({
         rafId = 0;
         return;
       }
-      if (!stepGuard.isLite() || now - lastDraw >= 32) {
-        const dtSec = Math.min(0.08, Math.max(0.001, (now - lastNow) / 1000));
-        lastNow = now;
-        lastDraw = now;
+      const interval =
+        stateRef.current === 'playing'
+          ? 240
+          : stateRef.current === 'buffering'
+            ? 450
+            : 650;
+      if (now - lastTickMs >= interval) {
+        frameTick += 1;
+        lastTickMs = now;
+      }
+      const drawMinGap = stepGuard.isLite() ? 90 : 32;
+      if (now - lastDrawMs >= drawMinGap) {
+        lastDrawMs = now;
         const start = performance.now();
-        const keepGoing = renderScene(now, dtSec);
+        renderFrame(now);
         stepGuard.recordFrameDuration(performance.now() - start);
-        if (!isPlayingRef.current && !keepGoing) {
-          rafId = 0;
-          return;
-        }
       }
       rafId = window.requestAnimationFrame(tick);
     };
 
-    const startLoop = () => {
-      if (!rafId && !document.hidden) {
-        lastNow = performance.now();
+    renderFrame(performance.now());
+    rafId = window.requestAnimationFrame(tick);
+
+    const onVisibility = () => {
+      if (!document.hidden && !rafId) {
         rafId = window.requestAnimationFrame(tick);
       }
     };
-
-    const onVisibility = () => {
-      if (!document.hidden && isPlayingRef.current) startLoop();
-    };
     document.addEventListener('visibilitychange', onVisibility);
-
-    const needsMore = renderScene(performance.now(), 1 / 60);
-    if (isPlayingRef.current || needsMore) {
-      startLoop();
-    }
 
     return () => {
       unsubTheme();
       document.removeEventListener('visibilitychange', onVisibility);
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [isPlaying, catMode]);
+  }, [theme, catState]);
 
-  const catModeLabel = CAT_ANIMATION_MODES.find((m) => m.id === catMode)?.label || 'Dancing';
+  const stateLabel =
+    catState === 'playing'
+      ? 'Playing with ball'
+      : catState === 'buffering'
+        ? 'Waiting (buffering)'
+        : 'Sleeping';
 
   return (
-    <button
-      type="button"
+    <div
       data-testid="cat-mode-button"
-      data-cat-mode={catMode}
+      data-cat-state={catState}
       data-audio-reactive="true"
-      data-audio-active={isPlaying ? 'true' : 'false'}
-      onClick={() => setCatMode((prev) => getNextCatAnimationMode(prev))}
-      aria-label={`Studio Cats animation: ${catModeLabel}`}
-      title={`Tap to switch cat reaction style (${catModeLabel})`}
-      className="relative flex flex-col items-end shrink-0 cursor-pointer group focus:outline-none"
+      data-audio-active={catState === 'playing' ? 'true' : 'false'}
+      aria-label={`Pixel lazy cat: ${stateLabel}`}
+      className="relative flex items-end shrink-0 select-none pointer-events-none"
     >
       <canvas
-        ref={canvasRef}
+        ref={bodyCanvasRef}
         data-testid="square-white-cat"
-        className="w-[176px] h-[96px] block transition-transform duration-150 group-hover:scale-[1.03] group-active:scale-[0.97]"
-        aria-label={`Pearl White DJ Cat and Golden Cream kitten (${catModeLabel})`}
+        className="w-[168px] h-[98px] block [image-rendering:pixelated]"
+        aria-label={`Pixel-art lazy cat (${stateLabel})`}
       />
-      <span className="text-[9px] font-mono tracking-wide uppercase text-white/60 group-hover:text-[var(--kova-signal)] transition-colors -mt-0.5 pr-1">
-        {catModeLabel} · Tap
-      </span>
-    </button>
+      {/* Tail hangs cleanly outside the hero banner bottom container edge when sleeping */}
+      <canvas
+        ref={tailCanvasRef}
+        aria-hidden="true"
+        className={`absolute -bottom-[48px] right-[0px] w-[48px] h-[48px] block z-30 [image-rendering:pixelated] transition-opacity duration-200 ${
+          catState === 'idle' ? 'opacity-100' : 'opacity-0'
+        }`}
+      />
+    </div>
   );
 });
 
@@ -842,6 +586,7 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
   theme,
   season = null,
   isPlaying,
+  isBuffering = false,
   spectrum,
   getSpectrum,
   getWaveFrame,
@@ -869,6 +614,7 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
   const isLight = theme === 'light';
   const isWinter = season === 'winter';
   const isAutumn = season === 'autumn';
+  const catState: LazyCatState = isBuffering ? 'buffering' : isPlaying ? 'playing' : 'idle';
 
   return (
     <motion.section
@@ -876,7 +622,7 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
       data-testid="home-hero-card"
-      className={`relative rounded-3xl overflow-hidden border transition-colors ${
+      className={`relative rounded-3xl overflow-visible border transition-colors ${
         isWinter
           ? isLight
             ? 'border-sky-200/80 bg-white/90 shadow-[0_12px_36px_rgba(2,132,199,0.07)]'
@@ -890,11 +636,11 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
               : 'border-[var(--kova-glass-border)] bg-[var(--kova-glass)] shadow-[0_18px_48px_rgba(0,0,0,0.22)]'
       }`}
     >
-      {isWinter && <HeroWinterFrostStructure isLight={isLight} />}
-      {isAutumn && <HeroAutumnFoliageStructure isLight={isLight} />}
+      {/* Clipped inner backdrop layer so outer banner can stay overflow-visible for the cat's dangling tail */}
+      <div aria-hidden="true" className="absolute inset-0 rounded-3xl overflow-hidden pointer-events-none">
+        {isWinter && <HeroWinterFrostStructure isLight={isLight} />}
+        {isAutumn && <HeroAutumnFoliageStructure isLight={isLight} />}
 
-      {/* Luminous Soft Ambient Wash */}
-      <div aria-hidden="true" className="absolute inset-0 pointer-events-none">
         <div
           className="absolute inset-0 opacity-75"
           style={{
@@ -903,24 +649,24 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
               : 'radial-gradient(circle at 86% 12%, var(--kova-glow-a), transparent 48%), radial-gradient(circle at 12% 88%, var(--kova-glow-b), transparent 50%)',
           }}
         />
+
+        {/* Live Amplitude-Synced Hero Music Wave */}
+        <ControllerAudioWaveBg
+          isPlaying={isPlaying}
+          getAudioBands={getSpectrum}
+          getWaveFrame={getWaveFrame}
+          variant="hero"
+        />
       </div>
 
-      {/* Live Amplitude-Synced Hero Music Wave (locked with Extended Player & Transport Deck) */}
-      <ControllerAudioWaveBg
-        isPlaying={isPlaying}
-        getAudioBands={getSpectrum}
-        getWaveFrame={getWaveFrame}
-        variant="hero"
-      />
-
       {/* Main Content */}
-      <div className="relative z-10 p-5 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-        <div className="space-y-3.5 min-w-0 flex-1">
+      <div className="relative z-10 px-5 pt-5 pb-0 sm:px-7 sm:pt-7 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+        <div className="space-y-3.5 min-w-0 flex-1 pb-5 sm:pb-7">
           {currentTrack && (
             <div className="inline-flex items-center gap-2 text-xs font-medium text-[var(--kova-muted)] max-w-sm">
               <Disc3 className={`w-3.5 h-3.5 text-[var(--kova-signal)] shrink-0 ${isPlaying ? 'animate-spin' : ''}`} />
               <span className="truncate">
-                {isPlaying ? 'Playing' : 'Ready to resume'}:{' '}
+                {isBuffering ? 'Buffering' : isPlaying ? 'Playing' : 'Ready to resume'}:{' '}
                 <strong className="text-[var(--kova-text)] font-semibold">{currentTrack.title}</strong>
               </span>
             </div>
@@ -990,21 +736,18 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
           </div>
         </div>
 
-        {/* Compact Studio Visualizer & Cat Pod */}
-        <div
-          className={`w-full lg:w-auto shrink-0 rounded-2xl border p-4 flex items-end justify-between gap-5 ${
-            isLight
-              ? 'border-slate-900/10 bg-slate-900/92 text-[#f4f5fa] shadow-[0_12px_28px_rgba(15,23,42,0.12)]'
-              : 'border-white/10 bg-black/45 text-[#f4f5fa] shadow-[0_14px_32px_rgba(0,0,0,0.36)]'
-          }`}
-        >
-          <HeroSquareWaveCanvas
-            isPlaying={isPlaying}
-            spectrum={spectrum}
-            getSpectrum={getSpectrum}
-            getWaveFrame={getWaveFrame}
-          />
-          <HeroStudioCat isPlaying={isPlaying} getWaveFrame={getWaveFrame} />
+        {/* Seamless Visualizer & Pixel-Art Lazy Cat (no hardcoded dark box) */}
+        <div className="w-full lg:w-auto shrink-0 flex items-end justify-between gap-5 pr-1">
+          <div className="pb-5 sm:pb-7">
+            <HeroSquareWaveCanvas
+              isPlaying={isPlaying}
+              isLight={isLight}
+              spectrum={spectrum}
+              getSpectrum={getSpectrum}
+              getWaveFrame={getWaveFrame}
+            />
+          </div>
+          <HeroLazyPixelCat theme={theme} catState={catState} getWaveFrame={getWaveFrame} />
         </div>
       </div>
     </motion.section>

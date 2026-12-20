@@ -19,6 +19,7 @@ import {
   getFirestore,
   limit,
   onSnapshot,
+  orderBy,
   query,
   setDoc,
   updateDoc,
@@ -318,7 +319,8 @@ export async function saveTrackToCloud(uid: string, track: Track): Promise<void>
       source: track.source,
       synthPreset: track.synthPreset,
       liked: Boolean(track.liked),
-      offlineCached: Boolean(track.offlineCached),
+      // offlineCached is strictly device-local (IndexedDB); never propagate true across devices.
+      offlineCached: false,
       addedAt: track.addedAt,
     };
     if (track.streamUrl) payload.streamUrl = track.streamUrl.slice(0, 900);
@@ -362,6 +364,7 @@ export async function savePlaylistToCloud(uid: string, playlist: Playlist): Prom
     if (playlist.lastSyncedAt) payload.lastSyncedAt = playlist.lastSyncedAt;
     if (playlist.aiPrompt) payload.aiPrompt = playlist.aiPrompt.slice(0, 240);
     if (typeof playlist.isDefaultSet === 'boolean') payload.isDefaultSet = playlist.isDefaultSet;
+    if (typeof playlist.cacheEnabled === 'boolean') payload.cacheEnabled = playlist.cacheEnabled;
     await setDoc(doc(db, 'users', uid, 'playlists', playlist.id), payload, { merge: true });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `users/${uid}/playlists/${playlist.id}`);
@@ -399,7 +402,8 @@ export function subscribeUserTracks(uid: string, onTracks: (tracks: Track[]) => 
             externalUrl: data.externalUrl ? String(data.externalUrl) : undefined,
             synthPreset: data.synthPreset || 'solstice',
             liked: Boolean(data.liked),
-            offlineCached: Boolean(data.offlineCached),
+            // Always hydrate offlineCached as false from cloud; local IndexedDB is the sole source of truth.
+            offlineCached: false,
             addedAt: String(data.addedAt || new Date().toISOString()),
             lrcText: data.lrcText ? String(data.lrcText) : undefined,
           };
@@ -431,6 +435,7 @@ export function subscribeUserPlaylists(uid: string, onPlaylists: (playlists: Pla
             lastSyncedAt: data.lastSyncedAt ? String(data.lastSyncedAt) : undefined,
             aiPrompt: data.aiPrompt ? String(data.aiPrompt) : undefined,
             isDefaultSet: typeof data.isDefaultSet === 'boolean' ? data.isDefaultSet : undefined,
+            cacheEnabled: typeof data.cacheEnabled === 'boolean' ? data.cacheEnabled : undefined,
           };
         }),
       );
@@ -502,6 +507,7 @@ export function subscribeUserListeningEvents(
 ): Unsubscribe {
   const q = query(
     collection(db, 'users', uid, 'listeningEvents'),
+    orderBy('playedAt', 'desc'),
     limit(400),
   );
   return onSnapshot(

@@ -47,10 +47,16 @@ interface FeedbackSummaryRecord {
 export async function GET(req: NextRequest) {
   const session = await verifyFirebaseRequest(req);
   if (!session) {
-    return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    return NextResponse.json(
+      { error: 'Authentication required' },
+      { status: 401, headers: { 'Access-Control-Allow-Origin': '*' } },
+    );
   }
   if (!canAccessAdmin(session.role) || !isCreatorAccount(session.email, session.emailVerified)) {
-    return NextResponse.json({ error: 'Forbidden — Creator access only' }, { status: 403 });
+    return NextResponse.json(
+      { error: 'Forbidden — Creator access only' },
+      { status: 403, headers: { 'Access-Control-Allow-Origin': '*' } },
+    );
   }
 
   const [presence, logs, roles, invites, users, feedback, chosenCircle, onlineDirectory, analyticsEvents] =
@@ -114,6 +120,6 @@ export async function GET(req: NextRequest) {
       analyticsEvents: sortedAnalyticsEvents,
       generatedAt: new Date().toISOString(),
     },
-    { status: 200, headers: { 'Cache-Control': 'no-store' } },
+    { status: 200, headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' } },
   );
 }

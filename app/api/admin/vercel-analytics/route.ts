@@ -4,13 +4,23 @@ import { verifyFirebaseRequest } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
 
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+};
+
+export async function OPTIONS() {
+  return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
+}
+
 export async function GET(req: NextRequest) {
   const session = await verifyFirebaseRequest(req);
   if (!session) {
-    return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    return NextResponse.json({ error: 'Authentication required' }, { status: 401, headers: CORS_HEADERS });
   }
   if (!canAccessAdmin(session.role) || !isCreatorAccount(session.email, session.emailVerified)) {
-    return NextResponse.json({ error: 'Forbidden — Creator access only' }, { status: 403 });
+    return NextResponse.json({ error: 'Forbidden — Creator access only' }, { status: 403, headers: CORS_HEADERS });
   }
 
   const token = (process.env.VERCEL_API_TOKEN || '').trim();
@@ -92,6 +102,6 @@ export async function GET(req: NextRequest) {
         : null,
       checkedAt: new Date().toISOString(),
     },
-    { status: 200, headers: { 'Cache-Control': 'no-store' } },
+    { status: 200, headers: { ...CORS_HEADERS, 'Cache-Control': 'no-store' } },
   );
 }

@@ -4,9 +4,7 @@ import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { motion } from 'motion/react';
 import {
-  Activity,
   ArrowLeft,
-  BarChart3,
   Crown,
   Disc3,
   LineChart,
@@ -98,7 +96,7 @@ interface AdminConsoleViewProps {
   onRevokeChosen: (payload: { email?: string; uid?: string }) => Promise<{ ok: boolean; error?: string }>;
 }
 
-type AdminTab = 'vercel' | 'overview' | 'chosen' | 'listeners' | 'feedback';
+type AdminTab = 'vercel' | 'chosen' | 'listeners' | 'feedback';
 
 function CoverWithFallback({
   src,
@@ -185,18 +183,6 @@ export function AdminConsoleView({
     }
     return map;
   }, [overview.users]);
-
-  const onlineChosenCount = useMemo(
-    () => chosenCircle.filter((m) => deriveChosenMemberStatus(m).isOnline).length,
-    [chosenCircle],
-  );
-
-  const maxDailyPlays = Math.max(
-    1,
-    ...overview.analytics.dailyTrends.map((d) => Math.max(d.plays, d.visitors)),
-  );
-
-  const maxPeakHour = Math.max(1, ...overview.analytics.peakHours.map((h) => h.count));
 
   const filteredInvites = useMemo(() => {
     const q = chosenSearch.trim().toLowerCase();
@@ -297,7 +283,6 @@ export function AdminConsoleView({
     count?: number;
   }> = [
     { id: 'vercel', label: 'Vercel Analytics', icon: LineChart, count: vercelQuick.activeVisitorsNow },
-    { id: 'overview', label: 'Studio Overview', icon: BarChart3 },
     { id: 'chosen', label: 'Chosen Ones', icon: Crown, count: overview.invites.length },
     { id: 'listeners', label: 'Online Members', icon: Radio, count: Math.max(onlineMembersFiltered.length, overview.analytics.activeUsersCount) },
     { id: 'feedback', label: 'Feedback', icon: Star, count: overview.feedback.length },
@@ -554,211 +539,7 @@ export function AdminConsoleView({
                 />
               )}
 
-              {/* TAB 2: STUDIO OVERVIEW */}
-              {tab === 'overview' && (
-                <div className="space-y-6">
-                  <ScrollReveal immediate y={14}>
-                    <section className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[var(--kova-glass-border)]">
-                      {[
-                        {
-                          label: 'Active Listeners',
-                          value: overview.analytics.activeUsersCount,
-                          sub: `${overview.analytics.liveListenersCount} playing audio now`,
-                          icon: Activity,
-                        },
-                        {
-                          label: '24h Pageviews',
-                          value: vercelQuick.totalPageviews,
-                          sub: `${vercelQuick.uniqueVisitors} unique visitors`,
-                          icon: LineChart,
-                        },
-                        {
-                          label: '7-Day Full Streams',
-                          value: overview.analytics.totalPlays7d,
-                          sub: `${overview.analytics.topSongs.length} distinct top tracks`,
-                          icon: Disc3,
-                        },
-                        {
-                          label: 'Chosen Ones',
-                          value: overview.invites.length,
-                          sub: `${onlineChosenCount} online in circle`,
-                          icon: Crown,
-                        },
-                      ].map((stat) => {
-                        const Icon = stat.icon;
-                        return (
-                          <div key={stat.label} className="p-5 sm:p-6 space-y-1.5">
-                            <div className="flex items-center justify-between text-xs font-medium text-[var(--kova-muted)]">
-                              <span>{stat.label}</span>
-                              <Icon className="w-4 h-4 text-[var(--kova-signal)] shrink-0" />
-                            </div>
-                            <div className="font-shoulders text-4xl font-semibold tabular-nums text-[var(--kova-text)]">
-                              {stat.value}
-                            </div>
-                            <div className="text-xs text-[var(--kova-muted)]">{stat.sub}</div>
-                          </div>
-                        );
-                      })}
-                    </section>
-                  </ScrollReveal>
-
-                  {/* 7-Day Stream Velocity + Peak Listening Hours */}
-                  <ScrollReveal y={16} delay={0.04} className="grid lg:grid-cols-3 gap-5 items-stretch">
-                    <section className="lg:col-span-2 rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl p-6 flex flex-col justify-between gap-5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div>
-                          <h2 className="text-sm font-semibold text-[var(--kova-text)]">
-                            7-Day Listening Activity
-                          </h2>
-                          <p className="text-xs text-[var(--kova-muted)]">
-                            Daily full streams compared with unique listener sessions
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-4 text-[11px] text-[var(--kova-muted)] shrink-0">
-                          <span className="inline-flex items-center gap-1.5">
-                            <span className="w-2.5 h-2.5 rounded-xs bg-[var(--kova-signal)]" />
-                            Streams
-                          </span>
-                          <span className="inline-flex items-center gap-1.5">
-                            <span className="w-2.5 h-2.5 rounded-xs bg-[var(--kova-text)]/25" />
-                            Visitors
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="h-48 flex items-end justify-between gap-3 pt-4">
-                        {overview.analytics.dailyTrends.map((day) => {
-                          const playPct = Math.max(6, Math.round((day.plays / maxDailyPlays) * 100));
-                          const visPct = Math.max(6, Math.round((day.visitors / maxDailyPlays) * 100));
-                          return (
-                            <div
-                              key={day.dayKey}
-                              className="flex-1 flex flex-col items-center gap-2 h-full justify-end"
-                            >
-                              <div className="text-[11px] font-mono tabular-nums text-[var(--kova-muted)]">
-                                {day.plays}
-                              </div>
-                              <div className="w-full max-w-[46px] h-32 rounded-xl bg-[var(--kova-surface-alt)]/80 flex items-end justify-center gap-1 p-1.5">
-                                <div
-                                  title={`${day.plays} streams`}
-                                  className="flex-1 rounded-md bg-[var(--kova-signal)] transition-all"
-                                  style={{ height: `${playPct}%` }}
-                                />
-                                <div
-                                  title={`${day.visitors} unique sessions`}
-                                  className="w-2 rounded-md bg-[var(--kova-text)]/25 transition-all"
-                                  style={{ height: `${visPct}%` }}
-                                />
-                              </div>
-                              <div className="text-[11px] text-[var(--kova-muted)] whitespace-nowrap">
-                                {day.label}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </section>
-
-                    <section className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl p-6 flex flex-col justify-between gap-5">
-                      <div>
-                        <h2 className="text-sm font-semibold text-[var(--kova-text)]">Top Genres</h2>
-                        <p className="text-xs text-[var(--kova-muted)]">Share across verified 7-day play logs</p>
-                      </div>
-
-                      {overview.analytics.topGenres.length === 0 ? (
-                        <p className="text-xs text-[var(--kova-muted)] py-8 text-center">
-                          Genre distribution appears once streams are logged.
-                        </p>
-                      ) : (
-                        <div className="space-y-3.5">
-                          {overview.analytics.topGenres.map((g) => (
-                            <div key={g.genre} className="space-y-1.5">
-                              <div className="flex items-center justify-between text-xs gap-2">
-                                <span className="font-medium text-[var(--kova-text)] truncate">{g.genre}</span>
-                                <span className="font-mono tabular-nums text-[var(--kova-muted)] shrink-0">
-                                  {g.sharePct}% ({g.count})
-                                </span>
-                              </div>
-                              <div className="h-1.5 rounded-full bg-[var(--kova-surface-alt)] overflow-hidden">
-                                <div
-                                  className="h-full rounded-full bg-[var(--kova-signal)] transition-all"
-                                  style={{ width: `${Math.max(8, g.sharePct)}%` }}
-                                />
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      <div className="pt-4 border-t border-[var(--kova-glass-border)] space-y-2">
-                        <div className="flex items-center justify-between text-[11px] text-[var(--kova-muted)]">
-                          <span>24h Activity Profile (UTC)</span>
-                          <span className="font-mono tabular-nums">00–23h</span>
-                        </div>
-                        <div className="h-12 flex items-end gap-[3px]">
-                          {overview.analytics.peakHours.map((slot) => {
-                            const hPct = slot.count > 0 ? Math.max(16, Math.round((slot.count / maxPeakHour) * 100)) : 8;
-                            return (
-                              <div
-                                key={slot.hour}
-                                title={`${slot.label} UTC: ${slot.count} events`}
-                                className={`flex-1 rounded-xs transition-all ${
-                                  slot.count > 0 ? 'bg-[var(--kova-signal)]/80' : 'bg-[var(--kova-glass-border)]'
-                                }`}
-                                style={{ height: `${hPct}%` }}
-                              />
-                            );
-                          })}
-                        </div>
-                      </div>
-                    </section>
-                  </ScrollReveal>
-
-                  {/* Top Played Songs */}
-                  <ScrollReveal y={18} delay={0.06}>
-                    <section className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl overflow-hidden">
-                      <div className="px-6 py-4 border-b border-[var(--kova-glass-border)] flex items-center justify-between">
-                        <h2 className="text-sm font-semibold text-[var(--kova-text)]">Top Played Songs</h2>
-                        <span className="text-xs font-mono tabular-nums text-[var(--kova-muted)]">
-                          {overview.analytics.topSongs.length} ranked
-                        </span>
-                      </div>
-
-                      {overview.analytics.topSongs.length === 0 ? (
-                        <p className="text-xs text-[var(--kova-muted)] py-10 text-center">
-                          No play events recorded yet.
-                        </p>
-                      ) : (
-                        <div className="divide-y divide-[var(--kova-glass-border)]">
-                          {overview.analytics.topSongs.map((song, i) => (
-                            <div
-                              key={`${song.title}-${song.artist}`}
-                              className="px-6 py-3 flex items-center justify-between gap-4 hover:bg-[var(--kova-glass)] transition"
-                            >
-                              <div className="flex items-center gap-3.5 min-w-0">
-                                <span className="w-6 text-xs font-mono tabular-nums text-[var(--kova-muted)] shrink-0">
-                                  {String(i + 1).padStart(2, '0')}
-                                </span>
-                                <div className="min-w-0">
-                                  <div className="text-xs sm:text-sm font-semibold text-[var(--kova-text)] truncate">
-                                    {song.title}
-                                  </div>
-                                  <div className="text-xs text-[var(--kova-muted)] truncate">{song.artist}</div>
-                                </div>
-                              </div>
-                              <span className="text-xs font-mono font-semibold tabular-nums text-[var(--kova-signal-text)] shrink-0">
-                                {song.plays} {song.plays === 1 ? 'stream' : 'streams'}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </section>
-                  </ScrollReveal>
-                </div>
-              )}
-
-              {/* TAB 3: CHOSEN ONES (CREATOR FRIENDS SHARED SPACE IN SETTINGS) */}
+              {/* TAB 2: CHOSEN ONES (CREATOR FRIENDS SHARED SPACE IN SETTINGS) */}
               {tab === 'chosen' && (
                 <div className="grid lg:grid-cols-12 gap-5 items-start">
                   <div className="lg:col-span-7 space-y-5">

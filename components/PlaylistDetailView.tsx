@@ -15,6 +15,7 @@ import {
   ArrowLeft,
   X,
   Share2,
+  HardDrive,
 } from 'lucide-react';
 import type { Playlist, QualityMode, Track } from '@/lib/types';
 import { formatTime, formatTotalDuration } from '@/lib/audio-utils';
@@ -44,6 +45,8 @@ interface PlaylistDetailViewProps {
   onPlayAll: (tracks: Track[]) => void;
   onToggleSmartShuffle: () => void;
   onDownloadAllOffline: (tracks: Track[]) => void;
+  onTogglePlaylistCache?: (playlist: Playlist, enabled: boolean) => void;
+  purgingCache?: boolean;
   onSyncWithSpotify: () => void;
   onSharePlaylist: (playlist: Playlist, tracks: Track[]) => void;
   onOpenArtist?: (artistName: string) => void;
@@ -69,6 +72,8 @@ export function PlaylistDetailView({
   onPlayAll,
   onToggleSmartShuffle,
   onDownloadAllOffline,
+  onTogglePlaylistCache,
+  purgingCache = false,
   onSyncWithSpotify,
   onSharePlaylist,
   onOpenArtist,
@@ -224,6 +229,34 @@ export function PlaylistDetailView({
                 </>
               )}
             </button>
+
+            {onTogglePlaylistCache && (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={Boolean(playlist.cacheEnabled)}
+                data-testid="playlist-cache-toggle"
+                disabled={purgingCache}
+                onClick={() => onTogglePlaylistCache(playlist, !playlist.cacheEnabled)}
+                title={
+                  playlist.cacheEnabled
+                    ? 'Audio caching is ON for this playlist. Click to turn off and clear its cached files.'
+                    : 'Audio caching is OFF for this playlist. Click to allow caching tracks for offline playback.'
+                }
+                className={`h-10 px-3.5 rounded-xl border font-mono text-[11px] uppercase tracking-[0.08em] inline-flex items-center gap-1.5 transition shrink-0 cursor-pointer whitespace-nowrap disabled:opacity-60 ${
+                  playlist.cacheEnabled
+                    ? 'border-[var(--kova-signal)] bg-[var(--kova-signal)]/12 text-[var(--kova-signal-text)]'
+                    : 'border-[var(--kova-line)] bg-[var(--kova-surface-alt)] text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:border-[var(--kova-signal)]'
+                }`}
+              >
+                {purgingCache ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <HardDrive className={`w-3.5 h-3.5 ${playlist.cacheEnabled ? 'text-[var(--kova-signal)]' : ''}`} />
+                )}
+                <span>{purgingCache ? 'Clearing...' : playlist.cacheEnabled ? 'Cache: On' : 'Cache: Off'}</span>
+              </button>
+            )}
 
             {playlist.isDefaultSet && (
               <button

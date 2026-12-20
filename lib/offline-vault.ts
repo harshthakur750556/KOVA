@@ -185,6 +185,86 @@ export async function listOfflineTrackIds(): Promise<string[]> {
   });
 }
 
+/**
+ * Returns strictly the track IDs that actually have a valid audio blob stored in IndexedDB
+ * on THIS device (>= MIN_VALID_OFFLINE_AUDIO_BYTES). Returns null only if IndexedDB is
+ * unavailable/errored so callers never mistakenly wipe flags during a transient read failure.
+ */
+export async function listValidOfflineTrackIds(): Promise<{
+  ids: string[];
+  count: number;
+  totalBytes: number;
+} | null> {
+  const db = await openVaultDb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const req = db.transaction(AUDIO_STORE, 'readonly').objectStore(AUDIO_STORE).getAll();
+      req.onsuccess = () => {
+        const rows = (req.result as StoredAudioRecord[] | undefined) || [];
+        const ids: string[] = [];
+        let totalBytes = 0;
+        for (const r of rows) {
+          const size =
+            typeof r.sizeBytes === 'number' && Number.isFinite(r.sizeBytes)
+              ? r.sizeBytes
+              : r.blob?.size || 0;
+          if (r.trackId && size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {
+            ids.push(r.trackId);
+            totalBytes += size;
+          }
+        }
+        resolve({ ids, count: ids.length, totalBytes });
+      };
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/**
+ * Removes cached offline audio blobs owned by a playlist when caching is disabled for it.
+ * Any track still belonging to another cache-enabled playlist is kept intact.
+ */
+export async function removeOfflineTracksForPlaylist(
+  playlistId: string,
+  trackIds: string[],
+  protectedTrackIds: Set<string>,
+): Promise<number> {
+  const db = await openVaultDb();
+  if (!db) return 0;
+  const targetSet = new Set(trackIds);
+  return new Promise((resolve) => {
+    let purgedCount = 0;
+    try {
+      const tx = db.transaction(AUDIO_STORE, 'readwrite');
+      const store = tx.objectStore(AUDIO_STORE);
+      const req = store.getAll();
+      req.onsuccess = () => {
+        const rows = (req.result as StoredAudioRecord[] | undefined) || [];
+        for (const row of rows) {
+          const belongsToPlaylist =
+            targetSet.has(row.trackId) || Boolean(row.playlistIds?.includes(playlistId));
+          if (!belongsToPlaylist) continue;
+          const remainingPlaylists = (row.playlistIds || []).filter((id) => id !== playlistId);
+          if (protectedTrackIds.has(row.trackId) || remainingPlaylists.length > 0) {
+            row.playlistIds = remainingPlaylists;
+            store.put(row);
+          } else {
+            store.delete(row.trackId);
+            purgedCount += 1;
+          }
+        }
+      };
+      tx.oncomplete = () => resolve(purgedCount);
+      tx.onerror = () => resolve(0);
+    } catch {
+      resolve(0);
+    }
+  });
+}
+
 export async function getOfflineVaultStats(): Promise<{ count: number; totalBytes: number }> {
   const db = await openVaultDb();
   if (!db) return { count: 0, totalBytes: 0 };

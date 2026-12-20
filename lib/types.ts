@@ -182,6 +182,7 @@ export interface Playlist {
   lastSyncedAt?: string;
   aiPrompt?: string;
   isDefaultSet?: boolean;
+  cacheEnabled?: boolean;
 }
 
 export interface AlbumSummary {

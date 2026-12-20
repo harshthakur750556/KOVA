@@ -82,9 +82,10 @@ import {
 import {
   cacheDirectStreamForOffline,
   getOfflineVaultStats,
-  listOfflineTrackIds,
+  listValidOfflineTrackIds,
   MIN_VALID_OFFLINE_AUDIO_BYTES,
   removeOfflineAudioBlob,
+  removeOfflineTracksForPlaylist,
   saveOfflineAudioBlob,
 } from '@/lib/offline-vault';
 import { getActiveLyricIndex, parseLrc } from '@/lib/lyrics-engine';
@@ -503,12 +504,37 @@ export function KovaApp() {
     return base.slice(0, 5);
   }, [discoverGenres]);
   const [offlineVaultBytes, setOfflineVaultBytes] = useState<number>(0);
+  const [purgingCache, setPurgingCache] = useState<boolean>(false);
   const offlineCount = useMemo(() => tracks.filter((t) => t.offlineCached).length, [tracks]);
 
   const refreshOfflineVaultStats = useCallback(() => {
     void getOfflineVaultStats()
       .then((stats) => setOfflineVaultBytes(stats.totalBytes))
       .catch(() => {});
+  }, []);
+
+  /**
+   * Reconciles every track's `offlineCached` flag BOTH WAYS strictly against real IndexedDB
+   * blobs on this device (>= MIN_VALID_OFFLINE_AUDIO_BYTES). Never clears flags if IDB is unavailable.
+   */
+  const reconcileOfflineFlagsFromVault = useCallback(async () => {
+    const valid = await listValidOfflineTrackIds().catch(() => null);
+    if (!valid) return null;
+    const validSet = new Set(valid.ids);
+    setOfflineVaultBytes(valid.totalBytes);
+    setTracks((prev) => {
+      let changed = false;
+      const next = prev.map((t) => {
+        const actuallyCached = validSet.has(t.id);
+        if (Boolean(t.offlineCached) !== actuallyCached) {
+          changed = true;
+          return { ...t, offlineCached: actuallyCached };
+        }
+        return t;
+      });
+      return changed ? next : prev;
+    });
+    return validSet;
   }, []);
 
   const activeLyricIndex = useMemo(
@@ -1052,15 +1078,9 @@ export function KovaApp() {
       if (savedTracks.length === 0) setCatalogLoading(true);
       const cachedIds = new Set<string>();
       refreshOfflineVaultStats();
-      void Promise.race([
-        listOfflineTrackIds().catch(() => [] as string[]),
-        new Promise<string[]>((resolve) => setTimeout(() => resolve([]), 800)),
-      ]).then((ids) => {
-        if (cancelled || ids.length === 0) return;
-        for (const id of ids) cachedIds.add(id);
-        setTracks((prev) =>
-          prev.map((t) => (cachedIds.has(t.id) ? { ...t, offlineCached: true } : t)),
-        );
+      void reconcileOfflineFlagsFromVault().then((validSet) => {
+        if (cancelled || !validSet) return;
+        for (const id of validSet) cachedIds.add(id);
       });
       const savedMap = new Map(savedTracks.map((t) => [t.id, t]));
 
@@ -1082,13 +1102,13 @@ export function KovaApp() {
                 ? {
                     ...lt,
                     liked: prev.liked,
-                    offlineCached: prev.offlineCached || lt.offlineCached || cachedIds.has(lt.id),
+                    offlineCached: cachedIds.has(lt.id),
                     youtubeVideoId: prev.youtubeVideoId || lt.youtubeVideoId,
                     youtubeVideoIds: prev.youtubeVideoIds || lt.youtubeVideoIds,
                     videoStreamUrl: prev.videoStreamUrl || lt.videoStreamUrl,
                     lrcText: prev.lrcText || lt.lrcText,
                   }
-                : { ...lt, offlineCached: lt.offlineCached || cachedIds.has(lt.id) };
+                : { ...lt, offlineCached: cachedIds.has(lt.id) };
             });
 
             setTracks((prev) => {
@@ -1099,7 +1119,7 @@ export function KovaApp() {
                   ? {
                       ...lt,
                       liked: cur.liked ?? lt.liked,
-                      offlineCached: cur.offlineCached || lt.offlineCached,
+                      offlineCached: cachedIds.has(lt.id),
                       youtubeVideoId: cur.youtubeVideoId || lt.youtubeVideoId,
                       youtubeVideoIds: cur.youtubeVideoIds || lt.youtubeVideoIds,
                       videoStreamUrl: cur.videoStreamUrl || lt.videoStreamUrl,
@@ -1111,7 +1131,7 @@ export function KovaApp() {
               for (const existing of [...prev, ...savedTracks]) {
                 if (!liveIdSet.has(existing.id)) {
                   liveIdSet.add(existing.id);
-                  merged.push({ ...existing, offlineCached: existing.offlineCached || cachedIds.has(existing.id) });
+                  merged.push({ ...existing, offlineCached: cachedIds.has(existing.id) });
                 }
               }
               return merged;
@@ -1160,11 +1180,11 @@ export function KovaApp() {
             if (cancelled || !data) return;
             const latestReleases = (data.latestReleases || []).map((t) => ({
               ...t,
-              offlineCached: t.offlineCached || cachedIds.has(t.id),
+              offlineCached: cachedIds.has(t.id),
             }));
             const liveTrending = (data.trending || []).map((t) => ({
               ...t,
-              offlineCached: t.offlineCached || cachedIds.has(t.id),
+              offlineCached: cachedIds.has(t.id),
             }));
             const nextHub: HomeHubState = {
               latestReleases,
@@ -1286,20 +1306,21 @@ export function KovaApp() {
 
         const newlyAdded = remoteTracks.filter((t) => !prevSpotifyIds.has(t.id));
         const removedIds = Array.from(prevSpotifyIds).filter((id) => !remoteIds.has(id));
-
-        // Auto-cache newly added tracks offline!
-        if (newlyAdded.length > 0) {
-          await Promise.all(newlyAdded.slice(0, 6).map((t) => cacheTrackAudioToVault(t)));
-        }
+        const shouldAutoCache = Boolean(currentDefault?.cacheEnabled);
 
         setTracks((prev) => {
           const prevMap = new Map(prev.map((t) => [t.id, t]));
           const updatedRemote = remoteTracks.map((rt) => {
             const existing = prevMap.get(rt.id);
-            const wasNew = newlyAdded.some((n) => n.id === rt.id);
             return existing
-              ? { ...rt, liked: existing.liked, offlineCached: existing.offlineCached || wasNew, youtubeVideoId: existing.youtubeVideoId, videoStreamUrl: existing.videoStreamUrl }
-              : { ...rt, offlineCached: wasNew };
+              ? {
+                  ...rt,
+                  liked: existing.liked,
+                  offlineCached: Boolean(existing.offlineCached),
+                  youtubeVideoId: existing.youtubeVideoId,
+                  videoStreamUrl: existing.videoStreamUrl,
+                }
+              : { ...rt, offlineCached: false };
           });
           const remoteIdSet = new Set(updatedRemote.map((t) => t.id));
           const preservedOthers = prev.filter((t) => !remoteIdSet.has(t.id) && !removedIds.includes(t.id));
@@ -1313,16 +1334,35 @@ export function KovaApp() {
             trackIds: Array.from(new Set([...data.playlist!.trackIds, ...extraUserIds])),
             lastSyncedAt: data.syncedAt || new Date().toISOString(),
             isDefaultSet: true,
+            cacheEnabled: currentDefault?.cacheEnabled,
           };
           const others = prev.filter((p) => !p.isDefaultSet && p.id !== updatedPl.id);
           return [updatedPl, ...others];
         });
 
+        // Reconcile offline flags strictly with local IndexedDB without blocking sync
+        void reconcileOfflineFlagsFromVault();
+
+        // Only cache newly added tracks asynchronously in the background when caching is enabled
+        if (shouldAutoCache && newlyAdded.length > 0) {
+          void (async () => {
+            for (const track of newlyAdded.slice(0, 6)) {
+              const ok = await cacheTrackAudioToVault(track);
+              if (ok) {
+                setTracks((prev) =>
+                  prev.map((t) => (t.id === track.id ? { ...t, offlineCached: true } : t)),
+                );
+              }
+            }
+            refreshOfflineVaultStats();
+          })();
+        }
+
         if (!silent || newlyAdded.length > 0 || removedIds.length > 0) {
           const summary =
             newlyAdded.length === 0 && removedIds.length === 0
               ? `Synced live with Spotify "${data.playlist.name}" · ${remoteTracks.length} songs up to date.`
-              : `Live Sync updated "${data.playlist.name}" · +${newlyAdded.length} installed, -${removedIds.length} removed.`;
+              : `Live Sync updated "${data.playlist.name}" · +${newlyAdded.length} added, -${removedIds.length} removed.`;
           setSyncMessage(summary);
           if (newlyAdded.length > 0 || removedIds.length > 0) showToast(summary);
         }
@@ -1332,13 +1372,13 @@ export function KovaApp() {
         if (!silent) setSyncingLive(false);
       }
     },
-    [cacheTrackAudioToVault, showToast],
+    [cacheTrackAudioToVault, reconcileOfflineFlagsFromVault, refreshOfflineVaultStats, showToast],
   );
 
-  // Smart background polling every 5m + focus check with 2m cooldown (never spams Spotify)
+  // Smart background polling every 3m + focus check with 60s cooldown (never blocks UI or spams Spotify)
   useEffect(() => {
     const maybeSync = () => {
-      if (Date.now() - lastBgSyncRef.current < 120_000) return;
+      if (Date.now() - lastBgSyncRef.current < 60_000) return;
       lastBgSyncRef.current = Date.now();
       void syncDefaultSpotifyPlaylist(true);
     };
@@ -1348,7 +1388,7 @@ export function KovaApp() {
     document.addEventListener('visibilitychange', onVisibility);
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible') maybeSync();
-    }, 300_000);
+    }, 180_000);
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
       clearInterval(interval);
@@ -2039,9 +2079,14 @@ export function KovaApp() {
           if (cloudTracks.length === 0) return;
           setTracks((prev) => {
             const map = new Map(prev.map((t) => [t.id, t]));
-            for (const ct of cloudTracks) map.set(ct.id, { ...map.get(ct.id), ...ct });
+            for (const ct of cloudTracks) {
+              const existing = map.get(ct.id);
+              // Keep local device offlineCached status — never let cloud overwrite it!
+              map.set(ct.id, { ...existing, ...ct, offlineCached: Boolean(existing?.offlineCached) });
+            }
             return Array.from(map.values());
           });
+          void reconcileOfflineFlagsFromVault();
         });
         unsubPlaylists = subscribeUserPlaylists(user.uid, (cloudPlaylists) => {
           if (cloudPlaylists.length === 0) return;
@@ -2417,9 +2462,11 @@ export function KovaApp() {
           limit: 20,
         });
         const finalQueue =
-          tasteQueue.length > 1
-            ? mergeUniqueTracks(tasteQueue, [])
-            : mergeUniqueTracks([track], (queueOverride || []).slice(0, 19));
+          queueOverride && queueOverride.length > 1
+            ? mergeUniqueTracks([track], queueOverride, tasteQueue)
+            : tasteQueue.length > 1
+              ? mergeUniqueTracks(tasteQueue, [])
+              : mergeUniqueTracks([track], queueOverride || []);
         setActiveQueue(finalQueue);
         activeQueueRef.current = finalQueue;
         setAutoplayReasons((prev) => ({ ...prev, ...reasons }));
@@ -2710,6 +2757,16 @@ export function KovaApp() {
     engine.setOnDirectStreamResolved((track, proxiedUrl) => {
       const playlistId =
         queueSourceRef.current.type === 'playlist' ? queueSourceRef.current.playlistId : undefined;
+      if (playlistId) {
+        const activePl = playlistsRef.current.find((p) => p.id === playlistId);
+        // Respect per-playlist caching toggle: if disabled, do not auto-cache its tracks!
+        if (activePl && activePl.cacheEnabled === false) return;
+      } else {
+        const belongingPlaylists = playlistsRef.current.filter((p) => p.trackIds.includes(track.id));
+        if (belongingPlaylists.length > 0 && belongingPlaylists.every((p) => p.cacheEnabled === false)) {
+          return;
+        }
+      }
       window.setTimeout(() => {
         if (currentTrackIdRef.current !== track.id) return;
         void cacheDirectStreamForOffline({
@@ -2731,14 +2788,10 @@ export function KovaApp() {
     });
     engine.setOnPlaybackError((message, trackId) => {
       if (trackId && trackId !== currentTrackIdRef.current) return;
+      // Never auto-skip when buffering/stalling on a slow connection; keep the user on this song.
       consecutiveErrorCountRef.current += 1;
-      if (consecutiveErrorCountRef.current <= 3 && activeQueueRef.current.length > 1) {
-        showToastRef.current(`${message} Skipping to next full song...`);
-        stepTrackRef.current(1);
-      } else {
-        showToastRef.current(message);
-        setIsPlaying(false);
-      }
+      showToastRef.current(`${message} Stayed on current song — tap Play to retry or Next to skip.`);
+      setIsPlaying(false);
     });
     engine.setOnBuffering((buffering) => {
       setIsBuffering(buffering);
@@ -3228,6 +3281,47 @@ export function KovaApp() {
       }
     },
     [cacheTrackAudioToVault, refreshOfflineVaultStats, showToast],
+  );
+
+  const handleTogglePlaylistCache = useCallback(
+    async (playlist: Playlist, enabled: boolean) => {
+      const updatedPl: Playlist = {
+        ...playlist,
+        cacheEnabled: enabled,
+        updatedAt: new Date().toISOString(),
+      };
+      setPlaylists((prev) => prev.map((p) => (p.id === playlist.id ? updatedPl : p)));
+      if (cloudUser) void savePlaylistToCloud(cloudUser.uid, updatedPl);
+
+      if (enabled) {
+        showToast(`Offline caching enabled for "${playlist.name}".`);
+        return;
+      }
+
+      setPurgingCache(true);
+      try {
+        const protectedTrackIds = new Set<string>();
+        for (const p of playlistsRef.current) {
+          if (p.id !== playlist.id && p.cacheEnabled) {
+            for (const tid of p.trackIds) protectedTrackIds.add(tid);
+          }
+        }
+        const purged = await removeOfflineTracksForPlaylist(
+          playlist.id,
+          playlist.trackIds,
+          protectedTrackIds,
+        );
+        await reconcileOfflineFlagsFromVault();
+        showToast(
+          purged > 0
+            ? `Caching disabled for "${playlist.name}" · deleted ${purged} cached ${purged === 1 ? 'file' : 'files'}.`
+            : `Caching disabled for "${playlist.name}".`,
+        );
+      } finally {
+        setPurgingCache(false);
+      }
+    },
+    [cloudUser, reconcileOfflineFlagsFromVault, showToast],
   );
 
   const handleToggleOffline = useCallback(
@@ -3886,6 +3980,7 @@ export function KovaApp() {
                   theme={theme}
                   season={activeSeason}
                   isPlaying={isPlaying}
+                  isBuffering={isBuffering}
                   spectrum={spectrum}
                   getSpectrum={getSpectrum}
                   getWaveFrame={getWaveFrame}
@@ -4569,6 +4664,8 @@ export function KovaApp() {
                   }}
                   onToggleSmartShuffle={handleToggleShuffle}
                   onDownloadAllOffline={(list) => void handleDownloadAllOffline(list)}
+                  onTogglePlaylistCache={(pl, enabled) => void handleTogglePlaylistCache(pl, enabled)}
+                  purgingCache={purgingCache}
                   onSyncWithSpotify={() => void syncDefaultSpotifyPlaylist(false)}
                   onSharePlaylist={(pl, list) => setSharePlaylistTarget({ playlist: pl, tracks: list })}
                   onOpenArtist={(name) => void openArtistPage({ name } as ArtistProfile)}

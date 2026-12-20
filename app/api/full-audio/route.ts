@@ -41,6 +41,7 @@ export async function GET(req: NextRequest) {
     : undefined;
 
   const broad = req.nextUrl.searchParams.get('broad') === '1';
+  const quality = (req.nextUrl.searchParams.get('quality') || '').trim().toLowerCase();
 
   if (!title) {
     return NextResponse.json({ ok: false, error: 'Track title is required.' }, { status: 400 });
@@ -54,16 +55,34 @@ export async function GET(req: NextRequest) {
       preferredSource,
       bypassCache,
     });
+    const candidates = Array.isArray(result.directAudioCandidates)
+      ? [...result.directAudioCandidates]
+      : [];
+    if (quality === 'data_saver' && candidates.length > 1) {
+      candidates.sort((a, b) => {
+        const score = (label = '', url = '') => {
+          const hay = `${label} ${url}`.toLowerCase();
+          if (hay.includes('96')) return 1;
+          if (hay.includes('128')) return 2;
+          if (hay.includes('160')) return 3;
+          if (hay.includes('192')) return 4;
+          if (hay.includes('320')) return 6;
+          return 5;
+        };
+        return score(a.sourceLabel, a.url) - score(b.sourceLabel, b.url);
+      });
+    }
+    const primaryDirect = candidates[0]?.url || result.directAudioUrl;
     return NextResponse.json({
       ok: true,
-      directAudioUrl: result.directAudioUrl,
-      directAudioCandidates: result.directAudioCandidates,
-      sourceId: result.sourceId,
-      sourceLabel: result.sourceLabel,
+      directAudioUrl: primaryDirect,
+      directAudioCandidates: candidates,
+      sourceId: candidates[0]?.sourceId || result.sourceId,
+      sourceLabel: candidates[0]?.sourceLabel || result.sourceLabel,
       videoIds: result.videoIds,
       primaryVideoId: result.videoIds[0] || null,
       durationSec: result.durationSec,
-      verifiedFull: Boolean(result.directAudioUrl || result.videoIds.length > 0),
+      verifiedFull: Boolean(primaryDirect || result.videoIds.length > 0),
     });
   } catch {
     return NextResponse.json(

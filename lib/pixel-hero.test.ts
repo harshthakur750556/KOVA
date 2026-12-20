@@ -14,10 +14,19 @@ import {
   KOVA_LOGO_FRAMES,
   KOVA_LOGO_VIEWBOX,
   KOVA_MORPH_SEQUENCE,
+  LAZY_CAT_COLS,
+  LAZY_CAT_FRAMES,
+  LAZY_CAT_ROWS,
+  LAZY_CAT_TAIL_COLS,
+  LAZY_CAT_TAIL_FRAMES,
+  LAZY_CAT_TAIL_ROWS,
   mapLogoBlockCenter,
   MUSIC_NOTE_GRID,
+  resolveLazyCatThemePalette,
   selectCatPoseGrid,
   selectHqCatPoseGrid,
+  selectLazyCatPoseGrid,
+  selectLazyCatTailGrid,
   WHITE_CAT_GRID_A,
 } from './pixel-hero';
 
@@ -105,4 +114,32 @@ test('HQ 18x16 dot-matrix hero cats keep uniform geometry across all poses, blin
     }
   }
   assert.equal(MUSIC_NOTE_GRID.length, 5);
+});
+
+test('Lazy pixel-art cat defines uniform 24x14 sprites, dangling tail, state animations, and theme-adaptive colors', () => {
+  for (const [name, grid] of Object.entries(LAZY_CAT_FRAMES)) {
+    assert.equal(grid.length, LAZY_CAT_ROWS, `Expected ${LAZY_CAT_ROWS} rows for ${name}`);
+    for (const row of grid) {
+      assert.equal(row.length, LAZY_CAT_COLS, `Expected ${LAZY_CAT_COLS} cols for ${name}`);
+    }
+  }
+  for (const [name, grid] of Object.entries(LAZY_CAT_TAIL_FRAMES)) {
+    assert.equal(grid.length, LAZY_CAT_TAIL_ROWS, `Expected ${LAZY_CAT_TAIL_ROWS} rows for tail ${name}`);
+    for (const row of grid) {
+      assert.equal(row.length, LAZY_CAT_TAIL_COLS, `Expected ${LAZY_CAT_TAIL_COLS} cols for tail ${name}`);
+    }
+  }
+
+  assert.ok(selectLazyCatPoseGrid('idle', 0).join('').includes('B'), 'sleeping cat has closed eyes');
+  assert.ok(selectLazyCatPoseGrid('idle', 0).join('').includes('M'), 'sleeping cat has defined mouth');
+  assert.ok(selectLazyCatPoseGrid('idle', 0).join('').includes('T'), 'sleeping cat has tail');
+  assert.ok(selectLazyCatPoseGrid('playing', 1).join('').includes('E'), 'playing cat has open eyes');
+  assert.ok(selectLazyCatPoseGrid('buffering', 0).join('').includes('L'), 'bored cat has half-lidded eyes');
+  assert.ok(selectLazyCatTailGrid(0).join('').includes('T'));
+  assert.notDeepEqual(selectLazyCatTailGrid(0), selectLazyCatTailGrid(1), 'dangling tail sways between frames');
+
+  const light = resolveLazyCatThemePalette('light');
+  const dark = resolveLazyCatThemePalette('dark');
+  assert.equal(light.fur, '#111827', 'light theme renders black cat');
+  assert.equal(dark.fur, '#f8fafc', 'dark theme renders white cat');
 });

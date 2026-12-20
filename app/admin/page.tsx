@@ -102,8 +102,8 @@ export default function AdminConsolePage() {
   const fetchOverview = useCallback(async (u: User) => {
     setRefreshing(true);
     try {
-      const idToken = await u.getIdToken();
-      const [res, vaRes] = await Promise.all([
+      let idToken = await u.getIdToken();
+      let [res, vaRes] = await Promise.all([
         fetch('/api/admin/overview', {
           headers: { Authorization: `Bearer ${idToken}` },
           cache: 'no-store',
@@ -113,6 +113,19 @@ export default function AdminConsolePage() {
           cache: 'no-store',
         }).catch(() => null),
       ]);
+      if (res.status === 401 || vaRes?.status === 401) {
+        idToken = await u.getIdToken(true);
+        [res, vaRes] = await Promise.all([
+          fetch('/api/admin/overview', {
+            headers: { Authorization: `Bearer ${idToken}` },
+            cache: 'no-store',
+          }),
+          fetch('/api/admin/vercel-analytics', {
+            headers: { Authorization: `Bearer ${idToken}` },
+            cache: 'no-store',
+          }).catch(() => null),
+        ]);
+      }
       if (res.ok) {
         setSyncError(null);
         const json = (await res.json()) as AdminOverviewPayload;
@@ -129,6 +142,18 @@ export default function AdminConsolePage() {
       if (vaRes && vaRes.ok) {
         const meta = (await vaRes.json()) as NonNullable<typeof vercelMeta>;
         setVercelMeta(meta);
+      } else if (vaRes) {
+        setVercelMeta((prev) => ({
+          ...prev,
+          vercelApiConnected: false,
+          apiError: `Vercel Analytics endpoint returned HTTP ${vaRes.status}.`,
+        }));
+      } else {
+        setVercelMeta((prev) => ({
+          ...prev,
+          vercelApiConnected: false,
+          apiError: 'Unable to reach /api/admin/vercel-analytics from this build.',
+        }));
       }
     } catch {
       setSyncError('Unable to reach /api/admin/overview. Check your network connection and retry.');
@@ -166,6 +191,12 @@ export default function AdminConsolePage() {
         if (vaRes && vaRes.ok && !cancelled) {
           const meta = (await vaRes.json()) as NonNullable<typeof vercelMeta>;
           setVercelMeta(meta);
+        } else if (vaRes && !cancelled) {
+          setVercelMeta((prev) => ({
+            ...prev,
+            vercelApiConnected: false,
+            apiError: `Vercel Analytics endpoint returned HTTP ${vaRes.status}.`,
+          }));
         }
       } catch {
         /* realtime listener will populate */

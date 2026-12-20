@@ -550,6 +550,7 @@ export class KovaAudioEngine {
     params.set('title', track.title);
     params.set('artist', track.artist);
     params.set('duration', String(track.durationSec || 0));
+    params.set('quality', this.qualityMode);
     if (broad) params.set('broad', '1');
     if (preferredSource) {
       params.set('preferredSource', preferredSource);
@@ -693,7 +694,7 @@ export class KovaAudioEngine {
       if (!preferNative) {
         el.crossOrigin = 'anonymous';
       }
-      el.preload = 'auto';
+      el.preload = this.qualityMode === 'data_saver' ? 'metadata' : 'auto';
       el.setAttribute('playsinline', 'true');
       el.setAttribute('webkit-playsinline', 'true');
       el.setAttribute('x-webkit-airplay', 'allow');
@@ -1651,6 +1652,7 @@ export class KovaAudioEngine {
       }
       if (this.stallRecoveryTimer) return;
       const stalledAt = Number.isFinite(audio.currentTime) ? audio.currentTime : this.currentTimeSec;
+      const stallWaitMs = this.qualityMode === 'data_saver' ? 12_000 : 10_000;
       this.stallRecoveryTimer = setTimeout(() => {
         this.stallRecoveryTimer = null;
         if (
@@ -1671,17 +1673,25 @@ export class KovaAudioEngine {
         const resumeAt = Math.max(stalledAt, this.currentTimeSec);
         this.pendingSeekSec = resumeAt;
         this.activeAttemptId += 1;
-        // First try up to 2 in-place stream reconnects at exact timestamp (fixes TCP/proxy mid-song drops!)
-        if (this.inPlaceRetryCount < 2 && this.currentHtmlUrl && !this.currentHtmlUrl.startsWith('blob:')) {
+        // Try up to 4 patient in-place reconnects at the exact timestamp before failing over
+        if (this.inPlaceRetryCount < 4 && this.currentHtmlUrl && !this.currentHtmlUrl.startsWith('blob:')) {
           void this.attemptInPlaceHtmlReconnect(resumeAt, seq);
           return;
         }
-        if (enforceFullLength) {
-          void this.failoverNextDirectOrYouTube(true, seq);
-        } else {
-          this.handleFullSongUnavailable(seq);
+        // Stay on the current song while buffering on slow connections — never auto-skip!
+        if (typeof navigator !== 'undefined' && navigator.onLine) {
+          this.emitBuffering(true);
+          if (enforceFullLength) {
+            void this.failoverNextDirectOrYouTube(true, seq);
+          } else {
+            // Re-arm gentle retry timer instead of killing/skipping the track
+            this.inPlaceRetryCount = 0;
+            this.emitBuffering(true);
+          }
+          return;
         }
-      }, 3800);
+        this.handleFullSongUnavailable(seq);
+      }, stallWaitMs);
     };
 
     audio.onwaiting = scheduleMidStreamRecovery;
@@ -2004,6 +2014,9 @@ export class KovaAudioEngine {
 
   public setQualityMode(mode: QualityMode): void {
     this.qualityMode = mode;
+    if (this.htmlAudio) {
+      this.htmlAudio.preload = mode === 'data_saver' ? 'metadata' : 'auto';
+    }
     this.applyQualityMode();
   }
 

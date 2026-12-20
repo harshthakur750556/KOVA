@@ -632,3 +632,238 @@ export function selectHqCatPoseGrid(
       return step % 2 === 0 ? HQ_CAT_IDLE_A : HQ_CAT_IDLE_B;
   }
 }
+
+// Detailed 24x14 crisp pixel-art lazy cat sprites for the Home Hero Banner.
+// States:
+//   - idle: sleeping curled up with breathing chest & tail hanging outside container
+//   - playing: playful posture swatting a bouncing pixel ball
+//   - buffering: bored / chin-on-paw waiting pose with half-lidded eyes
+// Legend:
+//   F = primary fur (black in light theme, white in dark theme)
+//   S = soft contour shade   I = inner ear blush   N = nose
+//   E = open eye             B = closed sleep eye  L = half-lidded bored eye
+//   M = mouth line           W = whisker           P = paw
+//   T = tail segment
+export type LazyCatState = 'idle' | 'playing' | 'buffering';
+
+export const LAZY_CAT_COLS = 24;
+export const LAZY_CAT_ROWS = 14;
+
+export interface LazyCatThemePalette {
+  fur: string;
+  shade: string;
+  outline: string;
+  eye: string;
+  mouth: string;
+  nose: string;
+  innerEar: string;
+  whisker: string;
+  zzz: string;
+}
+
+export function resolveLazyCatThemePalette(theme: 'light' | 'dark'): LazyCatThemePalette {
+  if (theme === 'light') {
+    return {
+      fur: '#111827',
+      shade: '#334155',
+      outline: '#030712',
+      eye: '#f8fafc',
+      mouth: '#94a3b8',
+      nose: '#fb7185',
+      innerEar: '#475569',
+      whisker: '#334155',
+      zzz: '#334155',
+    };
+  }
+  return {
+    fur: '#f8fafc',
+    shade: '#cbd5e1',
+    outline: '#e2e8f0',
+    eye: '#0f172a',
+    mouth: '#475569',
+    nose: '#fb7185',
+    innerEar: '#fecdd3',
+    whisker: '#94a3b8',
+    zzz: '#cbd5e1',
+  };
+}
+
+// Sleeping frames (curled lazy loaf resting flush on the hero banner bottom edge)
+export const LAZY_CAT_SLEEP_A: string[] = [
+  '........................',
+  '........................',
+  '........................',
+  '...F....F...............',
+  '..FIF..FIF..............',
+  '..FFFFFFFF..............',
+  '.FFFFFFFFFF...FFFFF.....',
+  'WFBFFBFFBFFFFFFFFFFFF...',
+  '.FFFMNMFFFFFFFFFFSSFFF..',
+  'W.FFFFFFFFFFFFFFSSSFFFF.',
+  '..FFFFFFFFFFFFFFSSSSFFTT',
+  '..PPFFFFFFFFFFFSSSSFFTTT',
+  '.PPPFFFFFFFFFFFFSSFFFFTT',
+  '.PPPPFFFFFFFFFFFFFFFFFT.',
+];
+
+export const LAZY_CAT_SLEEP_B: string[] = [
+  '........................',
+  '........................',
+  '...F....F...............',
+  '..FIF..FIF....FFFFF.....',
+  '..FFFFFFFF...FFFFFFF....',
+  '.FFFFFFFFFF.FFFFFFFFF...',
+  'WFBFFBFFBFFFFFFFFFFFFF..',
+  '.FFFMNMFFFFFFFFFFSSFFFF.',
+  'W.FFFFFFFFFFFFFFSSSFFFF.',
+  '..FFFFFFFFFFFFFFSSSSFFTT',
+  '..FFFFFFFFFFFFFFSSSSFFTT',
+  '..PPFFFFFFFFFFFFSSSFFTTT',
+  '.PPPFFFFFFFFFFFFSSFFFFTT',
+  '.PPPPFFFFFFFFFFFFFFFFFT.',
+];
+
+// Articulated dangling tail frames rendered BELOW the hero banner edge (overflow-visible!)
+export const LAZY_CAT_TAIL_COLS = 8;
+export const LAZY_CAT_TAIL_ROWS = 8;
+
+export const LAZY_CAT_TAIL_HANG_A: string[] = [
+  '...TT...',
+  '...TT...',
+  '...TT...',
+  '..TTT...',
+  '..TT....',
+  '..TT....',
+  '..TTT...',
+  '...T....',
+];
+
+export const LAZY_CAT_TAIL_HANG_B: string[] = [
+  '...TT...',
+  '...TT...',
+  '....TT..',
+  '....TT..',
+  '...TTT..',
+  '...TT...',
+  '....TT..',
+  '....T...',
+];
+
+// Playful ball-interaction frames (swatting & leaping toward the bouncing pixel ball)
+export const LAZY_CAT_BALL_A: string[] = [
+  '...F...F................',
+  '..FIF.FIF...............',
+  '..FFFFFFF...............',
+  '.FFFFFFFFF..............',
+  'WFEEFFFEEFW.............',
+  '.FFFMMMFFF..............',
+  '..FFFNFFF...............',
+  '..FFFFFFF.....TT........',
+  '.FFFSSFFFF...TTT........',
+  '.PPFSSFFFF..TT..........',
+  '..PFFFFFFFFFF...........',
+  '...FFFFFFFFF............',
+  '...PP...PP..............',
+  '..PPP...PPP.............',
+];
+
+export const LAZY_CAT_BALL_B: string[] = [
+  '....F...F...............',
+  '...FIF.FIF..............',
+  '...FFFFFFF..............',
+  '..FFFFFFFFF...PPP.......',
+  '.WFEEFFFEEFW.PP.........',
+  '..FFFMMMFFF.PP..........',
+  '...FFFNFFF.PP...........',
+  '...FFFFFFFFF....TT......',
+  '..FFFSSFFFF....TTT......',
+  '..FFFSSFFFF...TT........',
+  '..FFFFFFFFFF.TT.........',
+  '...FFFFFFFF.............',
+  '...PP..PP...............',
+  '..PPP..PPP..............',
+];
+
+export const LAZY_CAT_BALL_C: string[] = [
+  '........................',
+  '...F...F................',
+  '..FIF.FIF...............',
+  '..FFFFFFF...............',
+  '.FFFFFFFFF..PP..........',
+  'WFEEFFFEEFWPP...........',
+  '.FFFMMMFFFFF............',
+  '..FFFNFFFFFF.....TT.....',
+  '..FFFFSSFFFF....TTT.....',
+  '.FFFFFSSFFFF...TT.......',
+  '..FFFFFFFFFFF.TT........',
+  '..PPFFFFFFFPP...........',
+  '..PPP.....PPP...........',
+  '........................',
+];
+
+// Bored / buffering frames (sprawled lazily with half-lidded eyes, flat mouth, chin down)
+export const LAZY_CAT_BORED_A: string[] = [
+  '........................',
+  '........................',
+  '...F...F................',
+  '..FIF.FIF...............',
+  '..FFFFFFF...............',
+  '.FFFFFFFFF..............',
+  'WFLLFFFLLFW...FFFF......',
+  '.FFFMNMFFF..FFFFFFFFF...',
+  'W.FFMMMMFFFFFFFFFFSSFF..',
+  '..FFFFFFFFFFFFFFFSSSFFF.',
+  '.PPFFFFFFFFFFFFFFSSSSFFT',
+  '.PPFFFFFFFFFFFFFFSSSFFTT',
+  '.PPPFFFFFFFFFFFFFFSFFTT.',
+  '.PPPPFFFFFFFFFFFFFFFTT..',
+];
+
+export const LAZY_CAT_BORED_B: string[] = [
+  '........................',
+  '........................',
+  '...F...F................',
+  '..FIF.FIF...............',
+  '..FFFFFFF...............',
+  '.FFFFFFFFF..............',
+  'WFBBFFFBBFW...FFFF......',
+  '.FFFMNMFFF..FFFFFFFFF...',
+  'W.FFMMMMFFFFFFFFFFSSFF..',
+  '..FFFFFFFFFFFFFFFSSSFF.T',
+  '.PPFFFFFFFFFFFFFFSSSSFTT',
+  '.PPFFFFFFFFFFFFFFSSSFFTT',
+  '.PPPFFFFFFFFFFFFFFSFFTT.',
+  '.PPPPFFFFFFFFFFFFFFFTT..',
+];
+
+export const LAZY_CAT_FRAMES = {
+  sleepA: LAZY_CAT_SLEEP_A,
+  sleepB: LAZY_CAT_SLEEP_B,
+  ballA: LAZY_CAT_BALL_A,
+  ballB: LAZY_CAT_BALL_B,
+  ballC: LAZY_CAT_BALL_C,
+  boredA: LAZY_CAT_BORED_A,
+  boredB: LAZY_CAT_BORED_B,
+} as const;
+
+export const LAZY_CAT_TAIL_FRAMES = {
+  hangA: LAZY_CAT_TAIL_HANG_A,
+  hangB: LAZY_CAT_TAIL_HANG_B,
+} as const;
+
+export function selectLazyCatPoseGrid(state: LazyCatState, frameTick: number): string[] {
+  const tick = Math.abs(Math.floor(frameTick));
+  if (state === 'playing') {
+    const seq = [LAZY_CAT_BALL_A, LAZY_CAT_BALL_B, LAZY_CAT_BALL_C, LAZY_CAT_BALL_B];
+    return seq[tick % seq.length];
+  }
+  if (state === 'buffering') {
+    return tick % 4 === 3 ? LAZY_CAT_BORED_B : LAZY_CAT_BORED_A;
+  }
+  return tick % 2 === 0 ? LAZY_CAT_SLEEP_A : LAZY_CAT_SLEEP_B;
+}
+
+export function selectLazyCatTailGrid(frameTick: number): string[] {
+  return Math.abs(Math.floor(frameTick)) % 2 === 0 ? LAZY_CAT_TAIL_HANG_A : LAZY_CAT_TAIL_HANG_B;
+}
+
