@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import nodemailer from 'nodemailer';
 import { escapeHtml, validateFeedbackPayload, type ValidatedFeedbackPayload } from '@/lib/feedback';
 
 export const runtime = 'nodejs';
@@ -70,6 +69,7 @@ async function deliverViaSmtp(
 
   if (gmailUser && gmailPass) {
     try {
+      const { default: nodemailer } = await import('nodemailer');
       const transporter = nodemailer.createTransport({
         host: 'smtp.gmail.com',
         port: 465,
@@ -104,6 +104,7 @@ async function deliverViaSmtp(
 
   if (smtpHost && smtpUser && smtpPass) {
     try {
+      const { default: nodemailer } = await import('nodemailer');
       const transporter = nodemailer.createTransport({
         host: smtpHost,
         port: Number.isFinite(smtpPort) ? smtpPort : 465,

@@ -10,5 +10,9 @@
   },
   "observability": {
     "enabled": true
+  },
+  "vars": {
+    "KOVA_HOSTING_TARGET": "cloudflare",
+    "NEXT_PUBLIC_KOVA_HOSTING_TARGET": "cloudflare"
   }
 }

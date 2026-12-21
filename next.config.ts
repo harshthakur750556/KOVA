@@ -17,7 +17,7 @@ const nextConfig: NextConfig = {
     cpus: 1,
   },
   images: {
-    ...(isMobileStaticExport ? { unoptimized: true } : {}),
+    unoptimized: true,
     remotePatterns: [
       { protocol: 'https', hostname: 'picsum.photos', port: '', pathname: '/**' },
       { protocol: 'https', hostname: '**.mzstatic.com', port: '', pathname: '/**' },

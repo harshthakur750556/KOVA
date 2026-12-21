@@ -6,7 +6,7 @@ export interface GoogleHandoffCredentials {
   error?: string;
 }
 
-const DEFAULT_AUTH_ORIGIN = 'https://xeno-kova.vercel.app';
+const DEFAULT_AUTH_ORIGIN = 'https://xeno-kova.ai.studio';
 
 export function buildExternalGoogleLoginUrl(params: {
   mode: 'desktop' | 'android';

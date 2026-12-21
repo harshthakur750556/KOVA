@@ -1,6 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import path from 'node:path';
 import {
   buildCanonicalLatestDownloadUrl,
   buildGitHubReleasesPageUrl,
@@ -100,7 +98,11 @@ export async function GET(req: NextRequest) {
   // 1. Serve directly from public/releases if a local release package is bundled
   if (typeof process.cwd === 'function') {
     try {
-      const localPath = path.join(process.cwd(), 'public', 'releases', spec.defaultFileName);
+      const [{ existsSync, readFileSync, statSync }, pathMod] = await Promise.all([
+        import('node:fs'),
+        import('node:path'),
+      ]);
+      const localPath = pathMod.join(process.cwd(), 'public', 'releases', spec.defaultFileName);
       if (existsSync(localPath)) {
         const stat = statSync(localPath);
         if (stat.isFile() && stat.size > 0) {

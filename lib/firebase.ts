@@ -1,4 +1,4 @@
-import { getApp, getApps, initializeApp } from 'firebase/app';
+import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   GoogleAuthProvider,
   getAuth,
@@ -8,6 +8,7 @@ import {
   signInWithPopup,
   signInWithRedirect,
   signOut,
+  type Auth,
   type User,
 } from 'firebase/auth';
 import {
@@ -24,11 +25,13 @@ import {
   setDoc,
   updateDoc,
   writeBatch,
+  type Firestore,
   type Unsubscribe,
 } from 'firebase/firestore';
 import firebaseConfig from '@/firebase-applet-config.json';
 import { getApiOrigin } from './api-url';
 import { buildExternalGoogleLoginUrl, parseGoogleHandoffInput } from './auth-handoff';
+import { resolveCurrentPublicWebOrigin } from './hosting';
 import { getAppRuntimeKind, readBrowserPlatformSignals } from './platform-env';
 import type { ListeningEvent, Playlist, QualityMode, ThemeMode, Track } from './types';
 import {
@@ -80,23 +83,52 @@ export interface FirestoreErrorInfo {
   };
 }
 
-const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-export const auth = getAuth(app);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
+let cachedApp: FirebaseApp | null = null;
+let cachedAuth: Auth | null = null;
+let cachedDb: Firestore | null = null;
+let cachedGoogleProvider: GoogleAuthProvider | null = null;
+
+export function getFirebaseApp(): FirebaseApp {
+  if (!cachedApp) {
+    cachedApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+  }
+  return cachedApp;
+}
+
+export function getFirebaseAuth(): Auth {
+  if (!cachedAuth) {
+    cachedAuth = getAuth(getFirebaseApp());
+  }
+  return cachedAuth;
+}
+
+export function getFirebaseDb(): Firestore {
+  if (!cachedDb) {
+    cachedDb = getFirestore(getFirebaseApp(), firebaseConfig.firestoreDatabaseId);
+  }
+  return cachedDb;
+}
+
+export function getGoogleProvider(): GoogleAuthProvider {
+  if (!cachedGoogleProvider) {
+    cachedGoogleProvider = new GoogleAuthProvider();
+    cachedGoogleProvider.setCustomParameters({ prompt: 'select_account' });
+  }
+  return cachedGoogleProvider;
+}
 
 export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+  const currentUser = typeof window !== 'undefined' && cachedAuth ? cachedAuth.currentUser : null;
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
+      userId: currentUser?.uid,
+      email: currentUser?.email,
+      emailVerified: currentUser?.emailVerified,
+      isAnonymous: currentUser?.isAnonymous,
+      tenantId: currentUser?.tenantId,
       providerInfo:
-        auth.currentUser?.providerData.map((provider) => ({
+        currentUser?.providerData.map((provider) => ({
           providerId: provider.providerId,
           displayName: provider.displayName,
           email: provider.email,
@@ -110,8 +142,9 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
 }
 
 export async function verifyFirestoreConnection(): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    await getDocFromServer(doc(getFirebaseDb(), 'test', 'connection'));
     return true;
   } catch (err) {
     const m = err instanceof Error ? err.message : String(err);
@@ -120,7 +153,8 @@ export async function verifyFirestoreConnection(): Promise<boolean> {
 }
 
 export function subscribeAuth(cb: (user: User | null) => void): Unsubscribe {
-  return onAuthStateChanged(auth, cb);
+  if (typeof window === 'undefined') return () => {};
+  return onAuthStateChanged(getFirebaseAuth(), cb);
 }
 
 interface KovaNativeBridgeWindow {
@@ -147,7 +181,7 @@ export async function signInWithGoogleCredentialToken(rawInput: string): Promise
     throw new Error('No Google credential token was included.');
   }
   const credential = GoogleAuthProvider.credential(creds.idToken || null, creds.accessToken || null);
-  const res = await signInWithCredential(auth, credential);
+  const res = await signInWithCredential(getFirebaseAuth(), credential);
   return res.user;
 }
 
@@ -170,7 +204,7 @@ export async function processAuthRedirectResult(): Promise<User | null> {
   }
 
   try {
-    const res = await getRedirectResult(auth);
+    const res = await getRedirectResult(getFirebaseAuth());
     return res?.user || null;
   } catch {
     return null;
@@ -240,7 +274,9 @@ export async function signInWithGoogleVault(): Promise<User | null> {
   const signals = readBrowserPlatformSignals();
   const runtimeKind = getAppRuntimeKind(signals);
   const win = window as unknown as KovaNativeBridgeWindow;
-  const webOrigin = getApiOrigin() || 'https://xeno-kova.vercel.app';
+  const webOrigin = getApiOrigin() || resolveCurrentPublicWebOrigin(window.location?.origin);
+  const authInstance = getFirebaseAuth();
+  const provider = getGoogleProvider();
 
   if (runtimeKind === 'desktop_app' && typeof win.kovaDesktop?.startGoogleAuth === 'function') {
     const result = await win.kovaDesktop.startGoogleAuth(webOrigin);
@@ -248,7 +284,7 @@ export async function signInWithGoogleVault(): Promise<User | null> {
       throw new Error('Desktop Google login did not return a valid credential.');
     }
     const credential = GoogleAuthProvider.credential(result.idToken || null, result.accessToken || null);
-    return (await signInWithCredential(auth, credential)).user;
+    return (await signInWithCredential(authInstance, credential)).user;
   }
 
   if (runtimeKind === 'mobile_app') {
@@ -263,14 +299,14 @@ export async function signInWithGoogleVault(): Promise<User | null> {
   }
 
   try {
-    return (await signInWithPopup(auth, googleProvider)).user;
+    return (await signInWithPopup(authInstance, provider)).user;
   } catch (err) {
     const code = (err as { code?: string })?.code || '';
     if (
       code === 'auth/popup-blocked' ||
       code === 'auth/operation-not-supported-in-this-environment'
     ) {
-      await signInWithRedirect(auth, googleProvider);
+      await signInWithRedirect(authInstance, provider);
       return null;
     }
     throw err;
@@ -278,13 +314,15 @@ export async function signInWithGoogleVault(): Promise<User | null> {
 }
 
 export async function signOutVault(): Promise<void> {
-  await signOut(auth);
+  if (typeof window === 'undefined') return;
+  await signOut(getFirebaseAuth());
 }
 
 export async function syncUserProfileToCloud(user: User, theme: ThemeMode, qualityMode: QualityMode): Promise<void> {
+  if (typeof window === 'undefined') return;
   try {
     await setDoc(
-      doc(db, 'users', user.uid),
+      doc(getFirebaseDb(), 'users', user.uid),
       {
         uid: user.uid,
         displayName: user.displayName || 'xeno',
@@ -332,21 +370,23 @@ export async function saveTrackToCloud(uid: string, track: Track): Promise<void>
     if (typeof track.explicit === 'boolean') payload.explicit = track.explicit;
     if (track.externalUrl) payload.externalUrl = track.externalUrl.slice(0, 600);
     if (track.lrcText) payload.lrcText = track.lrcText.slice(0, 12000);
-    await setDoc(doc(db, 'users', uid, 'tracks', track.id), payload, { merge: true });
+    await setDoc(doc(getFirebaseDb(), 'users', uid, 'tracks', track.id), payload, { merge: true });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `users/${uid}/tracks/${track.id}`);
   }
 }
 
 export async function deleteTrackFromCloud(uid: string, trackId: string): Promise<void> {
+  if (typeof window === 'undefined') return;
   try {
-    await deleteDoc(doc(db, 'users', uid, 'tracks', trackId));
+    await deleteDoc(doc(getFirebaseDb(), 'users', uid, 'tracks', trackId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `users/${uid}/tracks/${trackId}`);
   }
 }
 
 export async function savePlaylistToCloud(uid: string, playlist: Playlist): Promise<void> {
+  if (typeof window === 'undefined') return;
   try {
     const payload: Record<string, unknown> = {
       id: playlist.id,
@@ -365,15 +405,16 @@ export async function savePlaylistToCloud(uid: string, playlist: Playlist): Prom
     if (playlist.aiPrompt) payload.aiPrompt = playlist.aiPrompt.slice(0, 240);
     if (typeof playlist.isDefaultSet === 'boolean') payload.isDefaultSet = playlist.isDefaultSet;
     if (typeof playlist.cacheEnabled === 'boolean') payload.cacheEnabled = playlist.cacheEnabled;
-    await setDoc(doc(db, 'users', uid, 'playlists', playlist.id), payload, { merge: true });
+    await setDoc(doc(getFirebaseDb(), 'users', uid, 'playlists', playlist.id), payload, { merge: true });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `users/${uid}/playlists/${playlist.id}`);
   }
 }
 
 export function subscribeUserTracks(uid: string, onTracks: (tracks: Track[]) => void): Unsubscribe {
+  if (typeof window === 'undefined') return () => {};
   return onSnapshot(
-    collection(db, 'users', uid, 'tracks'),
+    collection(getFirebaseDb(), 'users', uid, 'tracks'),
     (snap) => {
       onTracks(
         snap.docs.map((d) => {
@@ -415,8 +456,9 @@ export function subscribeUserTracks(uid: string, onTracks: (tracks: Track[]) => 
 }
 
 export function subscribeUserPlaylists(uid: string, onPlaylists: (playlists: Playlist[]) => void): Unsubscribe {
+  if (typeof window === 'undefined') return () => {};
   return onSnapshot(
-    collection(db, 'users', uid, 'playlists'),
+    collection(getFirebaseDb(), 'users', uid, 'playlists'),
     (snap) => {
       onPlaylists(
         snap.docs.map((d) => {
@@ -460,15 +502,16 @@ export async function saveListeningEventToCloud(uid: string, event: ListeningEve
     };
     if (event.album) payload.album = event.album.slice(0, 160);
     if (event.coverUrl) payload.coverUrl = event.coverUrl.slice(0, 600);
-    await setDoc(doc(db, 'users', uid, 'listeningEvents', event.id), payload, { merge: true });
+    await setDoc(doc(getFirebaseDb(), 'users', uid, 'listeningEvents', event.id), payload, { merge: true });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `users/${uid}/listeningEvents/${event.id}`);
   }
 }
 
 export async function deleteListeningEventFromCloud(uid: string, eventId: string): Promise<void> {
+  if (typeof window === 'undefined') return;
   try {
-    await deleteDoc(doc(db, 'users', uid, 'listeningEvents', eventId));
+    await deleteDoc(doc(getFirebaseDb(), 'users', uid, 'listeningEvents', eventId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `users/${uid}/listeningEvents/${eventId}`);
   }
@@ -479,14 +522,15 @@ export async function deleteListeningEventFromCloud(uid: string, eventId: string
  * (not just the last 250 in-memory events) so Analytics Reset is 100% complete.
  */
 export async function clearAllListeningEventsFromCloud(uid: string): Promise<number> {
-  if (!uid) return 0;
+  if (typeof window === 'undefined' || !uid) return 0;
   let totalDeleted = 0;
-  const colRef = collection(db, 'users', uid, 'listeningEvents');
+  const dbInstance = getFirebaseDb();
+  const colRef = collection(dbInstance, 'users', uid, 'listeningEvents');
   try {
     for (let pass = 0; pass < 30; pass++) {
       const snap = await getDocs(query(colRef, limit(400)));
       if (snap.empty) break;
-      const batch = writeBatch(db);
+      const batch = writeBatch(dbInstance);
       for (const docSnap of snap.docs) {
         batch.delete(docSnap.ref);
       }
@@ -505,8 +549,9 @@ export function subscribeUserListeningEvents(
   uid: string,
   onEvents: (events: ListeningEvent[]) => void,
 ): Unsubscribe {
+  if (typeof window === 'undefined') return () => {};
   const q = query(
-    collection(db, 'users', uid, 'listeningEvents'),
+    collection(getFirebaseDb(), 'users', uid, 'listeningEvents'),
     orderBy('playedAt', 'desc'),
     limit(400),
   );
@@ -546,6 +591,7 @@ export async function submitFeedbackToCloud(entry: {
   senderAlias: string;
   createdAt: string;
 }): Promise<void> {
+  if (typeof window === 'undefined') return;
   const safeId = entry.id.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 128) || `fb-${Date.now()}`;
   const payload: Record<string, unknown> = {
     id: safeId,
@@ -555,11 +601,12 @@ export async function submitFeedbackToCloud(entry: {
     senderAlias: entry.senderAlias.trim().slice(0, 64) || 'Anonymous Listener',
     createdAt: entry.createdAt,
   };
-  if (auth.currentUser?.uid) {
-    payload.ownerUid = auth.currentUser.uid;
+  const currentUid = getFirebaseAuth().currentUser?.uid;
+  if (currentUid) {
+    payload.ownerUid = currentUid;
   }
   try {
-    await setDoc(doc(db, 'feedback', safeId), payload);
+    await setDoc(doc(getFirebaseDb(), 'feedback', safeId), payload);
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, `feedback/${safeId}`);
   }
@@ -646,10 +693,12 @@ export function subscribeMyEffectiveRole(
   });
 
   const unsubs: Unsubscribe[] = [];
+  if (typeof window === 'undefined') return () => {};
+  const dbInstance = getFirebaseDb();
 
   unsubs.push(
     onSnapshot(
-      doc(db, 'roles', user.uid),
+      doc(dbInstance, 'roles', user.uid),
       (snap) => {
         const rawRole = snap.exists() ? String(snap.data()?.role || '') : '';
         uidRole = rawRole === 'vip' || rawRole === 'admin' || rawRole === 'user' ? (rawRole as UserRole) : null;
@@ -666,7 +715,7 @@ export function subscribeMyEffectiveRole(
   if (emailKey) {
     unsubs.push(
       onSnapshot(
-        doc(db, 'vipInvites', emailKey),
+        doc(dbInstance, 'vipInvites', emailKey),
         (snap) => {
           const rawRole = snap.exists() ? String(snap.data()?.role || '') : '';
           inviteRole = rawRole === 'vip' ? 'vip' : null;
@@ -744,8 +793,10 @@ export async function reportPresenceHeartbeat(params: {
     lastSeenAt: iso,
     updatedAt: iso,
   };
-  if (auth.currentUser?.uid) {
-    payload.uid = auth.currentUser.uid;
+  if (typeof window === 'undefined') return;
+  const currentUid = getFirebaseAuth().currentUser?.uid;
+  if (currentUid) {
+    payload.uid = currentUid;
   }
   if (params.status === 'listening' && params.track) {
     payload.trackTitle = params.track.title.slice(0, 180);
@@ -755,7 +806,7 @@ export async function reportPresenceHeartbeat(params: {
     if (params.track.genre) payload.genre = params.track.genre.slice(0, 80);
   }
   try {
-    await setDoc(doc(db, 'presence', safeSessionId), payload);
+    await setDoc(doc(getFirebaseDb(), 'presence', safeSessionId), payload);
   } catch {
     // Non-blocking background telemetry; never disrupt playback
   }
@@ -767,6 +818,7 @@ export async function recordPlatformActivity(params: {
   displayName: string;
   track?: Track | null;
 }): Promise<void> {
+  if (typeof window === 'undefined') return;
   const now = new Date();
   const iso = now.toISOString();
   const logId = buildInvertedEventId(`act_${params.type}`, now.getTime());
@@ -779,8 +831,9 @@ export async function recordPlatformActivity(params: {
     hourUtc: now.getUTCHours(),
     createdAt: iso,
   };
-  if (auth.currentUser?.uid) {
-    payload.uid = auth.currentUser.uid;
+  const currentUid = getFirebaseAuth().currentUser?.uid;
+  if (currentUid) {
+    payload.uid = currentUid;
   }
   if (params.type === 'play' && params.track) {
     payload.trackTitle = params.track.title.slice(0, 180);
@@ -788,7 +841,7 @@ export async function recordPlatformActivity(params: {
     if (params.track.genre) payload.genre = params.track.genre.slice(0, 80);
   }
   try {
-    await setDoc(doc(db, 'activityLogs', logId), payload);
+    await setDoc(doc(getFirebaseDb(), 'activityLogs', logId), payload);
   } catch {
     // Non-blocking analytics write
   }
@@ -798,7 +851,8 @@ export function subscribeChosenCircle(
   onMembers: (members: ChosenMemberRecord[]) => void,
   onError?: (err: unknown) => void,
 ): Unsubscribe {
-  const q = query(collection(db, 'chosenCircle'), limit(120));
+  if (typeof window === 'undefined') return () => {};
+  const q = query(collection(getFirebaseDb(), 'chosenCircle'), limit(120));
   return onSnapshot(
     q,
     (snap) => {
@@ -875,17 +929,18 @@ export async function upsertChosenMemberProfile(member: {
     payload.totalPlays = Math.max(0, Math.min(5_000_000, Math.round(member.totalPlays)));
   }
 
+  if (typeof window === 'undefined') return;
   try {
-    await setDoc(doc(db, 'chosenCircle', member.uid), payload, { merge: true });
+    await setDoc(doc(getFirebaseDb(), 'chosenCircle', member.uid), payload, { merge: true });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `chosenCircle/${member.uid}`);
   }
 }
 
 export async function markChosenMemberOffline(uid: string): Promise<void> {
-  if (!uid) return;
+  if (typeof window === 'undefined' || !uid) return;
   try {
-    await updateDoc(doc(db, 'chosenCircle', uid), {
+    await updateDoc(doc(getFirebaseDb(), 'chosenCircle', uid), {
       isOnline: false,
       currentlyPlayingTitle: '',
       currentlyPlayingArtist: '',
@@ -899,9 +954,9 @@ export async function markChosenMemberOffline(uid: string): Promise<void> {
 }
 
 export async function deleteChosenMemberProfile(uid: string): Promise<void> {
-  if (!uid) return;
+  if (typeof window === 'undefined' || !uid) return;
   try {
-    await deleteDoc(doc(db, 'chosenCircle', uid));
+    await deleteDoc(doc(getFirebaseDb(), 'chosenCircle', uid));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `chosenCircle/${uid}`);
   }
@@ -915,6 +970,7 @@ export async function reportOnlineDirectoryHeartbeat(params: {
   currentSection?: string;
   track?: Track | null;
 }): Promise<void> {
+  if (typeof window === 'undefined') return;
   const safeSessionId = params.sessionId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
   if (!safeSessionId) return;
   const iso = new Date().toISOString();
@@ -926,8 +982,9 @@ export async function reportOnlineDirectoryHeartbeat(params: {
     lastSeenAt: iso,
     updatedAt: iso,
   };
-  if (auth.currentUser?.uid) {
-    payload.uid = auth.currentUser.uid;
+  const currentUid = getFirebaseAuth().currentUser?.uid;
+  if (currentUid) {
+    payload.uid = currentUid;
   }
   if (params.currentSection) {
     payload.currentSection = params.currentSection.trim().slice(0, 60);
@@ -938,7 +995,7 @@ export async function reportOnlineDirectoryHeartbeat(params: {
     if (params.track.coverUrl) payload.trackCoverUrl = params.track.coverUrl.slice(0, 600);
   }
   try {
-    await setDoc(doc(db, 'onlineDirectory', safeSessionId), payload);
+    await setDoc(doc(getFirebaseDb(), 'onlineDirectory', safeSessionId), payload);
   } catch {
     // Non-blocking directory heartbeat
   }
@@ -948,7 +1005,8 @@ export function subscribeOnlineDirectory(
   onMembers: (members: OnlineDirectoryRecord[]) => void,
   onError?: (err: unknown) => void,
 ): Unsubscribe {
-  const q = query(collection(db, 'onlineDirectory'), limit(300));
+  if (typeof window === 'undefined') return () => {};
+  const q = query(collection(getFirebaseDb(), 'onlineDirectory'), limit(300));
   return onSnapshot(
     q,
     (snap) => {
@@ -1021,8 +1079,9 @@ export async function recordVercelAnalyticsEvent(
   }
   if (event.propsSummary) payload.propsSummary = event.propsSummary.slice(0, 300);
 
+  if (typeof window === 'undefined') return;
   try {
-    await setDoc(doc(db, 'analyticsEvents', safeId), payload);
+    await setDoc(doc(getFirebaseDb(), 'analyticsEvents', safeId), payload);
   } catch {
     // Non-blocking analytics ingestion
   }
@@ -1032,8 +1091,9 @@ export function subscribeVercelAnalyticsEvents(
   onEvents: (events: VercelAnalyticsEventRecord[]) => void,
   onError?: (err: unknown) => void,
 ): Unsubscribe {
+  if (typeof window === 'undefined') return () => {};
   // Inverted-timestamp doc IDs keep newest events first via primary key (__name__) with zero index requirements
-  const q = query(collection(db, 'analyticsEvents'), limit(1000));
+  const q = query(collection(getFirebaseDb(), 'analyticsEvents'), limit(1000));
   return onSnapshot(
     q,
     (snap) => {
@@ -1182,9 +1242,11 @@ export function subscribeAdminRealtimeData(
     }, 60);
   };
 
+  if (typeof window === 'undefined') return () => {};
+  const dbInstance = getFirebaseDb();
   const unsubs: Unsubscribe[] = [
     onSnapshot(
-      query(collection(db, 'presence'), limit(300)),
+      query(collection(dbInstance, 'presence'), limit(300)),
       (snap) => {
         presence = snap.docs
           .map((d): PresenceRecord => {
@@ -1212,7 +1274,7 @@ export function subscribeAdminRealtimeData(
       (err) => handleFirestoreError(err, OperationType.LIST, 'presence'),
     ),
     onSnapshot(
-      query(collection(db, 'activityLogs'), limit(600)),
+      query(collection(dbInstance, 'activityLogs'), limit(600)),
       (snap) => {
         activityLogs = snap.docs
           .map((d): ActivityLogRecord => {
@@ -1238,7 +1300,7 @@ export function subscribeAdminRealtimeData(
       (err) => handleFirestoreError(err, OperationType.LIST, 'activityLogs'),
     ),
     onSnapshot(
-      query(collection(db, 'roles'), limit(200)),
+      query(collection(dbInstance, 'roles'), limit(200)),
       (snap) => {
         const fallbackNow = new Date().toISOString();
         roles = snap.docs
@@ -1266,7 +1328,7 @@ export function subscribeAdminRealtimeData(
       (err) => handleFirestoreError(err, OperationType.LIST, 'roles'),
     ),
     onSnapshot(
-      query(collection(db, 'vipInvites'), limit(200)),
+      query(collection(dbInstance, 'vipInvites'), limit(200)),
       (snap) => {
         const fallbackNow = new Date().toISOString();
         invites = snap.docs
@@ -1293,7 +1355,7 @@ export function subscribeAdminRealtimeData(
       (err) => handleFirestoreError(err, OperationType.LIST, 'vipInvites'),
     ),
     onSnapshot(
-      query(collection(db, 'users'), limit(250)),
+      query(collection(dbInstance, 'users'), limit(250)),
       (snap) => {
         users = snap.docs.map((d) => {
           const x = d.data();
@@ -1312,7 +1374,7 @@ export function subscribeAdminRealtimeData(
       (err) => handleFirestoreError(err, OperationType.LIST, 'users'),
     ),
     onSnapshot(
-      query(collection(db, 'feedback'), limit(100)),
+      query(collection(dbInstance, 'feedback'), limit(100)),
       (snap) => {
         feedback = snap.docs
           .map((d) => {

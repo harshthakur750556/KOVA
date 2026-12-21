@@ -11,7 +11,7 @@ export interface PlatformEnvSignals {
 
 const MOBILE_UA_RX = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i;
 const ELECTRON_UA_RX = /Electron/i;
-const DEFAULT_PUBLIC_WEB_ORIGIN = 'https://xeno-kova.vercel.app';
+const DEFAULT_PUBLIC_WEB_ORIGIN = 'https://xeno-kova.ai.studio';
 
 export function isInstalledAppEnvironment(signals: PlatformEnvSignals): boolean {
   const ua = signals.userAgent || '';

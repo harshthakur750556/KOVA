@@ -1,10 +1,10 @@
 import { ErrorBoundary } from '@/components/ErrorBoundary';
-import { KovaApp } from '@/components/KovaApp';
+import { KovaClientShell } from '@/components/KovaClientShell';
 
 export default function HomePage() {
   return (
     <ErrorBoundary>
-      <KovaApp />
+      <KovaClientShell />
     </ErrorBoundary>
   );
 }

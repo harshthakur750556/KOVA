@@ -1,6 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { existsSync, statSync } from 'node:fs';
-import path from 'node:path';
 import type { GitHubReleaseInfo, ReleaseTargetId } from '@/lib/types';
 import {
   RELEASE_TARGET_SPECS,
@@ -38,21 +36,26 @@ function getGitHubHeaders(): Record<string, string> {
   return headers;
 }
 
-function collectLocalReleaseSizes(): Partial<Record<ReleaseTargetId, number>> {
+async function collectLocalReleaseSizes(): Promise<Partial<Record<ReleaseTargetId, number>>> {
   const sizes: Partial<Record<ReleaseTargetId, number>> = {};
   if (typeof process.cwd !== 'function') return sizes;
-  for (const spec of RELEASE_TARGET_SPECS) {
-    try {
-      const abs = path.join(process.cwd(), 'public', 'releases', spec.defaultFileName);
-      if (existsSync(abs)) {
-        const stat = statSync(abs);
-        if (stat.isFile() && stat.size > 0) {
-          sizes[spec.id] = stat.size;
+  try {
+    const [{ existsSync, statSync }, pathMod] = await Promise.all([import('node:fs'), import('node:path')]);
+    for (const spec of RELEASE_TARGET_SPECS) {
+      try {
+        const abs = pathMod.join(process.cwd(), 'public', 'releases', spec.defaultFileName);
+        if (existsSync(abs)) {
+          const stat = statSync(abs);
+          if (stat.isFile() && stat.size > 0) {
+            sizes[spec.id] = stat.size;
+          }
         }
+      } catch {
+        /* ignore fs errors on serverless/edge runtimes without local release assets */
       }
-    } catch {
-      /* ignore fs errors on serverless/edge runtimes without local release assets */
     }
+  } catch {
+    /* node:fs unavailable in pure edge/worker runtimes */
   }
   return sizes;
 }
@@ -193,7 +196,7 @@ export async function GET(req: NextRequest) {
   const allReleases = await fetchGitHubReleasesList(repo);
   const { primaryRelease, freshestAssets, assetReleaseUrls } =
     selectFreshestReleaseAndAssets(allReleases);
-  const localSizes = collectLocalReleaseSizes();
+  const localSizes = await collectLocalReleaseSizes();
   const directOverrides = readEnvReleaseOverrides();
 
   const skipProbe = new Set<ReleaseTargetId>();

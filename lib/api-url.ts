@@ -1,5 +1,5 @@
 const RAW_ORIGIN = (process.env.NEXT_PUBLIC_KOVA_API_ORIGIN || '').trim();
-const DEFAULT_PACKAGED_APP_ORIGIN = 'https://xeno-kova.vercel.app';
+const DEFAULT_PACKAGED_APP_ORIGIN = 'https://xeno-kova.ai.studio';
 
 export function normalizeApiOrigin(raw: string | undefined | null): string {
   const cleaned = (raw || '').trim().replace(/\/+$/, '');

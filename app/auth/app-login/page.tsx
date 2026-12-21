@@ -11,14 +11,11 @@ import {
   type UserCredential,
 } from 'firebase/auth';
 import { ArrowLeft, Check, CheckCircle2, Copy, ExternalLink, Loader2, LogIn, ShieldCheck } from 'lucide-react';
-import { auth } from '@/lib/firebase';
+import { getFirebaseAuth, getGoogleProvider } from '@/lib/firebase';
 import { buildAndroidDeepLink, encodeGoogleHandoffToken, type GoogleHandoffCredentials } from '@/lib/auth-handoff';
 import { useKovaThemeSync } from '@/hooks/use-kova-theme';
 import { KovaLogo } from '@/components/KovaLogo';
 import { KovaAmbientBackdrop } from '@/components/SeasonalAtmosphere';
-
-const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 function isSafeLoopbackCallback(raw: string | null): raw is string {
   if (!raw) return false;
@@ -84,7 +81,7 @@ function AppLoginContent() {
     let active = true;
     void (async () => {
       try {
-        const result = await getRedirectResult(auth);
+        const result = await getRedirectResult(getFirebaseAuth());
         if (active && result) {
           completeHandoff(result);
         }
@@ -102,13 +99,15 @@ function AppLoginContent() {
   const handleGoogleSignIn = async () => {
     setBusy(true);
     setError(null);
+    const authInstance = getFirebaseAuth();
+    const provider = getGoogleProvider();
     try {
-      const result = await signInWithPopup(auth, googleProvider);
+      const result = await signInWithPopup(authInstance, provider);
       completeHandoff(result);
     } catch (err) {
       const code = (err as { code?: string })?.code || '';
       if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
-        await signInWithRedirect(auth, googleProvider);
+        await signInWithRedirect(authInstance, provider);
         return;
       }
       if (code !== 'auth/popup-closed-by-user') {

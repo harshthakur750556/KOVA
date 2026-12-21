@@ -15,6 +15,10 @@ import {
   ExternalLink,
   Copy,
   Check,
+  Server,
+  Cloud,
+  Sparkles,
+  AlertTriangle,
 } from 'lucide-react';
 import type { GitHubReleaseInfo, GitHubReleaseTarget, ReleaseTargetId } from '@/lib/types';
 import {
@@ -24,6 +28,8 @@ import {
   buildGitHubWorkflowUrl,
 } from '@/lib/release-links';
 import { formatBytes } from '@/lib/audio-utils';
+import type { HostingServiceId } from '@/lib/hosting';
+import { useHostingStatus } from '@/hooks/use-hosting-status';
 import { RevealItem, ScrollReveal } from './ScrollReveal';
 
 interface DeviceShowcasePanelProps {
@@ -42,6 +48,12 @@ const TARGET_ICONS: Record<ReleaseTargetId, React.ComponentType<{ className?: st
   windows_exe: Monitor,
   linux_deb: Terminal,
   android_apk: Smartphone,
+};
+
+const HOST_ICONS: Record<HostingServiceId, React.ComponentType<{ className?: string }>> = {
+  ai_studio: Sparkles,
+  vercel: Server,
+  cloudflare: Cloud,
 };
 
 function buildFallbackTargets(): GitHubReleaseTarget[] {
@@ -76,6 +88,12 @@ export function DeviceShowcasePanel({
   const [loading, setLoading] = useState(!initialRelease);
   const [copiedCmd, setCopiedCmd] = useState(false);
   const [showPwaGuide, setShowPwaGuide] = useState(false);
+  const {
+    services: hostingServices,
+    summary: hostingSummary,
+    checking: checkingHosts,
+    refresh: refreshHosts,
+  } = useHostingStatus();
 
   const loadRelease = useCallback(async () => {
     setLoading(true);
@@ -355,6 +373,132 @@ export function DeviceShowcasePanel({
             {canInstallPwa ? 'Install Web App' : showPwaGuide ? 'Hide Install Steps' : 'Install Web App'}
           </button>
         </RevealItem>
+      </ScrollReveal>
+
+      {/* Hosting Services & Live Status (Google AI Studio, Vercel, Cloudflare Workers) */}
+      <ScrollReveal
+        as="section"
+        y={16}
+        delay={0.03}
+        data-testid="apps-hosting-status-section"
+        className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-xl shadow-[0_6px_24px_rgba(15,23,42,0.05)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.24)] p-5 sm:p-6 space-y-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[var(--kova-signal-text)]">
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  hostingSummary.functionalServices.length > 0
+                    ? 'bg-emerald-500 animate-pulse'
+                    : 'bg-amber-500 animate-pulse'
+                }`}
+              />
+              <span>Web Hosting &amp; Service Status</span>
+              <span className="text-[var(--kova-muted)] font-normal">
+                · {hostingSummary.headline}
+              </span>
+            </div>
+            <h2 className="text-lg font-bold text-[var(--kova-text)] tracking-tight">
+              Live Hosting Mirrors
+            </h2>
+            <p className="text-xs text-[var(--kova-muted)] max-w-2xl">
+              {hostingSummary.noticeText}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            data-testid="apps-hosting-refresh-btn"
+            onClick={() => void refreshHosts()}
+            disabled={checkingHosts}
+            className="h-9 px-4 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)]/60 text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer shrink-0 self-start sm:self-auto whitespace-nowrap disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-[var(--kova-signal)] ${checkingHosts ? 'animate-spin' : ''}`} />
+            {checkingHosts ? 'Checking...' : 'Check Status'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5" data-testid="apps-hosting-grid">
+          {hostingServices.map((service) => {
+            const HostIcon = HOST_ICONS[service.id] || Globe;
+            const isFunctional = service.state === 'functional';
+            const isProgress = service.state === 'under_progress';
+
+            return (
+              <div
+                key={service.id}
+                data-testid={`hosting-card-${service.id}`}
+                className={`rounded-2xl border p-4 flex flex-col justify-between gap-3.5 transition ${
+                  service.isCurrentHost
+                    ? 'border-[var(--kova-signal)]/60 bg-[var(--kova-glass-strong)] shadow-[0_6px_20px_var(--kova-glow-a)]'
+                    : 'border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)]/70'
+                }`}
+              >
+                <div className="space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-xl bg-[var(--kova-glass)] border border-[var(--kova-glass-border)] flex items-center justify-center shrink-0">
+                        <HostIcon className="w-4 h-4 text-[var(--kova-signal)]" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <h3 className="text-sm font-bold text-[var(--kova-text)] truncate">
+                            {service.name}
+                          </h3>
+                          {service.isCurrentHost && (
+                            <span className="rounded-md bg-[var(--kova-signal)]/15 border border-[var(--kova-signal)]/30 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--kova-signal-text)] shrink-0">
+                              Active Site
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] font-mono text-[var(--kova-muted)] truncate">
+                          {service.hostname}
+                        </div>
+                      </div>
+                    </div>
+
+                    {isFunctional ? (
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/12 border border-emerald-500/25 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
+                        <CheckCircle2 className="w-3 h-3" />
+                        Functional
+                      </span>
+                    ) : isProgress ? (
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/12 border border-amber-500/25 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400 shrink-0">
+                        <AlertTriangle className="w-3 h-3" />
+                        Under Progress
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-[var(--kova-glass)] border border-[var(--kova-glass-border)] px-2 py-0.5 text-[10px] font-semibold text-[var(--kova-muted)] shrink-0">
+                        <Clock className="w-3 h-3" />
+                        Checking
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-xs text-[var(--kova-muted)] leading-relaxed">
+                    {service.statusNote}
+                  </p>
+                </div>
+
+                <div className="pt-2.5 border-t border-[var(--kova-glass-border)] flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-mono text-[var(--kova-muted)] truncate">
+                    {service.providerBadge}
+                    {typeof service.latencyMs === 'number' && service.latencyMs > 0 ? ` · ${service.latencyMs}ms` : ''}
+                  </span>
+                  <a
+                    href={service.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--kova-signal-text)] hover:underline shrink-0"
+                  >
+                    Open
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </ScrollReveal>
 
       {/* Utility Strip */}
