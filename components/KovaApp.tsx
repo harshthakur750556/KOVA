@@ -30,6 +30,10 @@ import {
   Globe,
   Download,
   ExternalLink,
+  LogIn,
+  LogOut,
+  KeyRound,
+  ChevronDown,
 } from 'lucide-react';
 import type {
   ArtistPageData,
@@ -102,6 +106,10 @@ import {
   saveTrackToCloud,
   signInWithGoogleCredentialToken,
   signInWithGoogleVault,
+  signInWithGoogleBrowserHandoff,
+  signInWithEmailVault,
+  registerWithEmailVault,
+  sendPasswordResetVault,
   signOutVault,
   submitFeedbackToCloud,
   subscribeAuth,
@@ -166,6 +174,7 @@ const DeviceShowcasePanel = dynamic(() => retryImport(() => import('./DeviceShow
 const SearchStudioView = dynamic(() => retryImport(() => import('./SearchStudioView')).then((m) => m.SearchStudioView), { ssr: false });
 const SettingsHubView = dynamic(() => retryImport(() => import('./SettingsHubView')).then((m) => m.SettingsHubView), { ssr: false });
 const ArtistDetailView = dynamic(() => retryImport(() => import('./ArtistDetailView')).then((m) => m.ArtistDetailView), { ssr: false });
+const InAppSignInView = dynamic(() => retryImport(() => import('./InAppSignInView')).then((m) => m.InAppSignInView), { ssr: false });
 import {
   KOVA_SEASON_STORAGE_KEY,
   getAutoMoodForSeason,
@@ -336,6 +345,11 @@ export function KovaApp() {
   const [widgetOpen, setWidgetOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  const [signInMenuOpen, setSignInMenuOpen] = useState(false);
+  const [menuEmail, setMenuEmail] = useState('');
+  const [menuPassword, setMenuPassword] = useState('');
+  const [menuAuthBusy, setMenuAuthBusy] = useState(false);
+  const [menuAuthError, setMenuAuthError] = useState<string | null>(null);
 
   // Real Lyrics state (LRCLIB / Lyrics.ovh — zero fake proxy lyrics)
   const [lyricLines, setLyricLines] = useState<LyricLine[]>([]);
@@ -419,6 +433,25 @@ export function KovaApp() {
   const remixSeedRef = useRef<string>('trending remix');
   const remixPageRef = useRef<number>(0);
   const infiniteRemixInFlightRef = useRef<boolean>(false);
+  const signInMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!signInMenuOpen) return;
+    const onPointerDown = (ev: MouseEvent) => {
+      if (signInMenuRef.current && !signInMenuRef.current.contains(ev.target as Node)) {
+        setSignInMenuOpen(false);
+      }
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setSignInMenuOpen(false);
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [signInMenuOpen]);
 
   useEffect(() => {
     cloudUserRef.current = cloudUser;
@@ -2046,7 +2079,7 @@ export function KovaApp() {
     async (rawToken: string) => {
       try {
         await signInWithGoogleCredentialToken(rawToken);
-        showToast('Signed in to Google Cloud Sync.');
+        showToast('Signed in to Cloud Sync.');
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Invalid sign-in token.';
         showToast(msg);
@@ -2054,6 +2087,63 @@ export function KovaApp() {
       }
     },
     [showToast],
+  );
+
+  const handleEmailSignIn = useCallback(
+    async (email: string, password: string) => {
+      await signInWithEmailVault(email, password);
+      showToast('Signed in to KOVA.');
+    },
+    [showToast],
+  );
+
+  const handleEmailRegister = useCallback(
+    async (email: string, password: string, displayName?: string) => {
+      await registerWithEmailVault(email, password, displayName);
+      showToast('KOVA account created and signed in.');
+    },
+    [showToast],
+  );
+
+  const handlePasswordReset = useCallback(
+    async (email: string) => {
+      await sendPasswordResetVault(email);
+      showToast('Password reset link sent.');
+    },
+    [showToast],
+  );
+
+  const handleGoogleBrowserFallback = useCallback(async () => {
+    await signInWithGoogleBrowserHandoff();
+  }, []);
+
+  const handleMenuQuickSignIn = useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!menuEmail.trim() || !menuPassword) {
+        setMenuAuthError('Enter your email and password.');
+        return;
+      }
+      setMenuAuthBusy(true);
+      setMenuAuthError(null);
+      try {
+        await handleEmailSignIn(menuEmail, menuPassword);
+        setMenuPassword('');
+        setSignInMenuOpen(false);
+      } catch (err) {
+        const code = (err as { code?: string })?.code || '';
+        const msg =
+          code === 'auth/operation-not-allowed'
+            ? 'Enable Email/Password in Firebase Auth Console, or open the Sign-In Page.'
+            : err instanceof Error
+              ? err.message.replace(/^Firebase:\s*/i, '').replace(/\s*\(auth\/[^)]+\)\.?/i, '').trim()
+              : 'Sign in failed.';
+        setMenuAuthError(msg || 'Sign in failed.');
+      } finally {
+        setMenuAuthBusy(false);
+      }
+    },
+    [handleEmailSignIn, menuEmail, menuPassword],
   );
 
   // Firebase Auth & Real-Time Firestore Sync (Tracks, Playlists, AND Listening Insights!)
@@ -3980,16 +4070,209 @@ export function KovaApp() {
                 {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
 
-              <button
-                type="button"
-                data-testid="topbar-cloud-btn"
-                onClick={() => setActiveNav('sync')}
-                aria-label={cloudUser ? 'Cloud Synced' : 'Cloud Sync'}
-                className="h-9 lg:h-8.5 px-3.5 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_6px_18px_var(--kova-glow-a)] text-xs font-semibold hover:brightness-105 active:scale-95 transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5"
-              >
-                <Cloud className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline">{cloudUser ? 'Cloud Synced' : 'Cloud Sync'}</span>
-              </button>
+              <div ref={signInMenuRef} className="relative">
+                <button
+                  type="button"
+                  data-testid="topbar-cloud-btn"
+                  onClick={() => {
+                    setMenuAuthError(null);
+                    setSignInMenuOpen((open) => !open);
+                  }}
+                  aria-expanded={signInMenuOpen}
+                  aria-haspopup="menu"
+                  aria-label={cloudUser ? 'Account & Sign-In Menu' : 'Open Sign-In Menu'}
+                  className="h-9 lg:h-8.5 px-3.5 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_6px_18px_var(--kova-glow-a)] text-xs font-semibold hover:brightness-105 active:scale-95 transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5"
+                >
+                  {cloudUser ? <Cloud className="w-3.5 h-3.5 shrink-0" /> : <LogIn className="w-3.5 h-3.5 shrink-0" />}
+                  <span className="hidden sm:inline max-w-[110px] truncate">
+                    {cloudUser ? cloudUser.displayName?.split(' ')[0] || 'Account' : 'Sign In'}
+                  </span>
+                  <ChevronDown className={`w-3 h-3 shrink-0 transition-transform ${signInMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                <AnimatePresence>
+                  {signInMenuOpen && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 8, scale: 0.97 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 6, scale: 0.97 }}
+                      transition={{ duration: 0.16 }}
+                      data-testid="signin-menu-popover"
+                      role="menu"
+                      className="absolute right-0 top-full mt-2 w-[310px] max-w-[calc(100vw-1.5rem)] rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)]/95 backdrop-blur-2xl shadow-2xl p-3.5 z-50 space-y-3"
+                    >
+                      {cloudUser ? (
+                        <>
+                          <div className="flex items-center gap-2.5 pb-2.5 border-b border-[var(--kova-line)]">
+                            {cloudUser.photoURL ? (
+                              <img
+                                src={cloudUser.photoURL}
+                                alt={cloudUser.displayName || 'User'}
+                                className="w-9 h-9 rounded-full object-cover border border-[var(--kova-line)] shrink-0"
+                              />
+                            ) : (
+                              <div className="w-9 h-9 rounded-full bg-[var(--kova-signal)]/15 text-[var(--kova-signal-text)] flex items-center justify-center text-xs font-bold shrink-0">
+                                {(cloudUser.displayName || cloudUser.email || 'K')[0]?.toUpperCase()}
+                              </div>
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-semibold text-[var(--kova-text)] truncate">
+                                {cloudUser.displayName || 'KOVA Listener'}
+                              </div>
+                              <div className="text-[11px] text-[var(--kova-muted)] truncate">
+                                {cloudUser.email || 'Cloud Vault Active'}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="grid gap-1.5">
+                            <button
+                              type="button"
+                              data-testid="menu-open-signin-page"
+                              onClick={() => {
+                                setSignInMenuOpen(false);
+                                setActiveNav('signin');
+                              }}
+                              className="w-full h-9 px-3 rounded-xl hover:bg-[var(--kova-glass)] text-left text-xs font-medium text-[var(--kova-text)] inline-flex items-center gap-2 cursor-pointer transition"
+                            >
+                              <UserRound className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
+                              Account &amp; Sign-In Page
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="menu-open-cloud-sync"
+                              onClick={() => {
+                                setSignInMenuOpen(false);
+                                setActiveNav('sync');
+                              }}
+                              className="w-full h-9 px-3 rounded-xl hover:bg-[var(--kova-glass)] text-left text-xs font-medium text-[var(--kova-text)] inline-flex items-center gap-2 cursor-pointer transition"
+                            >
+                              <Cloud className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
+                              Cloud Sync Vault
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void syncUserProfileToCloud(cloudUser, theme, qualityMode);
+                                for (const t of tracks.slice(0, 120)) void saveTrackToCloud(cloudUser.uid, t);
+                                for (const p of playlists) void savePlaylistToCloud(cloudUser.uid, p);
+                                showToast('Cloud library synced.');
+                                setSignInMenuOpen(false);
+                              }}
+                              className="w-full h-9 px-3 rounded-xl hover:bg-[var(--kova-glass)] text-left text-xs font-medium text-[var(--kova-text)] inline-flex items-center gap-2 cursor-pointer transition"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
+                              Sync Library Now
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="menu-signout-btn"
+                              onClick={() => {
+                                void signOutVault();
+                                setSignInMenuOpen(false);
+                              }}
+                              className="w-full h-9 px-3 rounded-xl hover:bg-red-500/10 text-left text-xs font-medium text-red-500 inline-flex items-center gap-2 cursor-pointer transition"
+                            >
+                              <LogOut className="w-3.5 h-3.5" />
+                              Sign Out
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="flex items-center justify-between gap-2 pb-1">
+                            <div>
+                              <div className="text-xs font-semibold text-[var(--kova-text)]">In-App Sign In</div>
+                              <div className="text-[11px] text-[var(--kova-muted)]">
+                                No browser redirect required
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              data-testid="menu-open-signin-page"
+                              onClick={() => {
+                                setSignInMenuOpen(false);
+                                setActiveNav('signin');
+                              }}
+                              className="h-7 px-2.5 rounded-lg bg-[var(--kova-glass)] border border-[var(--kova-glass-border)] hover:border-[var(--kova-signal)] text-[11px] font-semibold text-[var(--kova-signal-text)] cursor-pointer transition"
+                            >
+                              Full Page
+                            </button>
+                          </div>
+
+                          <form onSubmit={(e) => void handleMenuQuickSignIn(e)} className="space-y-2">
+                            <input
+                              type="email"
+                              data-testid="menu-signin-email"
+                              value={menuEmail}
+                              onChange={(e) => setMenuEmail(e.target.value)}
+                              placeholder="Email address"
+                              autoComplete="email"
+                              className="w-full h-9 px-3 rounded-xl bg-[var(--kova-bg)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none text-xs text-[var(--kova-text)] placeholder:text-[var(--kova-muted)]"
+                            />
+                            <input
+                              type="password"
+                              data-testid="menu-signin-password"
+                              value={menuPassword}
+                              onChange={(e) => setMenuPassword(e.target.value)}
+                              placeholder="Password"
+                              autoComplete="current-password"
+                              className="w-full h-9 px-3 rounded-xl bg-[var(--kova-bg)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none text-xs text-[var(--kova-text)] placeholder:text-[var(--kova-muted)]"
+                            />
+                            {menuAuthError && (
+                              <div className="text-[11px] text-red-500 leading-snug">{menuAuthError}</div>
+                            )}
+                            <button
+                              type="submit"
+                              disabled={menuAuthBusy}
+                              data-testid="menu-signin-submit"
+                              className="w-full h-9 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold hover:brightness-105 disabled:opacity-60 inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
+                            >
+                              {menuAuthBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <LogIn className="w-3.5 h-3.5" />}
+                              Sign In
+                            </button>
+                          </form>
+
+                          <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-[var(--kova-line)]">
+                            <button
+                              type="button"
+                              data-testid="menu-google-signin-btn"
+                              onClick={() => {
+                                setMenuAuthBusy(true);
+                                setMenuAuthError(null);
+                                void handleCloudSignIn()
+                                  .then(() => setSignInMenuOpen(false))
+                                  .catch((err) => {
+                                    setMenuAuthError(
+                                      err instanceof Error ? err.message : 'Google sign-in unavailable.',
+                                    );
+                                  })
+                                  .finally(() => setMenuAuthBusy(false));
+                              }}
+                              className="h-8.5 px-2.5 rounded-xl bg-[var(--kova-glass)] border border-[var(--kova-glass-border)] hover:border-[var(--kova-signal)] text-[11px] font-medium text-[var(--kova-text)] inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
+                            >
+                              <KeyRound className="w-3 h-3 text-[var(--kova-signal)]" />
+                              Google
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="menu-create-account-btn"
+                              onClick={() => {
+                                setSignInMenuOpen(false);
+                                setActiveNav('signin');
+                              }}
+                              className="h-8.5 px-2.5 rounded-xl bg-[var(--kova-glass)] border border-[var(--kova-glass-border)] hover:border-[var(--kova-signal)] text-[11px] font-medium text-[var(--kova-text)] inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
+                            >
+                              <UserRound className="w-3 h-3 text-[var(--kova-signal)]" />
+                              Sign-In Page
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
             </div>
           </header>
 
@@ -4030,11 +4313,12 @@ export function KovaApp() {
           </AnimatePresence>
 
           {/* Mobile Settings Sub-Tab Switcher (Albums & All Songs live under Playlists) */}
-          {(['settings', 'platforms', 'harvest', 'sync', 'creator'] as NavSection[]).includes(activeNav) && (
+          {(['settings', 'signin', 'platforms', 'harvest', 'sync', 'creator'] as NavSection[]).includes(activeNav) && (
             <div className="lg:hidden px-3.5 py-2 border-b border-[var(--kova-line)] bg-[var(--kova-surface)]/80 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
               {(
                 [
                   ['settings', 'Settings'],
+                  ['signin', 'Sign In'],
                   ...(hideAppsInSettings ? [] : ([['platforms', 'Apps']] as Array<[NavSection, string]>)),
                   ['harvest', 'Services'],
                   ['sync', 'Cloud'],
@@ -5287,6 +5571,30 @@ export function KovaApp() {
                 </header>
                 <CreatorProfileCard githubHandle={DEFAULT_CREATOR_HANDLE} expanded />
               </div>
+            ) : activeNav === 'signin' ? (
+              <InAppSignInView
+                user={cloudUser}
+                appRuntimeKind={appRuntimeKind}
+                userRole={userRole}
+                cloudConnected={Boolean(firestoreReachable)}
+                onEmailSignIn={handleEmailSignIn}
+                onEmailRegister={handleEmailRegister}
+                onPasswordReset={handlePasswordReset}
+                onGoogleSignIn={handleCloudSignIn}
+                onGoogleBrowserFallback={handleGoogleBrowserFallback}
+                onTokenSignIn={handleCloudTokenSignIn}
+                onSignOut={() => {
+                  void signOutVault();
+                }}
+                onForceSync={() => {
+                  if (!cloudUser) return;
+                  void syncUserProfileToCloud(cloudUser, theme, qualityMode);
+                  for (const t of tracks.slice(0, 120)) void saveTrackToCloud(cloudUser.uid, t);
+                  for (const p of playlists) void savePlaylistToCloud(cloudUser.uid, p);
+                }}
+                onOpenSync={() => setActiveNav('sync')}
+                onBackToPlayer={() => setActiveNav('home')}
+              />
             ) : activeNav === 'sync' ? (
               <CloudSyncPanel
                 user={cloudUser}
@@ -5296,6 +5604,7 @@ export function KovaApp() {
                 offlineBytes={offlineVaultBytes}
                 showSessionCard={showCloudSessionCard}
                 appRuntimeKind={appRuntimeKind}
+                onOpenInAppSignIn={() => setActiveNav('signin')}
                 onSignIn={handleCloudSignIn}
                 onSignInWithToken={handleCloudTokenSignIn}
                 onSignOut={() => {

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  computeNearForelegPose,
   computeNekoPose,
   getNekoPalette,
   getNextSceneMarker,
@@ -10,6 +11,7 @@ import {
   NEKO_OVERHANG_PX,
   NEKO_SCENE_MARKERS,
   NEKO_WIDTH,
+  shouldDrawNearHindleg,
 } from './neko-cat';
 
 test('Neko canvas dimensions and ledge overhang match exact 224x148 design', () => {
@@ -199,4 +201,55 @@ test('computeNekoPose grooves head and chest together cohesively on beat phase',
   assert.ok(onBeat.chest < offBeat.chest, 'chest grooves up on kick beat');
   assert.ok(onBeat.hy < offBeat.hy, 'head grooves cohesively together with chest');
   assert.ok(Math.abs(onBeat.angle) < 0.25, 'head tilt stays smooth and natural');
+});
+
+test('computeNearForelegPose smoothly lifts the single near foreleg to the cheek during grooming without extra limbs', () => {
+  const idlePose = computeNekoPose({
+    timeSec: 2.0,
+    sceneQ: 2.0,
+    catState: 'idle',
+    manualOverride: false,
+  });
+  const idleForeleg = computeNearForelegPose(idlePose);
+  assert.equal(idleForeleg.groomBlend, 0);
+  assert.equal(idleForeleg.pawInFrontOfHead, false);
+  assert.ok(idleForeleg.py >= 109, 'resting foreleg stays planted on the ledge');
+
+  const groomPose = computeNekoPose({
+    timeSec: 8.6,
+    sceneQ: 8.6,
+    catState: 'idle',
+    manualOverride: false,
+  });
+  const groomForeleg = computeNearForelegPose(groomPose);
+  assert.ok(groomForeleg.groomBlend > 0.9, 'near foreleg blends fully into grooming motion');
+  assert.equal(groomForeleg.pawInFrontOfHead, true, 'grooming forearm & paw layer cleanly in front of head');
+  assert.ok(groomForeleg.py < 92, 'grooming paw rises cleanly beside the face instead of resting on the ledge');
+  assert.ok(
+    Math.hypot(groomForeleg.px - (groomPose.hx - 7.5), groomForeleg.py - (groomPose.hy + 11.5)) < 8,
+    'grooming paw tracks close to mouth/cheek for licking',
+  );
+  assert.ok(
+    groomForeleg.px <= groomForeleg.ex + 4 && groomForeleg.py <= groomForeleg.ey + 16,
+    'elbow stays neatly anchored below/behind paw so forearm curves monotonically without S-kinks',
+  );
+});
+
+test('shouldDrawNearHindleg keeps near hindleg connected during stretch as well as upright poses', () => {
+  const loafPose = computeNekoPose({
+    timeSec: 2.0,
+    sceneQ: 2.0,
+    catState: 'idle',
+    manualOverride: false,
+  });
+  assert.equal(shouldDrawNearHindleg(loafPose), false);
+
+  const stretchPose = computeNekoPose({
+    timeSec: 14.0,
+    sceneQ: 14.0,
+    catState: 'idle',
+    manualOverride: false,
+  });
+  assert.ok(stretchPose.stretch > 0.8);
+  assert.equal(shouldDrawNearHindleg(stretchPose), true);
 });

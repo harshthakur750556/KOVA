@@ -18,7 +18,7 @@ on:
       api_origin:
         description: 'KOVA backend API origin used by the standalone Android APK'
         required: false
-        default: 'https://xeno-kova.vercel.app'
+        default: 'https://kova.harshthakur750556.workers.dev'
 
 permissions:
   contents: write
@@ -127,7 +127,7 @@ jobs:
           npm install --no-save --no-audit --no-fund "@capacitor/core@${CAPACITOR_VERSION}" "@capacitor/cli@${CAPACITOR_VERSION}" "@capacitor/android@${CAPACITOR_VERSION}"
       - name: Build locally bundled KOVA mobile web bundle
         env:
-          NEXT_PUBLIC_KOVA_API_ORIGIN: ${{ github.event.inputs.api_origin || vars.KOVA_APP_URL || 'https://xeno-kova.vercel.app' }}
+          NEXT_PUBLIC_KOVA_API_ORIGIN: ${{ github.event.inputs.api_origin || vars.KOVA_APP_URL || 'https://kova.harshthakur750556.workers.dev' }}
         run: |
           set -euo pipefail
           node scripts/prepare-android-web.mjs

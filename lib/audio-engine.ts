@@ -1317,7 +1317,11 @@ export class KovaAudioEngine {
     if (seq !== this.loadSeq || this.disposed || !this.currentTrack) return;
 
     // 0. If the current direct HTTPS CDN URL failed on native HTML5 output, retry THAT exact track via proxy first!
+    // Conversely, if the /api/audio-proxy URL failed (e.g. web proxy server down), fall back directly to the raw HTTPS stream!
     const activeCand = this.directCandidates[this.directCandidateIdx];
+    const activeProxyUrl = activeCand
+      ? resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(activeCand.url)}`)
+      : '';
     if (
       activeCand &&
       this.currentHtmlUrl &&
@@ -1326,8 +1330,18 @@ export class KovaAudioEngine {
     ) {
       this.triedDirectProxyFallback.add(activeCand.url);
       this.inPlaceRetryCount = 0;
-      const proxiedUrl = resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(activeCand.url)}`);
-      await this.loadHtmlAudioUrl(proxiedUrl, autoPlay, seq, true);
+      await this.loadHtmlAudioUrl(activeProxyUrl, autoPlay, seq, true);
+      return;
+    }
+    if (
+      activeCand &&
+      this.currentHtmlUrl &&
+      this.currentHtmlUrl.includes('/api/audio-proxy') &&
+      !this.triedDirectProxyFallback.has(`raw:${activeCand.url}`)
+    ) {
+      this.triedDirectProxyFallback.add(`raw:${activeCand.url}`);
+      this.inPlaceRetryCount = 0;
+      await this.loadHtmlAudioUrl(activeCand.url, autoPlay, seq, true);
       return;
     }
 

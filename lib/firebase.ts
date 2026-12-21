@@ -1,13 +1,17 @@
 import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   GoogleAuthProvider,
+  createUserWithEmailAndPassword,
   getAuth,
   getRedirectResult,
   onAuthStateChanged,
+  sendPasswordResetEmail,
   signInWithCredential,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
   signOut,
+  updateProfile,
   type Auth,
   type User,
 } from 'firebase/auth';
@@ -31,7 +35,7 @@ import {
 import firebaseConfig from '@/firebase-applet-config.json';
 import { getApiOrigin } from './api-url';
 import { buildExternalGoogleLoginUrl, parseGoogleHandoffInput } from './auth-handoff';
-import { resolveCurrentPublicWebOrigin } from './hosting';
+import { resolveAvailableAuthOrigin, resolveCurrentPublicWebOrigin } from './hosting';
 import { getAppRuntimeKind, readBrowserPlatformSignals } from './platform-env';
 import type { ListeningEvent, Playlist, QualityMode, ThemeMode, Track } from './types';
 import {
@@ -266,6 +270,73 @@ function waitForAndroidNativeAuthDeepLink(timeoutMs = 180_000): Promise<User> {
   });
 }
 
+export async function signInWithEmailVault(email: string, password: string): Promise<User> {
+  if (typeof window === 'undefined') {
+    throw new Error('Sign-in is only available in the interactive app.');
+  }
+  const res = await signInWithEmailAndPassword(getFirebaseAuth(), email.trim(), password);
+  return res.user;
+}
+
+export async function registerWithEmailVault(
+  email: string,
+  password: string,
+  displayName?: string,
+): Promise<User> {
+  if (typeof window === 'undefined') {
+    throw new Error('Account creation is only available in the interactive app.');
+  }
+  const res = await createUserWithEmailAndPassword(getFirebaseAuth(), email.trim(), password);
+  const cleanName = (displayName || '').trim();
+  if (cleanName) {
+    try {
+      await updateProfile(res.user, { displayName: cleanName });
+    } catch {
+      /* optional profile displayName update */
+    }
+  }
+  return res.user;
+}
+
+export async function sendPasswordResetVault(email: string): Promise<void> {
+  if (typeof window === 'undefined') return;
+  await sendPasswordResetEmail(getFirebaseAuth(), email.trim());
+}
+
+export async function signInWithGoogleBrowserHandoff(): Promise<User | null> {
+  if (typeof window === 'undefined') {
+    throw new Error('Google sign-in is only available in the interactive app.');
+  }
+  const signals = readBrowserPlatformSignals();
+  const runtimeKind = getAppRuntimeKind(signals);
+  const win = window as unknown as KovaNativeBridgeWindow;
+  const webOrigin = await resolveAvailableAuthOrigin({
+    currentOrigin: window.location?.origin,
+    configuredOrigin: process.env.NEXT_PUBLIC_KOVA_API_ORIGIN || getApiOrigin(),
+  });
+
+  if (runtimeKind === 'desktop_app' && typeof win.kovaDesktop?.startGoogleAuth === 'function') {
+    const result = await win.kovaDesktop.startGoogleAuth(webOrigin);
+    if (!result?.idToken && !result?.accessToken) {
+      throw new Error('Google browser sign-in did not return a valid credential.');
+    }
+    const credential = GoogleAuthProvider.credential(result.idToken || null, result.accessToken || null);
+    return (await signInWithCredential(getFirebaseAuth(), credential)).user;
+  }
+
+  const loginUrl = buildExternalGoogleLoginUrl({
+    mode: 'android',
+    webOrigin,
+  });
+  const pendingPromise = waitForAndroidNativeAuthDeepLink();
+  if (typeof win.KovaAndroidAuth?.openExternalAuth === 'function') {
+    win.KovaAndroidAuth.openExternalAuth(loginUrl);
+  } else {
+    window.open(loginUrl, '_system');
+  }
+  return pendingPromise;
+}
+
 export async function signInWithGoogleVault(): Promise<User | null> {
   if (typeof window === 'undefined') {
     throw new Error('Google sign-in is only available in the interactive app.');
@@ -274,34 +345,48 @@ export async function signInWithGoogleVault(): Promise<User | null> {
   const signals = readBrowserPlatformSignals();
   const runtimeKind = getAppRuntimeKind(signals);
   const win = window as unknown as KovaNativeBridgeWindow;
-  const webOrigin = getApiOrigin() || resolveCurrentPublicWebOrigin(window.location?.origin);
   const authInstance = getFirebaseAuth();
   const provider = getGoogleProvider();
 
-  if (runtimeKind === 'desktop_app' && typeof win.kovaDesktop?.startGoogleAuth === 'function') {
-    const result = await win.kovaDesktop.startGoogleAuth(webOrigin);
-    if (!result?.idToken && !result?.accessToken) {
-      throw new Error('Desktop Google login did not return a valid credential.');
-    }
-    const credential = GoogleAuthProvider.credential(result.idToken || null, result.accessToken || null);
-    return (await signInWithCredential(authInstance, credential)).user;
-  }
-
-  if (runtimeKind === 'mobile_app') {
-    const loginUrl = buildExternalGoogleLoginUrl({ mode: 'android', webOrigin });
-    const pendingPromise = waitForAndroidNativeAuthDeepLink();
-    if (typeof win.KovaAndroidAuth?.openExternalAuth === 'function') {
-      win.KovaAndroidAuth.openExternalAuth(loginUrl);
-    } else {
-      window.open(loginUrl, '_system');
-    }
-    return pendingPromise;
-  }
-
+  // First try native Firebase in-app popup across Web, Electron Desktop, and Mobile (zero external web hosting dependency)
   try {
     return (await signInWithPopup(authInstance, provider)).user;
   } catch (err) {
     const code = (err as { code?: string })?.code || '';
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      throw err;
+    }
+
+    // Mobile Capacitor WebView / blocked popup fallback -> try in-app redirect or healthy mirror handoff
+    if (runtimeKind === 'desktop_app' && typeof win.kovaDesktop?.startGoogleAuth === 'function') {
+      const webOrigin = await resolveAvailableAuthOrigin({
+        currentOrigin: window.location?.origin,
+        configuredOrigin: process.env.NEXT_PUBLIC_KOVA_API_ORIGIN || getApiOrigin(),
+      });
+      const result = await win.kovaDesktop.startGoogleAuth(webOrigin);
+      if (!result?.idToken && !result?.accessToken) {
+        throw new Error('Desktop Google login did not return a valid credential.');
+      }
+      const credential = GoogleAuthProvider.credential(result.idToken || null, result.accessToken || null);
+      return (await signInWithCredential(authInstance, credential)).user;
+    }
+
+    if (runtimeKind === 'mobile_app') {
+      const webOrigin =
+        (await resolveAvailableAuthOrigin({
+          currentOrigin: window.location?.origin,
+          configuredOrigin: process.env.NEXT_PUBLIC_KOVA_API_ORIGIN || getApiOrigin(),
+        })) || resolveCurrentPublicWebOrigin(window.location?.origin);
+      const loginUrl = buildExternalGoogleLoginUrl({ mode: 'android', webOrigin });
+      const pendingPromise = waitForAndroidNativeAuthDeepLink();
+      if (typeof win.KovaAndroidAuth?.openExternalAuth === 'function') {
+        win.KovaAndroidAuth.openExternalAuth(loginUrl);
+      } else {
+        window.open(loginUrl, '_system');
+      }
+      return pendingPromise;
+    }
+
     if (
       code === 'auth/popup-blocked' ||
       code === 'auth/operation-not-supported-in-this-environment'

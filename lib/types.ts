@@ -69,6 +69,7 @@ export type NavSection =
   | 'playlists'
   | 'artist'
   | 'harvest'
+  | 'signin'
   | 'sync'
   | 'platforms'
   | 'settings'

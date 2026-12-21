@@ -15,6 +15,7 @@ import {
   Sun,
   Moon,
   Download,
+  LogIn,
 } from 'lucide-react';
 import type { NavSection, Playlist, ThemeMode } from '@/lib/types';
 import { KovaLogo } from './KovaLogo';
@@ -42,6 +43,7 @@ const EXPLORE_ITEMS: Array<{ id: NavSection; label: string; icon: React.Componen
 ];
 
 const MORE_ITEMS: Array<{ id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'signin', label: 'Sign In & Account', icon: LogIn },
   { id: 'platforms', label: 'Apps & Downloads', icon: MonitorSmartphone },
   { id: 'harvest', label: 'Services', icon: Radio },
   { id: 'sync', label: 'Cloud Sync', icon: Cloud },
@@ -229,22 +231,27 @@ export function Sidebar({
         )}
       </nav>
 
-      {/* Clean Minimal Cloud Status Footer (zero dev cache/quota telemetry clutter) */}
+      {/* Clean Minimal Account & Cloud Status Footer */}
       <div className="p-3 border-t border-[var(--kova-glass-border)] shrink-0">
         <button
           type="button"
-          onClick={() => onSelectNav('sync')}
+          data-testid="sidebar-account-btn"
+          onClick={() => onSelectNav(cloudUserName ? 'sync' : 'signin')}
           className="w-full px-3 py-2.5 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] flex items-center gap-2.5 text-left transition cursor-pointer"
         >
           <div className="w-7 h-7 rounded-lg bg-[var(--kova-signal)]/15 flex items-center justify-center shrink-0">
-            <Cloud className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
+            {cloudUserName ? (
+              <Cloud className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
+            ) : (
+              <LogIn className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
+            )}
           </div>
           <div className="min-w-0 flex-1">
             <div className="text-xs font-semibold text-[var(--kova-text)] truncate">
-              {cloudUserName || 'Cloud Sync'}
+              {cloudUserName || 'Sign In'}
             </div>
             <div className="text-[11px] text-[var(--kova-muted)] truncate">
-              {cloudUserName ? 'Library synced' : 'Sign in to sync'}
+              {cloudUserName ? 'Library synced' : 'In-app account & sync'}
             </div>
           </div>
         </button>

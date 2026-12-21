@@ -6,12 +6,14 @@ import type { ThemeMode } from '@/lib/types';
 import { computeSmoothFactor, createFrameStepDownGuard } from '@/lib/motion-tier';
 import {
   clamp,
+  computeNearForelegPose,
   computeNekoPose,
   getNekoPalette,
   getNextSceneMarker,
   mix,
   NEKO_HEIGHT,
   NEKO_WIDTH,
+  shouldDrawNearHindleg,
   type NekoCatState,
   type NekoPalette,
   type NekoPose,
@@ -254,9 +256,9 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
         // Main marmalade ginger coat
         strip(points, 6, p.F);
 
-        // Tabby cinnamon tail rings + crisp white tail tip
+        // Tabby cinnamon tail rings + crisp white tail tip (smooth transfer as tail wraps forward on sleep)
         points.forEach(([x, y], i) => {
-          if (i >= 44 && z < 0.55) {
+          if (i >= 44 && z < 0.35) {
             oval(x, y, 6, 6, p.W);
             if (i >= 46 && i <= 51) rect(x - 2, y + 3, 4, 2, p.S);
           } else if ((i > 10 && i < 15) || (i > 22 && i < 27) || (i > 34 && i < 39)) {
@@ -269,24 +271,26 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
           if (i % 7 === 0 && i < 42) rect(x + 2, y - 3, 2, 2, p.H);
         });
 
-        if (z < 0.55) {
+        if (z < 0.35) {
           const [x, y] = points[54];
           rect(x - 3, y + 3, 6, 2, p.S);
         }
         return;
       }
 
-      if (z < 0.1) return;
+      if (z < 0.24) return;
 
+      const wrapProgress = clamp((z - 0.24) / 0.76, 0, 1);
       const root = [clamp(176 + seg3 - 14 * z, 144, 215), 132 - 33 * z];
       let points = curve(root, [169, 114], [136, 113], [113, 106], 42);
-      points = points.slice(0, max(1, R(points.length * z)));
+      points = points.slice(0, max(2, R(points.length * wrapProgress)));
 
       strip(points, 7, p.D);
       strip(points, 6, p.F);
 
+      const tipBandStart = max(1, points.length - max(3, R(8 * wrapProgress)));
       points.forEach(([x, y], i) => {
-        if (i >= points.length - 8) oval(x, y, 5, 5, p.W);
+        if (i >= tipBandStart) oval(x, y, 5, 5, p.W);
         else if (i % 12 < 4) oval(x, y, 5, 5, p.M);
       });
     };
@@ -324,91 +328,149 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
       });
     };
 
+    /* COMPACT CURLED GROOMING MITTEN — tidy sideways fist held next to mouth/cheek while licking */
+    const drawGroomingMitten = (x: number, y: number, showPinkPad = false) => {
+      local(x, y, () => {
+        oval(0, 0, 5.5, 4.5, p.W);
+        rect(-5, -2, 10, 5, p.W);
+        rect(-4, 3, 8, 2, p.S);
+        // Glossy top knuckle & neat vertical toe divisions
+        rect(-3, -4, 5, 1, '#ffffff');
+        rect(-3, -1, 1, 3, p.D);
+        rect(0, -1, 1, 3, p.D);
+        rect(3, 0, 1, 2, p.D);
+        if (showPinkPad) {
+          oval(-1, 1, 2.2, 1.5, p.G);
+        }
+      });
+    };
+
     /* TAPERED GINGER FORELEG WITH CINNAMON STRIPES & WHITE SOCK */
-    const drawForeleg = (s: NekoPose, far = false) => {
-      const sx = s.shoulder + (far ? 10 : -4);
-      const sy = s.chest - 2;
-      const groomingNear = !far && s.groom > 0.35;
-
-      const px = far
-        ? mix(87, 102, s.up) - 10 * s.stretch
-        : 61 + 23 * s.up - 19 * s.stretch - 32 * s.reach;
-      const py = 110 - (far ? 0 : s.lift * 0.85);
-
-      const ex = mix(sx, px, 0.5) + mix(6, 2, s.up);
-      const ey = mix(sy, py, 0.5) - 2 * s.reach;
-
-      const dx = px - sx;
-      const dy = py - sy;
-      const length = max(1, Math.hypot(dx, dy));
-      const nx = -dy / length;
-      const ny = dx / length;
-
-      // When grooming, keep the leg slightly tucked beneath the raised cheek-washing paw
+    const drawSegment = (
+      x1: number,
+      y1: number,
+      r1: number,
+      x2: number,
+      y2: number,
+      r2: number,
+      color: string,
+    ) => {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const len = max(1, Math.hypot(dx, dy));
+      const nx = -dy / len;
+      const ny = dx / len;
+      const mx = mix(x1, x2, 0.5);
+      const my = mix(y1, y2, 0.5);
+      const mr = mix(r1, r2, 0.5);
       const a = curve(
-        [sx + nx * 11, sy + ny * 11],
-        [sx + nx * 10, sy + ny * 10 + 4],
-        [ex + nx * 7, ey + ny * 7],
-        [px + nx * 5, py + ny * 5],
-        20,
+        [x1 + nx * r1, y1 + ny * r1],
+        [mix(x1, mx, 0.5) + nx * r1, mix(y1, my, 0.5) + ny * mr],
+        [mx + nx * mr, my + ny * mr],
+        [x2 + nx * r2, y2 + ny * r2],
+        14,
       );
       const b = curve(
-        [px - nx * 5, py - ny * 5],
-        [ex - nx * 7, ey - ny * 7],
-        [sx - nx * 11, sy - ny * 11 + 5],
-        [sx - nx * 11, sy - ny * 11],
-        20,
+        [x2 - nx * r2, y2 - ny * r2],
+        [mx - nx * mr, my - ny * mr],
+        [mix(x1, mx, 0.5) - nx * r1, mix(y1, my, 0.5) - ny * mr],
+        [x1 - nx * r1, y1 - ny * r1],
+        14,
       );
+      poly([...a, ...b], color);
+    };
 
-      poly([...a, ...b], far ? p.D : p.F);
-      oval(sx, sy, 11, 11, far ? p.D : p.F);
+    const drawForeleg = (s: NekoPose, far = false) => {
+      if (far) {
+        const sx = s.shoulder + 10;
+        const sy = s.chest - 2;
+        const px = mix(87, 102, s.up) - 10 * s.stretch;
+        const py = 110;
+        const ex = mix(sx, px, 0.5) + mix(6, 2, s.up);
+        const ey = mix(sy, py, 0.5) - 2 * s.reach;
 
-      // Subtle tabby stripes on upper foreleg
-      if (!far && !groomingNear) {
-        line(sx - 5, sy + 6, sx + 2, sy + 7, p.M, 2);
-        line(mix(sx, ex, 0.65) - 4, mix(sy, ey, 0.65), mix(sx, ex, 0.65) + 3, mix(sy, ey, 0.65) + 1, p.M, 2);
+        drawSegment(sx, sy, 11, ex, ey, 7, p.D);
+        drawSegment(ex, ey, 7, px, py, 5, p.D);
+        oval(sx, sy, 11, 11, p.D);
+
+        const wx = mix(ex, px, 0.42);
+        const wy = mix(ey, py, 0.42);
+        const sock = curve([wx, wy], [mix(wx, px, 0.4), mix(wy, py, 0.4)], [px, py - 2], [px, py], 12);
+        strip(sock, 5, p.S);
+        drawPaw(px, py, true, false, false);
+        return;
       }
 
-      // Crisp white ankle sock
-      const wx = mix(ex, px, 0.42);
-      const wy = mix(ey, py, 0.42);
-      const sock = curve([wx, wy], [mix(wx, px, 0.4), mix(wy, py, 0.4)], [px, py - 2], [px, py], 12);
-      strip(sock, 5, far ? p.S : p.W);
+      // Unified single near foreleg (repose/play OR smoothly lifted to cheek for grooming)
+      const fg = computeNearForelegPose(s);
+      const elbowRadius = mix(7, 5.5, fg.groomBlend);
+      drawSegment(fg.sx, fg.sy, 11, fg.ex, fg.ey, elbowRadius, p.F);
+      oval(fg.sx, fg.sy, 11, 11, p.F);
+      oval(fg.ex, fg.ey, elbowRadius, elbowRadius, p.F);
 
-      const raised = !far && s.lift > 7.5;
-      drawPaw(px, py, far, raised, raised && s.reach > 0.25);
+      if (fg.groomBlend < 0.25) {
+        line(fg.sx - 5, fg.sy + 6, fg.sx + 2, fg.sy + 7, p.M, 2);
+        const tx = mix(fg.sx, fg.ex, 0.65);
+        const ty = mix(fg.sy, fg.ey, 0.65);
+        line(tx - 4, ty, tx + 3, ty + 1, p.M, 2);
+      }
 
-      if (!far && s.up > 0.6 && s.reach < 0.2) {
-        line(ex + 6, ey, ex + 6, ey + 4, p.D);
+      if (!fg.pawInFrontOfHead) {
+        // Forearm + white sock stay behind head while grounded or batting yarn
+        drawSegment(fg.ex, fg.ey, elbowRadius, fg.px, fg.py, 5, p.F);
+        const wx = mix(fg.ex, fg.px, 0.42);
+        const wy = mix(fg.ey, fg.py, 0.42);
+        const sock = curve(
+          [wx, wy],
+          [mix(wx, fg.px, 0.4), mix(wy, fg.py, 0.4)],
+          [fg.px, fg.py - 2],
+          [fg.px, fg.py],
+          12,
+        );
+        strip(sock, 5, p.W);
+        drawPaw(fg.px, fg.py, false, fg.pawRaised, fg.showBeans);
+
+        if (s.up > 0.6 && s.reach < 0.2 && fg.groomBlend < 0.1) {
+          line(fg.ex + 6, fg.ey, fg.ex + 6, fg.ey + 4, p.D);
+        }
       }
     };
 
-    /* DEDICATED GROOMING PAW — sweeps rhythmically across cheek in front of the head */
-    const drawGroomingPaw = (s: NekoPose) => {
-      if (s.groom < 0.35) return;
-      const g = clamp((s.groom - 0.35) / 0.65, 0, 1);
-      const sweep = sin(s.groomPhase * PI * 2);
-      const pawX = s.hx - 15 + sweep * 4;
-      const pawY = s.hy + 8 + cos(s.groomPhase * PI * 2) * 3.5;
-      const elbowX = s.shoulder - 12;
-      const elbowY = s.chest + 4;
+    /* MONOTONIC TAPERED GROOMING FOREARM — continues from the unified near elbow cleanly in front of cheek */
+    const drawGroomingForearm = (s: NekoPose) => {
+      const fg = computeNearForelegPose(s);
+      if (!fg.pawInFrontOfHead) return;
+
+      const { ex, ey, px, py } = fg;
+      const midX = mix(ex, px, 0.42);
+      const midY = Math.max(ey, py) + 1;
+      const wristX = mix(ex, px, 0.78);
+      const wristY = mix(ey, py, 0.72) + 2;
 
       const arm = curve(
-        [elbowX, elbowY],
-        [mix(elbowX, pawX, 0.4) - 6, mix(elbowY, pawY, 0.5) + 2],
-        [pawX - 4, pawY + 6],
-        [pawX, pawY],
+        [ex, ey],
+        [midX, midY],
+        [wristX, wristY],
+        [px + 1, py + 2],
         16,
       );
-      c.save();
-      c.globalAlpha = g;
-      strip(arm, 6, p.F);
-      // White wrist cuff sweeping up from elbow
-      strip(arm.slice(8), 5.5, p.W);
-      // Cinnamon tabby cuff stripe
-      if (arm[5]) oval(arm[5][0], arm[5][1], 4, 2, p.M);
-      drawPaw(pawX, pawY, false, true, true);
-      c.restore();
+
+      for (let i = 0; i < arm.length; i++) {
+        const u = i / max(1, arm.length - 1);
+        const r = mix(5.2, 3.8, u);
+        oval(arm[i][0] + 1, arm[i][1] + 1, r, r, p.D);
+      }
+
+      for (let i = 0; i < arm.length; i++) {
+        const u = i / max(1, arm.length - 1);
+        const r = mix(5.0, 3.7, u);
+        oval(arm[i][0], arm[i][1], r, r, u >= 0.45 ? p.W : p.F);
+      }
+
+      if (arm[6]) oval(arm[6][0], arm[6][1], 4, 2, p.M);
+
+      const lickPhase = sin(s.groomPhase * PI * 2);
+      drawGroomingMitten(px, py, lickPhase > 0.25);
     };
 
     /* HIND LEGS WITH WHITE SOCKS */
@@ -423,6 +485,8 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
       const hockX = x + 6;
       const hockY = mix(105, 94, up);
       const color = far ? p.D : p.F;
+      const reveal = far ? 1 : clamp(max(up, s.stretch) * 2.5, 0, 1);
+      if (!far && reveal < 0.05) return;
 
       const outer = curve(
         [x - 14, y - 3],
@@ -1203,7 +1267,7 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
       drawForeleg(s, true);
       drawBody(s);
 
-      if (s.up > 0.08) drawHindleg(s);
+      if (shouldDrawNearHindleg(s)) drawHindleg(s);
       else drawPaw(139, 110);
 
       drawForeleg(s);
@@ -1223,7 +1287,7 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
 
       drawTail(t, s, true);
       drawHead(t, s);
-      drawGroomingPaw(s);
+      drawGroomingForearm(s);
 
       c = screen;
       composite();

@@ -6,7 +6,7 @@ const net = require('node:net');
 const path = require('node:path');
 
 const APP_ID = 'com.xeno.kova';
-const FALLBACK_WEB_URL = 'https://xeno-kova.vercel.app';
+const FALLBACK_WEB_URL = 'https://kova.harshthakur750556.workers.dev';
 
 // Prevent Chromium from throttling timers, suspending AudioContext, or blocking next-track
 // autoplay when the KOVA window is hidden/closed to the background tray!
@@ -393,15 +393,45 @@ function createMainWindow() {
         parsed.hostname === 'accounts.google.com' ||
         parsed.hostname === 'apis.google.com' ||
         parsed.hostname === 'accounts.youtube.com' ||
-        parsed.hostname.endsWith('.firebaseapp.com')
+        parsed.hostname.endsWith('.firebaseapp.com') ||
+        parsed.hostname.endsWith('.web.app')
       ) {
-        return { action: 'allow' };
+        return {
+          action: 'allow',
+          overrideBrowserWindowOptions: {
+            parent: mainWindow || undefined,
+            width: 520,
+            height: 680,
+            autoHideMenuBar: true,
+            title: 'Sign In — KOVA',
+            webPreferences: {
+              contextIsolation: true,
+              nodeIntegration: false,
+              sandbox: true,
+            },
+          },
+        };
       }
     } catch {
       /* ignore malformed URL */
     }
     shell.openExternal(url);
     return { action: 'deny' };
+  });
+
+  // Google blocks OAuth inside User-Agents containing "Electron" -> strip Electron/KOVA tokens in child popup windows
+  mainWindow.webContents.on('did-create-window', (childWindow) => {
+    try {
+      const currentUa = childWindow.webContents.getUserAgent() || '';
+      const cleanUa = currentUa
+        .replace(/\s*Electron\/[^\s]+/gi, '')
+        .replace(/\s*KOVA\/[^\s]+/gi, '');
+      if (cleanUa && cleanUa !== currentUa) {
+        childWindow.webContents.setUserAgent(cleanUa);
+      }
+    } catch {
+      /* ignore */
+    }
   });
 }
 

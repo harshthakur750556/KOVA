@@ -488,3 +488,62 @@ export function computeNekoPose({
 function maxPositive(dx: number): number {
   return Math.max(16, -dx);
 }
+
+export interface NekoNearForelegPose {
+  groomBlend: number;
+  pawInFrontOfHead: boolean;
+  sx: number;
+  sy: number;
+  ex: number;
+  ey: number;
+  px: number;
+  py: number;
+  pawRaised: boolean;
+  showBeans: boolean;
+}
+
+export function computeNearForelegPose(s: NekoPose): NekoNearForelegPose {
+  const sx = s.shoulder - 4;
+  const sy = s.chest - 2;
+  const groomBlend = ease(clamp((s.groom - 0.12) / 0.52, 0, 1));
+  const pawInFrontOfHead = groomBlend >= 0.35;
+
+  const lickWave = Math.sin(s.groomPhase * Math.PI * 2);
+  const rubCos = Math.cos(s.groomPhase * Math.PI * 2);
+
+  // Unified near foreleg tracks grounded stance, play batting reach (-38), OR smoothly lifts cheek-side for licking
+  const groundPx = 61 + 23 * s.up - 19 * s.stretch - 38 * s.reach;
+  const groundPy = 110 - s.lift * 0.85;
+  const groundEx = mix(sx, groundPx, 0.5) + mix(6, 2, s.up);
+  const groundEy = mix(sy, groundPy, 0.5) - 2 * s.reach;
+
+  const groomEx = s.shoulder - 8;
+  const groomEy = s.chest + 12;
+  const groomPx = s.hx - 7.5 + lickWave * 2.8 + rubCos * 1.1;
+  const groomPy = s.hy + 11.5 + lickWave * 3.0 + rubCos * 0.6;
+
+  const px = mix(groundPx, groomPx, groomBlend);
+  const py = mix(groundPy, groomPy, groomBlend);
+  const ex = mix(groundEx, groomEx, groomBlend);
+  const ey = mix(groundEy, groomEy, groomBlend);
+
+  const pawRaised = !pawInFrontOfHead && s.lift > 7.5;
+  const showBeans = pawRaised && s.reach > 0.25;
+
+  return {
+    groomBlend,
+    pawInFrontOfHead,
+    sx,
+    sy,
+    ex,
+    ey,
+    px,
+    py,
+    pawRaised,
+    showBeans,
+  };
+}
+
+export function shouldDrawNearHindleg(s: NekoPose): boolean {
+  return Math.max(s.up, s.stretch) > 0.05;
+}

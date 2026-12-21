@@ -8,7 +8,7 @@ const stashedApiDir = path.join(rootDir, '.kova-stashed-api');
 const outDir = path.join(rootDir, 'out');
 const mobileOutDir = path.join(rootDir, 'dist-mobile');
 
-const apiOrigin = (process.env.NEXT_PUBLIC_KOVA_API_ORIGIN || 'https://xeno-kova.vercel.app')
+const apiOrigin = (process.env.NEXT_PUBLIC_KOVA_API_ORIGIN || 'https://kova.harshthakur750556.workers.dev')
   .trim()
   .replace(/\/+$/, '');
 

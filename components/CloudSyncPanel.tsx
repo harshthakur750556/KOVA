@@ -30,6 +30,7 @@ interface CloudSyncPanelProps {
   offlineBytes: number;
   showSessionCard?: boolean;
   appRuntimeKind?: AppRuntimeKind;
+  onOpenInAppSignIn?: () => void;
   onSignIn: () => Promise<void> | void;
   onSignInWithToken?: (token: string) => Promise<void> | void;
   onSignOut: () => void;
@@ -78,6 +79,7 @@ export function CloudSyncPanel({
   offlineBytes,
   showSessionCard = true,
   appRuntimeKind = 'web',
+  onOpenInAppSignIn,
   onSignIn,
   onSignInWithToken,
   onSignOut,
@@ -143,9 +145,7 @@ export function CloudSyncPanel({
           Cloud Sync
         </h1>
         <p className="text-sm text-[var(--kova-muted)] max-w-2xl">
-          {isInstalledApp
-            ? 'Sign in with your Gmail / Google account in your system browser to synchronize your KOVA playlists, likes, and listening preferences.'
-            : 'Sign in with your Google account to securely back up and synchronize your KOVA playlists, likes, and listening preferences across sessions.'}
+          Sign in directly inside KOVA with Email &amp; Password or Google to back up and synchronize your playlists, likes, and listening preferences across sessions.
         </p>
       </ScrollReveal>
 
@@ -176,17 +176,15 @@ export function CloudSyncPanel({
               </div>
               <div className="text-xs text-[var(--kova-muted)] truncate">
                 {user
-                  ? user.email || 'Google Cloud Sync connected'
+                  ? user.email || 'Cloud Sync connected'
                   : cloudConnected
-                    ? isInstalledApp
-                      ? 'Opens your Gmail sign-in page in the system browser and returns automatically.'
-                      : 'Sign in with Google to enable private Firestore library sync.'
-                    : 'Using local device storage until you connect your Google account.'}
+                    ? 'Sign in directly inside KOVA — no external browser redirect required.'
+                    : 'Using local device storage until you connect your KOVA account.'}
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {user ? (
               <>
                 <button
@@ -208,20 +206,37 @@ export function CloudSyncPanel({
                 </button>
               </>
             ) : (
-              <button
-                type="button"
-                data-testid="cloud-signin-btn"
-                disabled={signingIn}
-                onClick={() => void handleGoogleSignIn()}
-                className="h-10 px-4 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-2 hover:brightness-105 transition cursor-pointer disabled:opacity-60 whitespace-nowrap"
-              >
-                {signingIn ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <LogIn className="w-3.5 h-3.5" />
+              <>
+                {onOpenInAppSignIn && (
+                  <button
+                    type="button"
+                    data-testid="cloud-open-inapp-signin-btn"
+                    onClick={onOpenInAppSignIn}
+                    className="h-10 px-4 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-2 hover:brightness-105 transition cursor-pointer whitespace-nowrap"
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                    In-App Sign In
+                  </button>
                 )}
-                {signingIn ? 'Waiting for Google…' : 'Sign In with Google'}
-              </button>
+                <button
+                  type="button"
+                  data-testid="cloud-signin-btn"
+                  disabled={signingIn}
+                  onClick={() => void handleGoogleSignIn()}
+                  className={`h-10 px-4 rounded-xl text-xs font-semibold inline-flex items-center gap-2 transition cursor-pointer disabled:opacity-60 whitespace-nowrap ${
+                    onOpenInAppSignIn
+                      ? 'border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-[var(--kova-text)] hover:border-[var(--kova-signal)]'
+                      : 'bg-[var(--kova-signal)] text-[var(--kova-on-signal)] hover:brightness-105'
+                  }`}
+                >
+                  {signingIn ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <LogIn className="w-3.5 h-3.5" />
+                  )}
+                  {signingIn ? 'Signing in…' : 'Google (In-App)'}
+                </button>
+              </>
             )}
           </div>
         </div>

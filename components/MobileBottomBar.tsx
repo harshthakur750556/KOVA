@@ -54,7 +54,7 @@ const MOBILE_TABS: Array<{
     id: 'settings',
     label: 'Settings',
     icon: Settings,
-    matchGroup: ['settings', 'harvest', 'sync', 'platforms', 'creator'],
+    matchGroup: ['settings', 'signin', 'harvest', 'sync', 'platforms', 'creator'],
   },
 ];
 

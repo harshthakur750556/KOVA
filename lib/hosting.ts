@@ -49,6 +49,10 @@ function extractHostname(url: string): string {
   }
 }
 
+export const DEFAULT_AVAILABLE_HOST_ORIGIN = 'https://kova.harshthakur750556.workers.dev';
+const AUTH_ORIGIN_CACHE_TTL_MS = 120_000;
+let cachedHealthyAuthOrigin: { origin: string; resolvedAt: number } | null = null;
+
 export function getHostingServicesCatalog(env: Record<string, string | undefined> = {}): HostingServiceSpec[] {
   const aiStudioUrl = normalizeOrigin(
     env.NEXT_PUBLIC_KOVA_AISTUDIO_URL ?? process.env.NEXT_PUBLIC_KOVA_AISTUDIO_URL,
@@ -60,7 +64,7 @@ export function getHostingServicesCatalog(env: Record<string, string | undefined
   );
   const cloudflareUrl = normalizeOrigin(
     env.NEXT_PUBLIC_KOVA_CLOUDFLARE_URL ?? process.env.NEXT_PUBLIC_KOVA_CLOUDFLARE_URL,
-    'https://xeno-kova.harshthakur750556.workers.dev',
+    DEFAULT_AVAILABLE_HOST_ORIGIN,
   );
 
   return [
@@ -149,19 +153,152 @@ export function detectServerHostingTarget(
   return 'ai_studio';
 }
 
-export function resolveCurrentPublicWebOrigin(windowOrigin?: string | null): string {
-  const clean = (windowOrigin || '').trim().replace(/\/+$/, '');
+function isPublicOriginUrl(raw: string | undefined | null): string | null {
+  const clean = (raw || '').trim().replace(/\/+$/, '');
   if (
     clean &&
-    /^https?:\/\//i.test(clean) &&
+    /^https?:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(clean) &&
     !clean.startsWith('capacitor://') &&
     !clean.startsWith('file://') &&
-    !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(clean)
+    !/^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$/i.test(clean)
   ) {
     return clean;
   }
+  return null;
+}
+
+function isVercelOrigin(origin: string): boolean {
+  return detectHostingPlatformFromHost(extractHostname(origin)) === 'vercel';
+}
+
+export function getCachedAvailableAuthOrigin(): string | null {
+  if (!cachedHealthyAuthOrigin) return null;
+  if (Date.now() - cachedHealthyAuthOrigin.resolvedAt > AUTH_ORIGIN_CACHE_TTL_MS) {
+    return null;
+  }
+  return cachedHealthyAuthOrigin.origin;
+}
+
+export function setCachedAvailableAuthOrigin(origin: string): void {
+  const pub = isPublicOriginUrl(origin);
+  if (pub) {
+    cachedHealthyAuthOrigin = { origin: pub, resolvedAt: Date.now() };
+  }
+}
+
+export function clearCachedAvailableAuthOrigin(origin?: string): void {
+  if (!origin || !cachedHealthyAuthOrigin || cachedHealthyAuthOrigin.origin === origin) {
+    cachedHealthyAuthOrigin = null;
+  }
+}
+
+export function resolveCurrentPublicWebOrigin(windowOrigin?: string | null): string {
+  const pub = isPublicOriginUrl(windowOrigin);
+  if (pub) {
+    return pub;
+  }
+  const cached = getCachedAvailableAuthOrigin();
+  if (cached) {
+    return cached;
+  }
   const catalog = getHostingServicesCatalog();
-  return catalog[0]?.url || 'https://xeno-kova.ai.studio';
+  const cloudflare = catalog.find((s) => s.id === 'cloudflare');
+  return cloudflare?.url || DEFAULT_AVAILABLE_HOST_ORIGIN;
+}
+
+export function buildAuthOriginCandidates(options: {
+  currentOrigin?: string | null;
+  configuredOrigin?: string | null;
+  env?: Record<string, string | undefined>;
+} = {}): string[] {
+  const catalog = getHostingServicesCatalog(options.env);
+  const cloudflare = catalog.find((s) => s.id === 'cloudflare')?.url;
+  const aiStudio = catalog.find((s) => s.id === 'ai_studio')?.url;
+  const vercel = catalog.find((s) => s.id === 'vercel')?.url;
+
+  const nonVercel: string[] = [];
+  const vercelLast: string[] = [];
+
+  const pushUnique = (raw: string | undefined | null) => {
+    const clean = isPublicOriginUrl(raw);
+    if (!clean) return;
+    if (isVercelOrigin(clean)) {
+      if (!vercelLast.includes(clean)) vercelLast.push(clean);
+    } else if (!nonVercel.includes(clean)) {
+      nonVercel.push(clean);
+    }
+  };
+
+  pushUnique(options.currentOrigin);
+  pushUnique(options.configuredOrigin);
+  pushUnique(cloudflare);
+  pushUnique(aiStudio);
+  pushUnique(DEFAULT_AVAILABLE_HOST_ORIGIN);
+  pushUnique(vercel);
+
+  return [...nonVercel, ...vercelLast];
+}
+
+export async function probeOriginHealth(origin: string, timeoutMs = 2600): Promise<boolean> {
+  const clean = isPublicOriginUrl(origin);
+  if (!clean || typeof fetch !== 'function') return false;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const isSameOrigin = typeof window !== 'undefined' && window.location?.origin === clean;
+    const res = await fetch(`${clean}/api/health`, {
+      method: 'GET',
+      mode: isSameOrigin ? 'same-origin' : 'cors',
+      cache: 'no-store',
+      signal: controller?.signal,
+    });
+    if (!res.ok) return false;
+    const json = (await res.json().catch(() => null)) as { ok?: boolean } | null;
+    return json?.ok !== false;
+  } catch {
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export async function resolveAvailableAuthOrigin(
+  options: {
+    currentOrigin?: string | null;
+    configuredOrigin?: string | null;
+    env?: Record<string, string | undefined>;
+    probeFn?: (origin: string) => Promise<boolean>;
+    forceRefresh?: boolean;
+  } = {},
+): Promise<string> {
+  if (!options.forceRefresh) {
+    const cached = getCachedAvailableAuthOrigin();
+    if (cached && !isVercelOrigin(cached)) {
+      return cached;
+    }
+  }
+
+  const candidates = buildAuthOriginCandidates(options);
+  const probe = options.probeFn || probeOriginHealth;
+
+  const checks = await Promise.all(
+    candidates.map(async (origin) => ({
+      origin,
+      ok: await probe(origin).catch(() => false),
+    })),
+  );
+
+  const healthyNonVercel = checks.find((c) => c.ok && !isVercelOrigin(c.origin));
+  const healthyAny = healthyNonVercel || checks.find((c) => c.ok);
+
+  if (healthyAny) {
+    if (!options.probeFn) {
+      setCachedAvailableAuthOrigin(healthyAny.origin);
+    }
+    return healthyAny.origin;
+  }
+
+  return candidates.find((origin) => !isVercelOrigin(origin)) || candidates[0] || DEFAULT_AVAILABLE_HOST_ORIGIN;
 }
 
 export function buildInitialHostingStatuses(currentHostId: HostingServiceId | 'local' | null): HostingServiceStatus[] {
