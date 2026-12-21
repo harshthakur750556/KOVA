@@ -1,6 +1,7 @@
 import type { NextConfig } from 'next';
 
 const isMobileStaticExport = process.env.KOVA_MOBILE_EXPORT === '1';
+const isStandaloneBuild = !isMobileStaticExport && process.env.KOVA_STANDALONE === '1';
 
 const nextConfig: NextConfig = {
   devIndicators: false,
@@ -32,8 +33,11 @@ const nextConfig: NextConfig = {
       { protocol: 'https', hostname: '**.audius.co', port: '', pathname: '/**' },
     ],
   },
-  output: isMobileStaticExport ? 'export' : 'standalone',
-  ...(isMobileStaticExport ? { trailingSlash: true } : {}),
+  ...(isMobileStaticExport
+    ? { output: 'export' as const, trailingSlash: true }
+    : isStandaloneBuild
+      ? { output: 'standalone' as const }
+      : {}),
   ...(!isMobileStaticExport
     ? {
         async headers() {
