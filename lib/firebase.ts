@@ -741,38 +741,7 @@ export function subscribeMyEffectiveRole(
   };
 }
 
-const SESSION_ID_STORAGE_KEY = 'kova.analytics.sessionId';
-const VISITOR_ID_STORAGE_KEY = 'kova.analytics.visitorId';
-
-export function getOrCreateClientSessionId(): string {
-  if (typeof window === 'undefined') return 'server-session';
-  try {
-    const existing = window.sessionStorage.getItem(SESSION_ID_STORAGE_KEY);
-    if (existing && /^[a-zA-Z0-9_-]{8,128}$/.test(existing)) {
-      return existing;
-    }
-    const created = `ks_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-    window.sessionStorage.setItem(SESSION_ID_STORAGE_KEY, created);
-    return created;
-  } catch {
-    return `ks_${Date.now().toString(36)}`;
-  }
-}
-
-export function getOrCreateVisitorId(): string {
-  if (typeof window === 'undefined') return 'server-visitor';
-  try {
-    const existing = window.localStorage.getItem(VISITOR_ID_STORAGE_KEY);
-    if (existing && /^[a-zA-Z0-9_-]{8,128}$/.test(existing)) {
-      return existing;
-    }
-    const created = `kv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-    window.localStorage.setItem(VISITOR_ID_STORAGE_KEY, created);
-    return created;
-  } catch {
-    return `kv_${Date.now().toString(36)}`;
-  }
-}
+export { getOrCreateClientSessionId, getOrCreateVisitorId } from './client-ids';
 
 export async function reportPresenceHeartbeat(params: {
   sessionId: string;

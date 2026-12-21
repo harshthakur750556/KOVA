@@ -1,10 +1,6 @@
 import { track } from '@vercel/analytics';
 import { resolveApiUrl } from '@/lib/api-url';
-import {
-  getOrCreateClientSessionId,
-  getOrCreateVisitorId,
-  recordVercelAnalyticsEvent,
-} from '@/lib/firebase';
+import { getOrCreateClientSessionId, getOrCreateVisitorId } from '@/lib/client-ids';
 import {
   buildInvertedEventId,
   deriveRegionFromLocaleAndTimezone,
@@ -101,7 +97,12 @@ export async function dispatchKovaAnalyticsEvent(
     // Fall through to direct Firestore client write
   }
 
-  await recordVercelAnalyticsEvent(fullEvent);
+  try {
+    const { recordVercelAnalyticsEvent } = await import('@/lib/firebase');
+    await recordVercelAnalyticsEvent(fullEvent);
+  } catch {
+    // Non-blocking if Firebase fallback cannot be loaded
+  }
 }
 
 /**

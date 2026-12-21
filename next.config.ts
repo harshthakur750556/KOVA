@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type { NextConfig } from 'next';
 
 const isMobileStaticExport = process.env.KOVA_MOBILE_EXPORT === '1';
@@ -54,10 +55,27 @@ const nextConfig: NextConfig = {
         },
       }
     : {}),
-  webpack: (config, { dev }) => {
+  webpack: (config, { dev, isServer }) => {
     if (dev && process.env.DISABLE_HMR === 'true') {
       config.watchOptions = {
         ignored: /.*/,
+      };
+    }
+    if (isServer) {
+      const firestoreEsmEntry = path.resolve(
+        process.cwd(),
+        'node_modules/@firebase/firestore/dist/index.esm.js',
+      );
+      config.resolve = config.resolve || {};
+      config.resolve.alias = {
+        ...(config.resolve.alias || {}),
+        // Prevent Node gRPC / proto-loader / protobufjs (which uses `new Function()`
+        // and throws EvalError in Cloudflare Workers `workerd`) from ever entering SSR bundles.
+        '@firebase/firestore$': firestoreEsmEntry,
+        '@grpc/grpc-js': false,
+        '@grpc/proto-loader': false,
+        protobufjs: false,
+        '@protobufjs/codegen': false,
       };
     }
     return config;
