@@ -127,12 +127,19 @@ export function buildWidgetStateSnapshot(params: {
     orderedIds.push(id);
   };
 
-  if (params.currentTrack) pushTrackId(params.currentTrack.id);
   if (activePl) {
     for (const id of activePl.trackIds) {
       if (orderedIds.length >= MAX_WIDGET_TRACKS_PER_SNAPSHOT) break;
       pushTrackId(id);
     }
+  }
+  if (params.currentTrack && trackMap.has(params.currentTrack.id) && !seen.has(params.currentTrack.id)) {
+    if (orderedIds.length >= MAX_WIDGET_TRACKS_PER_SNAPSHOT) {
+      const removed = orderedIds.pop();
+      if (removed) seen.delete(removed);
+    }
+    orderedIds.unshift(params.currentTrack.id);
+    seen.add(params.currentTrack.id);
   }
   for (const t of params.allTracks) {
     if (orderedIds.length >= MAX_WIDGET_TRACKS_PER_SNAPSHOT) break;
