@@ -1809,11 +1809,11 @@ public class MainActivity extends BridgeActivity {
                     || host.startsWith("10.")
                     || host.startsWith("192.168.")
                     || host.startsWith("169.254.")
-                    || host.matches("^172\\.(1[6-9]|2\\d|3[01])\\..*")) {
+                    || host.matches("^172\\\\.(1[6-9]|2\\\\d|3[01])\\\\..*")) {
                     return false;
                 }
                 String safeName = (fileName != null ? fileName : "kova-track.m4a")
-                    .replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]+", "_")
+                    .replaceAll("[\\\\\\\\/:*?\\\"<>|\\\\p{Cntrl}]+", "_")
                     .trim();
                 if (safeName.isEmpty()) safeName = "kova-track.m4a";
                 if (safeName.length() > 140) safeName = safeName.substring(0, 140);
