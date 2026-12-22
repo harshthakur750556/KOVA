@@ -819,12 +819,56 @@ async function verifyFullAudioStreamUrl(url: string): Promise<boolean> {
   }
 }
 
+function pickSaavnDownloadByQuality<T extends { quality?: string; link?: string; url?: string }>(
+  downloads: T[],
+  quality?: string,
+): { chosen: T | undefined; bitrateTag: string } {
+  const valid = downloads.filter((d) => Boolean(d?.link || d?.url));
+  const q = (quality || '').toLowerCase();
+  const find = (re: RegExp) => valid.find((d) => re.test(d.quality || ''));
+  let chosen: T | undefined;
+  if (q === 'data_saver') {
+    chosen = find(/96/) || find(/128/) || find(/160/) || find(/320/) || valid[0];
+  } else if (q === 'high_320') {
+    chosen = find(/160/) || find(/128/) || find(/320/) || find(/96/) || valid[valid.length - 1];
+  } else {
+    chosen = find(/320/) || find(/160/) || find(/96/) || valid[valid.length - 1];
+  }
+  const qualStr = `${chosen?.quality || ''} ${chosen?.url || chosen?.link || ''}`;
+  const bitrateTag = /96/.test(qualStr)
+    ? '96K'
+    : /128/.test(qualStr)
+      ? '128K'
+      : /160/.test(qualStr)
+        ? '160K'
+        : /320/.test(qualStr)
+          ? '320K'
+          : 'HD';
+  return { chosen, bitrateTag };
+}
+
+function sortBitrateByQuality<T>(
+  streams: T[],
+  getBitrate: (item: T) => number,
+  quality?: string,
+): T[] {
+  const q = (quality || '').toLowerCase();
+  if (q === 'data_saver') {
+    return [...streams].sort((a, b) => Math.abs(getBitrate(a) - 96000) - Math.abs(getBitrate(b) - 96000));
+  }
+  if (q === 'high_320') {
+    return [...streams].sort((a, b) => Math.abs(getBitrate(a) - 160000) - Math.abs(getBitrate(b) - 160000));
+  }
+  return [...streams].sort((a, b) => getBitrate(b) - getBitrate(a));
+}
+
 export async function resolveDirectFullAudioStream(
   title: string,
   artist: string,
   expectedDurationSec?: number,
   broad = false,
-): Promise<{ directAudioUrl: string | null; durationSec: number | null }> {
+  quality?: string,
+): Promise<{ directAudioUrl: string | null; durationSec: number | null; bitrateTag?: string }> {
   const cleanTitle =
     cleanSpaces(
       title
@@ -858,7 +902,7 @@ export async function resolveDirectFullAudioStream(
     return { directAudioUrl: null, durationSec: null };
   }
 
-  const ranked: Array<{ score: number; url: string; durationSec: number }> = [];
+  const ranked: Array<{ score: number; url: string; durationSec: number; bitrateTag: string }> = [];
   const seenUrls = new Set<string>();
   const minScore = broad ? 55 : 60;
 
@@ -879,22 +923,18 @@ export async function resolveDirectFullAudioStream(
     if (!match.accepted || match.score < minScore) continue;
 
     const downloads = Array.isArray(item.downloadUrl) ? item.downloadUrl : [];
-    const pickBitrateUrl =
-      downloads.find((d) => /320/.test(d.quality || '') && (d.link || d.url)) ||
-      downloads.find((d) => /160/.test(d.quality || '') && (d.link || d.url)) ||
-      downloads.find((d) => /96/.test(d.quality || '') && (d.link || d.url)) ||
-      downloads[downloads.length - 1];
+    const { chosen: pickBitrateUrl, bitrateTag } = pickSaavnDownloadByQuality(downloads, quality);
     const chosenUrl = (pickBitrateUrl?.link || pickBitrateUrl?.url || '').replace(/^http:\/\//i, 'https://');
     if (!chosenUrl.startsWith('https://') || seenUrls.has(chosenUrl)) continue;
     seenUrls.add(chosenUrl);
-    ranked.push({ score: match.score, url: chosenUrl, durationSec: durationSec! });
+    ranked.push({ score: match.score, url: chosenUrl, durationSec: durationSec!, bitrateTag });
   }
 
   ranked.sort((a, b) => b.score - a.score);
   for (const cand of ranked.slice(0, 3)) {
     const verified = await verifyFullAudioStreamUrl(cand.url);
     if (verified) {
-      return { directAudioUrl: cand.url, durationSec: cand.durationSec };
+      return { directAudioUrl: cand.url, durationSec: cand.durationSec, bitrateTag: cand.bitrateTag };
     }
   }
 
@@ -978,6 +1018,7 @@ async function resolvePipedFullAudio(
   cleanTitle: string,
   primaryArtist: string,
   expectedDurationSec?: number,
+  quality?: string,
 ): Promise<VerifiedDirectCandidate | null> {
   const query = cleanSpaces(`${primaryArtist} ${cleanTitle} official audio`);
   if (!query) return null;
@@ -986,7 +1027,7 @@ async function resolvePipedFullAudio(
   for (const host of instances) {
     const search = await fetchJsonWithTimeout<{ items?: PipedSearchItemRaw[] }>(
       `${host}/search?q=${encodeURIComponent(query)}&filter=music_songs`,
-      2200,
+      2800,
     );
     const items = Array.isArray(search?.items) ? search.items : [];
     let bestId: string | null = null;
@@ -1012,20 +1053,23 @@ async function resolvePipedFullAudio(
     }
 
     if (!bestId) continue;
-    const streamRes = await fetchJsonWithTimeout<PipedStreamResponseRaw>(`${host}/streams/${bestId}`, 2200);
-    const audioStreams = (streamRes?.audioStreams || [])
-      .filter((s) => Boolean(s.url && s.url.startsWith('https://')))
-      .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+    const streamRes = await fetchJsonWithTimeout<PipedStreamResponseRaw>(`${host}/streams/${bestId}`, 2800);
+    const audioStreams = sortBitrateByQuality(
+      (streamRes?.audioStreams || []).filter((s) => Boolean(s.url && s.url.startsWith('https://'))),
+      (s) => s.bitrate || 0,
+      quality,
+    );
 
     const preferred =
       audioStreams.find((s) => /audio\/mp4/i.test(s.mimeType || '')) || audioStreams[0];
     if (preferred?.url) {
       const ok = await verifyFullAudioStreamUrl(preferred.url);
       if (ok) {
+        const kbps = preferred.bitrate ? Math.round(preferred.bitrate / 1000) : null;
         return {
           url: preferred.url,
           sourceId: 'piped',
-          sourceLabel: 'Piped Direct Full Audio',
+          sourceLabel: kbps ? `Piped ${kbps}K Full` : 'Piped Direct Full Audio',
           durationSec: streamRes?.duration && streamRes.duration >= 65 ? Math.round(streamRes.duration) : bestDur,
         };
       }
@@ -1074,6 +1118,7 @@ async function resolveSaavnMirrorFullAudio(
   primaryArtist: string,
   expectedDurationSec?: number,
   broad = false,
+  quality?: string,
 ): Promise<VerifiedDirectCandidate | null> {
   const query = cleanSpaces(`${cleanTitle} ${primaryArtist}`);
   if (!query) return null;
@@ -1083,11 +1128,11 @@ async function resolveSaavnMirrorFullAudio(
   ];
 
   for (const endpoint of endpoints) {
-    const data = await fetchJsonWithTimeout<{ data?: { results?: JioSaavnSearchSong[] } }>(endpoint, 2800);
+    const data = await fetchJsonWithTimeout<{ data?: { results?: JioSaavnSearchSong[] } }>(endpoint, 3200);
     const results = data?.data?.results || [];
     if (results.length === 0) continue;
 
-    const ranked: Array<{ score: number; url: string; durationSec: number }> = [];
+    const ranked: Array<{ score: number; url: string; durationSec: number; bitrateTag: string }> = [];
     for (const s of results) {
       const rawTitle = cleanSpaces(
         (s.name || s.title || '').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&#039;/g, "'"),
@@ -1103,13 +1148,10 @@ async function resolveSaavnMirrorFullAudio(
       );
       if (!match.accepted || match.score < (broad ? 50 : 58)) continue;
       const dl = (s.downloadUrl || []).filter((d) => Boolean(d.url || d.link));
-      const best =
-        dl.find((d) => /320/i.test(d.quality || '')) ||
-        dl.find((d) => /160/i.test(d.quality || '')) ||
-        dl[dl.length - 1];
-      const streamUrl = (best?.url || best?.link || '').trim();
+      const { chosen: best, bitrateTag } = pickSaavnDownloadByQuality(dl, quality);
+      const streamUrl = (best?.url || best?.link || '').trim().replace(/^http:\/\//i, 'https://');
       if (!streamUrl.startsWith('https://')) continue;
-      ranked.push({ score: match.score, url: streamUrl, durationSec: Math.round(dur) });
+      ranked.push({ score: match.score, url: streamUrl, durationSec: Math.round(dur), bitrateTag });
     }
 
     ranked.sort((a, b) => b.score - a.score);
@@ -1120,7 +1162,10 @@ async function resolveSaavnMirrorFullAudio(
         return {
           url: pick.url,
           sourceId: 'saavn_mirror',
-          sourceLabel: 'Saavn Edge Mirror 320K',
+          sourceLabel:
+            pick.bitrateTag === '96K'
+              ? 'Saavn Mirror 96K Saver'
+              : `Saavn Edge Mirror ${pick.bitrateTag}`,
           durationSec: pick.durationSec,
         };
       }
@@ -1146,6 +1191,7 @@ async function resolveInvidiousFullAudio(
   cleanTitle: string,
   primaryArtist: string,
   expectedDurationSec?: number,
+  quality?: string,
 ): Promise<VerifiedDirectCandidate | null> {
   const query = cleanSpaces(`${primaryArtist} ${cleanTitle} audio`);
   if (!query) return null;
@@ -1154,7 +1200,7 @@ async function resolveInvidiousFullAudio(
   for (const host of instances) {
     const items = await fetchJsonWithTimeout<InvidiousSearchItemRaw[]>(
       `${host}/api/v1/search?q=${encodeURIComponent(query)}&type=video`,
-      2200,
+      2800,
     );
     if (!Array.isArray(items) || items.length === 0) continue;
 
@@ -1181,19 +1227,24 @@ async function resolveInvidiousFullAudio(
     if (!bestId) continue;
     const vid = await fetchJsonWithTimeout<InvidiousVideoResponseRaw>(
       `${host}/api/v1/videos/${encodeURIComponent(bestId)}?fields=lengthSeconds,adaptiveFormats`,
-      2400,
+      2800,
     );
-    const formats = (vid?.adaptiveFormats || [])
-      .filter((f) => Boolean(f.url && f.url.startsWith('https://') && /^audio\//i.test(f.type || '')))
-      .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
+    const formats = sortBitrateByQuality(
+      (vid?.adaptiveFormats || []).filter((f) =>
+        Boolean(f.url && f.url.startsWith('https://') && /^audio\//i.test(f.type || '')),
+      ),
+      (f) => Number(f.bitrate || 0),
+      quality,
+    );
     const preferred = formats.find((f) => /audio\/mp4/i.test(f.type || '')) || formats[0];
     if (preferred?.url) {
       const ok = await verifyFullAudioStreamUrl(preferred.url);
       if (ok) {
+        const kbps = preferred.bitrate ? Math.round(Number(preferred.bitrate) / 1000) : null;
         return {
           url: preferred.url,
           sourceId: 'invidious',
-          sourceLabel: 'Invidious Direct M4A',
+          sourceLabel: kbps ? `Invidious ${kbps}K M4A` : 'Invidious Direct M4A',
           durationSec: vid?.lengthSeconds && vid.lengthSeconds >= 65 ? Math.round(vid.lengthSeconds) : bestDur,
         };
       }
@@ -1254,6 +1305,7 @@ export async function resolveFullAudioCandidates(
     broad?: boolean;
     preferredSource?: AudioSourceId;
     bypassCache?: boolean;
+    quality?: string;
   },
 ): Promise<FullAudioResolution> {
   const cleanTitle =
@@ -1265,6 +1317,7 @@ export async function resolveFullAudioCandidates(
   const primaryArtist = cleanSpaces(artist.split(',')[0] || artist);
   const broad = Boolean(options?.broad);
   const preferredSource = options?.preferredSource;
+  const quality = (options?.quality || 'original').toLowerCase();
 
   const baseOrder: AudioSourceId[] =
     options?.sourceOrder && options.sourceOrder.length > 0
@@ -1276,7 +1329,7 @@ export async function resolveFullAudioCandidates(
     : baseOrder;
 
   const addonUrls = (options?.addonUrls || []).slice(0, 4);
-  const orderKey = `${sourceOrder.join(',')}::${addonUrls.join(',')}::${broad ? 'broad' : 'strict'}::${preferredSource || 'auto'}`;
+  const orderKey = `${sourceOrder.join(',')}::${addonUrls.join(',')}::${broad ? 'broad' : 'strict'}::${preferredSource || 'auto'}::${quality}`;
   const cacheKey = `${primaryArtist.toLowerCase()}::${cleanTitle.toLowerCase()}::${expectedDurationSec || 0}::${orderKey}`;
   if (!options?.bypassCache) {
     const cached = fullAudioCache.get(cacheKey);
@@ -1293,8 +1346,8 @@ export async function resolveFullAudioCandidates(
   }
 
   // Fast-first parallel resolution: launch all enabled sources simultaneously,
-  // resolve immediately when the top direct source lands, or within a 360ms grace
-  // window after any verified direct hit (hard cap 3200ms) so playback starts smoothly without blocking!
+  // resolve immediately when the top direct source (or any hit in data_saver mode) lands,
+  // or within a 260ms grace window after a direct hit (hard cap 3800ms) so slower networks still match cleanly.
   const wantJio = sourceOrder.includes('jiosaavn');
   const wantSaavnMirror = sourceOrder.includes('saavn_mirror');
   const wantAudius = sourceOrder.includes('audius');
@@ -1329,16 +1382,16 @@ export async function resolveFullAudioCandidates(
       resolveRace();
     };
 
-    const hardCapTimer = setTimeout(finish, 2300);
+    const hardCapTimer = setTimeout(finish, 3800);
 
     const onDirectHit = (sourceId: AudioSourceId | null) => {
       if (settled || youtubeForcedFirst) return;
-      if (sourceId && sourceId === topPriorityDirectSource) {
+      if (quality === 'data_saver' || (sourceId && sourceId === topPriorityDirectSource)) {
         finish();
         return;
       }
       if (!graceTimer) {
-        graceTimer = setTimeout(finish, 160);
+        graceTimer = setTimeout(finish, 260);
       }
     };
 
@@ -1359,13 +1412,14 @@ export async function resolveFullAudioCandidates(
 
     if (wantJio) {
       trackTask(
-        resolveDirectFullAudioStream(cleanTitle, primaryArtist, expectedDurationSec, broad),
+        resolveDirectFullAudioStream(cleanTitle, primaryArtist, expectedDurationSec, broad, quality),
         (jioRes) => {
           if (jioRes?.directAudioUrl) {
+            const tag = jioRes.bitrateTag || 'HD';
             directBySource.set('jiosaavn', {
               url: jioRes.directAudioUrl,
               sourceId: 'jiosaavn',
-              sourceLabel: 'JioSaavn HD 320K',
+              sourceLabel: tag === '96K' ? 'JioSaavn 96K Saver' : `JioSaavn HD ${tag}`,
               durationSec: jioRes.durationSec,
             });
             onDirectHit('jiosaavn');
@@ -1375,7 +1429,7 @@ export async function resolveFullAudioCandidates(
     }
     if (wantSaavnMirror) {
       trackTask(
-        resolveSaavnMirrorFullAudio(cleanTitle, primaryArtist, expectedDurationSec, broad),
+        resolveSaavnMirrorFullAudio(cleanTitle, primaryArtist, expectedDurationSec, broad, quality),
         (hit) => {
           if (hit) {
             directBySource.set('saavn_mirror', hit);
@@ -1397,7 +1451,7 @@ export async function resolveFullAudioCandidates(
     }
     if (wantInvidious) {
       trackTask(
-        resolveInvidiousFullAudio(cleanTitle, primaryArtist, expectedDurationSec),
+        resolveInvidiousFullAudio(cleanTitle, primaryArtist, expectedDurationSec, quality),
         (hit) => {
           if (hit) {
             directBySource.set('invidious', hit);
@@ -1408,7 +1462,7 @@ export async function resolveFullAudioCandidates(
     }
     if (wantPiped) {
       trackTask(
-        resolvePipedFullAudio(cleanTitle, primaryArtist, expectedDurationSec),
+        resolvePipedFullAudio(cleanTitle, primaryArtist, expectedDurationSec, quality),
         (hit) => {
           if (hit) {
             directBySource.set('piped', hit);

@@ -19,6 +19,11 @@ import {
   shouldTriggerMidStreamRecovery,
 } from './playback-sync';
 import { shouldAutoRecoverBackgroundPause } from './background-daemon';
+import {
+  readNetworkSignals,
+  resolveEffectiveApiQuality,
+  shouldPrefetchUpcomingTrack,
+} from './network-policy';
 
 export interface YTPlayerInstance {
   loadVideoById: (opts: { videoId: string; startSeconds?: number; suggestedQuality?: string } | string) => void;
@@ -205,7 +210,7 @@ export class KovaAudioEngine {
   private onBufferingCallback: ((buffering: boolean) => void) | null = null;
   private onDurationCallback: ((durationSec: number) => void) | null = null;
   private onSourceResolvedCallback: ((sourceLabel: string | null, trackId: string) => void) | null = null;
-  private onDirectStreamResolvedCallback: ((track: Track, proxiedUrl: string) => void) | null = null;
+  private onDirectStreamResolvedCallback: ((track: Track, proxiedUrl: string, rawDirectUrl?: string) => void) | null = null;
   private onPlaybackErrorCallback: ((message: string, trackId: string) => void) | null = null;
 
   private sourceConfig: AudioSourcesState = getDefaultSourcesState();
@@ -429,8 +434,12 @@ export class KovaAudioEngine {
     };
   }
 
-  public recoverPlaybackOnVisibility(): void {
-    this.backgroundHeartbeatTick();
+  public recoverPlaybackOnVisibility(): {
+    currentTime: number;
+    duration: number;
+    shouldPrefetchNext: boolean;
+  } {
+    return this.backgroundHeartbeatTick();
   }
 
   constructor() {
@@ -458,7 +467,9 @@ export class KovaAudioEngine {
     this.onSourceResolvedCallback = cb;
   }
 
-  public setOnDirectStreamResolved(cb: (track: Track, proxiedUrl: string) => void): void {
+  public setOnDirectStreamResolved(
+    cb: (track: Track, proxiedUrl: string, rawDirectUrl?: string) => void,
+  ): void {
     this.onDirectStreamResolvedCallback = cb;
   }
 
@@ -528,7 +539,11 @@ export class KovaAudioEngine {
 
   public async prefetchTrack(track: Track | null | undefined): Promise<void> {
     if (!track || typeof window === 'undefined' || this.disposed || track.localObjectUrl) return;
-    const key = `${track.id}::${serializeSourcesQueryParams(this.sourceConfig)}`;
+    if (!shouldPrefetchUpcomingTrack({ qualityMode: this.qualityMode, signals: readNetworkSignals() })) {
+      return;
+    }
+    const effectiveQuality = resolveEffectiveApiQuality(this.qualityMode, readNetworkSignals());
+    const key = `${track.id}::${serializeSourcesQueryParams(this.sourceConfig)}::${effectiveQuality}`;
     const existing = this.prefetchedAudio.get(key);
     if (existing && existing.expiresAt > Date.now()) return;
     try {
@@ -558,10 +573,11 @@ export class KovaAudioEngine {
   ): Promise<FullAudioApiPayload | null> {
     const baseSourceQs = serializeSourcesQueryParams(this.sourceConfig);
     const params = new URLSearchParams(baseSourceQs);
+    const effectiveQuality = resolveEffectiveApiQuality(this.qualityMode, readNetworkSignals());
     params.set('title', track.title);
     params.set('artist', track.artist);
     params.set('duration', String(track.durationSec || 0));
-    params.set('quality', this.qualityMode);
+    params.set('quality', effectiveQuality);
     if (broad) params.set('broad', '1');
     if (preferredSource) {
       params.set('preferredSource', preferredSource);
@@ -1216,7 +1232,8 @@ export class KovaAudioEngine {
       // 3. Online Tracks -> Verified full-song multi-source resolution (NEVER 30s previews!)
       if (typeof window !== 'undefined') {
         const sourceQs = serializeSourcesQueryParams(this.sourceConfig);
-        const prefetchKey = `${track.id}::${sourceQs}`;
+        const effectiveQuality = resolveEffectiveApiQuality(this.qualityMode, readNetworkSignals());
+        const prefetchKey = `${track.id}::${sourceQs}::${effectiveQuality}`;
         const prefetched = this.prefetchedAudio.get(prefetchKey);
         let candidates: string[] = [];
         let directList: DirectAudioCandidate[] = [];
@@ -1276,7 +1293,7 @@ export class KovaAudioEngine {
           const proxiedUrl = resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(firstDirect.url)}`);
           this.activeSourceLabel = firstDirect.sourceLabel;
           this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
-          this.onDirectStreamResolvedCallback?.(track, proxiedUrl);
+          this.onDirectStreamResolvedCallback?.(track, proxiedUrl, firstDirect.url);
           await this.loadHtmlAudioUrl(streamUrl, shouldPlayNow, seq, true);
           return;
         }
@@ -1335,6 +1352,7 @@ export class KovaAudioEngine {
     }
     if (
       activeCand &&
+      !this.mediaSource &&
       this.currentHtmlUrl &&
       this.currentHtmlUrl.includes('/api/audio-proxy') &&
       !this.triedDirectProxyFallback.has(`raw:${activeCand.url}`)
@@ -1354,7 +1372,7 @@ export class KovaAudioEngine {
       const proxiedUrl = resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(nextCand.url)}`);
       this.activeSourceLabel = nextCand.sourceLabel;
       this.onSourceResolvedCallback?.(this.activeSourceLabel, this.currentTrack.id);
-      this.onDirectStreamResolvedCallback?.(this.currentTrack, proxiedUrl);
+      this.onDirectStreamResolvedCallback?.(this.currentTrack, proxiedUrl, nextCand.url);
       await this.loadHtmlAudioUrl(streamUrl, autoPlay, seq, true);
       return;
     }
@@ -1379,7 +1397,7 @@ export class KovaAudioEngine {
         const proxiedUrl = resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(first.url)}`);
         this.activeSourceLabel = first.sourceLabel;
         this.onSourceResolvedCallback?.(this.activeSourceLabel, this.currentTrack.id);
-        this.onDirectStreamResolvedCallback?.(this.currentTrack, proxiedUrl);
+        this.onDirectStreamResolvedCallback?.(this.currentTrack, proxiedUrl, first.url);
         await this.loadHtmlAudioUrl(streamUrl, autoPlay, seq, true);
         return;
       }
@@ -1411,7 +1429,11 @@ export class KovaAudioEngine {
     if (seq !== this.loadSeq || this.disposed || !this.currentHtmlUrl) return;
     this.inPlaceRetryCount += 1;
     this.pendingSeekSec = Math.max(0, resumeAtSec);
-    const retryUrl = buildInPlaceResumeUrl(this.currentHtmlUrl, this.inPlaceRetryCount);
+    // Preserve browser HTTP range buffer on first retry; only bust cache after repeated stalls.
+    const retryUrl =
+      this.inPlaceRetryCount <= 1
+        ? this.currentHtmlUrl
+        : buildInPlaceResumeUrl(this.currentHtmlUrl, this.inPlaceRetryCount - 1);
     await this.loadHtmlAudioUrl(retryUrl, true, seq, this.currentHtmlEnforceFull, true);
   }
 
@@ -2318,7 +2340,7 @@ export class KovaAudioEngine {
             lastProgressSec: this.lastProgressSec,
             lastProgressAtMs: this.lastProgressAtMs,
             nowMs,
-            stallThresholdMs: 4800,
+            stallThresholdMs: this.qualityMode === 'data_saver' ? 10500 : 7500,
           })
         ) {
           const resumeAt = Math.max(this.lastProgressSec, this.currentTimeSec);

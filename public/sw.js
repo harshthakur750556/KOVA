@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kova-audio-vault-v5';
+const CACHE_NAME = 'kova-audio-vault-v6';
 const APP_SHELL = [
   '/',
   '/manifest.webmanifest',
@@ -29,13 +29,16 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('message', (event) => {
   const data = event.data;
-  if (data && data.type === 'KOVA_BG_PLAYBACK') {
+  if (!data) return;
+  if (data.type === 'KOVA_BG_PLAYBACK') {
     bgSession = {
       isPlaying: Boolean(data.isPlaying),
       backgroundEnabled: Boolean(data.backgroundEnabled),
       trackTitle: data.trackTitle || null,
       trackArtist: data.trackArtist || null,
     };
+  } else if (data.type === 'KOVA_BG_PING' && event.ports && event.ports[0]) {
+    event.ports[0].postMessage({ ok: true, bgSession });
   }
 });
 

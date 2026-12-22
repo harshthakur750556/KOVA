@@ -15,10 +15,13 @@ import {
   verifyFirestoreConnection,
 } from '@/lib/firebase';
 import { getAppRuntimeKind, readBrowserPlatformSignals, type AppRuntimeKind } from '@/lib/platform-env';
+import { useKovaThemeSync } from '@/hooks/use-kova-theme';
+import { KovaAmbientBackdrop } from '@/components/SeasonalAtmosphere';
 import { InAppSignInView } from '@/components/InAppSignInView';
 
 export default function SignInPage() {
   const router = useRouter();
+  const { theme, activeSeason, moodTheme, uiSkin } = useKovaThemeSync();
   const [user, setUser] = useState<User | null>(null);
   const [cloudConnected, setCloudConnected] = useState(true);
   const [appRuntimeKind, setAppRuntimeKind] = useState<AppRuntimeKind>('web');
@@ -31,8 +34,14 @@ export default function SignInPage() {
   }, []);
 
   return (
-    <main className="min-h-screen bg-[var(--kova-bg)] text-[var(--kova-text)] px-4 sm:px-8 py-8 sm:py-12 flex justify-center">
-      <div className="w-full max-w-3xl">
+    <main
+      data-skin={uiSkin}
+      data-mood={moodTheme}
+      data-season={activeSeason ?? 'none'}
+      className="relative min-h-dvh bg-[var(--kova-bg)] text-[var(--kova-text)] px-4 sm:px-8 py-8 flex items-center justify-center overflow-hidden"
+    >
+      <KovaAmbientBackdrop season={activeSeason} theme={theme} skinId={uiSkin} />
+      <div className="relative z-10 w-full max-w-5xl">
         <InAppSignInView
           user={user}
           appRuntimeKind={appRuntimeKind}

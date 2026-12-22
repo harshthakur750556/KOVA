@@ -9,7 +9,6 @@ import {
   signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
-  signInWithRedirect,
   signOut,
   updateProfile,
   type Auth,
@@ -344,11 +343,10 @@ export async function signInWithGoogleVault(): Promise<User | null> {
 
   const signals = readBrowserPlatformSignals();
   const runtimeKind = getAppRuntimeKind(signals);
-  const win = window as unknown as KovaNativeBridgeWindow;
   const authInstance = getFirebaseAuth();
   const provider = getGoogleProvider();
 
-  // First try native Firebase in-app popup across Web, Electron Desktop, and Mobile (zero external web hosting dependency)
+  // Strictly in-app authentication across Web, Electron Desktop, and Mobile (zero automatic external browser redirect!)
   try {
     return (await signInWithPopup(authInstance, provider)).user;
   } catch (err) {
@@ -357,42 +355,31 @@ export async function signInWithGoogleVault(): Promise<User | null> {
       throw err;
     }
 
-    // Mobile Capacitor WebView / blocked popup fallback -> try in-app redirect or healthy mirror handoff
-    if (runtimeKind === 'desktop_app' && typeof win.kovaDesktop?.startGoogleAuth === 'function') {
-      const webOrigin = await resolveAvailableAuthOrigin({
-        currentOrigin: window.location?.origin,
-        configuredOrigin: process.env.NEXT_PUBLIC_KOVA_API_ORIGIN || getApiOrigin(),
-      });
-      const result = await win.kovaDesktop.startGoogleAuth(webOrigin);
-      if (!result?.idToken && !result?.accessToken) {
-        throw new Error('Desktop Google login did not return a valid credential.');
-      }
-      const credential = GoogleAuthProvider.credential(result.idToken || null, result.accessToken || null);
-      return (await signInWithCredential(authInstance, credential)).user;
+    if (runtimeKind === 'mobile_app') {
+      const webviewErr = new Error(
+        'Google blocks embedded WebView sign-in on some Android devices. Use Email & Password directly inside KOVA, or open "Other sign-in options" below if you want to connect Google.',
+      ) as Error & { code?: string };
+      webviewErr.code = 'auth/inapp-webview-google-blocked';
+      throw webviewErr;
     }
 
-    if (runtimeKind === 'mobile_app') {
-      const webOrigin =
-        (await resolveAvailableAuthOrigin({
-          currentOrigin: window.location?.origin,
-          configuredOrigin: process.env.NEXT_PUBLIC_KOVA_API_ORIGIN || getApiOrigin(),
-        })) || resolveCurrentPublicWebOrigin(window.location?.origin);
-      const loginUrl = buildExternalGoogleLoginUrl({ mode: 'android', webOrigin });
-      const pendingPromise = waitForAndroidNativeAuthDeepLink();
-      if (typeof win.KovaAndroidAuth?.openExternalAuth === 'function') {
-        win.KovaAndroidAuth.openExternalAuth(loginUrl);
-      } else {
-        window.open(loginUrl, '_system');
-      }
-      return pendingPromise;
+    if (runtimeKind === 'desktop_app') {
+      const desktopErr = new Error(
+        'The in-app Google sign-in window could not complete. Try again, sign in with Email & Password directly inside KOVA, or use "Other sign-in options" below.',
+      ) as Error & { code?: string };
+      desktopErr.code = 'auth/inapp-popup-failed';
+      throw desktopErr;
     }
 
     if (
       code === 'auth/popup-blocked' ||
       code === 'auth/operation-not-supported-in-this-environment'
     ) {
-      await signInWithRedirect(authInstance, provider);
-      return null;
+      const popupErr = new Error(
+        'Your browser blocked the in-app Google sign-in window. Allow popups for this site or sign in with Email & Password directly below.',
+      ) as Error & { code?: string };
+      popupErr.code = 'auth/popup-blocked';
+      throw popupErr;
     }
     throw err;
   }

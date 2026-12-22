@@ -322,19 +322,39 @@ let autoCacheChain: Promise<void> = Promise.resolve();
 
 /**
  * Automatically caches a real played audio stream into IndexedDB so it plays offline later.
- * Serializes downloads (max 1 at a time) so background caching never slows playback buffering.
+ * Tries each candidate URL in order (e.g. proxy URL, then raw HTTPS CDN URL) so offline saves
+ * succeed even when one transport path fails or CORS/proxy blocks it.
+ * Serializes background downloads (max 1 at a time) so caching never starves playback buffering.
  * Never overwrites storage with fake procedural audio or broken error responses.
  */
 export async function cacheDirectStreamForOffline(params: {
   trackId: string;
   proxiedOrDirectUrl: string;
+  fallbackUrls?: string[];
   title?: string;
   artist?: string;
   playlistId?: string;
   pinned?: boolean;
 }): Promise<boolean> {
-  const { trackId, proxiedOrDirectUrl, title, artist, playlistId, pinned = false } = params;
-  if (!trackId || !proxiedOrDirectUrl || typeof window === 'undefined') return false;
+  const {
+    trackId,
+    proxiedOrDirectUrl,
+    fallbackUrls = [],
+    title,
+    artist,
+    playlistId,
+    pinned = false,
+  } = params;
+  if (!trackId || typeof window === 'undefined') return false;
+
+  const candidates = Array.from(
+    new Set(
+      [proxiedOrDirectUrl, ...fallbackUrls]
+        .map((u) => (u || '').trim())
+        .filter((u) => Boolean(u) && !u.startsWith('data:')),
+    ),
+  );
+  if (candidates.length === 0) return false;
   if (inFlightAutoCaches.has(trackId)) return false;
 
   const existing = await getOfflineAudioBlob(trackId);
@@ -346,29 +366,71 @@ export async function cacheDirectStreamForOffline(params: {
   inFlightAutoCaches.add(trackId);
 
   const runDownload = async (): Promise<boolean> => {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 60_000);
     try {
-      const res = await fetch(proxiedOrDirectUrl, { signal: controller.signal });
-      if (!res.ok) return false;
-      const contentType = (res.headers.get('content-type') || '').toLowerCase();
-      if (contentType.includes('application/json') || contentType.includes('text/html')) {
-        return false;
+      for (const targetUrl of candidates) {
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => controller.abort(), 75_000);
+        try {
+          const res = await fetch(targetUrl, {
+            signal: controller.signal,
+            credentials: 'omit',
+          });
+          if (!res.ok) continue;
+          const contentType = (res.headers.get('content-type') || '').toLowerCase();
+          if (
+            contentType.includes('application/json') ||
+            contentType.includes('text/html') ||
+            contentType.includes('text/plain')
+          ) {
+            continue;
+          }
+          const rawBlob = await res.blob();
+          if (!rawBlob || rawBlob.size < MIN_VALID_OFFLINE_AUDIO_BYTES) continue;
+
+          // Normalize generic/empty MIME types so iOS Safari & Android WebView always decode offline blobs
+          const normalizedMime =
+            rawBlob.type && rawBlob.type.startsWith('audio/')
+              ? rawBlob.type
+              : targetUrl.includes('.mp3')
+                ? 'audio/mpeg'
+                : targetUrl.includes('.webm') || targetUrl.includes('.opus')
+                  ? 'audio/webm'
+                  : targetUrl.includes('.ogg')
+                    ? 'audio/ogg'
+                    : 'audio/mp4';
+          const blob =
+            rawBlob.type === normalizedMime
+              ? rawBlob
+              : new Blob([rawBlob], { type: normalizedMime });
+
+          await evictIfOverBudget(blob.size);
+          let saved = await saveOfflineAudioBlob(trackId, blob, {
+            title,
+            artist,
+            playlistId,
+            pinned,
+            lastPlayedAt: new Date().toISOString(),
+          });
+          // Retry once after aggressive LRU eviction if browser hit storage quota
+          if (!saved) {
+            await evictIfOverBudget(Math.max(blob.size, Math.floor(MAX_OFFLINE_AUTO_CACHE_BYTES * 0.35)));
+            saved = await saveOfflineAudioBlob(trackId, blob, {
+              title,
+              artist,
+              playlistId,
+              pinned,
+              lastPlayedAt: new Date().toISOString(),
+            });
+          }
+          if (saved) return true;
+        } catch {
+          // Try next fallback URL cleanly
+        } finally {
+          window.clearTimeout(timer);
+        }
       }
-      const blob = await res.blob();
-      if (!blob || blob.size < MIN_VALID_OFFLINE_AUDIO_BYTES) return false;
-      await evictIfOverBudget(blob.size);
-      return await saveOfflineAudioBlob(trackId, blob, {
-        title,
-        artist,
-        playlistId,
-        pinned,
-        lastPlayedAt: new Date().toISOString(),
-      });
-    } catch {
       return false;
     } finally {
-      window.clearTimeout(timer);
       inFlightAutoCaches.delete(trackId);
     }
   };

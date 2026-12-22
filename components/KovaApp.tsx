@@ -145,6 +145,7 @@ import { TrackCard } from './TrackCard';
 import { FloatingWidget } from './FloatingWidget';
 import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
 import { KovaLogo } from './KovaLogo';
+import { GoogleLogo } from './GoogleLogo';
 import { AlbumArt } from './AlbumArt';
 import { HomeHeroCard } from './HomeHeroCard';
 import { ScrollReveal } from './ScrollReveal';
@@ -207,9 +208,17 @@ import {
   moveSourcePriority,
   normalizeSourcesState,
   removeAddonServer,
+  serializeSourcesQueryParams,
   toggleAddonEnabled,
   toggleSourceEnabled,
 } from '@/lib/sources-config';
+import { resolveApiUrl } from '@/lib/api-url';
+import {
+  readNetworkSignals,
+  resolveEffectiveApiQuality,
+  shouldAutoCachePlayingTrack,
+  shouldPrefetchUpcomingTrack,
+} from '@/lib/network-policy';
 
 const STORAGE_TRACKS_KEY = 'kova_platinum_tracks_v2';
 const STORAGE_PLAYLISTS_KEY = 'kova_platinum_playlists_v2';
@@ -877,15 +886,22 @@ export function KovaApp() {
     showToast('All listening history and stats completely reset.');
   }, [showToast]);
 
-  // Download single full-length track audio stream into IndexedDB offline vault (real audio only, never fake hum)
+  // Download single full-length track audio stream into IndexedDB offline vault (real audio only, works in web, desktop & Android)
   const cacheTrackAudioToVault = useCallback(async (track: Track): Promise<boolean> => {
     try {
       const candidateUrls: string[] = [];
       if (track.directFullAudioUrl) candidateUrls.push(track.directFullAudioUrl);
       if (track.source !== 'local') {
-        const resolved = await fetch(
-          `/api/full-audio?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}&duration=${track.durationSec || 0}`,
-        )
+        const effectiveQuality = resolveEffectiveApiQuality(
+          qualityModeRef.current,
+          readNetworkSignals(),
+        );
+        const params = new URLSearchParams(serializeSourcesQueryParams(sourcesStateRef.current));
+        params.set('title', track.title);
+        params.set('artist', track.artist);
+        params.set('duration', String(track.durationSec || 0));
+        params.set('quality', effectiveQuality);
+        const resolved = await fetch(resolveApiUrl(`/api/full-audio?${params.toString()}`))
           .then((r) =>
             r.ok
               ? (r.json() as Promise<{
@@ -904,15 +920,44 @@ export function KovaApp() {
           }
         }
       }
-      let blob: Blob | null = null;
+      if (candidateUrls.length === 0) return false;
+
+      const fetchCandidates: string[] = [];
       for (const directUrl of candidateUrls) {
-        const res = await fetch(`/api/audio-proxy?url=${encodeURIComponent(directUrl)}`).catch(() => null);
+        fetchCandidates.push(resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(directUrl)}`));
+        if (/^https:\/\//i.test(directUrl)) {
+          fetchCandidates.push(directUrl);
+        }
+      }
+
+      let blob: Blob | null = null;
+      for (const targetUrl of fetchCandidates) {
+        const res = await fetch(targetUrl, { credentials: 'omit' }).catch(() => null);
         if (!res || !res.ok) continue;
         const contentType = (res.headers.get('content-type') || '').toLowerCase();
-        if (contentType.includes('application/json') || contentType.includes('text/html')) continue;
-        const nextBlob = await res.blob().catch(() => null);
-        if (nextBlob && nextBlob.size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {
-          blob = nextBlob;
+        if (
+          contentType.includes('application/json') ||
+          contentType.includes('text/html') ||
+          contentType.includes('text/plain')
+        ) {
+          continue;
+        }
+        const rawBlob = await res.blob().catch(() => null);
+        if (rawBlob && rawBlob.size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {
+          const normalizedType =
+            contentType.startsWith('audio/') || rawBlob.type.startsWith('audio/')
+              ? rawBlob.type || contentType.split(';')[0]
+              : targetUrl.includes('.webm')
+                ? 'audio/webm'
+                : targetUrl.includes('.ogg')
+                  ? 'audio/ogg'
+                  : targetUrl.includes('.m4a') || targetUrl.includes('.mp4')
+                    ? 'audio/mp4'
+                    : 'audio/mpeg';
+          blob =
+            rawBlob.type === normalizedType
+              ? rawBlob
+              : new Blob([rawBlob], { type: normalizedType });
           break;
         }
       }
@@ -1199,6 +1244,7 @@ export function KovaApp() {
                 trackIds: Array.from(new Set([...liveDefault.trackIds, ...extraUserIds])),
                 lastSyncedAt: new Date().toISOString(),
                 isDefaultSet: true,
+                cacheEnabled: prevDefault?.cacheEnabled,
               };
               const othersMap = new Map<string, Playlist>();
               for (const sp of [...savedPlaylists, ...prev]) {
@@ -2488,8 +2534,9 @@ export function KovaApp() {
 
   const playTrack = useCallback(
     async (track: Track, queueOverride?: Track[], sourceOverride?: QueueSourceInfo) => {
-      // Unlock AudioContext + HTMLAudioElement synchronously inside the user click gesture!
+      // Unlock AudioContext, HTMLAudioElement, and desktop silent keep-alive synchronously inside click gesture!
       engineRef.current?.prepareForUserGesture();
+      daemonRef.current?.prepareForUserGesture();
 
       // If tapping the currently loaded active track, cleanly toggle pause/resume (never spawn duplicate instance)
       if (
@@ -2722,6 +2769,7 @@ export function KovaApp() {
   const stepTrack = useCallback(
     (dir: 1 | -1) => {
       engineRef.current?.prepareForUserGesture();
+      daemonRef.current?.prepareForUserGesture();
       const list = activeQueueRef.current.length > 0 ? activeQueueRef.current : tracksRef.current;
       if (list.length === 0 && userQueueRef.current.length === 0) return;
       const curIdx = list.findIndex((t) => t.id === currentTrackIdRef.current);
@@ -2878,24 +2926,46 @@ export function KovaApp() {
         if (sourceLabel) consecutiveErrorCountRef.current = 0;
       }
     });
-    engine.setOnDirectStreamResolved((track, proxiedUrl) => {
+    engine.setOnDirectStreamResolved((track, proxiedUrl, rawDirectUrl) => {
       const playlistId =
         queueSourceRef.current.type === 'playlist' ? queueSourceRef.current.playlistId : undefined;
+      let playlistCacheExplicitlyEnabled = false;
       if (playlistId) {
         const activePl = playlistsRef.current.find((p) => p.id === playlistId);
         // Respect per-playlist caching toggle: if disabled, do not auto-cache its tracks!
         if (activePl && activePl.cacheEnabled === false) return;
+        playlistCacheExplicitlyEnabled = Boolean(activePl?.cacheEnabled);
       } else {
         const belongingPlaylists = playlistsRef.current.filter((p) => p.trackIds.includes(track.id));
         if (belongingPlaylists.length > 0 && belongingPlaylists.every((p) => p.cacheEnabled === false)) {
           return;
         }
+        playlistCacheExplicitlyEnabled = belongingPlaylists.some((p) => p.cacheEnabled === true);
       }
-      window.setTimeout(() => {
+
+      // Wait until the active song has genuinely started progressing so caching NEVER competes with initial buffering!
+      let attempts = 0;
+      const attemptCache = () => {
         if (currentTrackIdRef.current !== track.id) return;
+        const pos = engineRef.current?.getCurrentTime() || 0;
+        if (pos < 4 && attempts < 4) {
+          attempts += 1;
+          window.setTimeout(attemptCache, 4000);
+          return;
+        }
+        const allowAutoCache = shouldAutoCachePlayingTrack({
+          playlistCacheEnabled: playlistCacheExplicitlyEnabled,
+          qualityMode: qualityModeRef.current,
+          signals: readNetworkSignals(),
+          hasBufferedEnough: pos >= 4,
+          alreadyCached: Boolean(tracksRef.current.find((t) => t.id === track.id)?.offlineCached),
+        });
+        if (!allowAutoCache) return;
+
         void cacheDirectStreamForOffline({
           trackId: track.id,
           proxiedOrDirectUrl: proxiedUrl,
+          fallbackUrls: rawDirectUrl ? [rawDirectUrl] : [],
           title: track.title,
           artist: track.artist,
           playlistId,
@@ -2908,7 +2978,8 @@ export function KovaApp() {
           );
           refreshOfflineVaultStatsRef.current();
         });
-      }, 1500);
+      };
+      window.setTimeout(attemptCache, 8000);
     });
     engine.setOnPlaybackError((message, trackId) => {
       if (trackId && trackId !== currentTrackIdRef.current) return;
@@ -2992,7 +3063,22 @@ export function KovaApp() {
 
     // Instantiate persistent background playback daemon (silent WAV focus anchor + unthrottled Web Worker heartbeat + Electron IPC)
     const daemon = new KovaBackgroundDaemon(() => {
-      engineRef.current?.recoverPlaybackOnVisibility();
+      const tick = engineRef.current?.recoverPlaybackOnVisibility();
+      if (
+        tick?.shouldPrefetchNext &&
+        shouldPrefetchUpcomingTrack({
+          qualityMode: qualityModeRef.current,
+          signals: readNetworkSignals(),
+        })
+      ) {
+        const list = activeQueueRef.current.length > 0 ? activeQueueRef.current : tracksRef.current;
+        const idx = list.findIndex((t) => t.id === currentTrackIdRef.current);
+        const nextTrack =
+          userQueueRef.current[0] || (idx >= 0 && idx + 1 < list.length ? list[idx + 1] : null);
+        if (nextTrack) {
+          void engineRef.current?.prefetchTrack(nextTrack);
+        }
+      }
     });
     daemonRef.current = daemon;
 
@@ -3239,6 +3325,7 @@ export function KovaApp() {
   const handleExplicitPlay = useCallback(async () => {
     if (!currentTrack || isPlayingRef.current) return;
     engineRef.current?.prepareForUserGesture();
+    daemonRef.current?.prepareForUserGesture();
     setIsPlaying(true);
     if (engineRef.current) {
       if (engineRef.current.getCurrentTrackId() !== currentTrack.id) {
@@ -4182,9 +4269,9 @@ export function KovaApp() {
                         <>
                           <div className="flex items-center justify-between gap-2 pb-1">
                             <div>
-                              <div className="text-xs font-semibold text-[var(--kova-text)]">In-App Sign In</div>
+                              <div className="text-xs font-semibold text-[var(--kova-text)]">Sign in to KOVA</div>
                               <div className="text-[11px] text-[var(--kova-muted)]">
-                                No browser redirect required
+                                Right inside the app
                               </div>
                             </div>
                             <button
@@ -4194,10 +4281,42 @@ export function KovaApp() {
                                 setSignInMenuOpen(false);
                                 setActiveNav('signin');
                               }}
-                              className="h-7 px-2.5 rounded-lg bg-[var(--kova-glass)] border border-[var(--kova-glass-border)] hover:border-[var(--kova-signal)] text-[11px] font-semibold text-[var(--kova-signal-text)] cursor-pointer transition"
+                              className="h-8 px-2.5 rounded-lg border border-[var(--kova-line)] hover:border-[var(--kova-signal)] text-[11px] font-medium text-[var(--kova-text)] cursor-pointer transition whitespace-nowrap shrink-0"
                             >
                               Full Page
                             </button>
+                          </div>
+
+                          <button
+                            type="button"
+                            data-testid="menu-google-signin-btn"
+                            disabled={menuAuthBusy}
+                            onClick={() => {
+                              setMenuAuthBusy(true);
+                              setMenuAuthError(null);
+                              void handleCloudSignIn()
+                                .then(() => setSignInMenuOpen(false))
+                                .catch((err) => {
+                                  setMenuAuthError(
+                                    err instanceof Error ? err.message : 'Google sign-in unavailable.',
+                                  );
+                                })
+                                .finally(() => setMenuAuthBusy(false));
+                            }}
+                            className="w-full h-10 px-3 rounded-xl bg-[var(--kova-bg)] border border-[var(--kova-line)] hover:border-[var(--kova-text)]/30 text-xs font-semibold text-[var(--kova-text)] inline-flex items-center justify-center gap-2.5 cursor-pointer transition disabled:opacity-60 whitespace-nowrap"
+                          >
+                            {menuAuthBusy ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <GoogleLogo className="w-3.5 h-3.5 shrink-0" />
+                            )}
+                            Continue with Google
+                          </button>
+
+                          <div className="flex items-center gap-2 text-[11px] text-[var(--kova-muted)]">
+                            <div className="h-px flex-1 bg-[var(--kova-line)]" />
+                            <span>or email</span>
+                            <div className="h-px flex-1 bg-[var(--kova-line)]" />
                           </div>
 
                           <form onSubmit={(e) => void handleMenuQuickSignIn(e)} className="space-y-2">
@@ -4208,7 +4327,7 @@ export function KovaApp() {
                               onChange={(e) => setMenuEmail(e.target.value)}
                               placeholder="Email address"
                               autoComplete="email"
-                              className="w-full h-9 px-3 rounded-xl bg-[var(--kova-bg)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none text-xs text-[var(--kova-text)] placeholder:text-[var(--kova-muted)]"
+                              className="w-full h-10 px-3 rounded-xl bg-[var(--kova-bg)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none text-xs text-[var(--kova-text)] placeholder:text-[var(--kova-muted)]"
                             />
                             <input
                               type="password"
@@ -4217,56 +4336,33 @@ export function KovaApp() {
                               onChange={(e) => setMenuPassword(e.target.value)}
                               placeholder="Password"
                               autoComplete="current-password"
-                              className="w-full h-9 px-3 rounded-xl bg-[var(--kova-bg)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none text-xs text-[var(--kova-text)] placeholder:text-[var(--kova-muted)]"
+                              className="w-full h-10 px-3 rounded-xl bg-[var(--kova-bg)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none text-xs text-[var(--kova-text)] placeholder:text-[var(--kova-muted)]"
                             />
                             {menuAuthError && (
-                              <div className="text-[11px] text-red-500 leading-snug">{menuAuthError}</div>
+                              <div className="text-[11px] text-rose-500 leading-snug">{menuAuthError}</div>
                             )}
                             <button
                               type="submit"
                               disabled={menuAuthBusy}
                               data-testid="menu-signin-submit"
-                              className="w-full h-9 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold hover:brightness-105 disabled:opacity-60 inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
+                              className="w-full h-10 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold hover:brightness-105 disabled:opacity-60 inline-flex items-center justify-center gap-1.5 cursor-pointer transition whitespace-nowrap"
                             >
                               {menuAuthBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <LogIn className="w-3.5 h-3.5" />}
                               Sign In
                             </button>
                           </form>
 
-                          <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-[var(--kova-line)]">
-                            <button
-                              type="button"
-                              data-testid="menu-google-signin-btn"
-                              onClick={() => {
-                                setMenuAuthBusy(true);
-                                setMenuAuthError(null);
-                                void handleCloudSignIn()
-                                  .then(() => setSignInMenuOpen(false))
-                                  .catch((err) => {
-                                    setMenuAuthError(
-                                      err instanceof Error ? err.message : 'Google sign-in unavailable.',
-                                    );
-                                  })
-                                  .finally(() => setMenuAuthBusy(false));
-                              }}
-                              className="h-8.5 px-2.5 rounded-xl bg-[var(--kova-glass)] border border-[var(--kova-glass-border)] hover:border-[var(--kova-signal)] text-[11px] font-medium text-[var(--kova-text)] inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
-                            >
-                              <KeyRound className="w-3 h-3 text-[var(--kova-signal)]" />
-                              Google
-                            </button>
-                            <button
-                              type="button"
-                              data-testid="menu-create-account-btn"
-                              onClick={() => {
-                                setSignInMenuOpen(false);
-                                setActiveNav('signin');
-                              }}
-                              className="h-8.5 px-2.5 rounded-xl bg-[var(--kova-glass)] border border-[var(--kova-glass-border)] hover:border-[var(--kova-signal)] text-[11px] font-medium text-[var(--kova-text)] inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
-                            >
-                              <UserRound className="w-3 h-3 text-[var(--kova-signal)]" />
-                              Sign-In Page
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            data-testid="menu-create-account-btn"
+                            onClick={() => {
+                              setSignInMenuOpen(false);
+                              setActiveNav('signin');
+                            }}
+                            className="w-full h-9 rounded-xl text-[11px] font-medium text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-glass)] inline-flex items-center justify-center cursor-pointer transition whitespace-nowrap"
+                          >
+                            Create an account or reset password
+                          </button>
                         </>
                       )}
                     </motion.div>

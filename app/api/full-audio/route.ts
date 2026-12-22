@@ -54,6 +54,7 @@ export async function GET(req: NextRequest) {
       broad,
       preferredSource,
       bypassCache,
+      quality,
     });
     const candidates = Array.isArray(result.directAudioCandidates)
       ? [...result.directAudioCandidates]

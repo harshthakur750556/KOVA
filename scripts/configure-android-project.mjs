@@ -173,6 +173,7 @@ public class KovaMediaPlaybackService extends Service {
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
     private MediaSession mediaSession;
+    private volatile boolean isPlayingState = false;
 
     @Override
     public void onCreate() {
@@ -348,6 +349,7 @@ public class KovaMediaPlaybackService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : ACTION_UPDATE;
         if (ACTION_STOP.equals(action)) {
+            isPlayingState = false;
             releaseLocks();
             if (mediaSession != null) {
                 try { mediaSession.setActive(false); } catch (Exception ignored) {}
@@ -381,6 +383,7 @@ public class KovaMediaPlaybackService extends Service {
         String artist = intent != null ? intent.getStringExtra("artist") : "Playing in background";
         String album = intent != null ? intent.getStringExtra("album") : "KOVA";
         boolean isPlaying = intent == null || intent.getBooleanExtra("isPlaying", true);
+        isPlayingState = isPlaying;
 
         if (isPlaying) {
             acquireLocks();
@@ -400,7 +403,7 @@ public class KovaMediaPlaybackService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        if (!MainActivity.isActiveInstanceAlive()) {
+        if (!isPlayingState && !MainActivity.isActiveInstanceAlive()) {
             releaseLocks();
             stopForeground(true);
             stopSelf();
@@ -523,6 +526,14 @@ public class MainActivity extends BridgeActivity {
         super.onStop();
         // Capacitor BridgeActivity pauses WebView onStop — immediately resume when background audio is active!
         keepWebViewActiveInBackground();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus && backgroundPlaybackActive) {
+            keepWebViewActiveInBackground();
+        }
     }
 
     @Override

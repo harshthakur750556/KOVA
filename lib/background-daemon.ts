@@ -112,8 +112,13 @@ export class KovaBackgroundDaemon {
   private enabled = true;
   private isPlaying = false;
   private lastTrack: Track | null = null;
+  private lastPositionSec = 0;
+  private lastPlaybackRate = 1;
   private boundVisibilityHandler: (() => void) | null = null;
   private boundBlurHandler: (() => void) | null = null;
+  private boundPageHideHandler: (() => void) | null = null;
+  private boundFreezeHandler: (() => void) | null = null;
+  private keepAliveUnlocked = false;
 
   constructor(onHeartbeatTick?: () => void) {
     this.onHeartbeatTick = onHeartbeatTick ?? null;
@@ -132,6 +137,15 @@ export class KovaBackgroundDaemon {
         }
       };
       document.addEventListener('visibilitychange', this.boundVisibilityHandler);
+
+      this.boundFreezeHandler = () => {
+        if (!this.enabled || !this.isPlaying) return;
+        this.syncNativeBridges();
+        this.syncKeepAliveForEnvironment();
+        this.startWorkerHeartbeat();
+        this.scheduleRecoveryBurst();
+      };
+      document.addEventListener('freeze', this.boundFreezeHandler as EventListener);
     }
     if (typeof window !== 'undefined') {
       this.boundBlurHandler = () => {
@@ -141,8 +155,51 @@ export class KovaBackgroundDaemon {
         this.scheduleRecoveryBurst();
       };
       window.addEventListener('blur', this.boundBlurHandler);
+
+      this.boundPageHideHandler = () => {
+        if (!this.enabled || !this.isPlaying) return;
+        this.syncNativeBridges();
+        this.syncKeepAliveForEnvironment();
+        this.startWorkerHeartbeat();
+        this.scheduleRecoveryBurst();
+      };
+      window.addEventListener('pagehide', this.boundPageHideHandler);
     }
     this.syncNativeBridges();
+  }
+
+  /**
+   * Call synchronously inside a click/tap handler so the desktop silent keep-alive
+   * <audio> element is unlocked under autoplay policies before the tab/window hides.
+   */
+  public prepareForUserGesture() {
+    if (typeof window === 'undefined' || typeof document === 'undefined' || this.keepAliveUnlocked) return;
+    const hasNativeAndroidBridge = Boolean(
+      (window as unknown as { KovaAndroidBackground?: AndroidBackgroundBridge }).KovaAndroidBackground
+        ?.syncPlayback,
+    );
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+    const isMobileUa = /Android|iPhone|iPad|iPod|Mobile|wv|Capacitor/i.test(ua);
+    if (hasNativeAndroidBridge || isMobileUa) return;
+
+    this.keepAliveUnlocked = true;
+    try {
+      this.ensureKeepAliveElement();
+      if (this.keepAliveAudio && this.keepAliveAudio.paused) {
+        const p = this.keepAliveAudio.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            if (document.visibilityState === 'visible') {
+              this.stopKeepAlive();
+            }
+          }).catch(() => {
+            this.keepAliveUnlocked = false;
+          });
+        }
+      }
+    } catch {
+      this.keepAliveUnlocked = false;
+    }
   }
 
   public setEnabled(next: boolean) {
@@ -173,6 +230,8 @@ export class KovaBackgroundDaemon {
     if (typeof window === 'undefined') return;
     this.isPlaying = isPlaying;
     this.lastTrack = track;
+    this.lastPositionSec = Number.isFinite(currentTime) && currentTime >= 0 ? currentTime : 0;
+    this.lastPlaybackRate = playbackRate;
     this.syncNativeBridges();
 
     if (isPlaying && this.enabled) {
@@ -315,22 +374,25 @@ export class KovaBackgroundDaemon {
     }
   }
 
+  private ensureKeepAliveElement() {
+    if (typeof window === 'undefined' || this.keepAliveAudio) return;
+    try {
+      const bytes = buildSilentKeepAliveWavBytes(2, 8000);
+      const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'audio/wav' });
+      this.keepAliveBlobUrl = URL.createObjectURL(blob);
+      const el = new Audio(this.keepAliveBlobUrl);
+      el.loop = true;
+      el.volume = 0.001;
+      el.setAttribute('playsinline', 'true');
+      this.keepAliveAudio = el;
+    } catch {
+      /* ignore */
+    }
+  }
+
   private startKeepAlive() {
     if (typeof window === 'undefined') return;
-    if (!this.keepAliveAudio) {
-      try {
-        const bytes = buildSilentKeepAliveWavBytes(2, 8000);
-        const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'audio/wav' });
-        this.keepAliveBlobUrl = URL.createObjectURL(blob);
-        const el = new Audio(this.keepAliveBlobUrl);
-        el.loop = true;
-        el.volume = 0.001;
-        el.setAttribute('playsinline', 'true');
-        this.keepAliveAudio = el;
-      } catch {
-        return;
-      }
-    }
+    this.ensureKeepAliveElement();
     if (this.keepAliveAudio && this.keepAliveAudio.paused) {
       void this.keepAliveAudio.play().catch(() => undefined);
     }
@@ -404,9 +466,17 @@ export class KovaBackgroundDaemon {
       document.removeEventListener('visibilitychange', this.boundVisibilityHandler);
       this.boundVisibilityHandler = null;
     }
+    if (typeof document !== 'undefined' && this.boundFreezeHandler) {
+      document.removeEventListener('freeze', this.boundFreezeHandler as EventListener);
+      this.boundFreezeHandler = null;
+    }
     if (typeof window !== 'undefined' && this.boundBlurHandler) {
       window.removeEventListener('blur', this.boundBlurHandler);
       this.boundBlurHandler = null;
+    }
+    if (typeof window !== 'undefined' && this.boundPageHideHandler) {
+      window.removeEventListener('pagehide', this.boundPageHideHandler);
+      this.boundPageHideHandler = null;
     }
     this.isPlaying = false;
     this.syncNativeBridges();
