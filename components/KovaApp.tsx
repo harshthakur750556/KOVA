@@ -91,6 +91,7 @@ import {
   removeOfflineAudioBlob,
   removeOfflineTracksForPlaylist,
   saveOfflineAudioBlob,
+  touchOfflineAudioRecord,
 } from '@/lib/offline-vault';
 import { getActiveLyricIndex, parseLrc } from '@/lib/lyrics-engine';
 import {
@@ -378,6 +379,10 @@ export function KovaApp() {
   const [syncingLive, setSyncingLive] = useState(false);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [batchDownload, setBatchDownload] = useState<{ active: boolean; done: number; total: number } | null>(null);
+  const batchDownloadActiveRef = useRef<{ playlistId: string | null; cancelled: boolean }>({
+    playlistId: null,
+    cancelled: false,
+  });
   const [toast, setToast] = useState<string | null>(null);
 
   // Firestore Listening Insights
@@ -887,97 +892,141 @@ export function KovaApp() {
   }, [showToast]);
 
   // Download single full-length track audio stream into IndexedDB offline vault (real audio only, works in web, desktop & Android)
-  const cacheTrackAudioToVault = useCallback(async (track: Track): Promise<boolean> => {
-    try {
-      const candidateUrls: string[] = [];
-      if (track.directFullAudioUrl) candidateUrls.push(track.directFullAudioUrl);
-      if (track.source !== 'local') {
-        const effectiveQuality = resolveEffectiveApiQuality(
-          qualityModeRef.current,
-          readNetworkSignals(),
-        );
-        const params = new URLSearchParams(serializeSourcesQueryParams(sourcesStateRef.current));
-        params.set('title', track.title);
-        params.set('artist', track.artist);
-        params.set('duration', String(track.durationSec || 0));
-        params.set('quality', effectiveQuality);
-        const resolved = await fetch(resolveApiUrl(`/api/full-audio?${params.toString()}`))
-          .then((r) =>
-            r.ok
-              ? (r.json() as Promise<{
-                  directAudioUrl?: string | null;
-                  directAudioCandidates?: Array<{ url?: string }>;
-                }>)
-              : null,
-          )
-          .catch(() => null);
-        if (resolved?.directAudioUrl && !candidateUrls.includes(resolved.directAudioUrl)) {
-          candidateUrls.push(resolved.directAudioUrl);
-        }
-        if (Array.isArray(resolved?.directAudioCandidates)) {
-          for (const cand of resolved.directAudioCandidates) {
-            if (cand?.url && !candidateUrls.includes(cand.url)) candidateUrls.push(cand.url);
+  const cacheTrackAudioToVault = useCallback(
+    async (
+      track: Track,
+      options?: { playlistId?: string; pinned?: boolean; signal?: AbortSignal },
+    ): Promise<boolean> => {
+      try {
+        if (options?.signal?.aborted) return false;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+
+        const resolvedPlaylistId =
+          options?.playlistId ??
+          (queueSourceRef.current.type === 'playlist'
+            ? queueSourceRef.current.playlistId
+            : playlistsRef.current.find(
+                (p) => p.cacheEnabled && p.trackIds.includes(track.id),
+              )?.id);
+
+        const candidateUrls: string[] = [];
+        if (track.directFullAudioUrl) candidateUrls.push(track.directFullAudioUrl);
+        if (track.source !== 'local') {
+          const effectiveQuality = resolveEffectiveApiQuality(
+            qualityModeRef.current,
+            readNetworkSignals(),
+          );
+          const params = new URLSearchParams(serializeSourcesQueryParams(sourcesStateRef.current));
+          params.set('title', track.title);
+          params.set('artist', track.artist);
+          params.set('duration', String(track.durationSec || 0));
+          params.set('quality', effectiveQuality);
+
+          const lookupController = new AbortController();
+          const lookupTimer = window.setTimeout(() => lookupController.abort(), 18_000);
+          const onOuterAbort = () => lookupController.abort();
+          options?.signal?.addEventListener('abort', onOuterAbort, { once: true });
+          const resolved = await fetch(resolveApiUrl(`/api/full-audio?${params.toString()}`), {
+            signal: lookupController.signal,
+          })
+            .then((r) =>
+              r.ok
+                ? (r.json() as Promise<{
+                    directAudioUrl?: string | null;
+                    directAudioCandidates?: Array<{ url?: string }>;
+                  }>)
+                : null,
+            )
+            .catch(() => null)
+            .finally(() => {
+              window.clearTimeout(lookupTimer);
+              options?.signal?.removeEventListener('abort', onOuterAbort);
+            });
+          if (options?.signal?.aborted) return false;
+
+          if (resolved?.directAudioUrl && !candidateUrls.includes(resolved.directAudioUrl)) {
+            candidateUrls.push(resolved.directAudioUrl);
+          }
+          if (Array.isArray(resolved?.directAudioCandidates)) {
+            for (const cand of resolved.directAudioCandidates) {
+              if (cand?.url && !candidateUrls.includes(cand.url)) candidateUrls.push(cand.url);
+            }
           }
         }
-      }
-      if (candidateUrls.length === 0) return false;
+        if (candidateUrls.length === 0) return false;
 
-      const fetchCandidates: string[] = [];
-      for (const directUrl of candidateUrls) {
-        fetchCandidates.push(resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(directUrl)}`));
-        if (/^https:\/\//i.test(directUrl)) {
-          fetchCandidates.push(directUrl);
+        const fetchCandidates: string[] = [];
+        for (const directUrl of candidateUrls) {
+          fetchCandidates.push(
+            resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(directUrl)}`),
+          );
+          if (/^https:\/\//i.test(directUrl)) {
+            fetchCandidates.push(directUrl);
+          }
         }
-      }
 
-      let blob: Blob | null = null;
-      for (const targetUrl of fetchCandidates) {
-        const res = await fetch(targetUrl, { credentials: 'omit' }).catch(() => null);
-        if (!res || !res.ok) continue;
-        const contentType = (res.headers.get('content-type') || '').toLowerCase();
-        if (
-          contentType.includes('application/json') ||
-          contentType.includes('text/html') ||
-          contentType.includes('text/plain')
-        ) {
-          continue;
+        let blob: Blob | null = null;
+        for (const targetUrl of fetchCandidates) {
+          if (options?.signal?.aborted) return false;
+          const dlController = new AbortController();
+          const dlTimer = window.setTimeout(() => dlController.abort(), 45_000);
+          const onOuterAbort = () => dlController.abort();
+          options?.signal?.addEventListener('abort', onOuterAbort, { once: true });
+          try {
+            const res = await fetch(targetUrl, {
+              credentials: 'omit',
+              signal: dlController.signal,
+            }).catch(() => null);
+            if (!res || !res.ok) continue;
+            const contentType = (res.headers.get('content-type') || '').toLowerCase();
+            if (
+              contentType.includes('application/json') ||
+              contentType.includes('text/html') ||
+              contentType.includes('text/plain')
+            ) {
+              continue;
+            }
+            const rawBlob = await res.blob().catch(() => null);
+            if (rawBlob && rawBlob.size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {
+              const normalizedType =
+                contentType.startsWith('audio/') || rawBlob.type.startsWith('audio/')
+                  ? rawBlob.type || contentType.split(';')[0]
+                  : targetUrl.includes('.webm')
+                    ? 'audio/webm'
+                    : targetUrl.includes('.ogg')
+                      ? 'audio/ogg'
+                      : targetUrl.includes('.m4a') || targetUrl.includes('.mp4')
+                        ? 'audio/mp4'
+                        : 'audio/mpeg';
+              blob =
+                rawBlob.type === normalizedType
+                  ? rawBlob
+                  : new Blob([rawBlob], { type: normalizedType });
+              break;
+            }
+          } finally {
+            window.clearTimeout(dlTimer);
+            options?.signal?.removeEventListener('abort', onOuterAbort);
+          }
         }
-        const rawBlob = await res.blob().catch(() => null);
-        if (rawBlob && rawBlob.size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {
-          const normalizedType =
-            contentType.startsWith('audio/') || rawBlob.type.startsWith('audio/')
-              ? rawBlob.type || contentType.split(';')[0]
-              : targetUrl.includes('.webm')
-                ? 'audio/webm'
-                : targetUrl.includes('.ogg')
-                  ? 'audio/ogg'
-                  : targetUrl.includes('.m4a') || targetUrl.includes('.mp4')
-                    ? 'audio/mp4'
-                    : 'audio/mpeg';
-          blob =
-            rawBlob.type === normalizedType
-              ? rawBlob
-              : new Blob([rawBlob], { type: normalizedType });
-          break;
+        if (!blob || options?.signal?.aborted) {
+          return false;
         }
-      }
-      if (!blob) {
+        const saved = await saveOfflineAudioBlob(track.id, blob, {
+          title: track.title,
+          artist: track.artist,
+          playlistId: resolvedPlaylistId,
+          pinned: options?.pinned ?? true,
+          lastPlayedAt: new Date().toISOString(),
+        });
+        if (saved) refreshOfflineVaultStats();
+        return saved;
+      } catch {
         return false;
       }
-      const saved = await saveOfflineAudioBlob(track.id, blob, {
-        title: track.title,
-        artist: track.artist,
-        playlistId:
-          queueSourceRef.current.type === 'playlist' ? queueSourceRef.current.playlistId : undefined,
-        pinned: true,
-        lastPlayedAt: new Date().toISOString(),
-      });
-      if (saved) refreshOfflineVaultStats();
-      return saved;
-    } catch {
-      return false;
-    }
-  }, [refreshOfflineVaultStats]);
+    },
+    [refreshOfflineVaultStats],
+  );
 
   // Instant local hydration + fast decoupled live backend loading (XenoSong + Trending load independently in parallel!)
   useEffect(() => {
@@ -1444,7 +1493,10 @@ export function KovaApp() {
         if (shouldAutoCache && newlyAdded.length > 0) {
           void (async () => {
             for (const track of newlyAdded.slice(0, 6)) {
-              const ok = await cacheTrackAudioToVault(track);
+              const ok = await cacheTrackAudioToVault(track, {
+                playlistId: currentDefault?.id,
+                pinned: false,
+              });
               if (ok) {
                 setTracks((prev) =>
                   prev.map((t) => (t.id === track.id ? { ...t, offlineCached: true } : t)),
@@ -2534,9 +2586,9 @@ export function KovaApp() {
 
   const playTrack = useCallback(
     async (track: Track, queueOverride?: Track[], sourceOverride?: QueueSourceInfo) => {
-      // Unlock AudioContext, HTMLAudioElement, and desktop silent keep-alive synchronously inside click gesture!
+      // Unlock AudioContext, HTMLAudioElement, and sync native background service inside click gesture!
       engineRef.current?.prepareForUserGesture();
-      daemonRef.current?.prepareForUserGesture();
+      daemonRef.current?.prepareForUserGesture(track);
 
       // If tapping the currently loaded active track, cleanly toggle pause/resume (never spawn duplicate instance)
       if (
@@ -2927,7 +2979,7 @@ export function KovaApp() {
       }
     });
     engine.setOnDirectStreamResolved((track, proxiedUrl, rawDirectUrl) => {
-      const playlistId =
+      let playlistId =
         queueSourceRef.current.type === 'playlist' ? queueSourceRef.current.playlistId : undefined;
       let playlistCacheExplicitlyEnabled = false;
       if (playlistId) {
@@ -2940,7 +2992,9 @@ export function KovaApp() {
         if (belongingPlaylists.length > 0 && belongingPlaylists.every((p) => p.cacheEnabled === false)) {
           return;
         }
-        playlistCacheExplicitlyEnabled = belongingPlaylists.some((p) => p.cacheEnabled === true);
+        const enabledPl = belongingPlaylists.find((p) => p.cacheEnabled === true);
+        playlistCacheExplicitlyEnabled = Boolean(enabledPl);
+        playlistId = enabledPl?.id;
       }
 
       // Wait until the active song has genuinely started progressing so caching NEVER competes with initial buffering!
@@ -3062,24 +3116,29 @@ export function KovaApp() {
     });
 
     // Instantiate persistent background playback daemon (silent WAV focus anchor + unthrottled Web Worker heartbeat + Electron IPC)
-    const daemon = new KovaBackgroundDaemon(() => {
-      const tick = engineRef.current?.recoverPlaybackOnVisibility();
-      if (
-        tick?.shouldPrefetchNext &&
-        shouldPrefetchUpcomingTrack({
-          qualityMode: qualityModeRef.current,
-          signals: readNetworkSignals(),
-        })
-      ) {
-        const list = activeQueueRef.current.length > 0 ? activeQueueRef.current : tracksRef.current;
-        const idx = list.findIndex((t) => t.id === currentTrackIdRef.current);
-        const nextTrack =
-          userQueueRef.current[0] || (idx >= 0 && idx + 1 < list.length ? list[idx + 1] : null);
-        if (nextTrack) {
-          void engineRef.current?.prefetchTrack(nextTrack);
+    const daemon = new KovaBackgroundDaemon(
+      () => {
+        const tick = engineRef.current?.recoverPlaybackOnVisibility();
+        if (
+          tick?.shouldPrefetchNext &&
+          shouldPrefetchUpcomingTrack({
+            qualityMode: qualityModeRef.current,
+            signals: readNetworkSignals(),
+          })
+        ) {
+          const list = activeQueueRef.current.length > 0 ? activeQueueRef.current : tracksRef.current;
+          const idx = list.findIndex((t) => t.id === currentTrackIdRef.current);
+          const nextTrack =
+            userQueueRef.current[0] || (idx >= 0 && idx + 1 < list.length ? list[idx + 1] : null);
+          if (nextTrack) {
+            void engineRef.current?.prefetchTrack(nextTrack);
+          }
         }
-      }
-    });
+      },
+      () => {
+        engineRef.current?.onForegroundResume();
+      },
+    );
     daemonRef.current = daemon;
 
     // Save last-played song & timestamp cleanly when user closes/leaves the tab
@@ -3325,7 +3384,7 @@ export function KovaApp() {
   const handleExplicitPlay = useCallback(async () => {
     if (!currentTrack || isPlayingRef.current) return;
     engineRef.current?.prepareForUserGesture();
-    daemonRef.current?.prepareForUserGesture();
+    daemonRef.current?.prepareForUserGesture(currentTrack);
     setIsPlaying(true);
     if (engineRef.current) {
       if (engineRef.current.getCurrentTrackId() !== currentTrack.id) {
@@ -3388,15 +3447,11 @@ export function KovaApp() {
 
   // Native Electron Tray / Global Media Keys / Android Lockscreen Notification & Background Recovery Events
   useEffect(() => {
-    const recoveryTimers: ReturnType<typeof setTimeout>[] = [];
     const onBgRecover = () => {
       engineRef.current?.recoverPlaybackOnVisibility();
-      for (const delay of [180, 620]) {
-        const id = setTimeout(() => {
-          engineRef.current?.recoverPlaybackOnVisibility();
-        }, delay);
-        recoveryTimers.push(id);
-      }
+    };
+    const onBgForeground = () => {
+      engineRef.current?.onForegroundResume();
     };
     const onMediaPlay = () => {
       void handleExplicitPlay();
@@ -3415,14 +3470,15 @@ export function KovaApp() {
     };
 
     window.addEventListener('kova-bg-recover', onBgRecover);
+    window.addEventListener('kova-bg-foreground', onBgForeground);
     window.addEventListener('kova-media-play', onMediaPlay);
     window.addEventListener('kova-media-pause', onMediaPause);
     window.addEventListener('kova-media-play-pause', onMediaPlayPause);
     window.addEventListener('kova-media-next', onMediaNext);
     window.addEventListener('kova-media-prev', onMediaPrev);
     return () => {
-      for (const id of recoveryTimers) clearTimeout(id);
       window.removeEventListener('kova-bg-recover', onBgRecover);
+      window.removeEventListener('kova-bg-foreground', onBgForeground);
       window.removeEventListener('kova-media-play', onMediaPlay);
       window.removeEventListener('kova-media-pause', onMediaPause);
       window.removeEventListener('kova-media-play-pause', onMediaPlayPause);
@@ -3476,42 +3532,75 @@ export function KovaApp() {
     [cacheTrackAudioToVault, cloudUser, showToast],
   );
 
-  // Batch Download All Offline for XenoSong or any playlist (truthfully tracks actual IndexedDB saves)
+  // Batch Download All Offline for XenoSong or any playlist (sequential so playback buffering stays smooth)
   const handleDownloadAllOffline = useCallback(
-    async (list: Track[]) => {
+    async (list: Track[], playlistId?: string) => {
+      if (list.length === 0) return;
+
+      // Ensure already-cached tracks are tagged with this playlistId so disabling cache clears accurately
+      if (playlistId) {
+        const alreadyCached = list.filter((t) => t.offlineCached);
+        for (const t of alreadyCached) {
+          void touchOfflineAudioRecord(t.id, {
+            playlistId,
+            title: t.title,
+            artist: t.artist,
+          });
+        }
+      }
+
       const pending = list.filter((t) => !t.offlineCached);
       if (pending.length === 0) {
         showToast(`All ${list.length} songs are already downloaded offline!`);
         return;
       }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        showToast("You're offline — reconnect to download songs.");
+        return;
+      }
+      if (batchDownloadActiveRef.current.playlistId) {
+        if (playlistId && batchDownloadActiveRef.current.playlistId === playlistId) {
+          return;
+        }
+        showToast('Another offline download is already running.');
+        return;
+      }
+
+      batchDownloadActiveRef.current = { playlistId: playlistId ?? '__batch__', cancelled: false };
       setBatchDownload({ active: true, done: 0, total: pending.length });
       let completed = 0;
       let succeeded = 0;
-      const batchSize = 3;
 
-      for (let i = 0; i < pending.length; i += batchSize) {
-        const chunk = pending.slice(i, i + batchSize);
-        await Promise.all(
-          chunk.map(async (track) => {
-            const ok = await cacheTrackAudioToVault(track);
-            completed += 1;
-            if (ok) {
-              succeeded += 1;
-              setTracks((prev) => prev.map((t) => (t.id === track.id ? { ...t, offlineCached: true } : t)));
-            }
-            setBatchDownload({ active: true, done: completed, total: pending.length });
-          }),
-        );
-      }
-
-      setBatchDownload(null);
-      refreshOfflineVaultStats();
-      if (succeeded === pending.length) {
-        showToast(`Downloaded ${succeeded} songs to your Offline Vault!`);
-      } else if (succeeded > 0) {
-        showToast(`Downloaded ${succeeded} of ${pending.length} songs. ${pending.length - succeeded} failed.`);
-      } else {
-        showToast('Could not download songs offline right now. Check your connection.');
+      try {
+        for (const track of pending) {
+          if (batchDownloadActiveRef.current.cancelled) break;
+          const ok = await cacheTrackAudioToVault(track, { playlistId, pinned: true });
+          if (batchDownloadActiveRef.current.cancelled) break;
+          completed += 1;
+          if (ok) {
+            succeeded += 1;
+            setTracks((prev) =>
+              prev.map((t) => (t.id === track.id ? { ...t, offlineCached: true } : t)),
+            );
+          }
+          setBatchDownload({ active: true, done: completed, total: pending.length });
+        }
+      } finally {
+        const wasCancelled = batchDownloadActiveRef.current.cancelled;
+        batchDownloadActiveRef.current = { playlistId: null, cancelled: false };
+        setBatchDownload(null);
+        refreshOfflineVaultStats();
+        if (!wasCancelled) {
+          if (succeeded === pending.length) {
+            showToast(`Downloaded ${succeeded} songs to your Offline Vault!`);
+          } else if (succeeded > 0) {
+            showToast(
+              `Downloaded ${succeeded} of ${pending.length} songs. ${pending.length - succeeded} failed.`,
+            );
+          } else {
+            showToast('Could not download songs offline right now. Check your connection.');
+          }
+        }
       }
     },
     [cacheTrackAudioToVault, refreshOfflineVaultStats, showToast],
@@ -3528,8 +3617,28 @@ export function KovaApp() {
       if (cloudUser) void savePlaylistToCloud(cloudUser.uid, updatedPl);
 
       if (enabled) {
-        showToast(`Offline caching enabled for "${playlist.name}".`);
+        const trackMap = new Map(tracksRef.current.map((t) => [t.id, t]));
+        const playlistTracks = playlist.trackIds
+          .map((id) => trackMap.get(id))
+          .filter((t): t is Track => Boolean(t));
+        const uncachedCount = playlistTracks.filter((t) => !t.offlineCached).length;
+        if (uncachedCount === 0) {
+          showToast(
+            playlistTracks.length > 0
+              ? `Offline caching enabled — all ${playlistTracks.length} songs in "${playlist.name}" are already cached.`
+              : `Offline caching enabled for "${playlist.name}".`,
+          );
+          return;
+        }
+        showToast(
+          `Offline caching enabled — downloading ${uncachedCount} ${uncachedCount === 1 ? 'song' : 'songs'} from "${playlist.name}"...`,
+        );
+        void handleDownloadAllOffline(playlistTracks, playlist.id);
         return;
+      }
+
+      if (batchDownloadActiveRef.current.playlistId === playlist.id) {
+        batchDownloadActiveRef.current.cancelled = true;
       }
 
       setPurgingCache(true);
@@ -3555,7 +3664,7 @@ export function KovaApp() {
         setPurgingCache(false);
       }
     },
-    [cloudUser, reconcileOfflineFlagsFromVault, showToast],
+    [cloudUser, handleDownloadAllOffline, reconcileOfflineFlagsFromVault, showToast],
   );
 
   const handleToggleOffline = useCallback(
@@ -5238,7 +5347,7 @@ export function KovaApp() {
                     }
                   }}
                   onToggleSmartShuffle={handleToggleShuffle}
-                  onDownloadAllOffline={(list) => void handleDownloadAllOffline(list)}
+                  onDownloadAllOffline={(list) => void handleDownloadAllOffline(list, selectedPlaylist.id)}
                   onTogglePlaylistCache={(pl, enabled) => void handleTogglePlaylistCache(pl, enabled)}
                   purgingCache={purgingCache}
                   onSyncWithSpotify={() => void syncDefaultSpotifyPlaylist(false)}

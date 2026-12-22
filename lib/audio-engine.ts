@@ -304,6 +304,7 @@ export class KovaAudioEngine {
     }
 
     const nowMs = Date.now();
+    const documentHidden = typeof document !== 'undefined' && document.hidden;
     const shouldRecover = shouldAutoRecoverBackgroundPause({
       backgroundRunning: this.backgroundRunning,
       wantsPlayback: this.wantsPlayback,
@@ -340,10 +341,18 @@ export class KovaAudioEngine {
         el.readyState >= 2
       ) {
         this.isPlaying = true;
+        this.lastProgressAtMs = nowMs;
         void el.play().catch(() => {});
+        return {
+          currentTime: cur,
+          duration: dur,
+          shouldPrefetchNext: Boolean(this.isPlaying && dur > 30 && dur - cur <= 32),
+        };
       }
 
-      // 3. Detect silent mid-stream stall even if main-thread setInterval was throttled
+      // 3. Detect silent mid-stream stall even if main-thread setInterval was throttled.
+      // Never nuke audio.src while hidden unless the element explicitly errored or lost source.
+      const hasMediaError = Boolean(el.error || el.networkState === 3);
       if (!el.paused && cur > this.lastProgressSec + 0.05) {
         this.lastProgressSec = cur;
         this.lastProgressAtMs = nowMs;
@@ -359,6 +368,8 @@ export class KovaAudioEngine {
           lastProgressAtMs: this.lastProgressAtMs,
           nowMs,
           stallThresholdMs: 11000,
+          documentHidden,
+          hasMediaError,
         })
       ) {
         const resumeAt = Math.max(this.lastProgressSec, cur);
@@ -387,6 +398,9 @@ export class KovaAudioEngine {
         const dur = this.getDuration();
         if (st === 1) {
           this.ytHiddenPausedTicks = 0;
+          this.lastProgressSec = cur;
+          this.lastProgressAtMs = nowMs;
+          this.emitBuffering(false);
         }
         if (st === 0 && (this.isPlaying || this.wantsPlayback) && !this.userPaused && !this.ytAutoPlayPending && nowMs >= this.ytIgnoreEndUntilMs) {
           this.dispatchEndedOnce();
@@ -396,14 +410,12 @@ export class KovaAudioEngine {
         if (shouldRecover && (st === 2 || st === 5 || st === -1) && !this.ytAutoPlayPending) {
           this.ytHiddenPausedTicks += 1;
           this.isPlaying = true;
-          try {
-            this.ytPlayer.unMute();
-            this.ytPlayer.playVideo();
-          } catch {
-            /* ignore */
-          }
-          // If YouTube actively blocks playback while hidden and we have a direct native <audio> stream, seamlessly hand off
-          if (this.ytHiddenPausedTicks >= 2 && this.directCandidates.length > 0 && this.currentTrack) {
+          // If YouTube actively blocks playback while hidden and we have a direct native <audio> stream, hand off right away
+          if (
+            (documentHidden || this.ytHiddenPausedTicks >= 2) &&
+            this.directCandidates.length > 0 &&
+            this.currentTrack
+          ) {
             this.ytHiddenPausedTicks = 0;
             const fallbackCand = this.directCandidates[0];
             this.pendingSeekSec = cur > 1 ? cur : null;
@@ -415,6 +427,13 @@ export class KovaAudioEngine {
               this.loadSeq,
               true,
             );
+          } else {
+            try {
+              this.ytPlayer.unMute();
+              this.ytPlayer.playVideo();
+            } catch {
+              /* ignore */
+            }
           }
         }
         return {
@@ -432,6 +451,73 @@ export class KovaAudioEngine {
       duration: this.getDuration(),
       shouldPrefetchNext: false,
     };
+  }
+
+  /**
+   * Called when returning to the app/tab from background. Resets the stall clock so throttled
+   * background timers never trigger a false reconnect or buffering flash, clears stale spinners
+   * if playback is already healthy, and gently resumes only if genuinely paused.
+   */
+  public onForegroundResume(): void {
+    if (this.disposed) return;
+    const nowMs = Date.now();
+    this.lastProgressAtMs = nowMs;
+
+    if (this.playbackMode === 'webaudio_stream' && this.htmlAudio) {
+      const el = this.htmlAudio;
+      if (Number.isFinite(el.currentTime)) {
+        this.currentTimeSec = el.currentTime;
+        this.lastProgressSec = el.currentTime;
+      }
+      if (!el.paused && el.readyState >= 3) {
+        this.emitBuffering(false);
+        return;
+      }
+      if (
+        el.paused &&
+        !el.ended &&
+        el.src &&
+        el.readyState >= 2 &&
+        shouldAutoRecoverBackgroundPause({
+          backgroundRunning: this.backgroundRunning,
+          wantsPlayback: this.wantsPlayback,
+          userPaused: this.userPaused,
+          isResolving: this.isResolvingTrack,
+        })
+      ) {
+        this.isPlaying = true;
+        this.emitBuffering(false);
+        void el.play().catch(() => {});
+      }
+      return;
+    }
+
+    if (this.playbackMode === 'youtube_full' && this.ytPlayer && this.ytReady) {
+      try {
+        const st = this.ytPlayer.getPlayerState();
+        const cur = this.ytPlayer.getCurrentTime();
+        if (Number.isFinite(cur) && cur >= 0) {
+          this.currentTimeSec = cur;
+          this.lastProgressSec = cur;
+        }
+        if (st === 1) {
+          this.ytHiddenPausedTicks = 0;
+          this.emitBuffering(false);
+        } else if (
+          st === 2 &&
+          shouldAutoRecoverBackgroundPause({
+            backgroundRunning: this.backgroundRunning,
+            wantsPlayback: this.wantsPlayback,
+            userPaused: this.userPaused,
+            isResolving: this.isResolvingTrack,
+          })
+        ) {
+          this.ytPlayer.playVideo();
+        }
+      } catch {
+        /* ignore */
+      }
+    }
   }
 
   public recoverPlaybackOnVisibility(): {
@@ -1717,8 +1803,9 @@ export class KovaAudioEngine {
       ) {
         return;
       }
-      // Only show buffering if the audio element truly has no future frame ready
-      if (audio.readyState < 3) {
+      // Only show buffering if visible and the audio element truly has no future frame ready
+      const isHiddenNow = typeof document !== 'undefined' && document.hidden;
+      if (!isHiddenNow && audio.readyState < 3) {
         this.emitBuffering(true);
       }
       if (this.stallRecoveryTimer) return;
@@ -1732,6 +1819,15 @@ export class KovaAudioEngine {
           this.disposed ||
           this.playbackMode !== 'webaudio_stream' ||
           !this.isPlaying
+        ) {
+          return;
+        }
+        // While backgrounded, don't tear down audio.src unless the media element actually errored
+        if (
+          typeof document !== 'undefined' &&
+          document.hidden &&
+          !audio.error &&
+          audio.networkState !== 3
         ) {
           return;
         }
@@ -2304,6 +2400,7 @@ export class KovaAudioEngine {
               lastProgressAtMs: this.lastProgressAtMs,
               nowMs,
               stallThresholdMs: 6000,
+              documentHidden: typeof document !== 'undefined' && document.hidden,
             })
           ) {
             if (!this.ytNudgeAttempted) {
@@ -2341,6 +2438,8 @@ export class KovaAudioEngine {
             lastProgressAtMs: this.lastProgressAtMs,
             nowMs,
             stallThresholdMs: this.qualityMode === 'data_saver' ? 10500 : 7500,
+            documentHidden: typeof document !== 'undefined' && document.hidden,
+            hasMediaError: Boolean(el.error || el.networkState === 3),
           })
         ) {
           const resumeAt = Math.max(this.lastProgressSec, this.currentTimeSec);

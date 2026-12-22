@@ -50,15 +50,21 @@ export interface MidStreamStallInput {
   lastProgressAtMs: number;
   nowMs: number;
   stallThresholdMs?: number;
+  documentHidden?: boolean;
+  hasMediaError?: boolean;
 }
 
 /**
  * Detects silent mid-song stalls where HTMLAudio or YouTube stopped advancing
  * even if the browser failed to fire another `stalled`/`waiting` DOM event.
+ * Never triggers destructive reconnects while backgrounded (`documentHidden`)
+ * unless the underlying media element explicitly errored, because WebView/browser
+ * timer throttling causes false elapsed-time jumps without actual playback failure.
  */
 export function shouldTriggerMidStreamRecovery(input: MidStreamStallInput): boolean {
   const threshold = input.stallThresholdMs ?? 4800;
   if (!input.isPlaying || input.isResolving || input.paused) return false;
+  if (input.documentHidden && !input.hasMediaError) return false;
   if (!Number.isFinite(input.currentTimeSec) || !Number.isFinite(input.lastProgressSec)) return false;
   // Require at least 0.5s of playback or an active stalled clock
   if (input.currentTimeSec > input.lastProgressSec + 0.08) return false;

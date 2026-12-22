@@ -83,6 +83,36 @@ describe('playback-sync, background daemon WAV, and zero-motion idle wave', () =
       }),
       false,
     );
+
+    assert.equal(
+      shouldTriggerMidStreamRecovery({
+        isPlaying: true,
+        isResolving: false,
+        paused: false,
+        currentTimeSec: 42.1,
+        lastProgressSec: 42.1,
+        lastProgressAtMs: 10_000,
+        nowMs: 25_000,
+        documentHidden: true,
+        hasMediaError: false,
+      }),
+      false,
+    );
+
+    assert.equal(
+      shouldTriggerMidStreamRecovery({
+        isPlaying: true,
+        isResolving: false,
+        paused: false,
+        currentTimeSec: 42.1,
+        lastProgressSec: 42.1,
+        lastProgressAtMs: 10_000,
+        nowMs: 25_000,
+        documentHidden: true,
+        hasMediaError: true,
+      }),
+      true,
+    );
   });
 
   it('builds cache-busted reconnect URLs without breaking blob URLs or existing query params', () => {

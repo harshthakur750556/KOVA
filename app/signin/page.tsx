@@ -27,10 +27,20 @@ export default function SignInPage() {
   const [appRuntimeKind, setAppRuntimeKind] = useState<AppRuntimeKind>('web');
 
   useEffect(() => {
-    setAppRuntimeKind(getAppRuntimeKind(readBrowserPlatformSignals()));
-    void verifyFirestoreConnection().then(setCloudConnected);
+    let active = true;
+    queueMicrotask(() => {
+      if (active) {
+        setAppRuntimeKind(getAppRuntimeKind(readBrowserPlatformSignals()));
+      }
+    });
+    void verifyFirestoreConnection().then((ok) => {
+      if (active) setCloudConnected(ok);
+    });
     const unsub = subscribeAuth(setUser);
-    return () => unsub();
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   return (

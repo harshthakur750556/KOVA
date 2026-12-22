@@ -109,6 +109,7 @@ export class KovaBackgroundDaemon {
   private heartbeatBlobUrl: string | null = null;
   private recoveryBurstTimers: ReturnType<typeof setTimeout>[] = [];
   private onHeartbeatTick: (() => void) | null = null;
+  private onForegroundResume: (() => void) | null = null;
   private enabled = true;
   private isPlaying = false;
   private lastTrack: Track | null = null;
@@ -120,17 +121,19 @@ export class KovaBackgroundDaemon {
   private boundFreezeHandler: (() => void) | null = null;
   private keepAliveUnlocked = false;
 
-  constructor(onHeartbeatTick?: () => void) {
+  constructor(onHeartbeatTick?: () => void, onForegroundResume?: () => void) {
     this.onHeartbeatTick = onHeartbeatTick ?? null;
+    this.onForegroundResume = onForegroundResume ?? null;
     if (typeof document !== 'undefined') {
       this.boundVisibilityHandler = () => {
         if (!this.enabled || !this.isPlaying) return;
-        this.onHeartbeatTick?.();
         if (document.visibilityState === 'visible') {
           this.clearRecoveryBurst();
           this.stopKeepAlive();
+          this.onForegroundResume?.();
           void this.requestWakeLock();
         } else {
+          this.syncNativeBridges();
           this.syncKeepAliveForEnvironment();
           this.startWorkerHeartbeat();
           this.scheduleRecoveryBurst();
@@ -150,6 +153,17 @@ export class KovaBackgroundDaemon {
     if (typeof window !== 'undefined') {
       this.boundBlurHandler = () => {
         if (!this.enabled || !this.isPlaying) return;
+        // On Android/mobile WebViews, visibilitychange/onPause already handle app backgrounding;
+        // firing extra blur recovery bursts only interrupts active streams.
+        const hasNativeAndroidBridge = Boolean(
+          (window as unknown as { KovaAndroidBackground?: AndroidBackgroundBridge })
+            .KovaAndroidBackground?.syncPlayback,
+        );
+        const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+        if (hasNativeAndroidBridge || /Android|iPhone|iPad|iPod|Mobile|wv|Capacitor/i.test(ua)) {
+          this.syncNativeBridges();
+          return;
+        }
         this.syncKeepAliveForEnvironment();
         this.startWorkerHeartbeat();
         this.scheduleRecoveryBurst();
@@ -172,8 +186,14 @@ export class KovaBackgroundDaemon {
    * Call synchronously inside a click/tap handler so the desktop silent keep-alive
    * <audio> element is unlocked under autoplay policies before the tab/window hides.
    */
-  public prepareForUserGesture() {
-    if (typeof window === 'undefined' || typeof document === 'undefined' || this.keepAliveUnlocked) return;
+  public prepareForUserGesture(optimisticTrack?: Track | null) {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    if (optimisticTrack !== undefined) {
+      this.lastTrack = optimisticTrack;
+      this.isPlaying = true;
+      this.syncNativeBridges();
+    }
+    if (this.keepAliveUnlocked) return;
     const hasNativeAndroidBridge = Boolean(
       (window as unknown as { KovaAndroidBackground?: AndroidBackgroundBridge }).KovaAndroidBackground
         ?.syncPlayback,

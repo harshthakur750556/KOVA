@@ -354,7 +354,11 @@ public class KovaMediaPlaybackService extends Service {
             if (mediaSession != null) {
                 try { mediaSession.setActive(false); } catch (Exception ignored) {}
             }
-            stopForeground(true);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(Service.STOP_FOREGROUND_REMOVE);
+            } else {
+                stopForeground(true);
+            }
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -405,7 +409,11 @@ public class KovaMediaPlaybackService extends Service {
     public void onTaskRemoved(Intent rootIntent) {
         if (!isPlayingState && !MainActivity.isActiveInstanceAlive()) {
             releaseLocks();
-            stopForeground(true);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(Service.STOP_FOREGROUND_REMOVE);
+            } else {
+                stopForeground(true);
+            }
             stopSelf();
         }
         super.onTaskRemoved(rootIntent);
@@ -479,12 +487,14 @@ public class MainActivity extends BridgeActivity {
         });
     }
 
-    private void keepWebViewActiveInBackground() {
+    private void keepWebViewActiveInBackground(boolean notifyRecover) {
         if (!backgroundPlaybackActive || this.bridge == null || this.bridge.getWebView() == null) return;
         WebView webView = this.bridge.getWebView();
         webView.onResume();
         webView.resumeTimers();
-        dispatchJsMediaEvent("kova-bg-recover");
+        if (notifyRecover) {
+            dispatchJsMediaEvent("kova-bg-recover");
+        }
     }
 
     @Override
@@ -523,24 +533,32 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    public void onResume() {
+        super.onResume();
+        if (backgroundPlaybackActive && this.bridge != null && this.bridge.getWebView() != null) {
+            dispatchJsMediaEvent("kova-bg-foreground");
+        }
+    }
+
+    @Override
     public void onPause() {
         super.onPause();
-        // Keep WebView timers and JS playback queue running when screen turns off or app backgrounds!
-        keepWebViewActiveInBackground();
+        // Keep WebView timers and JS playback queue running silently without spamming reconnects!
+        keepWebViewActiveInBackground(false);
     }
 
     @Override
     public void onStop() {
         super.onStop();
-        // Capacitor BridgeActivity pauses WebView onStop — immediately resume when background audio is active!
-        keepWebViewActiveInBackground();
+        // Capacitor BridgeActivity pauses WebView onStop — resume timers and fire ONE gentle recovery check.
+        keepWebViewActiveInBackground(true);
     }
 
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (!hasFocus && backgroundPlaybackActive) {
-            keepWebViewActiveInBackground();
+            keepWebViewActiveInBackground(false);
         }
     }
 
