@@ -20,6 +20,20 @@ export function canUseFirebasePopupInRuntime(
   return runtimeKind !== 'mobile_app';
 }
 
+export function shouldFallbackToBrowserHandoffOnNativeError(code?: string | number | null): boolean {
+  if (code === 12501 || code === '12501') return false;
+  const normalized = String(code ?? '').trim().toUpperCase();
+  if (
+    normalized === 'CANCELLED' ||
+    normalized === 'CANCELED' ||
+    normalized === 'AUTH/POPUP-CLOSED-BY-USER' ||
+    normalized === 'AUTH/CANCELLED-POPUP-REQUEST'
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export function buildExternalGoogleLoginUrl(params: {
   mode: 'desktop' | 'android';
   callbackUrl?: string;

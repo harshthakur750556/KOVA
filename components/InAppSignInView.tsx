@@ -455,6 +455,11 @@ export function InAppSignInView({
                   )}
                   Continue with Google
                 </button>
+                {appRuntimeKind === 'mobile_app' && (
+                  <p className="text-xs text-[var(--kova-muted)] text-center -mt-3">
+                    Uses your Android Google account or a secure in-app sign-in window.
+                  </p>
+                )}
 
                 <div className="flex items-center gap-3 text-xs text-[var(--kova-muted)]">
                   <div className="h-px flex-1 bg-[var(--kova-line)]" />

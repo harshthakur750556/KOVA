@@ -447,12 +447,20 @@ import android.os.Bundle;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
+import androidx.browser.customtabs.CustomTabsIntent;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
+import com.google.android.gms.auth.api.signin.GoogleSignIn;
+import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
+import com.google.android.gms.auth.api.signin.GoogleSignInClient;
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions;
+import com.google.android.gms.common.api.ApiException;
+import com.google.android.gms.tasks.Task;
 import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
+    private static final int RC_GOOGLE_SIGN_IN = 9412;
     private static volatile MainActivity activeInstance = null;
     private String pendingAuthUrl = null;
     private volatile boolean backgroundPlaybackActive = false;
@@ -560,6 +568,47 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private void dispatchNativeGoogleResult(String idToken, int code, String error) {
+        if (this.bridge == null || this.bridge.getWebView() == null) return;
+        final JSONObject payload = new JSONObject();
+        try {
+            if (idToken != null && !idToken.isEmpty()) payload.put("idToken", idToken);
+            if (code != 0) payload.put("code", code);
+            if (error != null && !error.isEmpty()) payload.put("error", error);
+        } catch (Exception ignored) {}
+        final String json = payload.toString();
+        this.bridge.getWebView().post(() -> {
+            String js = "window.dispatchEvent(new CustomEvent('kova-native-google-result',{detail:" + json + "}));";
+            this.bridge.getWebView().evaluateJavascript(js, null);
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == RC_GOOGLE_SIGN_IN) {
+            if (resultCode == RESULT_CANCELED) {
+                dispatchNativeGoogleResult(null, 12501, "CANCELLED");
+                return;
+            }
+            try {
+                Task<GoogleSignInAccount> task = GoogleSignIn.getSignedInAccountFromIntent(data);
+                GoogleSignInAccount account = task.getResult(ApiException.class);
+                String idToken = account != null ? account.getIdToken() : null;
+                if (idToken != null && !idToken.isEmpty()) {
+                    dispatchNativeGoogleResult(idToken, 0, null);
+                } else {
+                    dispatchNativeGoogleResult(null, 12500, "MISSING_ID_TOKEN");
+                }
+            } catch (ApiException e) {
+                dispatchNativeGoogleResult(null, e.getStatusCode(), e.getMessage());
+            } catch (Exception e) {
+                dispatchNativeGoogleResult(null, 12500, e.getMessage());
+            }
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
     private void dispatchPendingAuthToWebView() {
         if (pendingAuthUrl == null || this.bridge == null || this.bridge.getWebView() == null) return;
         final String rawUrl = pendingAuthUrl;
@@ -599,12 +648,48 @@ public class MainActivity extends BridgeActivity {
 
     public class KovaAuthBridge {
         @JavascriptInterface
+        public void startNativeGoogleSignIn(String serverClientId) {
+            if (serverClientId == null || serverClientId.trim().isEmpty()) {
+                dispatchNativeGoogleResult(null, 10, "MISSING_CLIENT_ID");
+                return;
+            }
+            final String clientId = serverClientId.trim();
+            runOnUiThread(() -> {
+                try {
+                    GoogleSignInOptions gso = new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                        .requestIdToken(clientId)
+                        .requestEmail()
+                        .build();
+                    GoogleSignInClient client = GoogleSignIn.getClient(MainActivity.this, gso);
+                    client.signOut().addOnCompleteListener(MainActivity.this, ignored -> {
+                        try {
+                            startActivityForResult(client.getSignInIntent(), RC_GOOGLE_SIGN_IN);
+                        } catch (Exception e) {
+                            dispatchNativeGoogleResult(null, 12500, e.getMessage());
+                        }
+                    });
+                } catch (Exception e) {
+                    dispatchNativeGoogleResult(null, 12500, e.getMessage());
+                }
+            });
+        }
+
+        @JavascriptInterface
         public void openExternalAuth(String url) {
             if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) return;
             runOnUiThread(() -> {
-                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(intent);
+                Uri uri = Uri.parse(url);
+                try {
+                    CustomTabsIntent customTabsIntent = new CustomTabsIntent.Builder()
+                        .setShowTitle(true)
+                        .setShareState(CustomTabsIntent.SHARE_STATE_OFF)
+                        .build();
+                    customTabsIntent.launchUrl(MainActivity.this, uri);
+                } catch (Exception ignored) {
+                    Intent intent = new Intent(Intent.ACTION_VIEW, uri);
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(intent);
+                }
             });
         }
 
@@ -650,6 +735,12 @@ if (fs.existsSync(appGradlePath)) {
   if (!gradle.includes('signingConfig signingConfigs.release')) {
     console.error('Failed to inject signingConfig into android/app/build.gradle release block.');
     process.exit(1);
+  }
+  if (!gradle.includes('androidx.browser:browser:')) {
+    gradle = gradle.replace(
+      /dependencies\s*\{/,
+      `dependencies {\n    implementation "androidx.browser:browser:1.8.0"\n    implementation "com.google.android.gms:play-services-auth:21.3.0"`,
+    );
   }
   fs.writeFileSync(appGradlePath, gradle);
 }

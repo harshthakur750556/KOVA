@@ -37,6 +37,7 @@ import {
   buildExternalGoogleLoginUrl,
   canUseFirebasePopupInRuntime,
   parseGoogleHandoffInput,
+  shouldFallbackToBrowserHandoffOnNativeError,
 } from './auth-handoff';
 import { resolveAvailableAuthOrigin, resolveCurrentPublicWebOrigin } from './hosting';
 import { getAppRuntimeKind, readBrowserPlatformSignals } from './platform-env';
@@ -172,6 +173,7 @@ interface KovaNativeBridgeWindow {
   KovaAndroidAuth?: {
     openExternalAuth?: (url: string) => void;
     consumePendingAuthUrl?: () => string;
+    startNativeGoogleSignIn?: (serverClientId: string) => void;
   };
   __kovaPendingNativeAuth?: string;
 }
@@ -345,6 +347,54 @@ export async function signInWithGoogleBrowserHandoff(): Promise<User | null> {
   return pendingPromise;
 }
 
+async function tryAndroidNativeGoogleSignIn(): Promise<User | 'cancelled' | null> {
+  if (typeof window === 'undefined') return null;
+  const win = window as unknown as KovaNativeBridgeWindow;
+  const startNative = win.KovaAndroidAuth?.startNativeGoogleSignIn;
+  const serverClientId = (firebaseConfig as { oAuthClientId?: string }).oAuthClientId || '';
+  if (typeof startNative !== 'function' || !serverClientId) {
+    return null;
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value: User | 'cancelled' | null) => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener('kova-native-google-result', onResult as EventListener);
+      window.clearTimeout(timerId);
+      resolve(value);
+    };
+
+    const onResult = async (ev: Event) => {
+      const detail = (ev as CustomEvent<{ idToken?: string; code?: string | number; error?: string }>).detail;
+      if (detail?.idToken) {
+        try {
+          const credential = GoogleAuthProvider.credential(detail.idToken, null);
+          const res = await signInWithCredential(getFirebaseAuth(), credential);
+          finish(res.user);
+        } catch {
+          finish(null);
+        }
+        return;
+      }
+      if (!shouldFallbackToBrowserHandoffOnNativeError(detail?.code ?? detail?.error)) {
+        finish('cancelled');
+        return;
+      }
+      finish(null);
+    };
+
+    const timerId = window.setTimeout(() => finish(null), 90_000);
+    window.addEventListener('kova-native-google-result', onResult as EventListener);
+    try {
+      startNative(serverClientId);
+    } catch {
+      finish(null);
+    }
+  });
+}
+
 export async function signInWithGoogleVault(): Promise<User | null> {
   if (typeof window === 'undefined') {
     throw new Error('Google sign-in is only available in the interactive app.');
@@ -357,11 +407,18 @@ export async function signInWithGoogleVault(): Promise<User | null> {
   // Android kicks `*.firebaseapp.com/__/auth/handler` into Chrome with no window.opener,
   // which immediately renders "The requested action is invalid."
   if (!canUseFirebasePopupInRuntime(runtimeKind)) {
-    const webviewErr = new Error(
-      'Google Sign-In cannot run inside the Android WebView directly (it triggers Firebase "The requested action is invalid."). Sign in with Email & Password right inside KOVA, or use "Connect Google via browser" below.',
-    ) as Error & { code?: string };
-    webviewErr.code = 'auth/inapp-webview-google-blocked';
-    throw webviewErr;
+    const nativeResult = await tryAndroidNativeGoogleSignIn();
+    if (nativeResult === 'cancelled') {
+      const cancelErr = new Error('Google sign-in was cancelled.') as Error & { code?: string };
+      cancelErr.code = 'auth/popup-closed-by-user';
+      throw cancelErr;
+    }
+    if (nativeResult) {
+      return nativeResult;
+    }
+    // Seamlessly open KOVA's styled in-app Chrome Custom Tab / handoff flow
+    // which returns via kova://auth?idToken=... and signs in inside the app.
+    return signInWithGoogleBrowserHandoff();
   }
 
   const authInstance = getFirebaseAuth();

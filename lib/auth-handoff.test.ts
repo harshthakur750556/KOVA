@@ -6,6 +6,7 @@ import {
   canUseFirebasePopupInRuntime,
   encodeGoogleHandoffToken,
   parseGoogleHandoffInput,
+  shouldFallbackToBrowserHandoffOnNativeError,
 } from './auth-handoff.ts';
 
 test('canUseFirebasePopupInRuntime blocks popups strictly on Capacitor mobile_app', () => {
@@ -13,6 +14,15 @@ test('canUseFirebasePopupInRuntime blocks popups strictly on Capacitor mobile_ap
   assert.equal(canUseFirebasePopupInRuntime('web'), true);
   assert.equal(canUseFirebasePopupInRuntime('desktop_app'), true);
   assert.equal(canUseFirebasePopupInRuntime('pwa'), true);
+});
+
+test('shouldFallbackToBrowserHandoffOnNativeError skips fallback only on user cancellation', () => {
+  assert.equal(shouldFallbackToBrowserHandoffOnNativeError(12501), false);
+  assert.equal(shouldFallbackToBrowserHandoffOnNativeError('CANCELLED'), false);
+  assert.equal(shouldFallbackToBrowserHandoffOnNativeError('auth/popup-closed-by-user'), false);
+  assert.equal(shouldFallbackToBrowserHandoffOnNativeError(10), true);
+  assert.equal(shouldFallbackToBrowserHandoffOnNativeError('DEVELOPER_ERROR'), true);
+  assert.equal(shouldFallbackToBrowserHandoffOnNativeError('UNAVAILABLE'), true);
 });
 
 test('buildExternalGoogleLoginUrl formats desktop and android URLs', () => {

@@ -159,6 +159,8 @@ jobs:
               -keypass "$KOVA_KEY_PASSWORD" \
               -dname "CN=KOVA, OU=Studio, O=xeno, L=Global, S=Global, C=US"
           fi
+          echo "Android Release Keystore Fingerprint (register SHA1 in Firebase Console for zero-tab native Google Sign-In):"
+          keytool -list -v -keystore android/app/kova-release.keystore -alias "$KOVA_KEY_ALIAS" -storepass "$KOVA_KEYSTORE_PASSWORD" | grep -E "SHA1:|SHA256:" || true
       - name: Assemble Signed Android Release APK
         env:
           KOVA_KEYSTORE_PATH: kova-release.keystore
