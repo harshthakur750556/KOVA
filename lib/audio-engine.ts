@@ -628,6 +628,13 @@ export class KovaAudioEngine {
     this.backgroundRunning = enabled;
   }
 
+  public getActiveStreamUrl(): string | null {
+    if (this.currentHtmlUrl && !this.currentHtmlUrl.startsWith('blob:')) {
+      return this.currentHtmlUrl;
+    }
+    return this.directCandidates[this.directCandidateIdx]?.url || null;
+  }
+
   public onSourceResolved(cb: (sourceLabel: string | null, trackId: string) => void): void {
     this.onSourceResolvedCallback = cb;
   }
@@ -1676,7 +1683,7 @@ export class KovaAudioEngine {
         this.activeSourceLabel = nextCand.sourceLabel;
         this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
         await this.loadHtmlAudioUrl(
-          resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(nextCand.url)}`),
+          this.getPreferredStreamUrl(nextCand.url),
           shouldPlay,
           seq,
           true,
@@ -1708,11 +1715,12 @@ export class KovaAudioEngine {
     }
 
     // Specific source requested (or broad re-fetch needed)
+    const prevSourceLabel = this.activeSourceLabel;
+    const prevDirectUrl = this.directCandidates[this.directCandidateIdx]?.url || null;
+    const prevPlaybackMode = this.playbackMode;
     const seq = ++this.loadSeq;
     this.activeAttemptId += 1;
-    this.stopAllOutputs(true);
     this.isResolvingTrack = true;
-    this.pendingSeekSec = 0;
 
     try {
       const preferred = target === 'next_match' ? undefined : target;
@@ -1727,6 +1735,8 @@ export class KovaAudioEngine {
 
       if (preferred === 'youtube_music') {
         if (ytList.length > 0) {
+          this.stopAllOutputs(true);
+          this.pendingSeekSec = resumeAt > 5 ? resumeAt : 0;
           this.directCandidates = directList;
           this.directCandidateIdx = 0;
           this.ytCandidates = ytList;
@@ -1736,12 +1746,14 @@ export class KovaAudioEngine {
           await this.startYouTubeCandidatesPlayback(track, ytList, shouldPlay, seq);
           return { ok: true, sourceLabel: this.activeSourceLabel };
         }
-        return { ok: false, sourceLabel: this.activeSourceLabel };
+        return { ok: false, sourceLabel: prevSourceLabel };
       }
 
       if (preferred) {
         const exactMatch = directList.find((c) => c.sourceId === preferred);
         if (exactMatch) {
+          this.stopAllOutputs(true);
+          this.pendingSeekSec = resumeAt > 5 ? resumeAt : 0;
           this.directCandidates = [exactMatch, ...directList.filter((c) => c.url !== exactMatch.url)];
           this.directCandidateIdx = 0;
           this.ytCandidates = ytList;
@@ -1749,26 +1761,30 @@ export class KovaAudioEngine {
           this.activeSourceLabel = exactMatch.sourceLabel;
           this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
           await this.loadHtmlAudioUrl(
-            resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(exactMatch.url)}`),
+            this.getPreferredStreamUrl(exactMatch.url),
             shouldPlay,
             seq,
             true,
           );
           return { ok: true, sourceLabel: this.activeSourceLabel };
         }
+        // Requested source has no verified stream for this track — keep current playback running cleanly
+        return { ok: false, sourceLabel: prevSourceLabel };
       }
 
-      // Fallback if requested source didn't have this exact track: use next best verified match
-      if (directList.length > 0) {
-        this.directCandidates = directList;
+      // next_match broad re-fetch: prefer a different candidate than what is already playing
+      const alternateDirect = directList.find((c) => c.url !== prevDirectUrl) || directList[0];
+      if (alternateDirect && (alternateDirect.url !== prevDirectUrl || prevPlaybackMode !== 'webaudio_stream')) {
+        this.stopAllOutputs(true);
+        this.pendingSeekSec = resumeAt > 5 ? resumeAt : 0;
+        this.directCandidates = [alternateDirect, ...directList.filter((c) => c.url !== alternateDirect.url)];
         this.directCandidateIdx = 0;
         this.ytCandidates = ytList;
         this.ytCandidateIdx = 0;
-        const first = directList[0];
-        this.activeSourceLabel = first.sourceLabel;
+        this.activeSourceLabel = alternateDirect.sourceLabel;
         this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
         await this.loadHtmlAudioUrl(
-          resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(first.url)}`),
+          this.getPreferredStreamUrl(alternateDirect.url),
           shouldPlay,
           seq,
           true,
@@ -1776,7 +1792,9 @@ export class KovaAudioEngine {
         return { ok: true, sourceLabel: this.activeSourceLabel };
       }
 
-      if (ytList.length > 0) {
+      if (ytList.length > 0 && prevPlaybackMode !== 'youtube_full') {
+        this.stopAllOutputs(true);
+        this.pendingSeekSec = resumeAt > 5 ? resumeAt : 0;
         this.ytCandidates = ytList;
         this.ytCandidateIdx = 0;
         this.activeSourceLabel = 'YouTube Music Full';
@@ -1785,7 +1803,7 @@ export class KovaAudioEngine {
         return { ok: true, sourceLabel: this.activeSourceLabel };
       }
 
-      return { ok: false, sourceLabel: this.activeSourceLabel };
+      return { ok: false, sourceLabel: prevSourceLabel };
     } finally {
       if (seq === this.loadSeq) this.isResolvingTrack = false;
     }

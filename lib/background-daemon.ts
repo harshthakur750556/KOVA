@@ -109,6 +109,7 @@ export class KovaBackgroundDaemon {
   private heartbeatBlobUrl: string | null = null;
   private recoveryBurstTimers: ReturnType<typeof setTimeout>[] = [];
   private androidStopTimer: ReturnType<typeof setTimeout> | null = null;
+  private workerStopTimer: ReturnType<typeof setTimeout> | null = null;
   private onHeartbeatTick: (() => void) | null = null;
   private onForegroundResume: (() => void) | null = null;
   private enabled = true;
@@ -127,7 +128,9 @@ export class KovaBackgroundDaemon {
     this.onForegroundResume = onForegroundResume ?? null;
     if (typeof document !== 'undefined') {
       this.boundVisibilityHandler = () => {
-        if (!this.enabled || !this.isPlaying) return;
+        if (!this.enabled) return;
+        const activeOrTransitioning = this.isPlaying || Boolean(this.androidStopTimer || this.workerStopTimer);
+        if (!activeOrTransitioning) return;
         if (document.visibilityState === 'visible') {
           this.clearRecoveryBurst();
           this.stopKeepAlive();
@@ -137,16 +140,18 @@ export class KovaBackgroundDaemon {
           this.syncNativeBridges();
           this.syncKeepAliveForEnvironment();
           this.startWorkerHeartbeat();
+          this.onHeartbeatTick?.();
           this.scheduleRecoveryBurst();
         }
       };
       document.addEventListener('visibilitychange', this.boundVisibilityHandler);
 
       this.boundFreezeHandler = () => {
-        if (!this.enabled || !this.isPlaying) return;
+        if (!this.enabled || !(this.isPlaying || this.androidStopTimer || this.workerStopTimer)) return;
         this.syncNativeBridges();
         this.syncKeepAliveForEnvironment();
         this.startWorkerHeartbeat();
+        this.onHeartbeatTick?.();
         this.scheduleRecoveryBurst();
       };
       document.addEventListener('freeze', this.boundFreezeHandler as EventListener);
@@ -167,15 +172,17 @@ export class KovaBackgroundDaemon {
         }
         this.syncKeepAliveForEnvironment();
         this.startWorkerHeartbeat();
+        this.onHeartbeatTick?.();
         this.scheduleRecoveryBurst();
       };
       window.addEventListener('blur', this.boundBlurHandler);
 
       this.boundPageHideHandler = () => {
-        if (!this.enabled || !this.isPlaying) return;
+        if (!this.enabled || !(this.isPlaying || this.androidStopTimer || this.workerStopTimer)) return;
         this.syncNativeBridges();
         this.syncKeepAliveForEnvironment();
         this.startWorkerHeartbeat();
+        this.onHeartbeatTick?.();
         this.scheduleRecoveryBurst();
       };
       window.addEventListener('pagehide', this.boundPageHideHandler);
@@ -256,13 +263,30 @@ export class KovaBackgroundDaemon {
     this.syncNativeBridges();
 
     if (isPlaying && this.enabled) {
+      if (this.workerStopTimer) {
+        clearTimeout(this.workerStopTimer);
+        this.workerStopTimer = null;
+      }
       this.syncKeepAliveForEnvironment();
       this.startWorkerHeartbeat();
       await this.requestWakeLock();
-    } else {
+    } else if (!this.enabled) {
       this.clearRecoveryBurst();
       this.stopKeepAlive();
       this.stopWorkerHeartbeat();
+      await this.releaseWakeLock();
+    } else {
+      // Debounce stopping heartbeat on pause so track transitions & buffering in background never stall
+      this.clearRecoveryBurst();
+      this.stopKeepAlive();
+      if (!this.workerStopTimer) {
+        this.workerStopTimer = setTimeout(() => {
+          this.workerStopTimer = null;
+          if (!this.isPlaying) {
+            this.stopWorkerHeartbeat();
+          }
+        }, 3200);
+      }
       await this.releaseWakeLock();
     }
 
@@ -408,7 +432,7 @@ export class KovaBackgroundDaemon {
           } catch {
             /* ignore non-android */
           }
-        }, 1400);
+        }, 3000);
       }
     } catch {
       /* ignore non-android */
@@ -476,7 +500,7 @@ export class KovaBackgroundDaemon {
       this.heartbeatBlobUrl = URL.createObjectURL(blob);
       const worker = new Worker(this.heartbeatBlobUrl);
       worker.onmessage = () => {
-        if (this.enabled && this.isPlaying) {
+        if (this.enabled && (this.isPlaying || this.workerStopTimer)) {
           this.onHeartbeatTick?.();
         }
       };
@@ -487,6 +511,10 @@ export class KovaBackgroundDaemon {
   }
 
   private stopWorkerHeartbeat() {
+    if (this.workerStopTimer) {
+      clearTimeout(this.workerStopTimer);
+      this.workerStopTimer = null;
+    }
     if (this.heartbeatWorker) {
       try {
         this.heartbeatWorker.postMessage('stop');

@@ -492,6 +492,8 @@ export interface CloudPlaybackState {
   track: Track;
   currentTime: number;
   durationSec: number;
+  queue?: Track[];
+  userQueue?: Track[];
   queueSource?: { type: string; id?: string; label: string; playlistId?: string };
   shuffle: boolean;
   repeat: 'off' | 'all' | 'one';
@@ -553,6 +555,19 @@ export async function savePlaybackStateToCloud(uid: string, state: CloudPlayback
         }
       : undefined;
 
+    const safeQueue = Array.isArray(state.queue)
+      ? state.queue
+          .filter((t) => Boolean(t?.id && t.title && t.source !== 'local'))
+          .slice(0, 40)
+          .map(sanitizeTrackForCloudPlayback)
+      : [];
+    const safeUserQueue = Array.isArray(state.userQueue)
+      ? state.userQueue
+          .filter((t) => Boolean(t?.id && t.title && t.source !== 'local'))
+          .slice(0, 25)
+          .map(sanitizeTrackForCloudPlayback)
+      : [];
+
     await setDoc(
       doc(getFirebaseDb(), 'users', uid),
       {
@@ -561,6 +576,8 @@ export async function savePlaybackStateToCloud(uid: string, state: CloudPlayback
           track: sanitizeTrackForCloudPlayback(state.track),
           currentTime: Number.isFinite(state.currentTime) ? Math.max(0, Math.round(state.currentTime * 10) / 10) : 0,
           durationSec: Number.isFinite(state.durationSec) ? Math.max(0, Math.round(state.durationSec)) : 0,
+          queue: safeQueue,
+          userQueue: safeUserQueue,
           ...(safeQueueSource ? { queueSource: safeQueueSource } : {}),
           shuffle: Boolean(state.shuffle),
           repeat: state.repeat === 'all' || state.repeat === 'one' ? state.repeat : 'off',
@@ -612,6 +629,20 @@ export function subscribeUserProfile(
       let playbackState: CloudPlaybackState | undefined;
       if (rawPs && typeof rawPs === 'object' && rawPs.track && typeof rawPs.track === 'object') {
         const rawTrack = rawPs.track as Record<string, unknown>;
+        const parseTrackList = (raw: unknown): Track[] | undefined => {
+          if (!Array.isArray(raw)) return undefined;
+          const items = raw
+            .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object' && (item as Record<string, unknown>).id && (item as Record<string, unknown>).title))
+            .map((item) => ({
+              ...(item as unknown as Track),
+              id: String(item.id),
+              title: String(item.title),
+              artist: String(item.artist || 'Unknown'),
+              offlineCached: false,
+            }));
+          return items.length > 0 ? items : [];
+        };
+
         if (rawTrack.id && rawTrack.title) {
           playbackState = {
             track: {
@@ -623,6 +654,8 @@ export function subscribeUserProfile(
             },
             currentTime: Number.isFinite(Number(rawPs.currentTime)) ? Math.max(0, Number(rawPs.currentTime)) : 0,
             durationSec: Number.isFinite(Number(rawPs.durationSec)) ? Math.max(0, Number(rawPs.durationSec)) : 0,
+            queue: parseTrackList(rawPs.queue),
+            userQueue: parseTrackList(rawPs.userQueue),
             queueSource:
               rawPs.queueSource && typeof rawPs.queueSource === 'object'
                 ? (rawPs.queueSource as CloudPlaybackState['queueSource'])

@@ -179,84 +179,89 @@ export function PlaylistDetailView({
             <button
               type="button"
               onClick={onToggleSmartShuffle}
-              className={`h-10 px-3.5 rounded-xl border font-mono text-[11px] uppercase tracking-[0.08em] inline-flex items-center gap-1.5 transition shrink-0 cursor-pointer whitespace-nowrap ${
+              aria-label={smartShuffle ? 'Disable shuffle' : 'Enable shuffle'}
+              title={smartShuffle ? 'Shuffle On' : 'Shuffle'}
+              className={`w-10 h-10 rounded-xl border inline-flex items-center justify-center transition shrink-0 cursor-pointer ${
                 smartShuffle
                   ? 'border-[var(--kova-signal)] bg-[var(--kova-signal)]/12 text-[var(--kova-signal-text)]'
                   : 'border-[var(--kova-line)] bg-[var(--kova-surface-alt)] text-[var(--kova-text)] hover:border-[var(--kova-signal)]'
               }`}
             >
-              <Shuffle className="w-3.5 h-3.5" />
-              Shuffle
+              <Shuffle className="w-4 h-4" />
             </button>
 
             <button
               type="button"
               data-testid="share-playlist-btn"
               onClick={() => onSharePlaylist(playlist, tracks)}
-              className="h-10 px-3.5 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)] font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--kova-text)] inline-flex items-center gap-1.5 transition shrink-0 cursor-pointer whitespace-nowrap"
+              aria-label="Share playlist link"
+              title="Share Link"
+              className="w-10 h-10 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)] text-[var(--kova-text)] inline-flex items-center justify-center transition shrink-0 cursor-pointer"
             >
-              <Share2 className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
-              Share Link
+              <Share2 className="w-4 h-4 text-[var(--kova-signal)]" />
             </button>
 
+            {/* Merged Offline Cache + Download All icon button */}
             <button
               type="button"
-              data-testid="download-all-offline-btn"
-              onClick={() => onDownloadAllOffline(tracks)}
-              disabled={Boolean(batchDownload?.active) || tracks.length === 0}
-              className={`h-10 px-3.5 rounded-xl border font-mono text-[11px] uppercase tracking-[0.08em] inline-flex items-center gap-1.5 transition shrink-0 cursor-pointer whitespace-nowrap disabled:opacity-60 ${
-                allOffline
+              data-testid="playlist-cache-download-btn"
+              aria-label={
+                batchDownload?.active
+                  ? `Caching tracks offline (${batchDownload.succeeded ?? batchDownload.done} of ${batchDownload.total})`
+                  : purgingCache
+                    ? 'Clearing playlist offline cache'
+                    : playlist.cacheEnabled && allOffline
+                      ? 'Offline cache enabled — click to turn off and clear cached files'
+                      : playlist.cacheEnabled && !allOffline
+                        ? 'Download remaining songs to offline cache'
+                        : 'Enable offline cache and download playlist'
+              }
+              title={
+                batchDownload?.active
+                  ? `Caching ${batchDownload.succeeded ?? batchDownload.done}/${batchDownload.total}...`
+                  : purgingCache
+                    ? 'Clearing offline cache...'
+                    : playlist.cacheEnabled && allOffline
+                      ? 'All songs cached offline (click to clear)'
+                      : playlist.cacheEnabled && !allOffline
+                        ? `Offline cache on (${offlineCount}/${tracks.length}) — click to download remaining`
+                        : 'Download & cache playlist offline'
+              }
+              disabled={Boolean(batchDownload?.active) || purgingCache || tracks.length === 0}
+              onClick={() => {
+                if (onTogglePlaylistCache) {
+                  if (!playlist.cacheEnabled) {
+                    onTogglePlaylistCache(playlist, true);
+                  } else if (allOffline) {
+                    onTogglePlaylistCache(playlist, false);
+                  } else {
+                    onDownloadAllOffline(tracks);
+                  }
+                } else {
+                  onDownloadAllOffline(tracks);
+                }
+              }}
+              className={`relative w-10 h-10 rounded-xl border inline-flex items-center justify-center transition shrink-0 cursor-pointer disabled:opacity-60 ${
+                allOffline || playlist.cacheEnabled
                   ? 'border-[var(--kova-signal)] bg-[var(--kova-signal)]/12 text-[var(--kova-signal-text)]'
                   : 'border-[var(--kova-line)] bg-[var(--kova-surface-alt)] text-[var(--kova-text)] hover:border-[var(--kova-signal)]'
               }`}
             >
-              {batchDownload?.active ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--kova-signal)]" />
-                  <span>
-                    {batchDownload.succeeded ?? batchDownload.done}/{batchDownload.total}
-                  </span>
-                </>
-              ) : allOffline ? (
-                <>
-                  <CheckCircle2 className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
-                  <span>All Offline</span>
-                </>
+              {batchDownload?.active || purgingCache ? (
+                <Loader2 className="w-4 h-4 animate-spin text-[var(--kova-signal)]" />
+              ) : allOffline && playlist.cacheEnabled ? (
+                <CheckCircle2 className="w-4 h-4 text-[var(--kova-signal)]" />
+              ) : playlist.cacheEnabled ? (
+                <HardDrive className="w-4 h-4 text-[var(--kova-signal)]" />
               ) : (
-                <>
-                  <Download className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
-                  <span>Download All</span>
-                </>
+                <Download className="w-4 h-4 text-[var(--kova-signal)]" />
               )}
+              {batchDownload?.active ? (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[20px] h-4 px-1 rounded-full bg-[var(--kova-signal)] text-[#050505] font-mono text-[9px] font-bold flex items-center justify-center tabular-nums shadow">
+                  {batchDownload.succeeded ?? batchDownload.done}/{batchDownload.total}
+                </span>
+              ) : null}
             </button>
-
-            {onTogglePlaylistCache && (
-              <button
-                type="button"
-                role="switch"
-                aria-checked={Boolean(playlist.cacheEnabled)}
-                data-testid="playlist-cache-toggle"
-                disabled={purgingCache}
-                onClick={() => onTogglePlaylistCache(playlist, !playlist.cacheEnabled)}
-                title={
-                  playlist.cacheEnabled
-                    ? 'Audio caching is ON for this playlist. Click to turn off and clear its cached files.'
-                    : 'Audio caching is OFF for this playlist. Click to allow caching tracks for offline playback.'
-                }
-                className={`h-10 px-3.5 rounded-xl border font-mono text-[11px] uppercase tracking-[0.08em] inline-flex items-center gap-1.5 transition shrink-0 cursor-pointer whitespace-nowrap disabled:opacity-60 ${
-                  playlist.cacheEnabled
-                    ? 'border-[var(--kova-signal)] bg-[var(--kova-signal)]/12 text-[var(--kova-signal-text)]'
-                    : 'border-[var(--kova-line)] bg-[var(--kova-surface-alt)] text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:border-[var(--kova-signal)]'
-                }`}
-              >
-                {purgingCache ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <HardDrive className={`w-3.5 h-3.5 ${playlist.cacheEnabled ? 'text-[var(--kova-signal)]' : ''}`} />
-                )}
-                <span>{purgingCache ? 'Clearing...' : playlist.cacheEnabled ? 'Cache: On' : 'Cache: Off'}</span>
-              </button>
-            )}
 
             {playlist.isDefaultSet && (
               <button
@@ -264,10 +269,11 @@ export function PlaylistDetailView({
                 data-testid="sync-spotify-now-btn"
                 onClick={onSyncWithSpotify}
                 disabled={syncingLive}
-                className="h-10 px-3.5 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)] font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--kova-text)] inline-flex items-center gap-1.5 transition shrink-0 cursor-pointer whitespace-nowrap disabled:opacity-60"
+                aria-label={syncingLive ? 'Syncing playlist' : 'Sync playlist now'}
+                title={syncingLive ? 'Syncing...' : 'Sync Now'}
+                className="w-10 h-10 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)] text-[var(--kova-text)] inline-flex items-center justify-center transition shrink-0 cursor-pointer disabled:opacity-60"
               >
-                <RefreshCw className={`w-3.5 h-3.5 text-[var(--kova-signal)] ${syncingLive ? 'animate-spin' : ''}`} />
-                {syncingLive ? 'Syncing...' : 'Sync Now'}
+                <RefreshCw className={`w-4 h-4 text-[var(--kova-signal)] ${syncingLive ? 'animate-spin' : ''}`} />
               </button>
             )}
 
@@ -276,10 +282,11 @@ export function PlaylistDetailView({
                 href={playlist.externalUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="hidden md:inline-flex h-10 px-3 rounded-xl border border-[var(--kova-line)] text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:border-[var(--kova-signal)] font-mono text-[11px] items-center gap-1.5 transition shrink-0 whitespace-nowrap"
+                aria-label="Open on Spotify"
+                title="Open on Spotify"
+                className="w-10 h-10 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:border-[var(--kova-signal)] inline-flex items-center justify-center transition shrink-0"
               >
-                Spotify
-                <ExternalLink className="w-3 h-3" />
+                <ExternalLink className="w-4 h-4" />
               </a>
             )}
           </div>

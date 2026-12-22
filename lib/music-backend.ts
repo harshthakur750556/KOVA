@@ -1386,6 +1386,12 @@ export async function resolveFullAudioCandidates(
 
     const onDirectHit = (sourceId: AudioSourceId | null) => {
       if (settled || youtubeForcedFirst) return;
+      if (preferredSource) {
+        if (sourceId && sourceId === preferredSource) {
+          finish();
+        }
+        return;
+      }
       if (quality === 'data_saver' || (sourceId && sourceId === topPriorityDirectSource)) {
         finish();
         return;

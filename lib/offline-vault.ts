@@ -428,7 +428,7 @@ export async function getOfflineVaultStats(): Promise<{ count: number; totalByte
   return { count, totalBytes };
 }
 
-async function evictIfOverBudget(incomingBytes: number): Promise<void> {
+export async function evictIfOverBudget(incomingBytes: number): Promise<void> {
   const db = await openVaultDb();
   if (!db) return;
   const rows = (await readAllMetaRows(db)) || [];

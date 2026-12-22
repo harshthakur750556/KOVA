@@ -86,14 +86,17 @@ import {
 } from '@/lib/platform-env';
 import {
   cacheDirectStreamForOffline,
+  evictIfOverBudget,
   getOfflineVaultStats,
   listValidOfflineTrackIds,
+  MAX_OFFLINE_AUTO_CACHE_BYTES,
   MIN_VALID_OFFLINE_AUDIO_BYTES,
   removeOfflineAudioBlob,
   removeOfflineTracksForPlaylist,
   saveOfflineAudioBlob,
   touchOfflineAudioRecord,
 } from '@/lib/offline-vault';
+import { downloadTrackFileLocally } from '@/lib/download-track';
 import { getActiveLyricIndex, parseLrc } from '@/lib/lyrics-engine';
 import {
   clearAllListeningEventsFromCloud,
@@ -355,6 +358,7 @@ export function KovaApp() {
   const [sourcesState, setSourcesState] = useState<AudioSourcesState>(() => getDefaultSourcesState());
   const [activeSourceLabel, setActiveSourceLabel] = useState<string | null>(null);
   const [switchingSource, setSwitchingSource] = useState<boolean>(false);
+  const [downloadingTrackFile, setDownloadingTrackFile] = useState<boolean>(false);
   const [qualityMode, setQualityMode] = useState<QualityMode>('original');
   const [spatialAudio, setSpatialAudio] = useState(false);
   const [headphoneProfile, setHeadphoneProfile] = useState<HeadphoneProfile>('flat');
@@ -771,7 +775,12 @@ export function KovaApp() {
         if (uid && targetTrack.source !== 'local') {
           const playingNow = override?.isPlayingOverride ?? isPlayingRef.current;
           const nowMs = Date.now();
-          const sig = `${targetTrack.id}|${Math.round(safeCurrentTime)}|${playingNow}|${shuffleRef.current}|${repeatRef.current}`;
+          const safeUserQueue = userQueueRef.current
+            .filter((t) => Boolean(t?.id && t.source !== 'local'))
+            .slice(0, 25);
+          const queueSig = safeQueue.map((t) => t.id).join(',');
+          const userQueueSig = safeUserQueue.map((t) => t.id).join(',');
+          const sig = `${targetTrack.id}|${Math.round(safeCurrentTime)}|${playingNow}|${shuffleRef.current}|${repeatRef.current}|q:${queueSig}|u:${userQueueSig}`;
           const shouldPush =
             override?.syncCloudNow ||
             (sig !== lastCloudPlaybackSigRef.current &&
@@ -795,6 +804,8 @@ export function KovaApp() {
               track: targetTrack,
               currentTime: safeCurrentTime,
               durationSec: safeDuration,
+              queue: safeQueue,
+              userQueue: safeUserQueue,
               queueSource: queueSourceRef.current,
               shuffle: shuffleRef.current,
               repeat: repeatRef.current,
@@ -1022,29 +1033,42 @@ export function KovaApp() {
           params.set('duration', String(track.durationSec || 0));
           params.set('quality', effectiveQuality);
 
-          const lookupController = new AbortController();
-          const lookupTimer = window.setTimeout(() => lookupController.abort(), 18_000);
-          const onOuterAbort = () => lookupController.abort();
-          options?.signal?.addEventListener('abort', onOuterAbort, { once: true });
-          const resolved = await fetch(resolveApiUrl(`/api/full-audio?${params.toString()}`), {
-            signal: lookupController.signal,
-          })
-            .then((r) =>
-              r.ok
-                ? (r.json() as Promise<{
-                    directAudioUrl?: string | null;
-                    directAudioCandidates?: Array<{ url?: string }>;
-                    primaryVideoId?: string | null;
-                    videoIds?: string[];
-                  }>)
-                : null,
-            )
-            .catch(() => null)
-            .finally(() => {
+          const fetchAudioLookup = async (broadMode: boolean) => {
+            const p = new URLSearchParams(params.toString());
+            if (broadMode) p.set('broad', '1');
+            const lookupController = new AbortController();
+            const lookupTimer = window.setTimeout(() => lookupController.abort(), 18_000);
+            const onOuterAbort = () => lookupController.abort();
+            options?.signal?.addEventListener('abort', onOuterAbort, { once: true });
+            try {
+              return await fetch(resolveApiUrl(`/api/full-audio?${p.toString()}`), {
+                signal: lookupController.signal,
+              })
+                .then((r) =>
+                  r.ok
+                    ? (r.json() as Promise<{
+                        directAudioUrl?: string | null;
+                        directAudioCandidates?: Array<{ url?: string }>;
+                        primaryVideoId?: string | null;
+                        videoIds?: string[];
+                      }>)
+                    : null,
+                )
+                .catch(() => null);
+            } finally {
               window.clearTimeout(lookupTimer);
               options?.signal?.removeEventListener('abort', onOuterAbort);
-            });
+            }
+          };
+
+          let resolved = await fetchAudioLookup(false);
           if (options?.signal?.aborted) return false;
+          if (!resolved?.directAudioUrl && !(Array.isArray(resolved?.directAudioCandidates) && resolved.directAudioCandidates.length > 0)) {
+            await new Promise((r) => window.setTimeout(r, 250));
+            if (options?.signal?.aborted) return false;
+            resolved = await fetchAudioLookup(true);
+            if (options?.signal?.aborted) return false;
+          }
 
           resolvedVideoId =
             resolved?.primaryVideoId ||
@@ -1088,17 +1112,19 @@ export function KovaApp() {
             ).filter(Boolean);
 
             const pickFromSaavn = async (query: string, strictArtist: boolean): Promise<string | null> => {
-              const saavnController = new AbortController();
-              const saavnTimer = window.setTimeout(() => saavnController.abort(), 5000);
-              const onSaavnAbort = () => saavnController.abort();
-              options?.signal?.addEventListener('abort', onSaavnAbort, { once: true });
-              try {
-                const sRes = await fetch(
-                  `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(query)}&limit=8`,
-                  { mode: 'cors', credentials: 'omit', signal: saavnController.signal },
-                ).catch(() => null);
-                if (!sRes?.ok) return null;
-                const sData = (await sRes.json().catch(() => null)) as {
+              const mirrors = ['https://saavn.sumit.co', 'https://saavn.dev'];
+              for (const baseUrl of mirrors) {
+                const saavnController = new AbortController();
+                const saavnTimer = window.setTimeout(() => saavnController.abort(), 5500);
+                const onSaavnAbort = () => saavnController.abort();
+                options?.signal?.addEventListener('abort', onSaavnAbort, { once: true });
+                try {
+                  const sRes = await fetch(
+                    `${baseUrl}/api/search/songs?query=${encodeURIComponent(query)}&limit=8`,
+                    { mode: 'cors', credentials: 'omit', signal: saavnController.signal },
+                  ).catch(() => null);
+                  if (!sRes?.ok) continue;
+                  const sData = (await sRes.json().catch(() => null)) as {
                   data?: {
                     results?: Array<{
                       name?: string;
@@ -1133,12 +1159,13 @@ export function KovaApp() {
                       return directUrl;
                     }
                   }
+                  }
+                } finally {
+                  window.clearTimeout(saavnTimer);
+                  options?.signal?.removeEventListener('abort', onSaavnAbort);
                 }
-                return null;
-              } finally {
-                window.clearTimeout(saavnTimer);
-                options?.signal?.removeEventListener('abort', onSaavnAbort);
               }
+              return null;
             };
 
             for (let qi = 0; qi < saavnQueries.length; qi++) {
@@ -1279,13 +1306,26 @@ export function KovaApp() {
         if (!blob || options?.signal?.aborted) {
           return false;
         }
-        const saved = await saveOfflineAudioBlob(track.id, blob, {
+        await evictIfOverBudget(blob.size);
+        let saved = await saveOfflineAudioBlob(track.id, blob, {
           title: track.title,
           artist: track.artist,
           playlistId: resolvedPlaylistId,
           pinned: options?.pinned ?? true,
           lastPlayedAt: new Date().toISOString(),
         });
+        if (!saved) {
+          await evictIfOverBudget(
+            Math.max(blob.size, Math.floor(MAX_OFFLINE_AUTO_CACHE_BYTES * 0.35)),
+          );
+          saved = await saveOfflineAudioBlob(track.id, blob, {
+            title: track.title,
+            artist: track.artist,
+            playlistId: resolvedPlaylistId,
+            pinned: options?.pinned ?? true,
+            lastPlayedAt: new Date().toISOString(),
+          });
+        }
         if (saved) refreshOfflineVaultStats();
         return saved;
       } catch {
@@ -2628,11 +2668,20 @@ export function KovaApp() {
           // Apply remote resume state only when newer, from another device, and local device isn't actively playing
           if (!isSameDevice && remoteSavedMs > localPlaybackSavedAtRef.current && !isPlayingRef.current) {
             localPlaybackSavedAtRef.current = remoteSavedMs;
+            const restoredQueue =
+              Array.isArray(remotePs.queue) && remotePs.queue.length > 0
+                ? remotePs.queue.map((qt) => ({ ...qt, offlineCached: false }))
+                : activeQueueRef.current.length > 0
+                  ? activeQueueRef.current
+                  : [remotePs.track];
+            const restoredUserQueue = Array.isArray(remotePs.userQueue)
+              ? remotePs.userQueue.map((qt) => ({ ...qt, offlineCached: false }))
+              : undefined;
             const restored: PersistedPlaybackState = {
               track: { ...remotePs.track, offlineCached: false },
               currentTime: remotePs.currentTime,
               durationSec: remotePs.durationSec || remotePs.track.durationSec || 0,
-              queue: activeQueueRef.current.length > 0 ? activeQueueRef.current : [remotePs.track],
+              queue: restoredQueue,
               queueSource: (remotePs.queueSource as QueueSourceInfo) || queueSourceRef.current,
               shuffle: remotePs.shuffle,
               repeat: remotePs.repeat,
@@ -2646,9 +2695,26 @@ export function KovaApp() {
               /* ignore */
             }
             setTracks((prev) => {
-              if (prev.some((t) => t.id === remotePs.track.id)) return prev;
-              return [{ ...remotePs.track, offlineCached: false }, ...prev];
+              const map = new Map(prev.map((t) => [t.id, t]));
+              if (!map.has(remotePs.track.id)) {
+                map.set(remotePs.track.id, { ...remotePs.track, offlineCached: false });
+              }
+              for (const qt of restoredQueue) {
+                if (qt?.id && !map.has(qt.id)) map.set(qt.id, qt);
+              }
+              if (restoredUserQueue) {
+                for (const uqt of restoredUserQueue) {
+                  if (uqt?.id && !map.has(uqt.id)) map.set(uqt.id, uqt);
+                }
+              }
+              return Array.from(map.values());
             });
+            setActiveQueue(restoredQueue);
+            activeQueueRef.current = restoredQueue;
+            if (restoredUserQueue) {
+              setUserQueue(restoredUserQueue);
+              userQueueRef.current = restoredUserQueue;
+            }
             setCurrentTrackId(remotePs.track.id);
             currentTrackIdRef.current = remotePs.track.id;
             setCurrentTime(remotePs.currentTime);
@@ -3598,13 +3664,47 @@ export function KovaApp() {
         if (res.ok && res.sourceLabel) {
           showToast(`Switched audio source to ${res.sourceLabel}.`);
         } else {
-          showToast('No alternate stream available on that source for this track.');
+          showToast(
+            target === 'next_match'
+              ? 'No other alternate stream found for this track.'
+              : 'That source has no stream for this track — staying on current source.',
+          );
         }
       } finally {
         setSwitchingSource(false);
       }
     },
     [showToast],
+  );
+
+  const handleDownloadTrackFile = useCallback(
+    async (track: Track) => {
+      if (downloadingTrackFile) return;
+      setDownloadingTrackFile(true);
+      try {
+        const res = await downloadTrackFileLocally({
+          track,
+          activeStreamUrl:
+            engineRef.current?.getCurrentTrackId() === track.id
+              ? engineRef.current?.getActiveStreamUrl()
+              : null,
+          sourcesState: sourcesStateRef.current,
+          quality: qualityModeRef.current,
+        });
+        if (res.ok) {
+          showToast(
+            res.via === 'android'
+              ? `Downloading "${track.title}" to Downloads/KOVA.`
+              : `Saved "${res.fileName || track.title}" to your device.`,
+          );
+        } else {
+          showToast(res.reason || 'Could not download this song file right now.');
+        }
+      } finally {
+        setDownloadingTrackFile(false);
+      }
+    },
+    [downloadingTrackFile, showToast],
   );
 
   // Sync Audio Engine DSP parameters & Background Running
@@ -4039,17 +4139,23 @@ export function KovaApp() {
       let failed = 0;
 
       try {
-        for (const track of pending) {
+        const failedTracks: Track[] = [];
+        for (let i = 0; i < pending.length; i++) {
+          const track = pending[i];
+          if (batchDownloadActiveRef.current.cancelled) break;
+          if (i > 0) await new Promise((r) => window.setTimeout(r, 280));
           if (batchDownloadActiveRef.current.cancelled) break;
           const ok = await cacheTrackAudioToVault(track, { playlistId, pinned: true });
           if (batchDownloadActiveRef.current.cancelled) break;
-          completed += 1;
           if (ok) {
+            completed += 1;
             succeeded += 1;
             setTracks((prev) =>
               prev.map((t) => (t.id === track.id ? { ...t, offlineCached: true } : t)),
             );
           } else {
+            failedTracks.push(track);
+            completed += 1;
             failed += 1;
           }
           setBatchDownload({
@@ -4059,6 +4165,31 @@ export function KovaApp() {
             succeeded,
             failed,
           });
+        }
+
+        // Second-pass retry for transient rate-limit / timeout failures
+        if (!batchDownloadActiveRef.current.cancelled && failedTracks.length > 0 && failedTracks.length <= 25) {
+          await new Promise((r) => window.setTimeout(r, 650));
+          for (const track of failedTracks) {
+            if (batchDownloadActiveRef.current.cancelled) break;
+            const ok = await cacheTrackAudioToVault(track, { playlistId, pinned: true });
+            if (batchDownloadActiveRef.current.cancelled) break;
+            if (ok) {
+              succeeded += 1;
+              failed = Math.max(0, failed - 1);
+              setTracks((prev) =>
+                prev.map((t) => (t.id === track.id ? { ...t, offlineCached: true } : t)),
+              );
+              setBatchDownload({
+                active: true,
+                done: completed,
+                total: pending.length,
+                succeeded,
+                failed,
+              });
+            }
+            await new Promise((r) => window.setTimeout(r, 350));
+          }
         }
       } finally {
         const wasCancelled = batchDownloadActiveRef.current.cancelled;
@@ -4343,23 +4474,20 @@ export function KovaApp() {
 
   const handleAddToUserQueue = useCallback(
     (track: Track) => {
-      setUserQueue((prev) => {
-        const next = enqueueTrackLater(prev, track);
-        userQueueRef.current = next;
-        return next;
-      });
+      const next = enqueueTrackLater(userQueueRef.current, track);
+      userQueueRef.current = next;
+      setUserQueue(next);
+      persistLastPlayback({ syncCloudNow: true });
       showToast(`Added "${track.title}" to Queue`);
     },
-    [showToast],
+    [persistLastPlayback, showToast],
   );
 
   const handlePlayFromUserQueue = useCallback(
     (track: Track) => {
-      setUserQueue((prev) => {
-        const next = removeTrackFromQueue(prev, track.id);
-        userQueueRef.current = next;
-        return next;
-      });
+      const nextQueue = removeTrackFromQueue(userQueueRef.current, track.id);
+      userQueueRef.current = nextQueue;
+      setUserQueue(nextQueue);
       setTracks((prev) => (prev.some((t) => t.id === track.id) ? prev : [...prev, track]));
       setCurrentTrackId(track.id);
       currentTrackIdRef.current = track.id;
@@ -4375,51 +4503,57 @@ export function KovaApp() {
     [persistLastPlayback, recordListeningEvent],
   );
 
-  const handleRemoveFromUserQueue = useCallback((trackId: string) => {
-    setUserQueue((prev) => {
-      const next = removeTrackFromQueue(prev, trackId);
+  const handleRemoveFromUserQueue = useCallback(
+    (trackId: string) => {
+      const next = removeTrackFromQueue(userQueueRef.current, trackId);
       userQueueRef.current = next;
-      return next;
-    });
-  }, []);
+      setUserQueue(next);
+      persistLastPlayback({ syncCloudNow: true });
+    },
+    [persistLastPlayback],
+  );
 
-  const handleReorderUserQueue = useCallback((fromIndex: number, toIndex: number) => {
-    setUserQueue((prev) => {
-      const next = reorderQueueItem(prev, fromIndex, toIndex);
+  const handleReorderUserQueue = useCallback(
+    (fromIndex: number, toIndex: number) => {
+      const next = reorderQueueItem(userQueueRef.current, fromIndex, toIndex);
       userQueueRef.current = next;
-      return next;
-    });
-  }, []);
+      setUserQueue(next);
+      persistLastPlayback({ syncCloudNow: true });
+    },
+    [persistLastPlayback],
+  );
 
   const handleClearUserQueue = useCallback(() => {
     userQueueRef.current = [];
     setUserQueue([]);
+    persistLastPlayback({ syncCloudNow: true });
     showToast('Cleared priority queue');
-  }, [showToast]);
+  }, [persistLastPlayback, showToast]);
 
-  const handleRemoveFromContextQueue = useCallback((trackId: string) => {
-    setActiveQueue((prev) => {
-      const base = prev.length > 0 ? prev : effectiveQueue;
+  const handleRemoveFromContextQueue = useCallback(
+    (trackId: string) => {
+      const base = activeQueueRef.current.length > 0 ? activeQueueRef.current : effectiveQueue;
       const next = removeTrackFromQueue(base, trackId);
       activeQueueRef.current = next;
-      return next;
-    });
-  }, [effectiveQueue]);
+      setActiveQueue(next);
+      persistLastPlayback({ syncCloudNow: true });
+    },
+    [effectiveQueue, persistLastPlayback],
+  );
 
   const handleReorderContextQueue = useCallback(
     (fromUpcomingIdx: number, toUpcomingIdx: number) => {
-      setActiveQueue((prev) => {
-        const base = prev.length > 0 ? [...prev] : [...effectiveQueue];
-        const curIdx = currentTrackId ? base.findIndex((t) => t.id === currentTrackId) : -1;
-        const prefix = curIdx >= 0 ? base.slice(0, curIdx + 1) : [];
-        const rest = curIdx >= 0 ? base.slice(curIdx + 1) : base;
-        const reorderedRest = reorderQueueItem(rest, fromUpcomingIdx, toUpcomingIdx);
-        const next = [...prefix, ...reorderedRest];
-        activeQueueRef.current = next;
-        return next;
-      });
+      const base = activeQueueRef.current.length > 0 ? [...activeQueueRef.current] : [...effectiveQueue];
+      const curIdx = currentTrackId ? base.findIndex((t) => t.id === currentTrackId) : -1;
+      const prefix = curIdx >= 0 ? base.slice(0, curIdx + 1) : [];
+      const rest = curIdx >= 0 ? base.slice(curIdx + 1) : base;
+      const reorderedRest = reorderQueueItem(rest, fromUpcomingIdx, toUpcomingIdx);
+      const next = [...prefix, ...reorderedRest];
+      activeQueueRef.current = next;
+      setActiveQueue(next);
+      persistLastPlayback({ syncCloudNow: true });
     },
-    [currentTrackId, effectiveQueue],
+    [currentTrackId, effectiveQueue, persistLastPlayback],
   );
 
   const handleSelectQueueTrack = useCallback(
@@ -6326,8 +6460,15 @@ export function KovaApp() {
                 onForceSync={() => {
                   if (!cloudUser) return;
                   void syncUserProfileToCloud(cloudUser, theme, qualityMode);
-                  for (const t of tracks.slice(0, 120)) void saveTrackToCloud(cloudUser.uid, t);
+                  for (const t of tracks) {
+                    if (t.source !== 'local') void saveTrackToCloud(cloudUser.uid, t);
+                  }
                   for (const p of playlists) void savePlaylistToCloud(cloudUser.uid, p);
+                  for (const ev of listeningEventsRef.current.slice(0, 60)) {
+                    void saveListeningEventToCloud(cloudUser.uid, ev);
+                  }
+                  lastCloudPlaybackSigRef.current = '';
+                  persistLastPlayback({ syncCloudNow: true });
                 }}
                 onOpenSync={() => setActiveNav('sync')}
                 onBackToPlayer={() => setActiveNav('home')}
@@ -6350,8 +6491,15 @@ export function KovaApp() {
                 onForceSync={() => {
                   if (!cloudUser) return;
                   void syncUserProfileToCloud(cloudUser, theme, qualityMode);
-                  for (const t of tracks.slice(0, 120)) void saveTrackToCloud(cloudUser.uid, t);
+                  for (const t of tracks) {
+                    if (t.source !== 'local') void saveTrackToCloud(cloudUser.uid, t);
+                  }
                   for (const p of playlists) void savePlaylistToCloud(cloudUser.uid, p);
+                  for (const ev of listeningEventsRef.current.slice(0, 60)) {
+                    void saveListeningEventToCloud(cloudUser.uid, ev);
+                  }
+                  lastCloudPlaybackSigRef.current = '';
+                  persistLastPlayback({ syncCloudNow: true });
                 }}
               />
             ) : (
@@ -6462,6 +6610,8 @@ export function KovaApp() {
         switchingSource={switchingSource}
         onSwitchSource={(target) => void handleSwitchTrackSource(target)}
         onOpenSourceSettings={() => setActiveNav('settings')}
+        onDownloadTrackFile={(t) => void handleDownloadTrackFile(t)}
+        downloadingTrackFile={downloadingTrackFile}
       />
 
       {/* Automatic Android APK In-Place Update Prompt */}
@@ -6596,6 +6746,8 @@ export function KovaApp() {
         }
         onToggleLike={handleToggleLike}
         onDownloadOffline={(t) => void handleToggleOffline(t)}
+        onDownloadTrackFile={(t) => void handleDownloadTrackFile(t)}
+        downloadingTrackFile={downloadingTrackFile}
         onOpenPlaylistPicker={(t) => setAddToPlaylistTrack(t)}
         onSelectTrack={(t) => void handleSelectQueueTrack(t)}
         onPlayFromUserQueue={handlePlayFromUserQueue}

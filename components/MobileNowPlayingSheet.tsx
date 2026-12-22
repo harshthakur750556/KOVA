@@ -63,6 +63,8 @@ interface MobileNowPlayingSheetProps {
   onCycleRepeat: () => void;
   onToggleLike: (id: string) => void;
   onDownloadOffline: (track: Track) => void;
+  onDownloadTrackFile?: (track: Track) => void;
+  downloadingTrackFile?: boolean;
   onOpenPlaylistPicker: (track: Track) => void;
   onSelectTrack: (track: Track) => void;
   onPlayFromUserQueue: (track: Track) => void;
@@ -112,6 +114,8 @@ export function MobileNowPlayingSheet({
   onCycleRepeat,
   onToggleLike,
   onDownloadOffline,
+  onDownloadTrackFile,
+  downloadingTrackFile = false,
   onOpenPlaylistPicker,
   onSelectTrack,
   onPlayFromUserQueue,
@@ -403,15 +407,21 @@ export function MobileNowPlayingSheet({
                       </button>
                       <button
                         type="button"
-                        onClick={() => onDownloadOffline(track)}
-                        aria-label="Save offline"
-                        className={`w-10 h-10 rounded-full border flex items-center justify-center transition cursor-pointer ${
-                          track.offlineCached
+                        onClick={() => (onDownloadTrackFile ? onDownloadTrackFile(track) : onDownloadOffline(track))}
+                        disabled={Boolean(onDownloadTrackFile && downloadingTrackFile)}
+                        aria-label={onDownloadTrackFile ? 'Download song file locally' : 'Save offline'}
+                        title={onDownloadTrackFile ? 'Download song file to device' : 'Save offline'}
+                        className={`w-10 h-10 rounded-full border flex items-center justify-center transition cursor-pointer disabled:opacity-60 ${
+                          !onDownloadTrackFile && track.offlineCached
                             ? 'border-[var(--kova-signal)]/50 bg-[var(--kova-signal)]/15 text-[var(--kova-signal)]'
-                            : 'border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-[var(--kova-muted)]'
+                            : 'border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
                         }`}
                       >
-                        <Download className="w-4.5 h-4.5" />
+                        {onDownloadTrackFile && downloadingTrackFile ? (
+                          <Loader2 className="w-4.5 h-4.5 animate-spin text-[var(--kova-signal)]" />
+                        ) : (
+                          <Download className="w-4.5 h-4.5" />
+                        )}
                       </button>
                     </div>
                   </div>

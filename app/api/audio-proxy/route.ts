@@ -35,6 +35,9 @@ function isAllowedMediaHost(hostname: string): boolean {
   if (ALLOWED_EXACT_HOSTS.has(h)) return true;
   if (h.endsWith('.dzcdn.net')) return true;
   if (h === 'saavncdn.com' || h.endsWith('.saavncdn.com') || h.endsWith('.saavncdn.net')) return true;
+  if (h === 'jiosaavn.com' || h.endsWith('.jiosaavn.com') || h === 'saavn.com' || h.endsWith('.saavn.com')) return true;
+  if (h === 'jamendo.com' || h.endsWith('.jamendo.com')) return true;
+  if (h.endsWith('.cloudfront.net') || h.endsWith('.akamaized.net')) return true;
   if (
     h.endsWith('.audius.co') ||
     h.endsWith('.audius.org') ||

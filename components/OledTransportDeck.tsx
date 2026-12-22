@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Download,
   Heart,
   ListMusic,
   ListPlus,
@@ -69,6 +70,8 @@ interface OledTransportDeckProps {
   switchingSource?: boolean;
   onSwitchSource?: (target: AudioSourceId | 'next_match') => void;
   onOpenSourceSettings?: () => void;
+  onDownloadTrackFile?: (track: Track) => void;
+  downloadingTrackFile?: boolean;
 }
 
 const WAVE_BAR_COUNT = 28;
@@ -112,6 +115,8 @@ export function OledTransportDeck({
   switchingSource = false,
   onSwitchSource,
   onOpenSourceSettings,
+  onDownloadTrackFile,
+  downloadingTrackFile = false,
 }: OledTransportDeckProps) {
   const [hoverInfo, setHoverInfo] = useState<{ sec: number; pct: number } | null>(null);
   const [waveBars, setWaveBars] = useState<number[]>(IDLE_WAVE_BARS);
@@ -408,6 +413,24 @@ export function OledTransportDeck({
                 onSwitchSource={onSwitchSource}
                 onOpenSettings={onOpenSourceSettings}
               />
+            )}
+
+            {onDownloadTrackFile && (
+              <button
+                type="button"
+                data-testid="deck-download-file-btn"
+                onClick={() => track && onDownloadTrackFile(track)}
+                disabled={!track || downloadingTrackFile}
+                aria-label="Download song file locally"
+                title="Download song file to device"
+                className="w-8 h-8 rounded-xl flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface-alt)] disabled:opacity-40 transition cursor-pointer shrink-0"
+              >
+                {downloadingTrackFile ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-[var(--kova-signal)]" />
+                ) : (
+                  <Download className="w-4 h-4" />
+                )}
+              </button>
             )}
 
             <button

@@ -447,11 +447,8 @@ if (fs.existsSync(manifestPath)) {
       '<application\n        android:usesCleartextTraffic="false"',
     );
   }
-  if (!manifest.includes('android:extractNativeLibs=')) {
-    manifest = manifest.replace(
-      '<application',
-      '<application\n        android:extractNativeLibs="true"',
-    );
+  if (manifest.includes('android:extractNativeLibs=')) {
+    manifest = manifest.replace(/\s*android:extractNativeLibs="(?:true|false)"/g, '');
   }
   if (!manifest.includes('KovaMediaPlaybackService')) {
     manifest = manifest.replace(
@@ -1418,12 +1415,15 @@ fs.writeFileSync(
   `package com.xeno.kova;
 
 import android.Manifest;
+import android.app.DownloadManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
@@ -1510,6 +1510,14 @@ public class MainActivity extends BridgeActivity {
                 dispatchJsMediaEvent("kova-bg-recover");
             }
         }, 250L);
+        bgHandler.postDelayed(() -> {
+            assertActive.run();
+            if (notifyRecover) {
+                dispatchJsMediaEvent("kova-bg-recover");
+            }
+        }, 650L);
+        bgHandler.postDelayed(assertActive, 1400L);
+        bgHandler.postDelayed(assertActive, 2600L);
     }
 
     @Override
@@ -1784,6 +1792,56 @@ public class MainActivity extends BridgeActivity {
             pendingWidgetIntent = null;
             return out != null ? out : "";
         }
+
+        @JavascriptInterface
+        public boolean downloadToDevice(String rawUrl, String fileName, String mimeType) {
+            if (rawUrl == null || rawUrl.trim().isEmpty()) return false;
+            try {
+                URL parsed = new URL(rawUrl.trim());
+                if (!"https".equalsIgnoreCase(parsed.getProtocol())) return false;
+                String host = parsed.getHost() != null ? parsed.getHost().toLowerCase(Locale.ROOT) : "";
+                if (host.isEmpty()
+                    || host.equals("localhost")
+                    || host.equals("127.0.0.1")
+                    || host.equals("0.0.0.0")
+                    || host.endsWith(".local")
+                    || host.endsWith(".internal")
+                    || host.startsWith("10.")
+                    || host.startsWith("192.168.")
+                    || host.startsWith("169.254.")
+                    || host.matches("^172\\.(1[6-9]|2\\d|3[01])\\..*")) {
+                    return false;
+                }
+                String safeName = (fileName != null ? fileName : "kova-track.m4a")
+                    .replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]+", "_")
+                    .trim();
+                if (safeName.isEmpty()) safeName = "kova-track.m4a";
+                if (safeName.length() > 140) safeName = safeName.substring(0, 140);
+                String safeMime = (mimeType != null && mimeType.startsWith("audio/")) ? mimeType : "audio/mp4";
+
+                final String finalUrl = parsed.toString();
+                final String finalName = safeName;
+                final String finalMime = safeMime;
+                runOnUiThread(() -> {
+                    try {
+                        DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+                        if (dm == null) return;
+                        DownloadManager.Request req = new DownloadManager.Request(Uri.parse(finalUrl));
+                        req.setTitle(finalName);
+                        req.setDescription("Downloading audio via KOVA");
+                        req.setMimeType(finalMime);
+                        req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                        req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "KOVA/" + finalName);
+                        req.setAllowedOverMetered(true);
+                        req.setAllowedOverRoaming(true);
+                        dm.enqueue(req);
+                    } catch (Exception ignored) {}
+                });
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
     }
 
     public class KovaAuthBridge {
@@ -2019,6 +2077,21 @@ public class MainActivity extends BridgeActivity {
 `,
 );
 
+// 4g. Bump minSdkVersion to 24 in android/variables.gradle (required by youtubedl-android 0.18.1)
+const variablesGradlePath = path.join(androidDir, 'variables.gradle');
+if (fs.existsSync(variablesGradlePath)) {
+  let vars = fs.readFileSync(variablesGradlePath, 'utf8');
+  if (/minSdkVersion\s*=\s*\d+/.test(vars)) {
+    vars = vars.replace(/minSdkVersion\s*=\s*\d+/, (match) => {
+      const num = Number((match.match(/\d+/) || ['0'])[0]);
+      return num < 24 ? 'minSdkVersion = 24' : match;
+    });
+  } else {
+    vars = vars.replace(/ext\s*\{/, 'ext {\n    minSdkVersion = 24');
+  }
+  fs.writeFileSync(variablesGradlePath, vars);
+}
+
 // 5. Configure authentic Release signing + youtubedl-android (yt-dlp + ffmpeg + aria2c) in android/app/build.gradle
 const appGradlePath = path.join(androidDir, 'app', 'build.gradle');
 if (fs.existsSync(appGradlePath)) {
@@ -2028,6 +2101,7 @@ if (fs.existsSync(appGradlePath)) {
 
   gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${versionCode}`);
   gradle = gradle.replace(/versionName\s+"[^"]+"/, `versionName "${versionName}"`);
+  gradle = gradle.replace(/minSdkVersion\s+(?:rootProject\.ext\.minSdkVersion|2[0-3]|1\d)/g, 'minSdkVersion 24');
 
   if (!gradle.includes('abiFilters')) {
     gradle = gradle.replace(
