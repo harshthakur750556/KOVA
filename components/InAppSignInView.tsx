@@ -86,7 +86,12 @@ function formatFirebaseAuthError(err: unknown): { message: string; needsEmailPro
       message: 'Sign-in window was closed before completing.',
     };
   }
-  if (code === 'auth/inapp-webview-google-blocked' || code === 'auth/inapp-popup-failed' || code === 'auth/popup-blocked') {
+  if (
+    code === 'auth/inapp-webview-google-blocked' ||
+    code === 'auth/inapp-popup-failed' ||
+    code === 'auth/popup-blocked' ||
+    code === 'auth/unauthorized-domain'
+  ) {
     return {
       needsEmailProviderSetup: false,
       message: raw,
@@ -173,8 +178,12 @@ export function InAppSignInView({
     try {
       await onGoogleSignIn();
     } catch (err) {
+      const code = (err as { code?: string })?.code || '';
       const formatted = formatFirebaseAuthError(err);
       setErrorMessage(formatted.message);
+      if (code === 'auth/inapp-webview-google-blocked' || code === 'auth/inapp-popup-failed') {
+        setShowAltOptions(true);
+      }
     } finally {
       setGoogleBusy(false);
     }

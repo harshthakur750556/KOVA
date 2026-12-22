@@ -33,7 +33,11 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '@/firebase-applet-config.json';
 import { getApiOrigin } from './api-url';
-import { buildExternalGoogleLoginUrl, parseGoogleHandoffInput } from './auth-handoff';
+import {
+  buildExternalGoogleLoginUrl,
+  canUseFirebasePopupInRuntime,
+  parseGoogleHandoffInput,
+} from './auth-handoff';
 import { resolveAvailableAuthOrigin, resolveCurrentPublicWebOrigin } from './hosting';
 import { getAppRuntimeKind, readBrowserPlatformSignals } from './platform-env';
 import type { ListeningEvent, Playlist, QualityMode, ThemeMode, Track } from './types';
@@ -206,6 +210,11 @@ export async function processAuthRedirectResult(): Promise<User | null> {
     }
   }
 
+  const runtimeKind = getAppRuntimeKind(readBrowserPlatformSignals());
+  if (!canUseFirebasePopupInRuntime(runtimeKind)) {
+    return null;
+  }
+
   try {
     const res = await getRedirectResult(getFirebaseAuth());
     return res?.user || null;
@@ -343,10 +352,21 @@ export async function signInWithGoogleVault(): Promise<User | null> {
 
   const signals = readBrowserPlatformSignals();
   const runtimeKind = getAppRuntimeKind(signals);
+
+  // Never call Firebase signInWithPopup inside Capacitor Android WebView:
+  // Android kicks `*.firebaseapp.com/__/auth/handler` into Chrome with no window.opener,
+  // which immediately renders "The requested action is invalid."
+  if (!canUseFirebasePopupInRuntime(runtimeKind)) {
+    const webviewErr = new Error(
+      'Google Sign-In cannot run inside the Android WebView directly (it triggers Firebase "The requested action is invalid."). Sign in with Email & Password right inside KOVA, or use "Connect Google via browser" below.',
+    ) as Error & { code?: string };
+    webviewErr.code = 'auth/inapp-webview-google-blocked';
+    throw webviewErr;
+  }
+
   const authInstance = getFirebaseAuth();
   const provider = getGoogleProvider();
 
-  // Strictly in-app authentication across Web, Electron Desktop, and Mobile (zero automatic external browser redirect!)
   try {
     return (await signInWithPopup(authInstance, provider)).user;
   } catch (err) {
@@ -355,12 +375,13 @@ export async function signInWithGoogleVault(): Promise<User | null> {
       throw err;
     }
 
-    if (runtimeKind === 'mobile_app') {
-      const webviewErr = new Error(
-        'Google blocks embedded WebView sign-in on some Android devices. Use Email & Password directly inside KOVA, or open "Other sign-in options" below if you want to connect Google.',
+    if (code === 'auth/unauthorized-domain') {
+      const host = window.location?.hostname || 'this domain';
+      const domainErr = new Error(
+        `Domain "${host}" is not authorized in Firebase Auth. Add it under Firebase Console → Authentication → Settings → Authorized domains, or sign in with Email & Password below.`,
       ) as Error & { code?: string };
-      webviewErr.code = 'auth/inapp-webview-google-blocked';
-      throw webviewErr;
+      domainErr.code = 'auth/unauthorized-domain';
+      throw domainErr;
     }
 
     if (runtimeKind === 'desktop_app') {

@@ -3,9 +3,17 @@ import assert from 'node:assert/strict';
 import {
   buildAndroidDeepLink,
   buildExternalGoogleLoginUrl,
+  canUseFirebasePopupInRuntime,
   encodeGoogleHandoffToken,
   parseGoogleHandoffInput,
 } from './auth-handoff.ts';
+
+test('canUseFirebasePopupInRuntime blocks popups strictly on Capacitor mobile_app', () => {
+  assert.equal(canUseFirebasePopupInRuntime('mobile_app'), false);
+  assert.equal(canUseFirebasePopupInRuntime('web'), true);
+  assert.equal(canUseFirebasePopupInRuntime('desktop_app'), true);
+  assert.equal(canUseFirebasePopupInRuntime('pwa'), true);
+});
 
 test('buildExternalGoogleLoginUrl formats desktop and android URLs', () => {
   assert.equal(

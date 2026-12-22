@@ -8,6 +8,18 @@ export interface GoogleHandoffCredentials {
 
 const DEFAULT_AUTH_ORIGIN = 'https://kova.harshthakur750556.workers.dev';
 
+/**
+ * Firebase signInWithPopup opens `*.firebaseapp.com/__/auth/handler` in an external Chrome tab
+ * inside Capacitor Android WebView (no window.opener channel), which triggers Firebase's
+ * "The requested action is invalid." page. Only allow popups on web, PWA, and Electron desktop
+ * (where Electron opens a real child popup BrowserWindow).
+ */
+export function canUseFirebasePopupInRuntime(
+  runtimeKind: 'web' | 'desktop_app' | 'mobile_app' | 'pwa',
+): boolean {
+  return runtimeKind !== 'mobile_app';
+}
+
 export function buildExternalGoogleLoginUrl(params: {
   mode: 'desktop' | 'android';
   callbackUrl?: string;

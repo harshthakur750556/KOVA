@@ -131,7 +131,12 @@ function AppLoginContent() {
       }
     } catch (err) {
       const code = (err as { code?: string })?.code || '';
-      if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+      if (code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location?.hostname : 'this domain';
+        setError(
+          `Domain "${host}" is not authorized in Firebase Auth. Add it under Firebase Console → Authentication → Settings → Authorized domains.`,
+        );
+      } else if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
         setError('Your browser blocked the sign-in window. Allow popups or sign in with email and password below.');
       } else if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
         setError(err instanceof Error ? err.message : 'Could not sign in with Google.');
