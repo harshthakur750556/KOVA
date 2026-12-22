@@ -1,0 +1,49 @@
+name: Regenerate bun.lock
+
+on:
+  workflow_dispatch:
+    inputs:
+      bun_version:
+        description: 'Bun version to use (defaults to Cloudflare build version)'
+        required: false
+        default: '1.4.4'
+
+permissions:
+  contents: write
+
+jobs:
+  update-bun-lock:
+    name: Delete & Regenerate bun.lock
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 1
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ inputs.bun_version || '1.4.4' }}
+
+      - name: Delete current lockfile and run bun install
+        run: |
+          rm -f bun.lock bun.lockb
+          bun install
+          bun install --frozen-lockfile
+
+      - name: Commit and push updated bun.lock
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A bun.lock
+          if git ls-files --error-unmatch bun.lockb >/dev/null 2>&1; then
+            git add -A bun.lockb
+          fi
+          if git diff --cached --quiet; then
+            echo "bun.lock is already up to date. Nothing to commit."
+            exit 0
+          fi
+          git commit -m "chore: regenerate bun.lock"
+          git push origin "HEAD:${{ github.ref_name }}"
