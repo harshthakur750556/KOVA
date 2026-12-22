@@ -35,6 +35,10 @@ export function DesktopWidgetView({ initialExpanded = false }: { initialExpanded
   useEffect(() => {
     const stored = readStoredWidgetState();
     if (stored) queueMicrotask(() => setSnapshot(stored));
+    const expandParam = new URLSearchParams(window.location.search).get('expand');
+    if (expandParam === '1' || expandParam === 'playlist' || expandParam === 'true') {
+      queueMicrotask(() => setExpanded(true));
+    }
     return subscribeWidgetState((next) => {
       setSnapshot(next);
     });
