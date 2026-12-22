@@ -109,7 +109,7 @@ function patchFetchForApiOrigin() {
     });
   }
 
-  window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+  const patchedFetch: typeof fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const relPath = extractRelativeApiPath(input);
     if (!relPath) {
       return nativeFetch(input, init);
@@ -127,6 +127,22 @@ function patchFetchForApiOrigin() {
 
     return fetchWithMultiMirrorAndFallback(relPath, reqInit, nativeFetch, packagedMobile);
   };
+
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(window, 'fetch');
+    if (!descriptor || descriptor.configurable) {
+      Object.defineProperty(window, 'fetch', {
+        value: patchedFetch,
+        writable: true,
+        configurable: true,
+        enumerable: true,
+      });
+    } else if (descriptor.writable || typeof descriptor.set === 'function') {
+      window.fetch = patchedFetch;
+    }
+  } catch {
+    // Some preview iframes / browsers expose a read-only getter-only window.fetch; keep native fetch safely
+  }
 }
 
 // Run immediately at module load so child useEffects (like /admin analytics or Home catalog) never race ahead
