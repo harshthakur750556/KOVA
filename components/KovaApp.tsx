@@ -395,6 +395,7 @@ export function KovaApp() {
     playlistId: null,
     cancelled: false,
   });
+  const ytdlpStatusRef = useRef<'unknown' | 'ok' | 'unavailable' | 'bot_blocked'>('unknown');
   const [toast, setToast] = useState<string | null>(null);
 
   // Firestore Listening Insights
@@ -995,6 +996,7 @@ export function KovaApp() {
               )?.id);
 
         const candidateUrls: string[] = [];
+        let resolvedVideoId: string | null = null;
         if (track.directFullAudioUrl) candidateUrls.push(track.directFullAudioUrl);
         if (track.source !== 'local') {
           const effectiveQuality = resolveEffectiveApiQuality(
@@ -1019,6 +1021,8 @@ export function KovaApp() {
                 ? (r.json() as Promise<{
                     directAudioUrl?: string | null;
                     directAudioCandidates?: Array<{ url?: string }>;
+                    primaryVideoId?: string | null;
+                    videoIds?: string[];
                   }>)
                 : null,
             )
@@ -1028,6 +1032,10 @@ export function KovaApp() {
               options?.signal?.removeEventListener('abort', onOuterAbort);
             });
           if (options?.signal?.aborted) return false;
+
+          resolvedVideoId =
+            resolved?.primaryVideoId ||
+            (Array.isArray(resolved?.videoIds) && resolved.videoIds[0] ? resolved.videoIds[0] : null);
 
           if (resolved?.directAudioUrl && !candidateUrls.includes(resolved.directAudioUrl)) {
             candidateUrls.push(resolved.directAudioUrl);
@@ -1040,18 +1048,43 @@ export function KovaApp() {
 
           // Direct CORS-enabled JioSaavn fallback if server IP couldn't match a direct stream
           if (candidateUrls.length === 0) {
-            const saavnController = new AbortController();
-            const saavnTimer = window.setTimeout(() => saavnController.abort(), 5000);
-            const onSaavnAbort = () => saavnController.abort();
-            options?.signal?.addEventListener('abort', onSaavnAbort, { once: true });
-            try {
-              const primaryArtist = track.artist.split(',')[0].trim();
-              const q = `${track.title} ${primaryArtist}`.trim();
-              const sRes = await fetch(
-                `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(q)}&limit=6`,
-                { mode: 'cors', credentials: 'omit', signal: saavnController.signal },
-              ).catch(() => null);
-              if (sRes?.ok) {
+            const cleanTitle = (raw: string) =>
+              raw
+                .replace(/\s*\((?:feat|ft|with|from|remaster|version|radio|edit|mix|official|audio|video|lyrics)[^)]*\)/gi, '')
+                .replace(/\s*\[[^\]]*\]/g, '')
+                .replace(/\s*[-–—]\s*(?:remaster(?:ed)?|radio edit|single|album|explicit|clean|bonus|deluxe|acoustic|live|version).*$/i, '')
+                .replace(/\s+/g, ' ')
+                .trim();
+            const normText = (raw: string) =>
+              cleanTitle(raw)
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, ' ')
+                .trim();
+
+            const cleanedTrackTitle = cleanTitle(track.title) || track.title;
+            const primaryArtist = track.artist.split(',')[0].trim();
+            const normTitle = normText(track.title);
+            const normArtist = primaryArtist.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+            const artistToken = normArtist.split(' ').filter((w) => w.length >= 2)[0] || '';
+
+            const saavnQueries = Array.from(
+              new Set([
+                `${cleanedTrackTitle} ${primaryArtist}`.trim(),
+                cleanedTrackTitle.trim(),
+              ]),
+            ).filter(Boolean);
+
+            const pickFromSaavn = async (query: string, strictArtist: boolean): Promise<string | null> => {
+              const saavnController = new AbortController();
+              const saavnTimer = window.setTimeout(() => saavnController.abort(), 5000);
+              const onSaavnAbort = () => saavnController.abort();
+              options?.signal?.addEventListener('abort', onSaavnAbort, { once: true });
+              try {
+                const sRes = await fetch(
+                  `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(query)}&limit=8`,
+                  { mode: 'cors', credentials: 'omit', signal: saavnController.signal },
+                ).catch(() => null);
+                if (!sRes?.ok) return null;
                 const sData = (await sRes.json().catch(() => null)) as {
                   data?: {
                     results?: Array<{
@@ -1062,39 +1095,49 @@ export function KovaApp() {
                     }>;
                   };
                 } | null;
-                const normTitle = track.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-                const normArtist = primaryArtist.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
                 for (const item of sData?.data?.results || []) {
-                  const itemTitle = String(item.name || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+                  const itemTitle = normText(String(item.name || ''));
                   const itemArtist = (item.artists?.primary || [])
                     .map((a) => String(a.name || '').toLowerCase())
                     .join(' ');
                   const dur = Number(item.duration || 0);
                   if (!itemTitle || dur < 65) continue;
-                  if (
-                    (itemTitle === normTitle || itemTitle.includes(normTitle) || normTitle.includes(itemTitle)) &&
-                    (!normArtist || itemArtist.includes(normArtist))
-                  ) {
+                  const titleMatches =
+                    itemTitle === normTitle ||
+                    (normTitle.length >= 3 && (itemTitle.includes(normTitle) || normTitle.includes(itemTitle)));
+                  const artistMatches =
+                    !normArtist ||
+                    itemArtist.includes(normArtist) ||
+                    (Boolean(artistToken) && itemArtist.includes(artistToken));
+                  if (titleMatches && (strictArtist ? artistMatches : itemTitle === normTitle || artistMatches)) {
                     const dls = Array.isArray(item.downloadUrl) ? item.downloadUrl : [];
                     const pick =
                       dls.find((d) => d.quality === (effectiveQuality === 'data_saver' ? '96kbps' : '320kbps')) ||
                       dls.find((d) => d.quality === '160kbps') ||
                       dls[dls.length - 1];
                     const directUrl = (pick?.url || pick?.link || '').replace(/^http:\/\//i, 'https://');
-                    if (directUrl.startsWith('https://') && !candidateUrls.includes(directUrl)) {
-                      candidateUrls.push(directUrl);
-                      break;
+                    if (directUrl.startsWith('https://')) {
+                      return directUrl;
                     }
                   }
                 }
+                return null;
+              } finally {
+                window.clearTimeout(saavnTimer);
+                options?.signal?.removeEventListener('abort', onSaavnAbort);
               }
-            } finally {
-              window.clearTimeout(saavnTimer);
-              options?.signal?.removeEventListener('abort', onSaavnAbort);
+            };
+
+            for (let qi = 0; qi < saavnQueries.length; qi++) {
+              if (options?.signal?.aborted) return false;
+              const matched = await pickFromSaavn(saavnQueries[qi], qi === 0);
+              if (matched && !candidateUrls.includes(matched)) {
+                candidateUrls.push(matched);
+                break;
+              }
             }
           }
         }
-        if (candidateUrls.length === 0) return false;
 
         const fetchCandidates: string[] = [];
         for (const directUrl of candidateUrls) {
@@ -1150,6 +1193,63 @@ export function KovaApp() {
             options?.signal?.removeEventListener('abort', onOuterAbort);
           }
         }
+
+        // Background yt-dlp + aria2c fallback when direct CDNs are missing or unreachable
+        if (
+          !blob &&
+          !options?.signal?.aborted &&
+          track.source !== 'local' &&
+          ytdlpStatusRef.current !== 'unavailable'
+        ) {
+          const ytParams = new URLSearchParams();
+          if (resolvedVideoId) ytParams.set('videoId', resolvedVideoId);
+          ytParams.set('title', track.title);
+          ytParams.set('artist', track.artist);
+          ytParams.set(
+            'quality',
+            resolveEffectiveApiQuality(qualityModeRef.current, readNetworkSignals()),
+          );
+          const ytController = new AbortController();
+          const ytTimer = window.setTimeout(() => ytController.abort(), 58_000);
+          const onYtAbort = () => ytController.abort();
+          options?.signal?.addEventListener('abort', onYtAbort, { once: true });
+          try {
+            const ytRes = await fetch(resolveApiUrl(`/api/ytdlp-audio?${ytParams.toString()}`), {
+              credentials: 'omit',
+              signal: ytController.signal,
+            }).catch(() => null);
+            if (ytRes?.ok) {
+              const contentType = (ytRes.headers.get('content-type') || '').toLowerCase();
+              if (
+                !contentType.includes('application/json') &&
+                !contentType.includes('text/html')
+              ) {
+                const rawBlob = await ytRes.blob().catch(() => null);
+                if (rawBlob && rawBlob.size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {
+                  ytdlpStatusRef.current = 'ok';
+                  const normalizedType = contentType.startsWith('audio/')
+                    ? contentType.split(';')[0]
+                    : rawBlob.type || 'audio/mp4';
+                  blob =
+                    rawBlob.type === normalizedType
+                      ? rawBlob
+                      : new Blob([rawBlob], { type: normalizedType });
+                }
+              }
+            } else if (ytRes && ytRes.status === 503) {
+              const errJson = (await ytRes.json().catch(() => null)) as { reason?: string } | null;
+              if (errJson?.reason === 'ytdlp_unavailable') {
+                ytdlpStatusRef.current = 'unavailable';
+              } else if (errJson?.reason === 'bot_blocked') {
+                ytdlpStatusRef.current = 'bot_blocked';
+              }
+            }
+          } finally {
+            window.clearTimeout(ytTimer);
+            options?.signal?.removeEventListener('abort', onYtAbort);
+          }
+        }
+
         if (!blob || options?.signal?.aborted) {
           return false;
         }
@@ -3810,7 +3910,9 @@ export function KovaApp() {
         }
       }
 
-      const pending = list.filter((t) => !t.offlineCached);
+      const pending = list
+        .filter((t) => !t.offlineCached)
+        .sort((a, b) => (Date.parse(b.addedAt || '') || 0) - (Date.parse(a.addedAt || '') || 0));
       if (pending.length === 0) {
         showToast(`All ${list.length} songs are already downloaded offline!`);
         return;
@@ -3827,6 +3929,7 @@ export function KovaApp() {
         return;
       }
 
+      ytdlpStatusRef.current = 'unknown';
       batchDownloadActiveRef.current = { playlistId: playlistId ?? '__batch__', cancelled: false };
       setBatchDownload({ active: true, done: 0, total: pending.length, succeeded: 0, failed: 0 });
       let completed = 0;
@@ -3857,18 +3960,25 @@ export function KovaApp() {
         }
       } finally {
         const wasCancelled = batchDownloadActiveRef.current.cancelled;
+        const ytdlpState = ytdlpStatusRef.current as 'unknown' | 'ok' | 'unavailable' | 'bot_blocked';
         batchDownloadActiveRef.current = { playlistId: null, cancelled: false };
         setBatchDownload(null);
         refreshOfflineVaultStats();
         if (!wasCancelled) {
+          const hint =
+            ytdlpState === 'unavailable'
+              ? ' Install yt-dlp & aria2c on the host to unlock YouTube-only tracks.'
+              : ytdlpState === 'bot_blocked'
+                ? ' YouTube requested cookies on this server IP (set YTDLP_COOKIES_PATH).'
+                : '';
           if (succeeded === pending.length) {
             showToast(`Downloaded ${succeeded} songs to your Offline Vault!`);
           } else if (succeeded > 0) {
             showToast(
-              `Saved ${succeeded} of ${pending.length} songs offline. ${failed} have no direct downloadable audio stream.`,
+              `Saved ${succeeded} of ${pending.length} songs offline. ${failed} unavailable.${hint}`,
             );
           } else {
-            showToast('No direct downloadable streams were available for these songs right now.');
+            showToast(`No direct downloadable streams were available right now.${hint}`);
           }
         }
       }

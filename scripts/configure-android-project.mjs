@@ -452,6 +452,8 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
@@ -472,6 +474,7 @@ public class MainActivity extends BridgeActivity {
     private static volatile MainActivity activeInstance = null;
     private String pendingAuthUrl = null;
     private volatile boolean backgroundPlaybackActive = false;
+    private final Handler bgHandler = new Handler(Looper.getMainLooper());
 
     public static boolean isActiveInstanceAlive() {
         MainActivity inst = activeInstance;
@@ -492,15 +495,25 @@ public class MainActivity extends BridgeActivity {
         WebView webView = this.bridge.getWebView();
         webView.onResume();
         webView.resumeTimers();
-        webView.post(() -> {
+        Runnable assertActive = () -> {
             if (!backgroundPlaybackActive || this.bridge == null || this.bridge.getWebView() == null) return;
             WebView wv = this.bridge.getWebView();
             wv.onResume();
             wv.resumeTimers();
+        };
+        webView.post(() -> {
+            assertActive.run();
             if (notifyRecover) {
                 dispatchJsMediaEvent("kova-bg-recover");
             }
         });
+        bgHandler.postDelayed(assertActive, 60L);
+        bgHandler.postDelayed(() -> {
+            assertActive.run();
+            if (notifyRecover) {
+                dispatchJsMediaEvent("kova-bg-recover");
+            }
+        }, 250L);
     }
 
     @Override

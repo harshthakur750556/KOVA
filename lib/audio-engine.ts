@@ -231,6 +231,8 @@ export class KovaAudioEngine {
   private directCandidateIdx = 0;
   private activeSourceLabel: string | null = null;
   private triedDirectProxyFallback = new Set<string>();
+  private ytdlpInfoCache: { available: boolean; downloader: string; expiresAt: number } | null = null;
+  private ytdlpTriedForSeq = -1;
   private inFlightApiFetches = new Map<string, Promise<FullAudioApiPayload | null>>();
   private prefetchedAudio = new Map<
     string,
@@ -244,6 +246,44 @@ export class KovaAudioEngine {
   >();
 
   private endedDispatchedForSeq = -1;
+
+  private async checkYtDlpAvailable(): Promise<{ available: boolean; downloader: string }> {
+    if (typeof window === 'undefined') return { available: false, downloader: 'none' };
+    if (this.ytdlpInfoCache && this.ytdlpInfoCache.expiresAt > Date.now()) {
+      return { available: this.ytdlpInfoCache.available, downloader: this.ytdlpInfoCache.downloader };
+    }
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => ctrl.abort(), 2500);
+    try {
+      const res = await fetch(resolveApiUrl('/api/ytdlp-audio?mode=info'), {
+        credentials: 'omit',
+        signal: ctrl.signal,
+      }).catch(() => null);
+      if (!res?.ok) {
+        this.ytdlpInfoCache = { available: false, downloader: 'none', expiresAt: Date.now() + 60_000 };
+        return { available: false, downloader: 'none' };
+      }
+      const data = (await res.json().catch(() => null)) as {
+        ytdlpAvailable?: boolean;
+        downloader?: string;
+      } | null;
+      const available = Boolean(data?.ytdlpAvailable);
+      const downloader = data?.downloader || 'none';
+      this.ytdlpInfoCache = { available, downloader, expiresAt: Date.now() + 5 * 60_000 };
+      return { available, downloader };
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
+  private buildYtDlpStreamUrl(track: Track, videoId?: string | null): string {
+    const params = new URLSearchParams();
+    if (videoId) params.set('videoId', videoId);
+    params.set('title', track.title);
+    params.set('artist', track.artist);
+    params.set('quality', resolveEffectiveApiQuality(this.qualityMode, readNetworkSignals()));
+    return resolveApiUrl(`/api/ytdlp-audio?${params.toString()}`);
+  }
 
   private shouldPreferNativeHtmlOutput(): boolean {
     if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
@@ -1422,7 +1462,24 @@ export class KovaAudioEngine {
           return;
         }
 
-        // Priority B: Verified full-length YouTube Music audio candidates (strictly >=65s)
+        // Priority B: Try yt-dlp (+ aria2c) native <audio> stream so YouTube-only songs survive backgrounding
+        if (this.ytCandidates.length > 0 && this.ytdlpTriedForSeq !== seq) {
+          const ytdlpInfo = await this.checkYtDlpAvailable();
+          if (seq !== this.loadSeq || this.disposed) return;
+          if (ytdlpInfo.available) {
+            this.ytdlpTriedForSeq = seq;
+            const ytdlpUrl = this.buildYtDlpStreamUrl(track, this.ytCandidates[0]);
+            const label = ytdlpInfo.downloader === 'yt-dlp+aria2c' ? 'yt-dlp + aria2c' : 'yt-dlp Stream';
+            this.directCandidates = [{ url: ytdlpUrl, sourceId: 'ytdlp', sourceLabel: label, durationSec: resolvedDur }];
+            this.directCandidateIdx = 0;
+            this.activeSourceLabel = label;
+            this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
+            await this.loadHtmlAudioUrl(ytdlpUrl, shouldPlayNow, seq, true);
+            return;
+          }
+        }
+
+        // Priority C: Verified full-length YouTube Music audio candidates (strictly >=65s)
         if (this.ytCandidates.length > 0) {
           this.activeSourceLabel = 'YouTube Music Full';
           this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
@@ -1460,11 +1517,13 @@ export class KovaAudioEngine {
     // 0. If the current direct HTTPS CDN URL failed on native HTML5 output, retry THAT exact track via proxy first!
     // Conversely, if the /api/audio-proxy URL failed (e.g. web proxy server down), fall back directly to the raw HTTPS stream!
     const activeCand = this.directCandidates[this.directCandidateIdx];
+    const isYtDlpStream = Boolean(activeCand?.url.includes('/api/ytdlp-audio'));
     const activeProxyUrl = activeCand
       ? resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(activeCand.url)}`)
       : '';
     if (
       activeCand &&
+      !isYtDlpStream &&
       this.currentHtmlUrl &&
       this.currentHtmlUrl === activeCand.url &&
       !this.triedDirectProxyFallback.has(activeCand.url)
@@ -1476,6 +1535,7 @@ export class KovaAudioEngine {
     }
     if (
       activeCand &&
+      !isYtDlpStream &&
       !this.mediaSource &&
       this.currentHtmlUrl &&
       this.currentHtmlUrl.includes('/api/audio-proxy') &&

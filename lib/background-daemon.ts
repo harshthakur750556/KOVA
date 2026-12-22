@@ -108,6 +108,7 @@ export class KovaBackgroundDaemon {
   private heartbeatWorker: Worker | null = null;
   private heartbeatBlobUrl: string | null = null;
   private recoveryBurstTimers: ReturnType<typeof setTimeout>[] = [];
+  private androidStopTimer: ReturnType<typeof setTimeout> | null = null;
   private onHeartbeatTick: (() => void) | null = null;
   private onForegroundResume: (() => void) | null = null;
   private enabled = true;
@@ -224,7 +225,7 @@ export class KovaBackgroundDaemon {
 
   public setEnabled(next: boolean) {
     this.enabled = next;
-    this.syncNativeBridges();
+    this.syncNativeBridges(!next);
     if (!next) {
       this.clearRecoveryBurst();
       this.stopKeepAlive();
@@ -328,9 +329,9 @@ export class KovaBackgroundDaemon {
     }
   }
 
-  private syncNativeBridges() {
+  private syncNativeBridges(immediateStop = false) {
     this.syncDesktopNativeState();
-    this.syncAndroidNativeState();
+    this.syncAndroidNativeState(immediateStop);
   }
 
   private syncDesktopNativeState() {
@@ -352,19 +353,62 @@ export class KovaBackgroundDaemon {
     }
   }
 
-  private syncAndroidNativeState() {
+  private syncAndroidNativeState(immediateStop = false) {
     if (typeof window === 'undefined') return;
     try {
       const androidBg = (window as unknown as { KovaAndroidBackground?: AndroidBackgroundBridge })
         .KovaAndroidBackground;
-      if (androidBg?.syncPlayback) {
+      if (!androidBg?.syncPlayback) return;
+
+      if (this.enabled && this.isPlaying) {
+        if (this.androidStopTimer) {
+          clearTimeout(this.androidStopTimer);
+          this.androidStopTimer = null;
+        }
         androidBg.syncPlayback(
-          this.enabled,
-          this.isPlaying,
-          (this.lastTrack?.title || (this.isPlaying ? 'KOVA Audio' : '')).slice(0, 140),
-          (this.lastTrack?.artist || (this.isPlaying ? 'Streaming' : '')).slice(0, 140),
+          true,
+          true,
+          (this.lastTrack?.title || 'KOVA Audio').slice(0, 140),
+          (this.lastTrack?.artist || 'Streaming').slice(0, 140),
           (this.lastTrack?.album || 'KOVA Studio').slice(0, 140),
         );
+        return;
+      }
+
+      if (!this.enabled || immediateStop) {
+        if (this.androidStopTimer) {
+          clearTimeout(this.androidStopTimer);
+          this.androidStopTimer = null;
+        }
+        androidBg.syncPlayback(
+          this.enabled,
+          false,
+          (this.lastTrack?.title || '').slice(0, 140),
+          (this.lastTrack?.artist || '').slice(0, 140),
+          (this.lastTrack?.album || 'KOVA Studio').slice(0, 140),
+        );
+        return;
+      }
+
+      // Debounce stopping KovaMediaPlaybackService so transient buffering/track switches don't kill background audio
+      if (!this.androidStopTimer) {
+        this.androidStopTimer = setTimeout(() => {
+          this.androidStopTimer = null;
+          if (this.enabled && this.isPlaying) return;
+          try {
+            const bridge = (window as unknown as { KovaAndroidBackground?: AndroidBackgroundBridge })
+              .KovaAndroidBackground;
+            bridge?.syncPlayback?.(
+              this.enabled,
+              false,
+              (this.lastTrack?.title || '').slice(0, 140),
+              (this.lastTrack?.artist || '').slice(0, 140),
+              (this.lastTrack?.album || 'KOVA Studio').slice(0, 140),
+            );
+          } catch {
+            /* ignore non-android */
+          }
+        }, 1400);
       }
     } catch {
       /* ignore non-android */
@@ -499,7 +543,7 @@ export class KovaBackgroundDaemon {
       this.boundPageHideHandler = null;
     }
     this.isPlaying = false;
-    this.syncNativeBridges();
+    this.syncNativeBridges(true);
     this.stopKeepAlive();
     this.stopWorkerHeartbeat();
     if (this.keepAliveBlobUrl) {
