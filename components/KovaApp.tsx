@@ -148,6 +148,15 @@ import { MobileBottomBar } from './MobileBottomBar';
 import { TrackCard } from './TrackCard';
 import { FloatingWidget } from './FloatingWidget';
 import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
+import {
+  buildWidgetStateSnapshot,
+  getWidgetAndroidBridge,
+  getWidgetElectronBridge,
+  parseWidgetDeepLinkExpand,
+  publishWidgetState,
+  subscribeWidgetCommands,
+} from '@/lib/widget-bridge';
+import { downloadAndroidYtDlpAudioBlob, isAndroidYtDlpAvailable } from '@/lib/android-ytdlp-bridge';
 import { KovaLogo } from './KovaLogo';
 import { GoogleLogo } from './GoogleLogo';
 import { AlbumArt } from './AlbumArt';
@@ -359,6 +368,9 @@ export function KovaApp() {
   const [dockTab, setDockTab] = useState<RightDockTab>('now_playing');
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [widgetOpen, setWidgetOpen] = useState(false);
+  const [widgetPlaylistExpanded, setWidgetPlaylistExpanded] = useState(false);
+  const directUrlByTrackIdRef = useRef<Map<string, string>>(new Map());
+  const lastWidgetPublishRef = useRef<number>(0);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [signInMenuOpen, setSignInMenuOpen] = useState(false);
@@ -1191,6 +1203,19 @@ export function KovaApp() {
           } finally {
             window.clearTimeout(dlTimer);
             options?.signal?.removeEventListener('abort', onOuterAbort);
+          }
+        }
+
+        // On-device Android yt-dlp + aria2c (runs on phone IP, bypasses datacenter bot checks!)
+        if (!blob && !options?.signal?.aborted && track.source !== 'local' && isAndroidYtDlpAvailable()) {
+          const androidBlob = await downloadAndroidYtDlpAudioBlob({
+            videoId: resolvedVideoId,
+            query: `${track.artist} ${track.title}`.trim(),
+            trackId: track.id,
+          });
+          if (androidBlob && androidBlob.size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {
+            ytdlpStatusRef.current = 'ok';
+            blob = androidBlob;
           }
         }
 
@@ -3340,6 +3365,9 @@ export function KovaApp() {
       }
     });
     engine.setOnDirectStreamResolved((track, proxiedUrl, rawDirectUrl) => {
+      if (rawDirectUrl && /^https:\/\//i.test(rawDirectUrl)) {
+        directUrlByTrackIdRef.current.set(track.id, rawDirectUrl);
+      }
       let playlistId =
         queueSourceRef.current.type === 'playlist' ? queueSourceRef.current.playlistId : undefined;
       let playlistCacheExplicitlyEnabled = false;
@@ -3830,6 +3858,28 @@ export function KovaApp() {
       stepTrack(-1);
     };
 
+    const onWidgetOpen = (ev: Event) => {
+      const detail = (ev as CustomEvent<string>).detail || '';
+      setWidgetOpen(true);
+      if (!detail || parseWidgetDeepLinkExpand(detail)) {
+        setWidgetPlaylistExpanded(true);
+      }
+    };
+    const onWidgetPlayIndex = (ev: Event) => {
+      const idx = (ev as CustomEvent<{ index?: number }>).detail?.index;
+      if (typeof idx !== 'number' || idx < 0) return;
+      const activePlId = queueSourceRef.current.type === 'playlist' ? queueSourceRef.current.playlistId : null;
+      const pl = (activePlId && playlistsRef.current.find((p) => p.id === activePlId)) || playlistsRef.current.find((p) => p.isDefaultSet) || playlistsRef.current[0];
+      const map = new Map(tracksRef.current.map((t) => [t.id, t]));
+      const ordered = pl
+        ? pl.trackIds.map((id) => map.get(id)).filter((t): t is Track => Boolean(t))
+        : tracksRef.current;
+      const target = ordered[idx];
+      if (target) {
+        void playTrack(target, ordered, pl ? { type: 'playlist', playlistId: pl.id, label: pl.name } : undefined);
+      }
+    };
+
     window.addEventListener('kova-bg-recover', onBgRecover);
     window.addEventListener('kova-bg-foreground', onBgForeground);
     window.addEventListener('kova-media-play', onMediaPlay);
@@ -3837,6 +3887,54 @@ export function KovaApp() {
     window.addEventListener('kova-media-play-pause', onMediaPlayPause);
     window.addEventListener('kova-media-next', onMediaNext);
     window.addEventListener('kova-media-prev', onMediaPrev);
+    window.addEventListener('kova-widget-open', onWidgetOpen as EventListener);
+    window.addEventListener('kova-widget-play-index', onWidgetPlayIndex as EventListener);
+
+    // Handle cold-start Android widget deep link or ?widget=playlist query param
+    const pendingWidget = getWidgetAndroidBridge()?.consumePendingWidgetIntent?.() || (window as unknown as { __kovaPendingWidgetIntent?: string }).__kovaPendingWidgetIntent || window.location.search;
+    if (parseWidgetDeepLinkExpand(pendingWidget)) {
+      queueMicrotask(() => {
+        setWidgetOpen(true);
+        setWidgetPlaylistExpanded(true);
+      });
+    }
+
+    const unsubWidgetCmd = subscribeWidgetCommands((cmd) => {
+      if (cmd.type === 'play-pause') {
+        void handleTogglePlay();
+      } else if (cmd.type === 'prev') {
+        stepTrack(-1);
+      } else if (cmd.type === 'next') {
+        stepTrack(1);
+      } else if (cmd.type === 'seek') {
+        engineRef.current?.seek(cmd.sec);
+        setCurrentTime(cmd.sec);
+      } else if (cmd.type === 'select-track') {
+        const found = tracksRef.current.find((t) => t.id === cmd.trackId);
+        if (found) {
+          const pl = cmd.playlistId ? playlistsRef.current.find((p) => p.id === cmd.playlistId) : null;
+          const map = new Map(tracksRef.current.map((t) => [t.id, t]));
+          const q = pl
+            ? pl.trackIds.map((id) => map.get(id)).filter((t): t is Track => Boolean(t))
+            : tracksRef.current;
+          void playTrack(found, q, pl ? { type: 'playlist', playlistId: pl.id, label: pl.name } : undefined);
+        }
+      } else if (cmd.type === 'play-playlist') {
+        const pl = playlistsRef.current.find((p) => p.id === cmd.playlistId);
+        if (pl) {
+          const map = new Map(tracksRef.current.map((t) => [t.id, t]));
+          const raw = pl.trackIds.map((id) => map.get(id)).filter((t): t is Track => Boolean(t));
+          const list = cmd.shuffle ? [...raw].sort(() => Math.random() - 0.5) : raw;
+          if (list[0]) {
+            void playTrack(list[0], list, { type: 'playlist', playlistId: pl.id, label: pl.name });
+          }
+        }
+      } else if (cmd.type === 'open-app') {
+        setWidgetOpen(true);
+        if (cmd.expandPlaylist) setWidgetPlaylistExpanded(true);
+      }
+    });
+
     return () => {
       window.removeEventListener('kova-bg-recover', onBgRecover);
       window.removeEventListener('kova-bg-foreground', onBgForeground);
@@ -3845,8 +3943,11 @@ export function KovaApp() {
       window.removeEventListener('kova-media-play-pause', onMediaPlayPause);
       window.removeEventListener('kova-media-next', onMediaNext);
       window.removeEventListener('kova-media-prev', onMediaPrev);
+      window.removeEventListener('kova-widget-open', onWidgetOpen as EventListener);
+      window.removeEventListener('kova-widget-play-index', onWidgetPlayIndex as EventListener);
+      unsubWidgetCmd();
     };
-  }, [handleExplicitPlay, handleExplicitPause, handleTogglePlay, stepTrack]);
+  }, [handleExplicitPlay, handleExplicitPause, handleTogglePlay, stepTrack, playTrack]);
 
   // Install / Add track into a playlist (defaults to XenoSong default set + auto-caches offline!)
   const handleInstallTrackToPlaylist = useCallback(
@@ -4114,37 +4215,87 @@ export function KovaApp() {
     [cloudUser],
   );
 
+  // Publish live cross-platform widget snapshot to Android home-screen widget, Linux/Windows Electron widget window & /widget web route
+  useEffect(() => {
+    const now = Date.now();
+    if (isPlaying && now - lastWidgetPublishRef.current < 850) return;
+    lastWidgetPublishRef.current = now;
+    const activePlId = queueSource.type === 'playlist' ? queueSource.playlistId : defaultPlaylist?.id || null;
+    publishWidgetState(
+      buildWidgetStateSnapshot({
+        theme,
+        isPlaying,
+        isBuffering,
+        currentTimeSec: currentTime,
+        durationSec: trackDurationSec || currentTrack?.durationSec || 0,
+        qualityMode,
+        activeLyric: activeLyricText,
+        currentTrack,
+        playlists,
+        allTracks: tracks,
+        activePlaylistId: activePlId ?? null,
+        directUrlMap: directUrlByTrackIdRef.current,
+        spectrum,
+      }),
+    );
+  }, [
+    theme,
+    isPlaying,
+    isBuffering,
+    currentTime,
+    trackDurationSec,
+    qualityMode,
+    activeLyricText,
+    currentTrack,
+    playlists,
+    tracks,
+    queueSource,
+    defaultPlaylist,
+    spectrum,
+  ]);
+
   const handlePopOutDocumentPip = useCallback(async () => {
+    const desktop = getWidgetElectronBridge();
+    if (desktop?.openWidgetWindow) {
+      await desktop.openWidgetWindow(widgetPlaylistExpanded).catch(() => {});
+      return;
+    }
+
     const docPip = (window as unknown as {
       documentPictureInPicture?: { requestWindow: (opts: { width: number; height: number }) => Promise<Window> };
     }).documentPictureInPicture;
-    if (!docPip || !currentTrack) return;
+    if (!docPip || !currentTrack) {
+      setWidgetOpen(true);
+      setWidgetPlaylistExpanded(true);
+      showToast('Floating widget ready. On Linux/Windows desktop app or Android APK, pop out onto your home screen.');
+      return;
+    }
     try {
-      const pipWin = await docPip.requestWindow({ width: 340, height: 150 });
+      const pipWin = await docPip.requestWindow({ width: 360, height: 170 });
       pipWin.document.body.style.cssText =
-        'margin:0;background:#08080c;color:#eeede6;font-family:monospace;padding:12px;display:flex;flex-direction:column;justify-content:space-between;height:100vh;box-sizing:border-box;';
+        'margin:0;background:#111117;color:#eeede6;font-family:system-ui,-apple-system,sans-serif;padding:14px;display:flex;flex-direction:column;justify-content:space-between;height:100vh;box-sizing:border-box;border-radius:20px;';
       const top = pipWin.document.createElement('div');
       top.textContent = `${currentTrack.title} — ${currentTrack.artist}`;
       top.style.cssText = 'font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
       const row = pipWin.document.createElement('div');
-      row.style.cssText = 'display:flex;gap:8px;margin-top:8px;';
+      row.style.cssText = 'display:flex;gap:8px;margin-top:10px;';
       const makeBtn = (label: string, onClick: () => void, accent = false) => {
         const b = pipWin.document.createElement('button');
         b.textContent = label;
-        b.style.cssText = `flex:1;padding:8px;border:1px solid #2b2b34;border-radius:6px;background:${accent ? 'var(--kova-signal)' : '#14141a'};color:${accent ? '#050505' : '#eeede6'};font-weight:700;cursor:pointer;`;
+        b.style.cssText = `flex:1;padding:9px;border:1px solid rgba(255,255,255,0.14);border-radius:12px;background:${accent ? '#ff6200' : 'rgba(255,255,255,0.08)'};color:${accent ? '#050505' : '#eeede6'};font-weight:700;cursor:pointer;`;
         b.onclick = onClick;
         return b;
       };
       row.append(
-        makeBtn('PREV', () => stepTrack(-1)),
-        makeBtn('PLAY / PAUSE', () => void handleTogglePlay(), true),
-        makeBtn('NEXT', () => stepTrack(1)),
+        makeBtn('Prev', () => stepTrack(-1)),
+        makeBtn(isPlaying ? 'Pause' : 'Play', () => void handleTogglePlay(), true),
+        makeBtn('Next', () => stepTrack(1)),
       );
       pipWin.document.body.append(top, row);
     } catch {
       /* fallback */
     }
-  }, [currentTrack, handleTogglePlay, stepTrack]);
+  }, [currentTrack, handleTogglePlay, isPlaying, stepTrack, widgetPlaylistExpanded]);
 
   const defaultPlaylistTracks = useMemo(() => {
     if (!defaultPlaylist) return tracks;
@@ -6356,16 +6507,52 @@ export function KovaApp() {
 
       <FloatingWidget
         open={widgetOpen}
+        theme={theme}
         track={currentTrack}
         isPlaying={isPlaying}
+        isBuffering={isBuffering}
         currentTime={currentTime}
+        durationSec={trackDurationSec || currentTrack?.durationSec || 0}
         qualityMode={qualityMode}
         spectrum={spectrum}
+        getWaveFrame={getWaveFrame}
         activeLyric={activeLyricText}
+        playlists={playlists}
+        allTracks={tracks}
+        activePlaylistId={queueSource.type === 'playlist' ? queueSource.playlistId : defaultPlaylist?.id || null}
+        activePlaylistName={
+          queueSource.type === 'playlist'
+            ? playlists.find((p) => p.id === queueSource.playlistId)?.name || 'Playlist'
+            : defaultPlaylist?.name || 'Library'
+        }
+        expandedPlaylist={widgetPlaylistExpanded}
+        onExpandedPlaylistChange={setWidgetPlaylistExpanded}
         onClose={() => setWidgetOpen(false)}
         onTogglePlay={() => void handleTogglePlay()}
         onPrev={() => stepTrack(-1)}
         onNext={() => stepTrack(1)}
+        onSeek={(sec) => {
+          engineRef.current?.seek(sec);
+          setCurrentTime(sec);
+        }}
+        onSelectTrack={(t, playlistId) => {
+          const pl = playlistId ? playlists.find((p) => p.id === playlistId) : null;
+          const map = new Map(tracks.map((item) => [item.id, item]));
+          const list = pl
+            ? pl.trackIds.map((id) => map.get(id)).filter((item): item is Track => Boolean(item))
+            : tracks;
+          void playTrack(t, list, pl ? { type: 'playlist', playlistId: pl.id, label: pl.name } : undefined);
+        }}
+        onPlayPlaylist={(playlistId, shufflePl) => {
+          const pl = playlists.find((p) => p.id === playlistId);
+          if (!pl) return;
+          const map = new Map(tracks.map((item) => [item.id, item]));
+          const raw = pl.trackIds.map((id) => map.get(id)).filter((item): item is Track => Boolean(item));
+          const list = shufflePl ? [...raw].sort(() => Math.random() - 0.5) : raw;
+          if (list[0]) {
+            void playTrack(list[0], list, { type: 'playlist', playlistId: pl.id, label: pl.name });
+          }
+        }}
         onOpenLyrics={() => setLyricsOpen(true)}
         onPopOutDocumentPip={() => void handlePopOutDocumentPip()}
       />

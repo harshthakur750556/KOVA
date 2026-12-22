@@ -19,6 +19,7 @@ import {
   shouldTriggerMidStreamRecovery,
 } from './playback-sync';
 import { shouldAutoRecoverBackgroundPause } from './background-daemon';
+import { isAndroidYtDlpAvailable, resolveAndroidYtDlpAudioUrl } from './android-ytdlp-bridge';
 import {
   readNetworkSignals,
   resolveEffectiveApiQuality,
@@ -1462,8 +1463,33 @@ export class KovaAudioEngine {
           return;
         }
 
-        // Priority B: Try yt-dlp (+ aria2c) native <audio> stream so YouTube-only songs survive backgrounding
+        // Priority B: On-device Android yt-dlp (+ aria2c) or server yt-dlp native <audio> stream so YouTube-only songs survive backgrounding
         if (this.ytCandidates.length > 0 && this.ytdlpTriedForSeq !== seq) {
+          if (isAndroidYtDlpAvailable()) {
+            this.ytdlpTriedForSeq = seq;
+            const androidDirectUrl = await resolveAndroidYtDlpAudioUrl({
+              videoId: this.ytCandidates[0],
+              query: `${track.artist} ${track.title}`.trim(),
+            });
+            if (seq !== this.loadSeq || this.disposed) return;
+            if (androidDirectUrl) {
+              this.directCandidates = [
+                {
+                  url: androidDirectUrl,
+                  sourceId: 'android_ytdlp',
+                  sourceLabel: 'Android yt-dlp',
+                  durationSec: resolvedDur,
+                },
+              ];
+              this.directCandidateIdx = 0;
+              this.activeSourceLabel = 'Android yt-dlp';
+              this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
+              this.onDirectStreamResolvedCallback?.(track, androidDirectUrl, androidDirectUrl);
+              await this.loadHtmlAudioUrl(androidDirectUrl, shouldPlayNow, seq, true);
+              return;
+            }
+          }
+
           const ytdlpInfo = await this.checkYtDlpAvailable();
           if (seq !== this.loadSeq || this.disposed) return;
           if (ytdlpInfo.available) {

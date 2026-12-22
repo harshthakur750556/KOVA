@@ -1,0 +1,347 @@
+import type { Playlist, QualityMode, ThemeMode, Track } from './types';
+
+export const WIDGET_SYNC_CHANNEL = 'kova-widget-sync';
+export const WIDGET_STORAGE_KEY = 'kova_widget_snapshot_v1';
+export const MAX_WIDGET_PLAYLISTS = 8;
+export const MAX_WIDGET_TRACKS_PER_SNAPSHOT = 80;
+
+export interface WidgetTrackSnapshot {
+  id: string;
+  title: string;
+  artist: string;
+  album: string;
+  coverUrl: string;
+  durationSec: number;
+  directUrl?: string;
+  offlineCached?: boolean;
+}
+
+export interface WidgetPlaylistSnapshot {
+  id: string;
+  name: string;
+  trackCount: number;
+  trackIds: string[];
+}
+
+export interface WidgetStateSnapshot {
+  updatedAt: number;
+  theme: ThemeMode;
+  isPlaying: boolean;
+  isBuffering: boolean;
+  currentTimeSec: number;
+  durationSec: number;
+  qualityMode: QualityMode;
+  activeLyric: string;
+  activePlaylistId: string | null;
+  activePlaylistName: string;
+  currentTrack: WidgetTrackSnapshot | null;
+  playlists: WidgetPlaylistSnapshot[];
+  tracks: WidgetTrackSnapshot[];
+  spectrum: number[];
+}
+
+export type WidgetCommandAction =
+  | { type: 'play-pause' }
+  | { type: 'prev' }
+  | { type: 'next' }
+  | { type: 'seek'; sec: number }
+  | { type: 'select-track'; trackId: string; playlistId?: string | null }
+  | { type: 'select-playlist'; playlistId: string }
+  | { type: 'play-playlist'; playlistId: string; shuffle?: boolean }
+  | { type: 'toggle-lyrics' }
+  | { type: 'open-app'; expandPlaylist?: boolean };
+
+interface WidgetElectronBridge {
+  syncWidgetState?: (snapshot: WidgetStateSnapshot) => Promise<boolean>;
+  openWidgetWindow?: (expanded?: boolean) => Promise<boolean>;
+  closeWidgetWindow?: () => Promise<boolean>;
+  resizeWidgetWindow?: (expanded: boolean) => Promise<boolean>;
+  sendWidgetCommand?: (cmd: WidgetCommandAction) => Promise<boolean>;
+  onWidgetState?: (cb: (snapshot: WidgetStateSnapshot) => void) => () => void;
+  onWidgetCommand?: (cb: (cmd: WidgetCommandAction) => void) => () => void;
+}
+
+interface WidgetAndroidBridge {
+  syncWidgetState?: (jsonPayload: string) => void;
+  consumePendingWidgetIntent?: () => string;
+}
+
+export function sanitizeDirectHttpsUrl(raw?: string | null): string | undefined {
+  const s = (raw || '').trim();
+  if (!s || !/^https:\/\//i.test(s)) return undefined;
+  return s.slice(0, 1024);
+}
+
+export function toWidgetTrackSnapshot(
+  track: Track,
+  directUrlOverride?: string | null,
+): WidgetTrackSnapshot {
+  return {
+    id: track.id,
+    title: (track.title || 'Untitled').slice(0, 120),
+    artist: (track.artist || 'Unknown artist').slice(0, 120),
+    album: (track.album || 'KOVA Studio').slice(0, 120),
+    coverUrl: (track.coverUrl || '').slice(0, 512),
+    durationSec: Number.isFinite(track.durationSec) && track.durationSec > 0 ? Math.round(track.durationSec) : 0,
+    directUrl: sanitizeDirectHttpsUrl(directUrlOverride || track.directFullAudioUrl || track.streamUrl),
+    offlineCached: Boolean(track.offlineCached),
+  };
+}
+
+export function buildWidgetStateSnapshot(params: {
+  theme: ThemeMode;
+  isPlaying: boolean;
+  isBuffering: boolean;
+  currentTimeSec: number;
+  durationSec: number;
+  qualityMode: QualityMode;
+  activeLyric: string;
+  currentTrack: Track | null;
+  playlists: Playlist[];
+  allTracks: Track[];
+  activePlaylistId: string | null;
+  directUrlMap?: Map<string, string>;
+  spectrum: number[];
+}): WidgetStateSnapshot {
+  const trackMap = new Map(params.allTracks.map((t) => [t.id, t]));
+  const activePl =
+    (params.activePlaylistId && params.playlists.find((p) => p.id === params.activePlaylistId)) ||
+    params.playlists.find((p) => p.isDefaultSet) ||
+    params.playlists[0] ||
+    null;
+
+  const playlists: WidgetPlaylistSnapshot[] = params.playlists
+    .slice(0, MAX_WIDGET_PLAYLISTS)
+    .map((p) => ({
+      id: p.id,
+      name: (p.name || 'Playlist').slice(0, 60),
+      trackCount: p.trackIds.length,
+      trackIds: p.trackIds.slice(0, MAX_WIDGET_TRACKS_PER_SNAPSHOT),
+    }));
+
+  const orderedIds: string[] = [];
+  const seen = new Set<string>();
+  const pushTrackId = (id: string) => {
+    if (!id || seen.has(id) || !trackMap.has(id)) return;
+    seen.add(id);
+    orderedIds.push(id);
+  };
+
+  if (params.currentTrack) pushTrackId(params.currentTrack.id);
+  if (activePl) {
+    for (const id of activePl.trackIds) {
+      if (orderedIds.length >= MAX_WIDGET_TRACKS_PER_SNAPSHOT) break;
+      pushTrackId(id);
+    }
+  }
+  for (const t of params.allTracks) {
+    if (orderedIds.length >= MAX_WIDGET_TRACKS_PER_SNAPSHOT) break;
+    pushTrackId(t.id);
+  }
+
+  const tracks = orderedIds
+    .map((id) => trackMap.get(id))
+    .filter((t): t is Track => Boolean(t))
+    .map((t) => toWidgetTrackSnapshot(t, params.directUrlMap?.get(t.id)));
+
+  const currentTrack = params.currentTrack
+    ? toWidgetTrackSnapshot(params.currentTrack, params.directUrlMap?.get(params.currentTrack.id))
+    : null;
+
+  return {
+    updatedAt: Date.now(),
+    theme: params.theme,
+    isPlaying: params.isPlaying,
+    isBuffering: params.isBuffering,
+    currentTimeSec: Number.isFinite(params.currentTimeSec) && params.currentTimeSec >= 0 ? params.currentTimeSec : 0,
+    durationSec:
+      Number.isFinite(params.durationSec) && params.durationSec > 0
+        ? params.durationSec
+        : currentTrack?.durationSec || 0,
+    qualityMode: params.qualityMode,
+    activeLyric: (params.activeLyric || '').slice(0, 180),
+    activePlaylistId: activePl?.id || null,
+    activePlaylistName: (activePl?.name || 'Library').slice(0, 60),
+    currentTrack,
+    playlists,
+    tracks,
+    spectrum: params.spectrum.slice(0, 24).map((v) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0))),
+  };
+}
+
+export function buildAndroidWidgetPayloadJson(snapshot: WidgetStateSnapshot): string {
+  const activeTrackIdx = snapshot.currentTrack
+    ? snapshot.tracks.findIndex((t) => t.id === snapshot.currentTrack!.id)
+    : -1;
+  return JSON.stringify({
+    updatedAt: snapshot.updatedAt,
+    isPlaying: snapshot.isPlaying,
+    playlistId: snapshot.activePlaylistId || '',
+    playlistName: snapshot.activePlaylistName || 'Library',
+    currentIndex: Math.max(0, activeTrackIdx),
+    currentTrackId: snapshot.currentTrack?.id || '',
+    title: snapshot.currentTrack?.title || 'KOVA',
+    artist: snapshot.currentTrack?.artist || 'Tap to play playlist',
+    album: snapshot.currentTrack?.album || 'KOVA Studio',
+    durationSec: Math.round(snapshot.durationSec || 0),
+    tracks: snapshot.tracks.slice(0, 40).map((t) => ({
+      id: t.id,
+      title: t.title,
+      artist: t.artist,
+      durationSec: t.durationSec,
+      directUrl: t.directUrl || '',
+    })),
+  });
+}
+
+export function getWidgetElectronBridge(): WidgetElectronBridge | null {
+  if (typeof window === 'undefined') return null;
+  return (window as unknown as { kovaDesktop?: WidgetElectronBridge }).kovaDesktop || null;
+}
+
+export function getWidgetAndroidBridge(): WidgetAndroidBridge | null {
+  if (typeof window === 'undefined') return null;
+  return (window as unknown as { KovaAndroidBackground?: WidgetAndroidBridge }).KovaAndroidBackground || null;
+}
+
+export function hasNativeDesktopWidgetWindow(): boolean {
+  return Boolean(getWidgetElectronBridge()?.openWidgetWindow);
+}
+
+export function publishWidgetState(snapshot: WidgetStateSnapshot): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(WIDGET_STORAGE_KEY, JSON.stringify(snapshot));
+  } catch {
+    /* ignore storage quota */
+  }
+
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel(WIDGET_SYNC_CHANNEL);
+      ch.postMessage({ kind: 'state', payload: snapshot });
+      ch.close();
+    }
+  } catch {
+    /* ignore */
+  }
+
+  const desktop = getWidgetElectronBridge();
+  if (desktop?.syncWidgetState) {
+    void desktop.syncWidgetState(snapshot).catch(() => {});
+  }
+
+  const android = getWidgetAndroidBridge();
+  if (android?.syncWidgetState) {
+    try {
+      android.syncWidgetState(buildAndroidWidgetPayloadJson(snapshot));
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+export function readStoredWidgetState(): WidgetStateSnapshot | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(WIDGET_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as WidgetStateSnapshot;
+    if (!parsed || !Array.isArray(parsed.tracks) || !Array.isArray(parsed.playlists)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function sendWidgetCommand(cmd: WidgetCommandAction): void {
+  if (typeof window === 'undefined') return;
+  const desktop = getWidgetElectronBridge();
+  if (desktop?.sendWidgetCommand) {
+    void desktop.sendWidgetCommand(cmd).catch(() => {});
+  }
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel(WIDGET_SYNC_CHANNEL);
+      ch.postMessage({ kind: 'command', payload: cmd });
+      ch.close();
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+export function subscribeWidgetCommands(onCommand: (cmd: WidgetCommandAction) => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const cleanups: Array<() => void> = [];
+
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel(WIDGET_SYNC_CHANNEL);
+      ch.onmessage = (ev) => {
+        if (ev?.data?.kind === 'command' && ev.data.payload?.type) {
+          onCommand(ev.data.payload as WidgetCommandAction);
+        }
+      };
+      cleanups.push(() => ch.close());
+    }
+  } catch {
+    /* ignore */
+  }
+
+  const desktop = getWidgetElectronBridge();
+  if (desktop?.onWidgetCommand) {
+    cleanups.push(desktop.onWidgetCommand(onCommand));
+  }
+
+  return () => {
+    for (const fn of cleanups) fn();
+  };
+}
+
+export function subscribeWidgetState(onState: (snapshot: WidgetStateSnapshot) => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const cleanups: Array<() => void> = [];
+
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel(WIDGET_SYNC_CHANNEL);
+      ch.onmessage = (ev) => {
+        if (ev?.data?.kind === 'state' && ev.data.payload) {
+          onState(ev.data.payload as WidgetStateSnapshot);
+        }
+      };
+      cleanups.push(() => ch.close());
+    }
+  } catch {
+    /* ignore */
+  }
+
+  const onStorage = (ev: StorageEvent) => {
+    if (ev.key === WIDGET_STORAGE_KEY && ev.newValue) {
+      try {
+        const parsed = JSON.parse(ev.newValue) as WidgetStateSnapshot;
+        if (parsed && Array.isArray(parsed.tracks)) onState(parsed);
+      } catch {
+        /* ignore */
+      }
+    }
+  };
+  window.addEventListener('storage', onStorage);
+  cleanups.push(() => window.removeEventListener('storage', onStorage));
+
+  const desktop = getWidgetElectronBridge();
+  if (desktop?.onWidgetState) {
+    cleanups.push(desktop.onWidgetState(onState));
+  }
+
+  return () => {
+    for (const fn of cleanups) fn();
+  };
+}
+
+export function parseWidgetDeepLinkExpand(rawUrlOrSearch: string): boolean {
+  const s = (rawUrlOrSearch || '').trim();
+  if (!s) return false;
+  return /kova:\/\/widget/i.test(s) || /[?&]widget=(?:1|true|playlist|expand)/i.test(s);
+}

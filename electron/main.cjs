@@ -28,6 +28,8 @@ if (!gotSingleInstanceLock) {
 }
 
 let mainWindow = null;
+let widgetWindow = null;
+let latestWidgetState = null;
 let tray = null;
 let isQuitting = false;
 let backgroundRunningEnabled = true;
@@ -288,6 +290,10 @@ function createTray() {
           }
         },
       },
+      {
+        label: 'Toggle Floating Widget',
+        click: () => toggleWidgetWindow(false),
+      },
       { type: 'separator' },
       {
         label: 'Play / Pause',
@@ -435,6 +441,70 @@ function createMainWindow() {
   });
 }
 
+function openWidgetWindow(expanded = false) {
+  if (!activeAppUrl) return false;
+  const width = expanded ? 408 : 396;
+  const height = expanded ? 592 : 288;
+
+  if (widgetWindow && !widgetWindow.isDestroyed()) {
+    widgetWindow.setSize(width, height, true);
+    widgetWindow.show();
+    widgetWindow.focus();
+    if (latestWidgetState) {
+      widgetWindow.webContents.send('kova:widget-state', latestWidgetState);
+    }
+    return true;
+  }
+
+  const { screen } = require('electron');
+  const display = screen.getPrimaryDisplay();
+  const workArea = display.workArea;
+  const x = Math.max(workArea.x + 12, workArea.x + workArea.width - width - 20);
+  const y = Math.max(workArea.y + 12, workArea.y + workArea.height - height - 20);
+
+  widgetWindow = new BrowserWindow({
+    width,
+    height,
+    x,
+    y,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    hasShadow: false,
+    roundedCorners: true,
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      backgroundThrottling: false,
+    },
+  });
+
+  widgetWindow.setAlwaysOnTop(true, 'floating');
+  widgetWindow.loadURL(`${activeAppUrl}/widget${expanded ? '?expand=playlist' : ''}`);
+  widgetWindow.webContents.on('did-finish-load', () => {
+    if (widgetWindow && !widgetWindow.isDestroyed() && latestWidgetState) {
+      widgetWindow.webContents.send('kova:widget-state', latestWidgetState);
+    }
+  });
+  widgetWindow.on('closed', () => {
+    widgetWindow = null;
+  });
+  return true;
+}
+
+function toggleWidgetWindow(expanded = false) {
+  if (widgetWindow && !widgetWindow.isDestroyed() && widgetWindow.isVisible()) {
+    widgetWindow.close();
+    return false;
+  }
+  return openWidgetWindow(expanded);
+}
+
 function closeActiveAuthServer() {
   if (activeAuthServer) {
     try {
@@ -551,6 +621,60 @@ ipcMain.handle('kova:set-background-state', async (_event, payload) => {
   return true;
 });
 
+ipcMain.handle('kova:widget-sync-state', async (_event, snapshot) => {
+  if (!snapshot || typeof snapshot !== 'object') return false;
+  latestWidgetState = snapshot;
+  if (widgetWindow && !widgetWindow.isDestroyed()) {
+    widgetWindow.webContents.send('kova:widget-state', snapshot);
+  }
+  return true;
+});
+
+ipcMain.handle('kova:open-widget-window', async (_event, expanded) => {
+  return openWidgetWindow(Boolean(expanded));
+});
+
+ipcMain.handle('kova:close-widget-window', async () => {
+  if (widgetWindow && !widgetWindow.isDestroyed()) {
+    widgetWindow.close();
+  }
+  return true;
+});
+
+ipcMain.handle('kova:resize-widget-window', async (_event, expanded) => {
+  if (widgetWindow && !widgetWindow.isDestroyed()) {
+    const isExpanded = Boolean(expanded);
+    const width = isExpanded ? 408 : 396;
+    const height = isExpanded ? 592 : 288;
+    const bounds = widgetWindow.getBounds();
+    const bottomY = bounds.y + bounds.height;
+    widgetWindow.setBounds(
+      { x: bounds.x, y: Math.max(12, bottomY - height), width, height },
+      true,
+    );
+    return true;
+  }
+  return false;
+});
+
+ipcMain.handle('kova:widget-command', async (_event, cmd) => {
+  if (!cmd || typeof cmd !== 'object' || typeof cmd.type !== 'string') return false;
+  if (cmd.type === 'open-app') {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+      mainWindow.webContents.send('kova:widget-command', cmd);
+    }
+    return true;
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('kova:widget-command', cmd);
+    return true;
+  }
+  return false;
+});
+
 app.on('second-instance', () => {
   if (mainWindow) {
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -592,6 +716,9 @@ app.whenReady().then(async () => {
         "window.dispatchEvent(new CustomEvent('kova-media-prev'))",
       );
     });
+    globalShortcut.register('CommandOrControl+Shift+W', () => {
+      toggleWidgetWindow(false);
+    });
   } catch {
     /* ignore media shortcut registration failure on restricted window managers */
   }
@@ -632,6 +759,10 @@ app.on('window-all-closed', (event) => {
 app.on('before-quit', () => {
   isQuitting = true;
   isCurrentlyPlaying = false;
+  if (widgetWindow && !widgetWindow.isDestroyed()) {
+    widgetWindow.destroy();
+    widgetWindow = null;
+  }
   syncPowerSaveBlocker();
   closeActiveAuthServer();
   stopStandaloneBackend();

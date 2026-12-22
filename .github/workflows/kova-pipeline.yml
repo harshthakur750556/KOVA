@@ -1,0 +1,561 @@
+name: KOVA Unified Pipeline (Bun Reset → Verify, Tools, Desktop & APK → Release → Hosting)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+  release:
+    types: [created, published]
+  workflow_dispatch:
+    inputs:
+      reset_bun_lock:
+        description: 'Delete & regenerate bun.lock first'
+        type: boolean
+        required: false
+        default: false
+      bun_version:
+        description: 'Bun version for lockfile & tests'
+        type: string
+        required: false
+        default: '1.4.4'
+      build_desktop:
+        description: 'Build Windows (.exe) & Linux (.deb) desktop installers'
+        type: boolean
+        required: false
+        default: true
+      include_windows_tools:
+        description: 'Package yt-dlp + aria2c binaries for Windows desktops'
+        type: boolean
+        required: false
+        default: true
+      build_apk:
+        description: 'Run the separate Android APK workflow in Stage 2 alongside tools & desktop builds'
+        type: boolean
+        required: false
+        default: true
+      publish_release:
+        description: 'Publish built installers & media tools to a GitHub Release'
+        type: boolean
+        required: false
+        default: true
+      release_tag:
+        description: 'Release tag to publish assets to (default: latest)'
+        type: string
+        required: false
+        default: 'latest'
+      api_origin:
+        description: 'KOVA backend API origin used by the standalone Android APK'
+        type: string
+        required: false
+        default: 'https://kova.harshthakur750556.workers.dev'
+      hosting_target:
+        description: 'Hosting deployment after APK completes (auto, cloudflare, vercel, none)'
+        type: choice
+        options:
+          - auto
+          - cloudflare
+          - vercel
+          - none
+        required: false
+        default: 'auto'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kova-unified-pipeline-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ELECTRON_VERSION: '35.2.0'
+  ELECTRON_BUILDER_VERSION: '25.1.8'
+  NEXT_TELEMETRY_DISABLED: '1'
+
+jobs:
+  # ────────────────────────────────────────────────────────────────────────────
+  # Stage 1: Detect changes & optionally reset bun.lock first (loop-safe)
+  # ────────────────────────────────────────────────────────────────────────────
+  reset-bun-lock:
+    name: Stage 1 · Prepare & Bun Lockfile Reset
+    runs-on: ubuntu-latest
+    if: ${{ !contains(github.event.head_commit.message, 'chore: regenerate bun.lock') }}
+    outputs:
+      checkout_ref: ${{ steps.meta.outputs.checkout_ref }}
+      lock_updated: ${{ steps.meta.outputs.lock_updated }}
+      should_build_desktop: ${{ steps.meta.outputs.should_build_desktop }}
+      should_build_tools: ${{ steps.meta.outputs.should_build_tools }}
+      should_build_apk: ${{ steps.meta.outputs.should_build_apk }}
+      should_publish_release: ${{ steps.meta.outputs.should_publish_release }}
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 2
+
+      - name: Determine whether bun.lock reset is needed
+        id: decide
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE_RESET: ${{ inputs.reset_bun_lock }}
+        run: |
+          set -euo pipefail
+          DO_RESET="false"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$FORCE_RESET" = "true" ]; then
+            DO_RESET="true"
+          elif [ "$EVENT_NAME" = "push" ] && git rev-parse HEAD~1 >/dev/null 2>&1; then
+            if git diff --name-only HEAD~1 HEAD | grep -qx "package.json"; then
+              DO_RESET="true"
+            fi
+          fi
+          echo "do_reset=${DO_RESET}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Bun
+        if: steps.decide.outputs.do_reset == 'true'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ inputs.bun_version || '1.4.4' }}
+
+      - name: Delete & regenerate bun.lock
+        id: bun_reset
+        if: steps.decide.outputs.do_reset == 'true'
+        run: |
+          set -euo pipefail
+          rm -f bun.lock bun.lockb
+          bun install
+          bun install --frozen-lockfile
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A bun.lock
+          if git ls-files --error-unmatch bun.lockb >/dev/null 2>&1; then
+            git add -A bun.lockb
+          fi
+          if git diff --cached --quiet; then
+            echo "bun.lock is already up to date."
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+            echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          else
+            git commit -m "chore: regenerate bun.lock [skip ci]"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+            echo "updated=true" >> "$GITHUB_OUTPUT"
+            echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Compute smart pipeline execution plan
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_DESKTOP: ${{ inputs.build_desktop }}
+          INPUT_APK: ${{ inputs.build_apk }}
+          INPUT_RELEASE: ${{ inputs.publish_release }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          EVENT_RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RESET_SHA: ${{ steps.bun_reset.outputs.sha }}
+          RESET_UPDATED: ${{ steps.bun_reset.outputs.updated }}
+        run: |
+          set -euo pipefail
+          SHA="${RESET_SHA:-$GITHUB_SHA}"
+          UPDATED="${RESET_UPDATED:-false}"
+
+          BUILD_DESKTOP="true"
+          BUILD_TOOLS="true"
+          BUILD_APK="true"
+          PUBLISH_RELEASE="true"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            BUILD_DESKTOP="${INPUT_DESKTOP:-true}"
+            BUILD_APK="${INPUT_APK:-true}"
+            PUBLISH_RELEASE="${INPUT_RELEASE:-true}"
+          fi
+
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          elif [ -n "$EVENT_RELEASE_TAG" ]; then
+            TAG="$EVENT_RELEASE_TAG"
+          elif [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="latest"
+          fi
+
+          echo "checkout_ref=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "lock_updated=${UPDATED}" >> "$GITHUB_OUTPUT"
+          echo "should_build_desktop=${BUILD_DESKTOP}" >> "$GITHUB_OUTPUT"
+          echo "should_build_tools=${BUILD_TOOLS}" >> "$GITHUB_OUTPUT"
+          echo "should_build_apk=${BUILD_APK}" >> "$GITHUB_OUTPUT"
+          echo "should_publish_release=${PUBLISH_RELEASE}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+  # ────────────────────────────────────────────────────────────────────────────
+  # Stage 2: Verify, Media Tools (yt-dlp + aria2c), & Desktop Installers
+  # ────────────────────────────────────────────────────────────────────────────
+  verify-quality:
+    name: Stage 2 · TypeCheck, Unit Tests & Lint
+    needs: [reset-bun-lock]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.reset-bun-lock.outputs.checkout_ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ inputs.bun_version || '1.4.4' }}
+      - name: Install dependencies & run checks
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund
+          ./node_modules/.bin/tsc --noEmit
+          bun test lib/
+          ./node_modules/.bin/eslint lib/ytdlp-engine.ts lib/ytdlp-engine.test.ts app/api/ytdlp-audio/route.ts lib/audio-engine.ts lib/background-daemon.ts scripts/setup-media-tools.mjs scripts/configure-android-project.mjs
+
+  setup-media-tools-linux:
+    name: Stage 2 · Package yt-dlp + aria2c (Linux)
+    needs: [reset-bun-lock, verify-quality]
+    if: ${{ needs.reset-bun-lock.outputs.should_build_tools == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.reset-bun-lock.outputs.checkout_ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install aria2c, ffmpeg & yt-dlp
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends aria2 ffmpeg
+          node scripts/setup-media-tools.mjs
+          cp "$(command -v aria2c)" bin/aria2c
+          chmod +x bin/yt-dlp bin/aria2c
+          ./bin/yt-dlp --version
+          ./bin/aria2c --version | head -n 1
+      - name: Optional yt-dlp cookies smoke test (never uploaded)
+        if: env.HAS_COOKIES == 'true'
+        env:
+          HAS_COOKIES: ${{ secrets.YTDLP_COOKIES_TXT != '' }}
+          YTDLP_COOKIES_TXT: ${{ secrets.YTDLP_COOKIES_TXT }}
+        run: |
+          set -euo pipefail
+          COOKIE_FILE="${RUNNER_TEMP}/ytdlp-cookies.txt"
+          printf '%s' "$YTDLP_COOKIES_TXT" > "$COOKIE_FILE"
+          chmod 600 "$COOKIE_FILE"
+          ./bin/yt-dlp --cookies "$COOKIE_FILE" --simulate --no-warnings --get-title "https://www.youtube.com/watch?v=kPyHa52OwSY"
+      - name: Remove temporary cookies file
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/ytdlp-cookies.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kova-media-tools-linux
+          path: |
+            bin/yt-dlp
+            bin/aria2c
+          if-no-files-found: error
+
+  setup-media-tools-windows:
+    name: Stage 2 · Package yt-dlp + aria2c (Windows)
+    needs: [reset-bun-lock, verify-quality]
+    if: ${{ needs.reset-bun-lock.outputs.should_build_tools == 'true' && (github.event_name != 'workflow_dispatch' || inputs.include_windows_tools) }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.reset-bun-lock.outputs.checkout_ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install yt-dlp & aria2c for Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          node scripts/setup-media-tools.mjs
+          choco install aria2 -y --no-progress
+          $aria2 = (Get-Command aria2c.exe -ErrorAction Stop).Source
+          Copy-Item -Force $aria2 "bin/aria2c.exe"
+          & "bin/yt-dlp.exe" --version
+          & "bin/aria2c.exe" --version | Select-Object -First 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kova-media-tools-windows
+          path: |
+            bin/yt-dlp.exe
+            bin/aria2c.exe
+          if-no-files-found: error
+
+  build-windows-exe:
+    name: Stage 2 · Build Windows Installer (.exe)
+    needs: [reset-bun-lock, verify-quality]
+    if: ${{ needs.reset-bun-lock.outputs.should_build_desktop == 'true' }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.reset-bun-lock.outputs.checkout_ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies & Electron packager
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm install --no-audit --no-fund
+          npm install --no-save --no-audit --no-fund "electron@$env:ELECTRON_VERSION" "electron-builder@$env:ELECTRON_BUILDER_VERSION"
+      - name: Build embedded standalone Next.js backend & UI
+        shell: pwsh
+        env:
+          KOVA_STANDALONE: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm run build
+          node scripts/prepare-standalone-desktop.mjs
+      - name: Package Standalone Windows NSIS Installer & Portable EXE
+        shell: pwsh
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          node scripts/prepare-app-icons.mjs
+          npx electron-builder --win nsis portable --x64 --config electron-builder.yml "-c.electronVersion=$env:ELECTRON_VERSION" --publish never
+          Get-ChildItem dist-desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kova-windows-exe
+          path: |
+            dist-desktop/KOVA-Setup-latest.exe
+            dist-desktop/KOVA-Portable-latest.exe
+          if-no-files-found: error
+
+  build-linux-deb:
+    name: Stage 2 · Build Linux Debian Package (.deb)
+    needs: [reset-bun-lock, verify-quality]
+    if: ${{ needs.reset-bun-lock.outputs.should_build_desktop == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.reset-bun-lock.outputs.checkout_ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies & Electron packager
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund
+          npm install --no-save --no-audit --no-fund "electron@${ELECTRON_VERSION}" "electron-builder@${ELECTRON_BUILDER_VERSION}"
+      - name: Build embedded standalone Next.js backend & UI
+        env:
+          KOVA_STANDALONE: '1'
+        run: |
+          set -euo pipefail
+          npm run build
+          node scripts/prepare-standalone-desktop.mjs
+      - name: Package Standalone Linux Debian (.deb)
+        run: |
+          set -euo pipefail
+          node scripts/prepare-app-icons.mjs
+          npx electron-builder --linux deb --x64 --config electron-builder.yml "-c.electronVersion=${ELECTRON_VERSION}" --publish never
+          ls -lh dist-desktop/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kova-linux-deb
+          path: dist-desktop/KOVA-linux-amd64-latest.deb
+          if-no-files-found: error
+
+  build-android-apk:
+    name: Stage 2 · Build Android APK (Separate Workflow)
+    needs: [reset-bun-lock, verify-quality]
+    if: ${{ needs.reset-bun-lock.outputs.should_build_apk == 'true' }}
+    uses: ./.github/workflows/build-android-apk.yml
+    with:
+      api_origin: ${{ inputs.api_origin || vars.KOVA_APP_URL || 'https://kova.harshthakur750556.workers.dev' }}
+      artifact_name: kova-android-apk
+      checkout_ref: ${{ needs.reset-bun-lock.outputs.checkout_ref || github.sha }}
+    secrets: inherit
+
+  # ────────────────────────────────────────────────────────────────────────────
+  # Stage 3: Publish Release — combines desktop, media tools & APK assets
+  # ────────────────────────────────────────────────────────────────────────────
+  publish-release:
+    name: Stage 3 · Publish GitHub Release Assets
+    needs:
+      - reset-bun-lock
+      - setup-media-tools-linux
+      - setup-media-tools-windows
+      - build-windows-exe
+      - build-linux-deb
+      - build-android-apk
+    if: >-
+      ${{
+        always() &&
+        needs.reset-bun-lock.outputs.should_publish_release == 'true' &&
+        (needs.build-windows-exe.result == 'success' || needs.build-linux-deb.result == 'success' || needs.build-android-apk.result == 'success')
+      }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+      - name: Prepare installers & media tool archives
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          if [ -f release-assets/kova-windows-exe/KOVA-Setup-latest.exe ]; then
+            cp release-assets/kova-windows-exe/KOVA-Setup-latest.exe out/
+          fi
+          if [ -f release-assets/kova-windows-exe/KOVA-Portable-latest.exe ]; then
+            cp release-assets/kova-windows-exe/KOVA-Portable-latest.exe out/
+          fi
+          if [ -f release-assets/kova-linux-deb/KOVA-linux-amd64-latest.deb ]; then
+            cp release-assets/kova-linux-deb/KOVA-linux-amd64-latest.deb out/
+          fi
+          if [ -f release-assets/kova-android-apk/KOVA-android-latest.apk ]; then
+            cp release-assets/kova-android-apk/KOVA-android-latest.apk out/
+          fi
+          if [ -d release-assets/kova-media-tools-linux ]; then
+            tar -czf out/kova-media-tools-linux.tar.gz -C release-assets/kova-media-tools-linux .
+          fi
+          if [ -d release-assets/kova-media-tools-windows ]; then
+            (cd release-assets/kova-media-tools-windows && zip -r ../../out/kova-media-tools-windows.zip .)
+          fi
+          ls -lh out/
+      - name: Publish Release & Replace Stale Installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.reset-bun-lock.outputs.release_tag || 'latest' }}
+          TARGET_SHA: ${{ needs.reset-bun-lock.outputs.checkout_ref || github.sha }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          ASSETS=(out/*)
+          if [ "${#ASSETS[@]}" -eq 0 ]; then
+            echo "Error: No release assets found in out/"
+            exit 1
+          fi
+          TITLE="KOVA ${RELEASE_TAG} — Installers & Media Tools"
+          if [ "$RELEASE_TAG" = "latest" ]; then
+            gh release delete "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${RELEASE_TAG}" >/dev/null 2>&1 || true
+            gh release create "$RELEASE_TAG" "${ASSETS[@]}" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$TARGET_SHA" \
+              --title "$TITLE" \
+              --generate-notes \
+              --latest
+          elif gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --draft=false --latest
+          else
+            gh release create "$RELEASE_TAG" "${ASSETS[@]}" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$TARGET_SHA" \
+              --title "$TITLE" \
+              --generate-notes \
+              --latest
+          fi
+
+  # ────────────────────────────────────────────────────────────────────────────
+  # Stage 4: Deploy Hosting (Cloudflare / Vercel) strictly AFTER Stage 2 & 3 complete
+  # ────────────────────────────────────────────────────────────────────────────
+  deploy-hosting:
+    name: Stage 4 · Deploy Hosting (Cloudflare / Vercel)
+    needs:
+      - reset-bun-lock
+      - verify-quality
+      - setup-media-tools-linux
+      - setup-media-tools-windows
+      - build-windows-exe
+      - build-linux-deb
+      - build-android-apk
+      - publish-release
+    if: >-
+      ${{
+        always() &&
+        (inputs.hosting_target || 'auto') != 'none' &&
+        needs.verify-quality.result == 'success' &&
+        (needs.setup-media-tools-linux.result == 'success' || needs.setup-media-tools-linux.result == 'skipped') &&
+        (needs.setup-media-tools-windows.result == 'success' || needs.setup-media-tools-windows.result == 'skipped') &&
+        (needs.build-windows-exe.result == 'success' || needs.build-windows-exe.result == 'skipped') &&
+        (needs.build-linux-deb.result == 'success' || needs.build-linux-deb.result == 'skipped') &&
+        (needs.build-android-apk.result == 'success' || needs.build-android-apk.result == 'skipped') &&
+        (needs.publish-release.result == 'success' || needs.publish-release.result == 'skipped')
+      }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.reset-bun-lock.outputs.checkout_ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Detect configured hosting provider
+        id: target
+        env:
+          REQUESTED: ${{ inputs.hosting_target || 'auto' }}
+          HAS_CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          HAS_CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+          HAS_VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN != '' }}
+          HAS_VERCEL_PROJECT: ${{ secrets.VERCEL_PROJECT_ID != '' }}
+        run: |
+          set -euo pipefail
+          CF_READY="false"
+          VERCEL_READY="false"
+          if [ "$HAS_CF_TOKEN" = "true" ] && [ "$HAS_CF_ACCOUNT" = "true" ]; then
+            CF_READY="true"
+          fi
+          if [ "$HAS_VERCEL_TOKEN" = "true" ] && [ "$HAS_VERCEL_PROJECT" = "true" ]; then
+            VERCEL_READY="true"
+          fi
+          echo "cf_ready=${CF_READY}" >> "$GITHUB_OUTPUT"
+          echo "vercel_ready=${VERCEL_READY}" >> "$GITHUB_OUTPUT"
+
+          DEPLOY_CF="false"
+          DEPLOY_VERCEL="false"
+          if [ "$REQUESTED" = "cloudflare" ] && [ "$CF_READY" = "true" ]; then
+            DEPLOY_CF="true"
+          elif [ "$REQUESTED" = "vercel" ] && [ "$VERCEL_READY" = "true" ]; then
+            DEPLOY_VERCEL="true"
+          elif [ "$REQUESTED" = "auto" ]; then
+            DEPLOY_CF="$CF_READY"
+            DEPLOY_VERCEL="$VERCEL_READY"
+          fi
+          echo "deploy_cf=${DEPLOY_CF}" >> "$GITHUB_OUTPUT"
+          echo "deploy_vercel=${DEPLOY_VERCEL}" >> "$GITHUB_OUTPUT"
+
+          if [ "$DEPLOY_CF" = "false" ] && [ "$DEPLOY_VERCEL" = "false" ]; then
+            echo "No hosting secrets configured for target '${REQUESTED}'. Add CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID or VERCEL_TOKEN + VERCEL_PROJECT_ID to enable automatic deploy." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Install dependencies (when deploying)
+        if: steps.target.outputs.deploy_cf == 'true' || steps.target.outputs.deploy_vercel == 'true'
+        run: npm install --no-audit --no-fund
+
+      - name: Build & Deploy to Cloudflare Workers (OpenNext)
+        if: steps.target.outputs.deploy_cf == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          npm run cf:build
+          npx wrangler deploy
+
+      - name: Build & Deploy to Vercel
+        if: steps.target.outputs.deploy_vercel == 'true'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          npx --yes vercel@latest pull --yes --environment=production --token="$VERCEL_TOKEN"
+          npx --yes vercel@latest build --prod --token="$VERCEL_TOKEN"
+          npx --yes vercel@latest deploy --prebuilt --prod --token="$VERCEL_TOKEN"
