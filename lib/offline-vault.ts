@@ -1,6 +1,7 @@
 const DB_NAME = 'kova-offline-vault';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const AUDIO_STORE = 'audio_blobs';
+const META_STORE = 'audio_meta';
 
 export const MIN_VALID_OFFLINE_AUDIO_BYTES = 32_000;
 export const MAX_OFFLINE_AUTO_CACHE_BYTES = 350 * 1024 * 1024; // 350 MB
@@ -24,6 +25,25 @@ export interface StoredAudioRecord {
   artist?: string;
   playlistIds?: string[];
   pinned?: boolean;
+}
+
+type StoredAudioMetaRow = Omit<StoredAudioRecord, 'blob'>;
+
+function toMetaRow(rec: StoredAudioRecord): StoredAudioMetaRow {
+  return {
+    trackId: rec.trackId,
+    mimeType: rec.mimeType || rec.blob?.type || 'audio/mp4',
+    sizeBytes:
+      typeof rec.sizeBytes === 'number' && Number.isFinite(rec.sizeBytes)
+        ? rec.sizeBytes
+        : rec.blob?.size || 0,
+    cachedAt: rec.cachedAt || new Date().toISOString(),
+    lastPlayedAt: rec.lastPlayedAt,
+    title: rec.title,
+    artist: rec.artist,
+    playlistIds: Array.isArray(rec.playlistIds) ? rec.playlistIds : [],
+    pinned: Boolean(rec.pinned),
+  };
 }
 
 export function pickEvictionCandidates(
@@ -52,18 +72,128 @@ export function pickEvictionCandidates(
   return victims;
 }
 
+let cachedDbPromise: Promise<IDBDatabase | null> | null = null;
+
 function openVaultDb(): Promise<IDBDatabase | null> {
   if (typeof window === 'undefined' || !('indexedDB' in window)) return Promise.resolve(null);
-  return new Promise((resolve) => {
+  if (cachedDbPromise) return cachedDbPromise;
+  cachedDbPromise = new Promise((resolve) => {
     try {
       const req = window.indexedDB.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = () => {
-        if (!req.result.objectStoreNames.contains(AUDIO_STORE)) {
-          req.result.createObjectStore(AUDIO_STORE, { keyPath: 'trackId' });
+        const db = req.result;
+        if (!db.objectStoreNames.contains(AUDIO_STORE)) {
+          db.createObjectStore(AUDIO_STORE, { keyPath: 'trackId' });
+        }
+        if (!db.objectStoreNames.contains(META_STORE)) {
+          db.createObjectStore(META_STORE, { keyPath: 'trackId' });
+        }
+        // Migrate existing v1 audio_blobs metadata into lightweight audio_meta store via cursor
+        const tx = req.transaction;
+        if (tx && db.objectStoreNames.contains(AUDIO_STORE) && db.objectStoreNames.contains(META_STORE)) {
+          try {
+            const audioStore = tx.objectStore(AUDIO_STORE);
+            const metaStore = tx.objectStore(META_STORE);
+            const cursorReq = audioStore.openCursor();
+            cursorReq.onsuccess = () => {
+              const cursor = cursorReq.result;
+              if (!cursor) return;
+              try {
+                const row = cursor.value as StoredAudioRecord;
+                if (row?.trackId) metaStore.put(toMetaRow(row));
+              } catch {
+                /* ignore malformed row */
+              }
+              cursor.continue();
+            };
+          } catch {
+            /* ignore migration error */
+          }
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onclose = () => {
+          cachedDbPromise = null;
+        };
+        db.onversionchange = () => {
+          try {
+            db.close();
+          } catch {
+            /* ignore */
+          }
+          cachedDbPromise = null;
+        };
+        resolve(db);
+      };
+      req.onerror = () => {
+        cachedDbPromise = null;
+        resolve(null);
+      };
+      req.onblocked = () => {
+        cachedDbPromise = null;
+        resolve(null);
+      };
+    } catch {
+      cachedDbPromise = null;
+      resolve(null);
+    }
+  });
+  return cachedDbPromise;
+}
+
+function readAllMetaRows(db: IDBDatabase): Promise<StoredAudioMetaRow[] | null> {
+  return new Promise((resolve) => {
+    try {
+      const storeNames = db.objectStoreNames;
+      if (storeNames.contains(META_STORE)) {
+        const req = db.transaction(META_STORE, 'readonly').objectStore(META_STORE).getAll();
+        req.onsuccess = () => {
+          const rows = (req.result as StoredAudioMetaRow[] | undefined) || [];
+          if (rows.length > 0) {
+            resolve(rows);
+            return;
+          }
+          // Fallback: if meta store is empty but audio_blobs has rows, sync them via cursor
+          const countReq = db.transaction(AUDIO_STORE, 'readonly').objectStore(AUDIO_STORE).count();
+          countReq.onsuccess = () => {
+            if (!countReq.result) {
+              resolve([]);
+              return;
+            }
+            const backfilled: StoredAudioMetaRow[] = [];
+            try {
+              const tx = db.transaction([AUDIO_STORE, META_STORE], 'readwrite');
+              const audioStore = tx.objectStore(AUDIO_STORE);
+              const metaStore = tx.objectStore(META_STORE);
+              const curReq = audioStore.openCursor();
+              curReq.onsuccess = () => {
+                const cursor = curReq.result;
+                if (!cursor) return;
+                try {
+                  const meta = toMetaRow(cursor.value as StoredAudioRecord);
+                  if (meta.trackId) {
+                    metaStore.put(meta);
+                    backfilled.push(meta);
+                  }
+                } catch {
+                  /* ignore */
+                }
+                cursor.continue();
+              };
+              tx.oncomplete = () => resolve(backfilled);
+              tx.onerror = () => resolve(backfilled.length > 0 ? backfilled : null);
+              tx.onabort = () => resolve(backfilled.length > 0 ? backfilled : null);
+            } catch {
+              resolve(null);
+            }
+          };
+          countReq.onerror = () => resolve([]);
+        };
+        req.onerror = () => resolve(null);
+        return;
+      }
+      resolve(null);
     } catch {
       resolve(null);
     }
@@ -78,36 +208,55 @@ export async function saveOfflineAudioBlob(
   const db = await openVaultDb();
   if (!db) return false;
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      resolve(ok);
+    };
     try {
-      const tx = db.transaction(AUDIO_STORE, 'readwrite');
-      const store = tx.objectStore(AUDIO_STORE);
-      const existingReq = store.get(trackId);
+      const tx = db.transaction([AUDIO_STORE, META_STORE], 'readwrite');
+      const audioStore = tx.objectStore(AUDIO_STORE);
+      const metaStore = tx.objectStore(META_STORE);
+      const existingReq = metaStore.get(trackId);
 
       existingReq.onsuccess = () => {
-        const existing = existingReq.result as StoredAudioRecord | undefined;
-        const playlistIds = new Set<string>(existing?.playlistIds || []);
-        if (meta?.playlistId) playlistIds.add(meta.playlistId);
-        const nowIso = new Date().toISOString();
+        try {
+          const existing = existingReq.result as StoredAudioMetaRow | undefined;
+          const playlistIds = new Set<string>(existing?.playlistIds || []);
+          if (meta?.playlistId) playlistIds.add(meta.playlistId);
+          const nowIso = new Date().toISOString();
 
-        const rec: StoredAudioRecord = {
-          trackId,
-          blob,
-          mimeType: blob.type || existing?.mimeType || 'audio/mpeg',
-          sizeBytes: blob.size,
-          cachedAt: existing?.cachedAt || nowIso,
-          lastPlayedAt: meta?.lastPlayedAt || nowIso,
-          title: meta?.title || existing?.title,
-          artist: meta?.artist || existing?.artist,
-          playlistIds: Array.from(playlistIds),
-          pinned: meta?.pinned ?? existing?.pinned ?? false,
-        };
-        store.put(rec);
+          const rec: StoredAudioRecord = {
+            trackId,
+            blob,
+            mimeType: blob.type || existing?.mimeType || 'audio/mp4',
+            sizeBytes: blob.size,
+            cachedAt: existing?.cachedAt || nowIso,
+            lastPlayedAt: meta?.lastPlayedAt || nowIso,
+            title: meta?.title || existing?.title,
+            artist: meta?.artist || existing?.artist,
+            playlistIds: Array.from(playlistIds),
+            pinned: meta?.pinned ?? existing?.pinned ?? false,
+          };
+          audioStore.put(rec);
+          metaStore.put(toMetaRow(rec));
+        } catch {
+          try {
+            tx.abort();
+          } catch {
+            /* ignore */
+          }
+          finish(false);
+        }
       };
+      existingReq.onerror = () => finish(false);
 
-      tx.oncomplete = () => resolve(true);
-      tx.onerror = () => resolve(false);
+      tx.oncomplete = () => finish(true);
+      tx.onerror = () => finish(false);
+      tx.onabort = () => finish(false);
     } catch {
-      resolve(false);
+      finish(false);
     }
   });
 }
@@ -134,22 +283,27 @@ export async function touchOfflineAudioRecord(
   if (!db) return;
   return new Promise((resolve) => {
     try {
-      const tx = db.transaction(AUDIO_STORE, 'readwrite');
-      const store = tx.objectStore(AUDIO_STORE);
-      const req = store.get(trackId);
+      const tx = db.transaction(META_STORE, 'readwrite');
+      const metaStore = tx.objectStore(META_STORE);
+      const req = metaStore.get(trackId);
       req.onsuccess = () => {
-        const existing = req.result as StoredAudioRecord | undefined;
-        if (!existing) return;
-        const playlistIds = new Set<string>(existing.playlistIds || []);
-        if (meta?.playlistId) playlistIds.add(meta.playlistId);
-        existing.lastPlayedAt = new Date().toISOString();
-        existing.playlistIds = Array.from(playlistIds);
-        if (meta?.title) existing.title = meta.title;
-        if (meta?.artist) existing.artist = meta.artist;
-        store.put(existing);
+        try {
+          const existing = req.result as StoredAudioMetaRow | undefined;
+          if (!existing) return;
+          const playlistIds = new Set<string>(existing.playlistIds || []);
+          if (meta?.playlistId) playlistIds.add(meta.playlistId);
+          existing.lastPlayedAt = new Date().toISOString();
+          existing.playlistIds = Array.from(playlistIds);
+          if (meta?.title) existing.title = meta.title;
+          if (meta?.artist) existing.artist = meta.artist;
+          metaStore.put(existing);
+        } catch {
+          /* ignore */
+        }
       };
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
     } catch {
       resolve();
     }
@@ -161,10 +315,12 @@ export async function removeOfflineAudioBlob(trackId: string): Promise<boolean> 
   if (!db) return false;
   return new Promise((resolve) => {
     try {
-      const tx = db.transaction(AUDIO_STORE, 'readwrite');
+      const tx = db.transaction([AUDIO_STORE, META_STORE], 'readwrite');
       tx.objectStore(AUDIO_STORE).delete(trackId);
+      tx.objectStore(META_STORE).delete(trackId);
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
     } catch {
       resolve(false);
     }
@@ -176,7 +332,8 @@ export async function listOfflineTrackIds(): Promise<string[]> {
   if (!db) return [];
   return new Promise((resolve) => {
     try {
-      const req = db.transaction(AUDIO_STORE, 'readonly').objectStore(AUDIO_STORE).getAllKeys();
+      const store = db.objectStoreNames.contains(META_STORE) ? META_STORE : AUDIO_STORE;
+      const req = db.transaction(store, 'readonly').objectStore(store).getAllKeys();
       req.onsuccess = () => resolve((req.result as string[]) || []);
       req.onerror = () => resolve([]);
     } catch {
@@ -187,8 +344,8 @@ export async function listOfflineTrackIds(): Promise<string[]> {
 
 /**
  * Returns strictly the track IDs that actually have a valid audio blob stored in IndexedDB
- * on THIS device (>= MIN_VALID_OFFLINE_AUDIO_BYTES). Returns null only if IndexedDB is
- * unavailable/errored so callers never mistakenly wipe flags during a transient read failure.
+ * on THIS device (>= MIN_VALID_OFFLINE_AUDIO_BYTES). Reads lightweight metadata only so
+ * mobile WebViews never OOM loading hundreds of MB of audio blobs into RAM.
  */
 export async function listValidOfflineTrackIds(): Promise<{
   ids: string[];
@@ -197,30 +354,18 @@ export async function listValidOfflineTrackIds(): Promise<{
 } | null> {
   const db = await openVaultDb();
   if (!db) return null;
-  return new Promise((resolve) => {
-    try {
-      const req = db.transaction(AUDIO_STORE, 'readonly').objectStore(AUDIO_STORE).getAll();
-      req.onsuccess = () => {
-        const rows = (req.result as StoredAudioRecord[] | undefined) || [];
-        const ids: string[] = [];
-        let totalBytes = 0;
-        for (const r of rows) {
-          const size =
-            typeof r.sizeBytes === 'number' && Number.isFinite(r.sizeBytes)
-              ? r.sizeBytes
-              : r.blob?.size || 0;
-          if (r.trackId && size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {
-            ids.push(r.trackId);
-            totalBytes += size;
-          }
-        }
-        resolve({ ids, count: ids.length, totalBytes });
-      };
-      req.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
+  const rows = await readAllMetaRows(db);
+  if (!rows) return null;
+  const ids: string[] = [];
+  let totalBytes = 0;
+  for (const r of rows) {
+    const size = typeof r.sizeBytes === 'number' && Number.isFinite(r.sizeBytes) ? r.sizeBytes : 0;
+    if (r.trackId && size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {
+      ids.push(r.trackId);
+      totalBytes += size;
     }
-  });
+  }
+  return { ids, count: ids.length, totalBytes };
 }
 
 /**
@@ -234,31 +379,32 @@ export async function removeOfflineTracksForPlaylist(
 ): Promise<number> {
   const db = await openVaultDb();
   if (!db) return 0;
+  const rows = await readAllMetaRows(db);
+  if (!rows || rows.length === 0) return 0;
   const targetSet = new Set(trackIds);
   return new Promise((resolve) => {
     let purgedCount = 0;
     try {
-      const tx = db.transaction(AUDIO_STORE, 'readwrite');
-      const store = tx.objectStore(AUDIO_STORE);
-      const req = store.getAll();
-      req.onsuccess = () => {
-        const rows = (req.result as StoredAudioRecord[] | undefined) || [];
-        for (const row of rows) {
-          const belongsToPlaylist =
-            targetSet.has(row.trackId) || Boolean(row.playlistIds?.includes(playlistId));
-          if (!belongsToPlaylist) continue;
-          const remainingPlaylists = (row.playlistIds || []).filter((id) => id !== playlistId);
-          if (protectedTrackIds.has(row.trackId) || remainingPlaylists.length > 0) {
-            row.playlistIds = remainingPlaylists;
-            store.put(row);
-          } else {
-            store.delete(row.trackId);
-            purgedCount += 1;
-          }
+      const tx = db.transaction([AUDIO_STORE, META_STORE], 'readwrite');
+      const audioStore = tx.objectStore(AUDIO_STORE);
+      const metaStore = tx.objectStore(META_STORE);
+      for (const row of rows) {
+        const belongsToPlaylist =
+          targetSet.has(row.trackId) || Boolean(row.playlistIds?.includes(playlistId));
+        if (!belongsToPlaylist) continue;
+        const remainingPlaylists = (row.playlistIds || []).filter((id) => id !== playlistId);
+        if (protectedTrackIds.has(row.trackId) || remainingPlaylists.length > 0) {
+          row.playlistIds = remainingPlaylists;
+          metaStore.put(row);
+        } else {
+          audioStore.delete(row.trackId);
+          metaStore.delete(row.trackId);
+          purgedCount += 1;
         }
-      };
+      }
       tx.oncomplete = () => resolve(purgedCount);
       tx.onerror = () => resolve(0);
+      tx.onabort = () => resolve(0);
     } catch {
       resolve(0);
     }
@@ -268,49 +414,38 @@ export async function removeOfflineTracksForPlaylist(
 export async function getOfflineVaultStats(): Promise<{ count: number; totalBytes: number }> {
   const db = await openVaultDb();
   if (!db) return { count: 0, totalBytes: 0 };
-  return new Promise((resolve) => {
-    try {
-      const req = db.transaction(AUDIO_STORE, 'readonly').objectStore(AUDIO_STORE).getAll();
-      req.onsuccess = () => {
-        const rows = (req.result as StoredAudioRecord[] | undefined) || [];
-        let totalBytes = 0;
-        for (const r of rows) {
-          const size =
-            typeof r.sizeBytes === 'number' && Number.isFinite(r.sizeBytes)
-              ? r.sizeBytes
-              : r.blob?.size || 0;
-          totalBytes += Math.max(0, size);
-        }
-        resolve({ count: rows.length, totalBytes });
-      };
-      req.onerror = () => resolve({ count: 0, totalBytes: 0 });
-    } catch {
-      resolve({ count: 0, totalBytes: 0 });
+  const rows = await readAllMetaRows(db);
+  if (!rows) return { count: 0, totalBytes: 0 };
+  let count = 0;
+  let totalBytes = 0;
+  for (const r of rows) {
+    const size = typeof r.sizeBytes === 'number' && Number.isFinite(r.sizeBytes) ? r.sizeBytes : 0;
+    if (size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {
+      count += 1;
+      totalBytes += Math.max(0, size);
     }
-  });
+  }
+  return { count, totalBytes };
 }
 
 async function evictIfOverBudget(incomingBytes: number): Promise<void> {
   const db = await openVaultDb();
   if (!db) return;
-  const rows: StoredAudioRecord[] = await new Promise((resolve) => {
-    try {
-      const req = db.transaction(AUDIO_STORE, 'readonly').objectStore(AUDIO_STORE).getAll();
-      req.onsuccess = () => resolve((req.result as StoredAudioRecord[] | undefined) || []);
-      req.onerror = () => resolve([]);
-    } catch {
-      resolve([]);
-    }
-  });
+  const rows = (await readAllMetaRows(db)) || [];
   const victims = pickEvictionCandidates(rows, incomingBytes, MAX_OFFLINE_AUTO_CACHE_BYTES);
   if (victims.length === 0) return;
   await new Promise<void>((resolve) => {
     try {
-      const tx = db.transaction(AUDIO_STORE, 'readwrite');
-      const store = tx.objectStore(AUDIO_STORE);
-      for (const id of victims) store.delete(id);
+      const tx = db.transaction([AUDIO_STORE, META_STORE], 'readwrite');
+      const audioStore = tx.objectStore(AUDIO_STORE);
+      const metaStore = tx.objectStore(META_STORE);
+      for (const id of victims) {
+        audioStore.delete(id);
+        metaStore.delete(id);
+      }
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
     } catch {
       resolve();
     }

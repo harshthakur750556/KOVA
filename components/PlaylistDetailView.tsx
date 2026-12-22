@@ -39,7 +39,7 @@ interface PlaylistDetailViewProps {
   qualityMode: QualityMode;
   syncingLive: boolean;
   syncMessage: string | null;
-  batchDownload: { active: boolean; done: number; total: number } | null;
+  batchDownload: { active: boolean; done: number; total: number; succeeded?: number; failed?: number } | null;
   onBackToPlaylists: () => void;
   onPlayTrack: (track: Track, queue: Track[]) => void;
   onPlayAll: (tracks: Track[]) => void;
@@ -160,7 +160,7 @@ export function PlaylistDetailView({
 
         {/* Playlist-Level Action Bar */}
         <div className="relative z-10 px-4 sm:px-7 py-3.5 border-t border-[var(--kova-line)] bg-[var(--kova-surface)]/95 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             <button
               type="button"
               data-testid="playlist-play-all"
@@ -214,7 +214,7 @@ export function PlaylistDetailView({
                 <>
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--kova-signal)]" />
                   <span>
-                    {batchDownload.done}/{batchDownload.total}
+                    {batchDownload.succeeded ?? batchDownload.done}/{batchDownload.total}
                   </span>
                 </>
               ) : allOffline ? (
@@ -290,10 +290,12 @@ export function PlaylistDetailView({
           <div className="relative z-10 px-5 sm:px-7 py-2.5 border-t border-[var(--kova-line)] bg-[var(--kova-bg)]/80 space-y-1.5">
             {batchDownload?.active && (
               <div className="space-y-1">
-                <div className="flex items-center justify-between font-mono text-[10px] text-[var(--kova-signal-text)] tabular-nums">
+                <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-[var(--kova-signal-text)] tabular-nums">
                   <span>CACHING TRACKS OFFLINE</span>
                   <span>
-                    {batchDownload.done} / {batchDownload.total}
+                    {batchDownload.succeeded ?? batchDownload.done} saved
+                    {(batchDownload.failed ?? 0) > 0 ? ` · ${batchDownload.failed} unavailable` : ''}
+                    {' '}({batchDownload.done} / {batchDownload.total})
                   </span>
                 </div>
                 <div className="h-1.5 w-full rounded-full bg-[var(--kova-line)] overflow-hidden">

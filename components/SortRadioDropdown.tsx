@@ -36,7 +36,29 @@ export function SortRadioDropdown({
   ariaLabel = 'Sort tracks',
 }: SortRadioDropdownProps) {
   const [open, setOpen] = useState(false);
+  const [alignLeft, setAlignLeft] = useState(true);
   const containerRef = useRef<HTMLDivElement | null>(null);
+
+  const toggleOpen = () => {
+    setOpen((prev) => {
+      const next = !prev;
+      if (next && containerRef.current && typeof window !== 'undefined') {
+        const rect = containerRef.current.getBoundingClientRect();
+        const menuWidth = Math.min(260, window.innerWidth - 24);
+        const spaceOnRight = window.innerWidth - rect.left;
+        const spaceOnLeft = rect.right;
+        // Prefer aligning left edge with button when it fits on screen; only flip right-aligned when near right edge
+        if (spaceOnRight >= menuWidth + 12) {
+          setAlignLeft(true);
+        } else if (spaceOnLeft >= menuWidth + 12) {
+          setAlignLeft(false);
+        } else {
+          setAlignLeft(rect.left <= window.innerWidth - rect.right);
+        }
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -66,7 +88,7 @@ export function SortRadioDropdown({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={ariaLabel}
-        onClick={() => setOpen((o) => !o)}
+        onClick={toggleOpen}
         className={`h-10 px-3 rounded-xl border inline-flex items-center gap-2 font-mono text-[11px] transition cursor-pointer whitespace-nowrap ${
           open
             ? 'border-[var(--kova-signal)] bg-[var(--kova-signal)]/12 text-[var(--kova-text)] shadow-md'
@@ -92,7 +114,7 @@ export function SortRadioDropdown({
             role="radiogroup"
             aria-label={ariaLabel}
             data-testid={`${testId}-menu`}
-            className="absolute right-0 mt-2 w-[260px] rounded-2xl border border-black/[0.12] dark:border-white/[0.14] bg-white/96 dark:bg-[#111118]/96 shadow-[0_20px_50px_rgba(0,0,0,0.22)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.65)] p-2 z-40"
+            className={`absolute ${alignLeft ? 'left-0' : 'right-0'} mt-2 w-[260px] max-w-[calc(100vw-24px)] rounded-2xl border border-black/[0.12] dark:border-white/[0.14] bg-white/96 dark:bg-[#111118]/96 shadow-[0_20px_50px_rgba(0,0,0,0.22)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.65)] p-2 z-40`}
           >
             <div className="px-2.5 pt-1 pb-2 flex items-center justify-between border-b border-black/[0.06] dark:border-white/[0.08] mb-1.5">
               <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-[var(--kova-muted)]">

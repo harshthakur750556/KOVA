@@ -2,7 +2,7 @@ import path from 'node:path';
 import type { NextConfig } from 'next';
 
 const isMobileStaticExport = process.env.KOVA_MOBILE_EXPORT === '1';
-const isStandaloneBuild = !isMobileStaticExport && process.env.KOVA_STANDALONE === '1';
+const isStandaloneBuild = !isMobileStaticExport;
 
 const nextConfig: NextConfig = {
   devIndicators: false,

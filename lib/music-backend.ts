@@ -880,11 +880,11 @@ export async function resolveDirectFullAudioStream(
   if (!query) return { directAudioUrl: null, durationSec: null };
 
   const endpoints = [
-    `https://jiosaavn-api-privatecvc2.vercel.app/search/songs?query=${encodeURIComponent(query)}&limit=10`,
+    `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(query)}&limit=10`,
   ];
   if (broad && cleanTitle.length >= 3 && cleanTitle.toLowerCase() !== query.toLowerCase()) {
     endpoints.push(
-      `https://jiosaavn-api-privatecvc2.vercel.app/search/songs?query=${encodeURIComponent(cleanTitle)}&limit=10`,
+      `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(cleanTitle)}&limit=10`,
     );
   }
 
@@ -1123,8 +1123,8 @@ async function resolveSaavnMirrorFullAudio(
   const query = cleanSpaces(`${cleanTitle} ${primaryArtist}`);
   if (!query) return null;
   const endpoints = [
-    `https://saavn.dev/api/search/songs?query=${encodeURIComponent(query)}&limit=8`,
-    `https://jiosaavn-api-privatecvc2.vercel.app/api/search/songs?query=${encodeURIComponent(`${cleanTitle} ${primaryArtist} original`)}&limit=8`,
+    `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(`${cleanTitle} ${primaryArtist} original`)}&limit=8`,
+    `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(cleanTitle)}&limit=10`,
   ];
 
   for (const endpoint of endpoints) {
@@ -1195,7 +1195,7 @@ async function resolveInvidiousFullAudio(
 ): Promise<VerifiedDirectCandidate | null> {
   const query = cleanSpaces(`${primaryArtist} ${cleanTitle} audio`);
   if (!query) return null;
-  const instances = ['https://inv.nadeko.net', 'https://invidious.nerdvpn.de'];
+  const instances = ['https://invidious.nerdvpn.de', 'https://invidious.tiekoetter.com'];
 
   for (const host of instances) {
     const items = await fetchJsonWithTimeout<InvidiousSearchItemRaw[]>(
@@ -1382,7 +1382,7 @@ export async function resolveFullAudioCandidates(
       resolveRace();
     };
 
-    const hardCapTimer = setTimeout(finish, 3800);
+    const hardCapTimer = setTimeout(finish, 4800);
 
     const onDirectHit = (sourceId: AudioSourceId | null) => {
       if (settled || youtubeForcedFirst) return;
@@ -1634,7 +1634,7 @@ async function searchJioSaavnSongs(query: string, limit = 12): Promise<Track[]> 
   const data = await fetchJsonWithTimeout<{
     data?: { results?: JioSaavnSearchSong[] };
   }>(
-    `https://jiosaavn-api-privatecvc2.vercel.app/api/search/songs?query=${encodeURIComponent(q)}&limit=${Math.min(20, limit)}`,
+    `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(q)}&limit=${Math.min(20, limit)}`,
     2200,
   );
   const results = data?.data?.results || [];

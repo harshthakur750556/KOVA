@@ -427,6 +427,44 @@ export class KovaAudioEngine {
               this.loadSeq,
               true,
             );
+          } else if (
+            (documentHidden || this.ytHiddenPausedTicks >= 2) &&
+            !this.freshRefetchAttempted &&
+            this.currentTrack
+          ) {
+            // Try one non-destructive fresh lookup for a native <audio> stream (which survives backgrounding)
+            this.freshRefetchAttempted = true;
+            const seq = this.loadSeq;
+            const trackToUpgrade = this.currentTrack;
+            const resumeAt = cur > 1 ? cur : 0;
+            void this.fetchFullAudioFromApi(trackToUpgrade, true, undefined, true)
+              .then((freshRes) => {
+                if (this.disposed || seq !== this.loadSeq || !this.wantsPlayback || this.userPaused) return;
+                const upgraded = this.normalizeDirectCandidates(freshRes);
+                if (upgraded.length > 0) {
+                  this.directCandidates = upgraded;
+                  this.directCandidateIdx = 0;
+                  this.pendingSeekSec = resumeAt > 1 ? resumeAt : null;
+                  this.activeSourceLabel = upgraded[0].sourceLabel;
+                  this.onSourceResolvedCallback?.(this.activeSourceLabel, trackToUpgrade.id);
+                  void this.loadHtmlAudioUrl(this.getPreferredStreamUrl(upgraded[0].url), true, seq, true);
+                } else {
+                  try {
+                    this.ytPlayer?.unMute();
+                    this.ytPlayer?.playVideo();
+                  } catch {
+                    /* ignore */
+                  }
+                }
+              })
+              .catch(() => {
+                try {
+                  this.ytPlayer?.unMute();
+                  this.ytPlayer?.playVideo();
+                } catch {
+                  /* ignore */
+                }
+              });
           } else {
             try {
               this.ytPlayer.unMute();
@@ -848,7 +886,7 @@ export class KovaAudioEngine {
                 !this.htmlAudio.ended
               ) {
                 void this.htmlAudio.play().catch(() => {});
-                if (delayMs < 500) attemptResume(delayMs + 280);
+                if (delayMs < 1600) attemptResume(delayMs + 400);
               }
             }, delayMs);
           };
@@ -1301,8 +1339,8 @@ export class KovaAudioEngine {
         return;
       }
 
-      // 2. Offline Mode -> Use IndexedDB cached full-length audio if user is offline
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      // 2. Offline Vault First -> Always play verified local IndexedDB blob instantly (zero buffering offline & in background!)
+      if (typeof window !== 'undefined') {
         const cachedBlob = await getOfflineAudioBlob(track.id);
         if (seq !== this.loadSeq || this.disposed) return;
         if (cachedBlob && cachedBlob.size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {

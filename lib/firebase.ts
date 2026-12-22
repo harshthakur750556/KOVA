@@ -488,6 +488,173 @@ export async function syncUserProfileToCloud(user: User, theme: ThemeMode, quali
   }
 }
 
+export interface CloudPlaybackState {
+  track: Track;
+  currentTime: number;
+  durationSec: number;
+  queueSource?: { type: string; id?: string; label: string; playlistId?: string };
+  shuffle: boolean;
+  repeat: 'off' | 'all' | 'one';
+  volume: number;
+  isPlaying: boolean;
+  savedAt: string;
+  deviceId: string;
+}
+
+export interface CloudUserProfile {
+  uid: string;
+  displayName?: string;
+  theme?: ThemeMode;
+  qualityMode?: QualityMode;
+  historyClearedAt?: string;
+  playbackState?: CloudPlaybackState;
+}
+
+function sanitizeTrackForCloudPlayback(track: Track): Record<string, unknown> {
+  const safe: Record<string, unknown> = {
+    id: String(track.id || '').slice(0, 128),
+    title: String(track.title || 'Untitled').slice(0, 180),
+    artist: String(track.artist || 'Unknown').slice(0, 140),
+    album: String(track.album || 'Single').slice(0, 160),
+    year: Number.isFinite(Number(track.year)) ? Math.round(Number(track.year)) : new Date().getFullYear(),
+    durationSec: Number.isFinite(Number(track.durationSec)) ? Math.max(1, Math.round(Number(track.durationSec))) : 180,
+    codec: track.codec || 'AAC',
+    bitDepth: Number.isFinite(Number(track.bitDepth)) ? Number(track.bitDepth) : 16,
+    sampleRateKhz: Number.isFinite(Number(track.sampleRateKhz)) ? Number(track.sampleRateKhz) : 44.1,
+    bitrateKbps: Number.isFinite(Number(track.bitrateKbps)) ? Number(track.bitrateKbps) : 320,
+    fileSizeBytes: Number.isFinite(Number(track.fileSizeBytes)) ? Math.max(0, Math.round(Number(track.fileSizeBytes))) : 0,
+    coverUrl: String(track.coverUrl || '').slice(0, 600),
+    source: track.source || 'external',
+    synthPreset: String(track.synthPreset || 'solstice').slice(0, 40),
+    liked: Boolean(track.liked),
+    offlineCached: false,
+    addedAt: String(track.addedAt || new Date().toISOString()),
+  };
+  if (track.youtubeVideoId) safe.youtubeVideoId = String(track.youtubeVideoId).slice(0, 40);
+  if (track.streamUrl && !track.streamUrl.startsWith('blob:')) safe.streamUrl = String(track.streamUrl).slice(0, 900);
+  if (track.directFullAudioUrl && !track.directFullAudioUrl.startsWith('blob:')) {
+    safe.directFullAudioUrl = String(track.directFullAudioUrl).slice(0, 900);
+  }
+  if (track.externalUrl) safe.externalUrl = String(track.externalUrl).slice(0, 600);
+  if (track.genre) safe.genre = String(track.genre).slice(0, 80);
+  return safe;
+}
+
+export async function savePlaybackStateToCloud(uid: string, state: CloudPlaybackState): Promise<void> {
+  if (typeof window === 'undefined' || !uid || !state.track?.id) return;
+  if (state.track.source === 'local') return;
+  try {
+    const safeQueueSource = state.queueSource?.label
+      ? {
+          type: String(state.queueSource.type || 'library').slice(0, 40),
+          label: String(state.queueSource.label).slice(0, 120),
+          ...(state.queueSource.id ? { id: String(state.queueSource.id).slice(0, 128) } : {}),
+          ...(state.queueSource.playlistId ? { playlistId: String(state.queueSource.playlistId).slice(0, 128) } : {}),
+        }
+      : undefined;
+
+    await setDoc(
+      doc(getFirebaseDb(), 'users', uid),
+      {
+        uid,
+        playbackState: {
+          track: sanitizeTrackForCloudPlayback(state.track),
+          currentTime: Number.isFinite(state.currentTime) ? Math.max(0, Math.round(state.currentTime * 10) / 10) : 0,
+          durationSec: Number.isFinite(state.durationSec) ? Math.max(0, Math.round(state.durationSec)) : 0,
+          ...(safeQueueSource ? { queueSource: safeQueueSource } : {}),
+          shuffle: Boolean(state.shuffle),
+          repeat: state.repeat === 'all' || state.repeat === 'one' ? state.repeat : 'off',
+          volume: Number.isFinite(state.volume) ? Math.max(0, Math.min(1, Number(state.volume.toFixed(3)))) : 1,
+          isPlaying: Boolean(state.isPlaying),
+          savedAt: state.savedAt || new Date().toISOString(),
+          deviceId: String(state.deviceId || 'unknown').slice(0, 64),
+        },
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true },
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
+  }
+}
+
+export async function saveHistoryClearedAtToCloud(uid: string, isoTimestamp: string): Promise<void> {
+  if (typeof window === 'undefined' || !uid) return;
+  try {
+    await setDoc(
+      doc(getFirebaseDb(), 'users', uid),
+      {
+        uid,
+        historyClearedAt: isoTimestamp,
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true },
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
+  }
+}
+
+export function subscribeUserProfile(
+  uid: string,
+  onProfile: (profile: CloudUserProfile | null) => void,
+): Unsubscribe {
+  if (typeof window === 'undefined' || !uid) return () => {};
+  return onSnapshot(
+    doc(getFirebaseDb(), 'users', uid),
+    (snap) => {
+      if (!snap.exists()) {
+        onProfile(null);
+        return;
+      }
+      const data = snap.data();
+      const rawPs = data.playbackState as Record<string, unknown> | undefined;
+      let playbackState: CloudPlaybackState | undefined;
+      if (rawPs && typeof rawPs === 'object' && rawPs.track && typeof rawPs.track === 'object') {
+        const rawTrack = rawPs.track as Record<string, unknown>;
+        if (rawTrack.id && rawTrack.title) {
+          playbackState = {
+            track: {
+              ...(rawTrack as unknown as Track),
+              id: String(rawTrack.id),
+              title: String(rawTrack.title),
+              artist: String(rawTrack.artist || 'Unknown'),
+              offlineCached: false,
+            },
+            currentTime: Number.isFinite(Number(rawPs.currentTime)) ? Math.max(0, Number(rawPs.currentTime)) : 0,
+            durationSec: Number.isFinite(Number(rawPs.durationSec)) ? Math.max(0, Number(rawPs.durationSec)) : 0,
+            queueSource:
+              rawPs.queueSource && typeof rawPs.queueSource === 'object'
+                ? (rawPs.queueSource as CloudPlaybackState['queueSource'])
+                : undefined,
+            shuffle: Boolean(rawPs.shuffle),
+            repeat: rawPs.repeat === 'all' || rawPs.repeat === 'one' ? rawPs.repeat : 'off',
+            volume: Number.isFinite(Number(rawPs.volume)) ? Math.max(0, Math.min(1, Number(rawPs.volume))) : 1,
+            isPlaying: Boolean(rawPs.isPlaying),
+            savedAt: String(rawPs.savedAt || ''),
+            deviceId: String(rawPs.deviceId || ''),
+          };
+        }
+      }
+      onProfile({
+        uid: String(data.uid || uid),
+        displayName: data.displayName ? String(data.displayName) : undefined,
+        theme: data.theme === 'light' || data.theme === 'dark' ? data.theme : undefined,
+        qualityMode:
+          data.qualityMode === 'original' ||
+          data.qualityMode === 'lossless_16' ||
+          data.qualityMode === 'high_320' ||
+          data.qualityMode === 'data_saver'
+            ? data.qualityMode
+            : undefined,
+        historyClearedAt: data.historyClearedAt ? String(data.historyClearedAt) : undefined,
+        playbackState,
+      });
+    },
+    (err) => handleFirestoreError(err, OperationType.GET, `users/${uid}`),
+  );
+}
+
 export async function saveTrackToCloud(uid: string, track: Track): Promise<void> {
   try {
     const payload: Record<string, unknown> = {
@@ -637,24 +804,27 @@ export function subscribeUserPlaylists(uid: string, onPlaylists: (playlists: Pla
 }
 
 export async function saveListeningEventToCloud(uid: string, event: ListeningEvent): Promise<void> {
+  const safeId = String(event.id || `ev_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128) || `ev_${Date.now()}`;
+  const rawDuration = Number(event.durationListenedSec);
+  const safeDuration = Number.isFinite(rawDuration) ? Math.max(0, Math.min(43200, Math.round(rawDuration))) : 0;
   try {
     const payload: Record<string, unknown> = {
-      id: event.id.slice(0, 128),
+      id: safeId,
       ownerUid: uid,
-      trackId: event.trackId.slice(0, 128),
-      title: event.title.slice(0, 180),
-      artist: event.artist.slice(0, 140),
-      genre: (event.genre || 'Music').slice(0, 80),
-      codec: event.codec,
-      qualityMode: event.qualityMode,
-      durationListenedSec: Math.max(0, Math.min(43200, Math.round(event.durationListenedSec))),
-      playedAt: event.playedAt,
+      trackId: String(event.trackId || '').slice(0, 128),
+      title: String(event.title || 'Untitled').slice(0, 180),
+      artist: String(event.artist || 'Unknown').slice(0, 140),
+      genre: String(event.genre || 'Music').slice(0, 80),
+      codec: event.codec || 'AAC',
+      qualityMode: event.qualityMode || 'original',
+      durationListenedSec: safeDuration,
+      playedAt: String(event.playedAt || new Date().toISOString()),
     };
-    if (event.album) payload.album = event.album.slice(0, 160);
-    if (event.coverUrl) payload.coverUrl = event.coverUrl.slice(0, 600);
-    await setDoc(doc(getFirebaseDb(), 'users', uid, 'listeningEvents', event.id), payload, { merge: true });
+    if (event.album) payload.album = String(event.album).slice(0, 160);
+    if (event.coverUrl) payload.coverUrl = String(event.coverUrl).slice(0, 600);
+    await setDoc(doc(getFirebaseDb(), 'users', uid, 'listeningEvents', safeId), payload, { merge: true });
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `users/${uid}/listeningEvents/${event.id}`);
+    handleFirestoreError(err, OperationType.WRITE, `users/${uid}/listeningEvents/${safeId}`);
   }
 }
 
@@ -699,38 +869,57 @@ export function subscribeUserListeningEvents(
   uid: string,
   onEvents: (events: ListeningEvent[]) => void,
 ): Unsubscribe {
-  if (typeof window === 'undefined') return () => {};
-  const q = query(
-    collection(getFirebaseDb(), 'users', uid, 'listeningEvents'),
-    orderBy('playedAt', 'desc'),
-    limit(400),
-  );
-  return onSnapshot(
-    q,
+  if (typeof window === 'undefined' || !uid) return () => {};
+  const colRef = collection(getFirebaseDb(), 'users', uid, 'listeningEvents');
+  let activeUnsub: Unsubscribe | null = null;
+  let fallbackActive = false;
+
+  const mapDocs = (docs: Array<{ id: string; data: () => Record<string, unknown> }>): ListeningEvent[] =>
+    docs
+      .map((d) => {
+        const data = d.data();
+        const dur = Number(data.durationListenedSec);
+        return {
+          id: String(data.id || d.id),
+          trackId: String(data.trackId || ''),
+          title: String(data.title || 'Untitled'),
+          artist: String(data.artist || 'Unknown'),
+          album: data.album ? String(data.album) : undefined,
+          coverUrl: data.coverUrl ? String(data.coverUrl) : undefined,
+          genre: String(data.genre || 'Music'),
+          codec: (data.codec as ListeningEvent['codec']) || 'FLAC',
+          qualityMode: (data.qualityMode as ListeningEvent['qualityMode']) || 'original',
+          durationListenedSec: Number.isFinite(dur) ? Math.max(0, dur) : 0,
+          playedAt: String(data.playedAt || new Date().toISOString()),
+        };
+      })
+      .sort((a, b) => (Date.parse(b.playedAt) || 0) - (Date.parse(a.playedAt) || 0))
+      .slice(0, 250);
+
+  const orderedQuery = query(colRef, orderBy('playedAt', 'desc'), limit(400));
+  activeUnsub = onSnapshot(
+    orderedQuery,
     (snap) => {
-      const items = snap.docs
-        .map((d) => {
-          const data = d.data();
-          return {
-            id: String(data.id || d.id),
-            trackId: String(data.trackId || ''),
-            title: String(data.title || 'Untitled'),
-            artist: String(data.artist || 'Unknown'),
-            album: data.album ? String(data.album) : undefined,
-            coverUrl: data.coverUrl ? String(data.coverUrl) : undefined,
-            genre: String(data.genre || 'Music'),
-            codec: data.codec || 'FLAC',
-            qualityMode: data.qualityMode || 'original',
-            durationListenedSec: Number(data.durationListenedSec || 0),
-            playedAt: String(data.playedAt || new Date().toISOString()),
-          };
-        })
-        .sort((a, b) => Date.parse(b.playedAt) - Date.parse(a.playedAt))
-        .slice(0, 250);
-      onEvents(items);
+      onEvents(mapDocs(snap.docs));
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/listeningEvents`),
+    (err) => {
+      if (!fallbackActive) {
+        fallbackActive = true;
+        // Fallback unordered listener ensures cross-device history keeps syncing even if ordered index/field fails
+        activeUnsub = onSnapshot(
+          query(colRef, limit(400)),
+          (snap) => onEvents(mapDocs(snap.docs)),
+          (fallbackErr) => handleFirestoreError(fallbackErr, OperationType.LIST, `users/${uid}/listeningEvents`),
+        );
+      } else {
+        handleFirestoreError(err, OperationType.LIST, `users/${uid}/listeningEvents`);
+      }
+    },
   );
+
+  return () => {
+    if (activeUnsub) activeUnsub();
+  };
 }
 
 export async function submitFeedbackToCloud(entry: {

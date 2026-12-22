@@ -2,61 +2,17 @@
 
 import { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
-import { inject, pageview, track, type BeforeSendEvent } from '@vercel/analytics';
 import { collectClientContext, dispatchKovaAnalyticsEvent } from '@/lib/kova-analytics-client';
 import type { WebVitalMetricName } from '@/lib/vercel-analytics-bridge';
 
 export function KovaVercelAnalytics() {
   const pathname = usePathname();
-  const injectedRef = useRef(false);
   const lastRecordedRouteRef = useRef<string>('');
   const lastRecordedAtRef = useRef<number>(0);
   const sessionStartedAtRef = useRef<number>(0);
   const vitalsSentRef = useRef<Set<WebVitalMetricName>>(new Set());
 
-  // Initialize @vercel/analytics cleanly on the client using its root inject() API
-  // with framework: 'next' so SSR/Webpack never trips on @vercel/analytics/next's nested client boundary.
-  useEffect(() => {
-    if (typeof window === 'undefined' || injectedRef.current) return;
-    injectedRef.current = true;
-    if (sessionStartedAtRef.current === 0) {
-      sessionStartedAtRef.current = Date.now();
-    }
-
-    const handleBeforeSend = (event: BeforeSendEvent): BeforeSendEvent | null => {
-      try {
-        const ctx = collectClientContext(event.url);
-        const now = Date.now();
-        if (event.type === 'pageview') {
-          if (lastRecordedRouteRef.current !== ctx.route || now - lastRecordedAtRef.current >= 1500) {
-            lastRecordedRouteRef.current = ctx.route;
-            lastRecordedAtRef.current = now;
-            void dispatchKovaAnalyticsEvent({
-              kind: 'pageview',
-              name: 'pageview',
-              ...ctx,
-              durationMs: Math.max(0, now - (sessionStartedAtRef.current || now)),
-            });
-          }
-        }
-      } catch {
-        // Never drop Vercel Analytics event due to telemetry mirror error
-      }
-      return event;
-    };
-
-    try {
-      inject({
-        framework: 'next',
-        disableAutoTrack: true,
-        beforeSend: handleBeforeSend,
-      });
-    } catch {
-      // Non-blocking if script injection is restricted
-    }
-  }, []);
-
-  // Track every App Router route transition in both @vercel/analytics and real-time Firestore stream
+  // Track every App Router route transition in the real-time first-party analytics stream
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (sessionStartedAtRef.current === 0) {
@@ -69,12 +25,6 @@ export function KovaVercelAnalytics() {
     }
     lastRecordedRouteRef.current = route;
     lastRecordedAtRef.current = now;
-
-    try {
-      pageview({ route, path: route });
-    } catch {
-      // Non-blocking
-    }
 
     const ctx = collectClientContext();
     void dispatchKovaAnalyticsEvent({
@@ -96,11 +46,6 @@ export function KovaVercelAnalytics() {
       vitalsSentRef.current.add(vitalName);
       const ctx = collectClientContext();
       const rounded = vitalName === 'CLS' ? Number(value.toFixed(4)) : Math.round(value);
-      try {
-        track(`vital_${vitalName.toLowerCase()}`, { value: rounded, route: ctx.route });
-      } catch {
-        // Ignore if blocked
-      }
       void dispatchKovaAnalyticsEvent({
         kind: 'vital',
         name: `vital_${vitalName}`,

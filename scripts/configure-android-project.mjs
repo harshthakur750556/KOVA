@@ -492,9 +492,15 @@ public class MainActivity extends BridgeActivity {
         WebView webView = this.bridge.getWebView();
         webView.onResume();
         webView.resumeTimers();
-        if (notifyRecover) {
-            dispatchJsMediaEvent("kova-bg-recover");
-        }
+        webView.post(() -> {
+            if (!backgroundPlaybackActive || this.bridge == null || this.bridge.getWebView() == null) return;
+            WebView wv = this.bridge.getWebView();
+            wv.onResume();
+            wv.resumeTimers();
+            if (notifyRecover) {
+                dispatchJsMediaEvent("kova-bg-recover");
+            }
+        });
     }
 
     @Override

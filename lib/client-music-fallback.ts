@@ -14,10 +14,10 @@ const AUDIUS_NODES = [
 ];
 
 const PIPED_INSTANCES = [
-  'https://pipedapi.kavin.rocks',
   'https://api.piped.private.coffee',
-  'https://pipedapi.adminforge.de',
 ];
+
+const SAAVN_SEARCH_API = 'https://saavn.sumit.co/api/search/songs';
 
 const LRCLIB_BASE = 'https://lrclib.net/api';
 const GITHUB_RELEASES_API = 'https://api.github.com/repos/xeno-kova/kova/releases/latest';
@@ -347,6 +347,50 @@ async function resolveDirectFullAudioClient(
   const audioIds: string[] = [];
 
   const q = `${title} ${artist}`.trim();
+  // Try CORS-enabled JioSaavn API directly for native <audio> background & offline streams
+  const saavnJson = (await fetchJsonDirect(
+    `${SAAVN_SEARCH_API}?query=${encodeURIComponent(q)}&limit=6`,
+    nativeFetch,
+    3800,
+  )) as {
+    data?: {
+      results?: Array<{
+        name?: string;
+        duration?: number | string;
+        artists?: { primary?: Array<{ name?: string }> };
+        downloadUrl?: Array<{ quality?: string; url?: string; link?: string }>;
+      }>;
+    };
+  } | null;
+  const saavnResults = Array.isArray(saavnJson?.data?.results) ? saavnJson!.data!.results! : [];
+  const normTitle = title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const normArtist = artist.split(',')[0].toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  for (const item of saavnResults) {
+    const itemTitle = String(item.name || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const itemArtist = (item.artists?.primary || [])
+      .map((a) => String(a.name || '').toLowerCase())
+      .join(' ');
+    const dur = Number(item.duration || 0);
+    if (!itemTitle || dur < 65) continue;
+    const titleHit = itemTitle === normTitle || itemTitle.includes(normTitle) || normTitle.includes(itemTitle);
+    const artistHit = !normArtist || itemArtist.includes(normArtist);
+    if (!titleHit || !artistHit) continue;
+    const dls = Array.isArray(item.downloadUrl) ? item.downloadUrl : [];
+    const pick =
+      dls.find((d) => d.quality === '320kbps') ||
+      dls.find((d) => d.quality === '160kbps') ||
+      dls[dls.length - 1];
+    const url = (pick?.url || pick?.link || '').replace(/^http:\/\//i, 'https://');
+    if (url.startsWith('https://')) {
+      directCandidates.push({
+        url,
+        sourceId: 'jiosaavn',
+        sourceLabel: `JioSaavn ${pick?.quality || 'HD'}`,
+      });
+      break;
+    }
+  }
+
   const audiusHits = await fetchAudiusSearch(q, 5, nativeFetch);
   for (const hit of audiusHits.slice(0, 2)) {
     if (hit.directFullAudioUrl) {

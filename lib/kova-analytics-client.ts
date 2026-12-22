@@ -1,4 +1,3 @@
-import { track } from '@vercel/analytics';
 import { resolveApiUrl } from '@/lib/api-url';
 import { getOrCreateClientSessionId, getOrCreateVisitorId } from '@/lib/client-ids';
 import {
@@ -123,12 +122,6 @@ export function trackKovaAnalyticsEvent(
         cleanProps[k] = v;
       }
     }
-  }
-
-  try {
-    track(cleanName, Object.keys(cleanProps).length > 0 ? cleanProps : undefined);
-  } catch {
-    // Non-blocking if Vercel Analytics script is blocked by browser privacy extensions
   }
 
   const ctx = collectClientContext();

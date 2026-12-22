@@ -11,6 +11,8 @@
         "theme": { "type": "string", "enum": ["dark", "light"] },
         "qualityMode": { "type": "string", "enum": ["original", "lossless_16", "high_320", "data_saver"] },
         "storageQuotaBytes": { "type": "number" },
+        "historyClearedAt": { "type": "string", "format": "date-time", "maxLength": 40 },
+        "playbackState": { "type": "object", "description": "Cross-device last played track and resume position." },
         "updatedAt": { "type": "string", "format": "date-time", "minLength": 10, "maxLength": 40 }
       },
       "required": ["uid", "displayName", "theme", "qualityMode", "updatedAt"]
