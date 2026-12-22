@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import type { GitHubReleaseInfo, ReleaseTargetId } from '@/lib/types';
+import type { AndroidReleaseVersionInfo, GitHubReleaseInfo, ReleaseTargetId } from '@/lib/types';
 import {
   RELEASE_TARGET_SPECS,
   buildCanonicalLatestDownloadUrl,
   buildGitHubReleasesPageUrl,
+  parseAndroidVersionFromAssetName,
   readEnvReleaseOverrides,
   resolveReleaseTargets,
   selectFreshestReleaseAndAssets,
@@ -223,6 +224,75 @@ export async function GET(req: NextRequest) {
     canonicalReachable,
   });
 
+  const androidTarget = resolvedTargets.find((t) => t.id === 'android_apk');
+  let androidVersion: AndroidReleaseVersionInfo | null = null;
+  if (androidTarget?.available) {
+    const manifestAsset = (primaryRelease?.assets || []).find(
+      (a) => a.name.toLowerCase() === 'android-version.json' && a.browser_download_url,
+    );
+    if (manifestAsset?.browser_download_url) {
+      try {
+        const parsedManifestUrl = new URL(manifestAsset.browser_download_url);
+        if (
+          parsedManifestUrl.protocol === 'https:' &&
+          (parsedManifestUrl.hostname === 'github.com' ||
+            parsedManifestUrl.hostname.endsWith('.githubusercontent.com'))
+        ) {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 2200);
+          const mRes = await fetch(parsedManifestUrl.toString(), {
+            signal: ctrl.signal,
+            headers: { 'User-Agent': 'KOVA-App/2.2' },
+            cache: 'no-store',
+          }).catch(() => null);
+          clearTimeout(timer);
+          if (mRes?.ok) {
+            const mJson = (await mRes.json().catch(() => null)) as {
+              versionName?: string;
+              versionCode?: number;
+              buildDate?: string;
+              fileName?: string;
+              persistentKeystore?: boolean;
+            } | null;
+            if (mJson?.versionName) {
+              androidVersion = {
+                versionName: String(mJson.versionName),
+                versionCode:
+                  typeof mJson.versionCode === 'number' && Number.isFinite(mJson.versionCode)
+                    ? mJson.versionCode
+                    : null,
+                buildDate: typeof mJson.buildDate === 'string' ? mJson.buildDate : null,
+                fileName:
+                  typeof mJson.fileName === 'string' && mJson.fileName
+                    ? mJson.fileName
+                    : androidTarget.fileName,
+                downloadUrl: androidTarget.upstreamUrl || androidTarget.downloadUrl,
+                persistentKeystore: Boolean(mJson.persistentKeystore),
+              };
+            }
+          }
+        }
+      } catch {
+        /* fallback to filename parsing */
+      }
+    }
+    if (!androidVersion) {
+      const parsedFromName = parseAndroidVersionFromAssetName(androidTarget.fileName);
+      if (parsedFromName) {
+        androidVersion = {
+          versionName: parsedFromName.versionName,
+          versionCode: parsedFromName.versionCode,
+          buildDate: parsedFromName.buildDate,
+          fileName: androidTarget.fileName,
+          downloadUrl: androidTarget.upstreamUrl || androidTarget.downloadUrl,
+        };
+      }
+    }
+    if (androidVersion && !androidTarget.versionLabel) {
+      androidTarget.versionLabel = `v${androidVersion.versionName}`;
+    }
+  }
+
   const info: GitHubReleaseInfo = {
     tagName: primaryRelease?.tag_name || 'latest',
     releaseName: primaryRelease?.name || 'KOVA Official Installers',
@@ -230,6 +300,7 @@ export async function GET(req: NextRequest) {
     liveFromGitHub: Boolean(primaryRelease),
     repoUrl,
     actionsUrl: primaryRelease?.html_url || releasesUrl,
+    androidVersion,
     targets: resolvedTargets,
   };
 

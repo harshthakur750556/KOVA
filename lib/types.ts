@@ -243,6 +243,15 @@ export interface RankedArtistEntry {
   sourceLabel: string;
 }
 
+export interface AndroidReleaseVersionInfo {
+  versionName: string;
+  versionCode: number | null;
+  buildDate: string | null;
+  fileName: string;
+  downloadUrl: string;
+  persistentKeystore?: boolean;
+}
+
 export interface GitHubReleaseTarget {
   id: ReleaseTargetId;
   platform: string;
@@ -255,6 +264,7 @@ export interface GitHubReleaseTarget {
   source?: 'local' | 'env_override' | 'github_release' | 'github_latest_canonical' | 'pending_release';
   releasesUrl?: string;
   workflowUrl?: string;
+  versionLabel?: string | null;
   notes: string;
 }
 
@@ -265,6 +275,7 @@ export interface GitHubReleaseInfo {
   liveFromGitHub: boolean;
   repoUrl?: string;
   actionsUrl?: string;
+  androidVersion?: AndroidReleaseVersionInfo | null;
   targets: GitHubReleaseTarget[];
 }
 

@@ -231,7 +231,11 @@ export function DeviceShowcasePanel({
                         {target.platform}
                       </h2>
                       <div className="text-xs font-medium text-[var(--kova-signal-text)] mt-0.5">
-                        .{target.format.toLowerCase()} · {release?.tagName || 'latest'}
+                        .{target.format.toLowerCase()} ·{' '}
+                        {target.versionLabel ||
+                          (target.id === 'android_apk' && release?.androidVersion?.versionName
+                            ? `v${release.androidVersion.versionName}`
+                            : release?.tagName || 'latest')}
                       </div>
                     </div>
                   </div>

@@ -431,6 +431,7 @@ if (fs.existsSync(manifestPath)) {
     'android.permission.FOREGROUND_SERVICE',
     'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
     'android.permission.POST_NOTIFICATIONS',
+    'android.permission.REQUEST_INSTALL_PACKAGES',
   ];
   for (const perm of requiredPermissions) {
     if (!manifest.includes(perm)) {
@@ -461,6 +462,21 @@ if (fs.existsSync(manifestPath)) {
             android:exported="false"
             android:stopWithTask="false"
             android:foregroundServiceType="mediaPlayback" />
+    </application>`,
+    );
+  }
+  if (!manifest.includes('kovafileprovider')) {
+    manifest = manifest.replace(
+      '</application>',
+      `        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="\${applicationId}.kovafileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/kova_file_paths" />
+        </provider>
     </application>`,
     );
   }
@@ -529,6 +545,32 @@ if (fs.existsSync(manifestPath)) {
     );
   }
   fs.writeFileSync(manifestPath, manifest);
+}
+
+// 4.1 Scoped FileProvider paths strictly limited to cache/updates/ for in-place APK upgrades
+const xmlResDir = path.join(resDir, 'xml');
+fs.mkdirSync(xmlResDir, { recursive: true });
+fs.writeFileSync(
+  path.join(xmlResDir, 'kova_file_paths.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="kova_updates" path="updates/" />
+</paths>
+`,
+);
+
+let allowedApiHost = 'kova.harshthakur750556.workers.dev';
+try {
+  const rawApiOrigin =
+    process.env.KOVA_API_ORIGIN ||
+    process.env.NEXT_PUBLIC_KOVA_API_ORIGIN ||
+    'https://kova.harshthakur750556.workers.dev';
+  const parsed = new URL(rawApiOrigin);
+  if (parsed.hostname && /^[a-z0-9.-]+$/i.test(parsed.hostname)) {
+    allowedApiHost = parsed.hostname.toLowerCase();
+  }
+} catch {
+  /* keep default host */
 }
 
 const javaPkgDir = path.join(androidDir, 'app', 'src', 'main', 'java', 'com', 'xeno', 'kova');
@@ -1377,12 +1419,14 @@ fs.writeFileSync(
 
 import android.Manifest;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
@@ -1390,6 +1434,7 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.browser.customtabs.CustomTabsIntent;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 import com.getcapacitor.BridgeActivity;
 import com.google.android.gms.auth.api.signin.GoogleSignIn;
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
@@ -1400,6 +1445,11 @@ import com.google.android.gms.tasks.Task;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONObject;
@@ -1495,6 +1545,7 @@ public class MainActivity extends BridgeActivity {
             webView.addJavascriptInterface(new KovaAuthBridge(), "KovaAndroidAuth");
             webView.addJavascriptInterface(new KovaBackgroundBridge(), "KovaAndroidBackground");
             webView.addJavascriptInterface(new KovaYtDlpBridge(), "KovaAndroidYtDlp");
+            webView.addJavascriptInterface(new KovaUpdaterBridge(), "KovaAndroidUpdater");
         }
         captureIntentAuth(getIntent());
     }
@@ -1789,6 +1840,181 @@ public class MainActivity extends BridgeActivity {
             return out != null ? out : "";
         }
     }
+
+    public class KovaUpdaterBridge {
+        private final String allowedApiHost = "${allowedApiHost}";
+        private volatile boolean downloading = false;
+
+        private boolean isTrustedUpdateUrl(String rawUrl) {
+            if (rawUrl == null || rawUrl.trim().isEmpty()) return false;
+            try {
+                URL parsed = new URL(rawUrl.trim());
+                if (!"https".equalsIgnoreCase(parsed.getProtocol())) return false;
+                String host = parsed.getHost() != null ? parsed.getHost().toLowerCase(Locale.ROOT) : "";
+                return "github.com".equals(host)
+                    || host.endsWith(".githubusercontent.com")
+                    || host.equals(allowedApiHost);
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        private void emitProgress(String status, int percent, String message) {
+            if (MainActivity.this.bridge == null || MainActivity.this.bridge.getWebView() == null) return;
+            try {
+                JSONObject detail = new JSONObject();
+                detail.put("status", status);
+                detail.put("percent", percent);
+                if (message != null && !message.isEmpty()) detail.put("message", message);
+                final String json = detail.toString();
+                MainActivity.this.bridge.getWebView().post(() -> {
+                    String js = "window.dispatchEvent(new CustomEvent('kova-apk-update-progress',{detail:" + json + "}));";
+                    MainActivity.this.bridge.getWebView().evaluateJavascript(js, null);
+                });
+            } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
+        public String getInstalledAppVersion() {
+            JSONObject obj = new JSONObject();
+            try {
+                PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+                long code = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                    ? info.getLongVersionCode()
+                    : info.versionCode;
+                obj.put("versionName", info.versionName != null ? info.versionName : "0.0.0");
+                obj.put("versionCode", code);
+            } catch (Exception ignored) {
+                try {
+                    obj.put("versionName", "0.0.0");
+                    obj.put("versionCode", 0);
+                } catch (Exception ignored2) {}
+            }
+            return obj.toString();
+        }
+
+        @JavascriptInterface
+        public boolean downloadAndInstallApk(final String rawUrl, final String versionName) {
+            if (downloading) return true;
+            if (!isTrustedUpdateUrl(rawUrl)) {
+                emitProgress("error", 0, "Blocked untrusted update source URL.");
+                return false;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {
+                runOnUiThread(() -> {
+                    try {
+                        Intent permIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()));
+                        permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(permIntent);
+                    } catch (Exception ignored) {}
+                });
+                emitProgress("permission", 0, "Allow KOVA to install updates, then tap Upgrade Now again.");
+                return false;
+            }
+
+            downloading = true;
+            emitProgress("downloading", 0, "Starting download...");
+            new Thread(() -> {
+                HttpURLConnection conn = null;
+                InputStream in = null;
+                FileOutputStream out = null;
+                try {
+                    String currentUrl = rawUrl.trim();
+                    int redirects = 0;
+                    while (redirects < 5) {
+                        if (!isTrustedUpdateUrl(currentUrl)) {
+                            emitProgress("error", 0, "Redirect host is not allowed for updates.");
+                            return;
+                        }
+                        conn = (HttpURLConnection) new URL(currentUrl).openConnection();
+                        conn.setInstanceFollowRedirects(false);
+                        conn.setConnectTimeout(15000);
+                        conn.setReadTimeout(30000);
+                        conn.setRequestProperty("User-Agent", "KOVA-Android-Updater/1.0");
+                        int code = conn.getResponseCode();
+                        if (code >= 300 && code < 400) {
+                            String loc = conn.getHeaderField("Location");
+                            conn.disconnect();
+                            if (loc == null || loc.isEmpty()) break;
+                            currentUrl = new URL(new URL(currentUrl), loc).toString();
+                            redirects++;
+                            continue;
+                        }
+                        break;
+                    }
+                    if (conn == null || conn.getResponseCode() != HttpURLConnection.HTTP_OK) {
+                        emitProgress("error", 0, "Could not download the latest APK. Try again shortly.");
+                        return;
+                    }
+
+                    File updatesDir = new File(getCacheDir(), "updates");
+                    if (!updatesDir.exists() && !updatesDir.mkdirs()) {
+                        emitProgress("error", 0, "Could not prepare update cache directory.");
+                        return;
+                    }
+                    File apkFile = new File(updatesDir, "kova-update.apk");
+                    String canonicalDir = updatesDir.getCanonicalPath() + File.separator;
+                    if (!apkFile.getCanonicalPath().startsWith(canonicalDir)) {
+                        emitProgress("error", 0, "Invalid update destination path.");
+                        return;
+                    }
+
+                    long total = conn.getContentLengthLong();
+                    long received = 0;
+                    int lastPct = -1;
+                    in = conn.getInputStream();
+                    out = new FileOutputStream(apkFile);
+                    byte[] buffer = new byte[16384];
+                    int read;
+                    while ((read = in.read(buffer)) != -1) {
+                        out.write(buffer, 0, read);
+                        received += read;
+                        if (total > 0) {
+                            int pct = (int) Math.min(100, (received * 100L) / total);
+                            if (pct != lastPct && (pct == 100 || pct - lastPct >= 2)) {
+                                lastPct = pct;
+                                emitProgress("downloading", pct, "Downloading v" + (versionName != null ? versionName : "latest") + "...");
+                            }
+                        }
+                    }
+                    out.flush();
+                    out.close();
+                    out = null;
+
+                    if (apkFile.length() < 500_000L) {
+                        apkFile.delete();
+                        emitProgress("error", 0, "Downloaded file was incomplete. Please retry.");
+                        return;
+                    }
+
+                    final Uri apkUri = FileProvider.getUriForFile(
+                        MainActivity.this,
+                        getPackageName() + ".kovafileprovider",
+                        apkFile
+                    );
+                    emitProgress("installing", 100, "Opening Android installer...");
+                    runOnUiThread(() -> {
+                        try {
+                            Intent installIntent = new Intent(Intent.ACTION_VIEW);
+                            installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+                            installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(installIntent);
+                        } catch (Exception e) {
+                            emitProgress("error", 0, "Could not launch installer. Update may require matching signing key.");
+                        }
+                    });
+                } catch (Exception e) {
+                    emitProgress("error", 0, "Update download failed. Check your connection and retry.");
+                } finally {
+                    downloading = false;
+                    try { if (in != null) in.close(); } catch (Exception ignored) {}
+                    try { if (out != null) out.close(); } catch (Exception ignored) {}
+                    try { if (conn != null) conn.disconnect(); } catch (Exception ignored) {}
+                }
+            }).start();
+            return true;
+        }
+    }
 }
 `,
 );
@@ -1820,9 +2046,9 @@ if (fs.existsSync(appGradlePath)) {
     const signingBlock = `    signingConfigs {
         release {
             storeFile file(System.getenv("KOVA_KEYSTORE_PATH") ?: "kova-release.keystore")
-            storePassword System.getenv("KOVA_KEYSTORE_PASSWORD") ?: "kovaStudioRelease2026"
+            storePassword System.getenv("KOVA_KEYSTORE_PASSWORD") ?: ""
             keyAlias System.getenv("KOVA_KEY_ALIAS") ?: "kova"
-            keyPassword System.getenv("KOVA_KEY_PASSWORD") ?: "kovaStudioRelease2026"
+            keyPassword System.getenv("KOVA_KEY_PASSWORD") ?: ""
         }
     }
     buildTypes {`;

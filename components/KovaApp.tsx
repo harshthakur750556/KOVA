@@ -74,6 +74,7 @@ import { splitArtistNames } from '@/lib/artist-parser';
 import { decodeSharedPlaylist } from '@/lib/playlist-share';
 import { HEADPHONE_PROFILE_EQ, KovaAudioEngine } from '@/lib/audio-engine';
 import { KovaBackgroundDaemon } from '@/lib/background-daemon';
+import { AndroidUpdateBanner } from '@/components/AndroidUpdateBanner';
 import { buildClockSyncedWaveFrame, type AudioWaveFrame } from '@/lib/audio-wave';
 import {
   getAppRuntimeKind,
@@ -6462,6 +6463,9 @@ export function KovaApp() {
         onSwitchSource={(target) => void handleSwitchTrackSource(target)}
         onOpenSourceSettings={() => setActiveNav('settings')}
       />
+
+      {/* Automatic Android APK In-Place Update Prompt */}
+      <AndroidUpdateBanner />
 
       {/* Native Mobile Floating Glass Mini-Player + 5-Tab Navigation */}
       <MobileBottomBar

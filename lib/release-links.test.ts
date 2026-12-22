@@ -4,7 +4,10 @@ import {
   RELEASE_TARGET_SPECS,
   buildCanonicalLatestDownloadUrl,
   buildDirectDownloadEndpoint,
+  buildGitHubWorkflowUrl,
   getReleaseTargetSpec,
+  isNewerAndroidRelease,
+  parseAndroidVersionFromAssetName,
   readEnvReleaseOverrides,
   resolveReleaseTargets,
   selectFreshestReleaseAndAssets,
@@ -175,4 +178,60 @@ test('resolveReleaseTargets supports env overrides and marks unverified targets 
   assert.equal(andr.source, 'pending_release');
   assert.equal(andr.available, false);
   assert.equal(andr.releasesUrl, `https://github.com/${TEST_REPO}/releases`);
+});
+
+test('parses merged APK version names, compares updates, and points workflow link to kova-pipeline.yml', () => {
+  assert.equal(
+    buildGitHubWorkflowUrl(TEST_REPO),
+    `https://github.com/${TEST_REPO}/actions/workflows/kova-pipeline.yml`,
+  );
+
+  const parsed = parseAndroidVersionFromAssetName('KOVA-android-v0.1.42-2026.12.22.apk');
+  assert.deepEqual(parsed, {
+    versionName: '0.1.42-2026.12.22',
+    versionCode: 1042,
+    buildDate: '2026.12.22',
+  });
+
+  assert.equal(parseAndroidVersionFromAssetName('KOVA-android-latest.apk'), null);
+  assert.equal(
+    isNewerAndroidRelease(
+      { versionName: '0.1.41-2026.12.21', versionCode: 1041 },
+      { versionName: '0.1.42-2026.12.22', versionCode: 1042 },
+    ),
+    true,
+  );
+  assert.equal(
+    isNewerAndroidRelease(
+      { versionName: '0.1.42-2026.12.22', versionCode: 1042 },
+      { versionName: '0.1.42-2026.12.22', versionCode: 1042 },
+    ),
+    false,
+  );
+
+  const picked = selectPreferredAssetForTarget(
+    [
+      {
+        id: 9,
+        tag_name: 'latest',
+        published_at: '2026-12-22T12:00:00Z',
+        assets: [
+          {
+            name: 'KOVA-android-latest.apk',
+            browser_download_url: `https://github.com/${TEST_REPO}/releases/download/latest/KOVA-android-latest.apk`,
+            size: 26_000_000,
+            updated_at: '2026-12-22T12:00:00Z',
+          },
+          {
+            name: 'KOVA-android-v0.1.42-2026.12.22.apk',
+            browser_download_url: `https://github.com/${TEST_REPO}/releases/download/latest/KOVA-android-v0.1.42-2026.12.22.apk`,
+            size: 26_000_000,
+            updated_at: '2026-12-22T12:00:00Z',
+          },
+        ],
+      },
+    ],
+    getReleaseTargetSpec('android_apk')!,
+  );
+  assert.equal(picked?.asset.name, 'KOVA-android-v0.1.42-2026.12.22.apk');
 });

@@ -100,7 +100,66 @@ export function buildGitHubReleasesPageUrl(repo: string): string {
 
 export function buildGitHubWorkflowUrl(repo: string): string {
   const cleanRepo = repo.replace(/^\/+|\/+$/g, '');
-  return `https://github.com/${cleanRepo}/actions/workflows/build-executables.yml`;
+  return `https://github.com/${cleanRepo}/actions/workflows/kova-pipeline.yml`;
+}
+
+export function parseAndroidVersionFromAssetName(fileName: string | null | undefined): {
+  versionName: string;
+  versionCode: number | null;
+  buildDate: string | null;
+} | null {
+  const clean = (fileName || '').trim();
+  if (!clean || !/\.apk$/i.test(clean)) return null;
+  // Matches KOVA-android-v0.1.42-2026.12.22.apk
+  const merged = /v?(\d+\.\d+\.\d+)-(\d{4}\.\d{2}\.\d{2})\.apk$/i.exec(clean);
+  if (merged) {
+    const versionName = `${merged[1]}-${merged[2]}`;
+    const patch = Number(merged[1].split('.')[2]);
+    const versionCode = Number.isFinite(patch) && patch >= 0 ? 1000 + patch : null;
+    return { versionName, versionCode, buildDate: merged[2] };
+  }
+  // Matches KOVA-android-1.0.5.apk or KOVA-android-v1.0.5.apk
+  const simple = /v?(\d+\.\d+\.\d+)\.apk$/i.exec(clean);
+  if (simple) {
+    return { versionName: simple[1], versionCode: null, buildDate: null };
+  }
+  return null;
+}
+
+export function isNewerAndroidRelease(
+  installed: { versionName?: string | null; versionCode?: number | null },
+  latest: { versionName?: string | null; versionCode?: number | null },
+): boolean {
+  const instCode = typeof installed.versionCode === 'number' && Number.isFinite(installed.versionCode)
+    ? installed.versionCode
+    : null;
+  const latestCode = typeof latest.versionCode === 'number' && Number.isFinite(latest.versionCode)
+    ? latest.versionCode
+    : null;
+  if (instCode !== null && latestCode !== null) {
+    return latestCode > instCode;
+  }
+
+  const instVer = (installed.versionName || '').trim().replace(/^v/i, '');
+  const latestVer = (latest.versionName || '').trim().replace(/^v/i, '');
+  if (!latestVer || latestVer === 'latest') return false;
+  if (!instVer) return true;
+  if (instVer === latestVer) return false;
+
+  const parseNums = (raw: string) =>
+    raw
+      .split(/[-.]/)
+      .map((part) => Number(part))
+      .filter((n) => Number.isFinite(n));
+  const a = parseNums(instVer);
+  const b = parseNums(latestVer);
+  const maxLen = Math.max(a.length, b.length);
+  for (let i = 0; i < maxLen; i++) {
+    const av = a[i] ?? 0;
+    const bv = b[i] ?? 0;
+    if (bv !== av) return bv > av;
+  }
+  return false;
 }
 
 export function readEnvReleaseOverrides(
@@ -157,6 +216,10 @@ function scoreAssetForSpec(
       variantBonus = 150;
     } else if (!lower.includes('portable')) {
       variantBonus = 100;
+    }
+  } else if (spec.id === 'android_apk') {
+    if (/v?\d+\.\d+\.\d+/i.test(lower)) {
+      variantBonus = 150;
     }
   }
   return Math.floor(timestamp / 1000) * 1000 + variantBonus;
@@ -305,6 +368,8 @@ export function resolveReleaseTargets(params: {
         (a, b) => scoreAssetForSpec(b, spec, {}) - scoreAssetForSpec(a, spec, {}),
       );
       const matched = matchingAssets[0];
+      const parsedAndroid =
+        spec.id === 'android_apk' ? parseAndroidVersionFromAssetName(matched.name) : null;
       return {
         id: spec.id,
         platform: spec.platform,
@@ -318,6 +383,7 @@ export function resolveReleaseTargets(params: {
         source: 'github_release',
         releasesUrl: assetReleaseUrls[spec.id] || releasesUrl,
         workflowUrl,
+        versionLabel: parsedAndroid ? `v${parsedAndroid.versionName}` : null,
         notes: spec.notes,
       };
     }
