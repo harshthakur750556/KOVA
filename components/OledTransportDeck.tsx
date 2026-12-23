@@ -13,6 +13,7 @@ import {
   Pause,
   PictureInPicture2,
   Play,
+  RadioReceiver,
   Repeat,
   Repeat1,
   Shuffle,
@@ -62,6 +63,7 @@ interface OledTransportDeckProps {
   onToggleDock: () => void;
   onOpenQueue: () => void;
   onToggleWidget: () => void;
+  onPlayInWidgetBackground?: () => void;
   onExpandFullPlayer?: () => void;
   onOpenPlaylistPicker: (track: Track) => void;
   onOpenArtist?: (artistName: string) => void;
@@ -107,6 +109,7 @@ export function OledTransportDeck({
   onToggleDock,
   onOpenQueue,
   onToggleWidget,
+  onPlayInWidgetBackground,
   onExpandFullPlayer,
   onOpenPlaylistPicker,
   onOpenArtist,
@@ -378,6 +381,7 @@ export function OledTransportDeck({
                 switching={switchingSource}
                 disabled={!track}
                 placement="top"
+                usePortal
                 onSwitchSource={onSwitchSource}
                 onOpenSettings={onOpenSourceSettings}
               />
@@ -426,6 +430,20 @@ export function OledTransportDeck({
               <ListMusic className="w-4 h-4" />
               <span className="tabular-nums">{queueCount}</span>
             </button>
+
+            {onPlayInWidgetBackground && (
+              <button
+                type="button"
+                data-testid="deck-handoff-widget-btn"
+                onClick={onPlayInWidgetBackground}
+                disabled={!track}
+                aria-label="Play in widget & background"
+                title="Play current song & queue in widget in background"
+                className="w-8 h-8 rounded-xl flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-signal)] hover:bg-[var(--kova-signal)]/12 disabled:opacity-40 transition cursor-pointer shrink-0"
+              >
+                <RadioReceiver className="w-4 h-4" />
+              </button>
+            )}
 
             <button
               type="button"

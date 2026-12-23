@@ -21,6 +21,7 @@ import {
   getDocFromServer,
   getDocs,
   getFirestore,
+  initializeFirestore,
   limit,
   onSnapshot,
   orderBy,
@@ -32,7 +33,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import firebaseConfig from '@/firebase-applet-config.json';
-import { getApiOrigin } from './api-url';
+import { getApiOrigin, resolveApiUrl } from './api-url';
 import {
   buildExternalGoogleLoginUrl,
   canUseFirebasePopupInRuntime,
@@ -112,7 +113,20 @@ export function getFirebaseAuth(): Auth {
 
 export function getFirebaseDb(): Firestore {
   if (!cachedDb) {
-    cachedDb = getFirestore(getFirebaseApp(), firebaseConfig.firestoreDatabaseId);
+    const app = getFirebaseApp();
+    if (typeof window !== 'undefined') {
+      try {
+        cachedDb = initializeFirestore(
+          app,
+          { experimentalAutoDetectLongPolling: true },
+          firebaseConfig.firestoreDatabaseId,
+        );
+      } catch {
+        cachedDb = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+      }
+    } else {
+      cachedDb = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    }
   }
   return cachedDb;
 }
@@ -1002,7 +1016,7 @@ export async function fetchVerifiedUserRole(user: User | null): Promise<Verified
   }
   try {
     const idToken = await user.getIdToken();
-    const res = await fetch('/api/auth/role', {
+    const res = await fetch(resolveApiUrl('/api/auth/role'), {
       method: 'GET',
       headers: { Authorization: `Bearer ${idToken}` },
       cache: 'no-store',

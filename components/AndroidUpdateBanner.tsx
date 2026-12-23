@@ -1,13 +1,26 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, Loader2, X, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  CheckCircle2,
+  Download,
+  ExternalLink,
+  Loader2,
+  RefreshCw,
+  ShieldAlert,
+  X,
+} from 'lucide-react';
 import type { AndroidReleaseVersionInfo } from '@/lib/types';
 import { fetchClientLatestReleaseInfo, isNewerAndroidRelease } from '@/lib/release-links';
 
 interface KovaAndroidUpdaterBridge {
   getInstalledAppVersion?: () => string;
   downloadAndInstallApk?: (url: string, versionName: string) => boolean;
+  canInstallPackages?: () => boolean;
+  openDownloadedApk?: () => boolean;
+  hasDownloadedApk?: () => boolean;
 }
 
 interface InstalledAppVersion {
@@ -19,23 +32,61 @@ interface UpdateProgressEventDetail {
   status?: 'downloading' | 'installing' | 'permission' | 'error';
   percent?: number;
   message?: string;
+  code?: string;
 }
 
 const DISMISSED_KEY = 'kova_dismissed_apk_version';
-const RECHECK_THROTTLE_MS = 120_000;
+const RECHECK_THROTTLE_MS = 90_000;
 
 function getReleaseDismissKey(info: AndroidReleaseVersionInfo): string {
   return `${info.versionName}#${info.versionCode ?? 0}`;
 }
 
+function formatBuildDate(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const cleaned = raw.replace(/\./g, '-');
+  const d = new Date(cleaned);
+  if (Number.isNaN(d.getTime())) return raw;
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
 export function AndroidUpdateBanner() {
   const [installed, setInstalled] = useState<InstalledAppVersion | null>(null);
   const [availableUpdate, setAvailableUpdate] = useState<AndroidReleaseVersionInfo | null>(null);
-  const [phase, setPhase] = useState<'idle' | 'downloading' | 'installing' | 'permission' | 'error'>('idle');
+  const [phase, setPhase] = useState<
+    'idle' | 'downloading' | 'installing' | 'permission' | 'error'
+  >('idle');
   const [percent, setPercent] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(false);
+  const [waitingPermission, setWaitingPermission] = useState(false);
   const lastCheckAtRef = useRef<number>(0);
+  const phaseRef = useRef(phase);
+  const waitingPermRef = useRef(waitingPermission);
+  const availableRef = useRef(availableUpdate);
+
+  useEffect(() => {
+    phaseRef.current = phase;
+  }, [phase]);
+  useEffect(() => {
+    waitingPermRef.current = waitingPermission;
+  }, [waitingPermission]);
+  useEffect(() => {
+    availableRef.current = availableUpdate;
+  }, [availableUpdate]);
+
+  const startInstall = useCallback((target: AndroidReleaseVersionInfo) => {
+    if (typeof window === 'undefined') return;
+    const bridge = (window as unknown as { KovaAndroidUpdater?: KovaAndroidUpdaterBridge })
+      .KovaAndroidUpdater;
+    if (!bridge?.downloadAndInstallApk) return;
+    setErrorCode(null);
+    setPhase('downloading');
+    setPercent(0);
+    setMessage(`Fetching v${target.versionName}...`);
+    bridge.downloadAndInstallApk(target.downloadUrl, target.versionName);
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -65,16 +116,33 @@ export function AndroidUpdateBanner() {
         if (cancelled || !release?.androidVersion) return;
         const latest = release.androidVersion;
         if (!latest.downloadUrl) return;
-        if (!isNewerAndroidRelease(current, latest)) return;
+        if (!isNewerAndroidRelease(current, latest)) {
+          setAvailableUpdate(null);
+          return;
+        }
 
         const dismissToken = getReleaseDismissKey(latest);
-        try {
-          const savedDismissed = window.localStorage.getItem(DISMISSED_KEY);
-          if (savedDismissed === dismissToken || savedDismissed === latest.versionName) {
-            return;
+        if (!force) {
+          try {
+            const savedDismissed = window.localStorage.getItem(DISMISSED_KEY);
+            if (savedDismissed === dismissToken || savedDismissed === latest.versionName) {
+              return;
+            }
+          } catch {
+            /* ignore storage restrictions */
           }
-        } catch {
-          /* ignore storage restrictions */
+        } else {
+          try {
+            const savedDismissed = window.localStorage.getItem(DISMISSED_KEY);
+            if (savedDismissed === dismissToken || savedDismissed === latest.versionName) {
+              setInstalled(current);
+              setAvailableUpdate(latest);
+              setDismissed(true);
+              return;
+            }
+          } catch {
+            /* ignore */
+          }
         }
 
         setInstalled(current);
@@ -91,27 +159,56 @@ export function AndroidUpdateBanner() {
 
     const onVisibilityOrForeground = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      void runCheck(false);
+      // Auto-resume install once the user returns from "Install unknown apps" permission screen
+      if (waitingPermRef.current && bridge.canInstallPackages?.()) {
+        setWaitingPermission(false);
+        const latest = availableRef.current;
+        if (bridge.hasDownloadedApk?.() && bridge.openDownloadedApk?.()) {
+          setPhase('installing');
+          setPercent(100);
+          setMessage('Opening Android package installer...');
+          return;
+        }
+        if (latest) {
+          startInstall(latest);
+          return;
+        }
+      }
+      if (phaseRef.current === 'idle') {
+        void runCheck(false);
+      }
     };
 
     const onProgress = (ev: Event) => {
       const detail = (ev as CustomEvent<UpdateProgressEventDetail>).detail || {};
       if (detail.status === 'downloading') {
+        setErrorCode(null);
         setPhase('downloading');
-        setPercent(typeof detail.percent === 'number' ? Math.max(0, Math.min(100, detail.percent)) : 0);
-        setMessage(detail.message || 'Downloading update...');
+        setPercent(
+          typeof detail.percent === 'number' ? Math.max(0, Math.min(100, detail.percent)) : 0,
+        );
+        setMessage(detail.message || 'Downloading APK package...');
       } else if (detail.status === 'installing') {
+        setErrorCode(null);
+        setWaitingPermission(false);
         setPhase('installing');
         setPercent(100);
-        setMessage(detail.message || 'Opening Android installer...');
+        setMessage(detail.message || 'Opening Android package installer...');
       } else if (detail.status === 'permission') {
+        setWaitingPermission(true);
         setPhase('permission');
         setDismissed(false);
-        setMessage(detail.message || 'Allow KOVA to install updates, then tap Upgrade Now again.');
+        setMessage(
+          detail.message || 'Enable "Install unknown apps" for KOVA, then return here.',
+        );
       } else if (detail.status === 'error') {
+        setWaitingPermission(false);
+        setErrorCode(detail.code || null);
         setPhase('error');
         setDismissed(false);
-        setMessage(detail.message || 'Update failed. Check your connection or signing key.');
+        setMessage(
+          detail.message || 'Package installer could not apply this update. Try downloading directly.',
+        );
       }
     };
 
@@ -125,18 +222,12 @@ export function AndroidUpdateBanner() {
       window.removeEventListener('kova-bg-foreground', onVisibilityOrForeground);
       document.removeEventListener('visibilitychange', onVisibilityOrForeground);
     };
-  }, []);
+  }, [startInstall]);
 
   const handleUpgrade = useCallback(() => {
-    if (!availableUpdate || typeof window === 'undefined') return;
-    const bridge = (window as unknown as { KovaAndroidUpdater?: KovaAndroidUpdaterBridge })
-      .KovaAndroidUpdater;
-    if (!bridge?.downloadAndInstallApk) return;
-    setPhase('downloading');
-    setPercent(0);
-    setMessage(`Downloading v${availableUpdate.versionName}...`);
-    bridge.downloadAndInstallApk(availableUpdate.downloadUrl, availableUpdate.versionName);
-  }, [availableUpdate]);
+    if (!availableUpdate) return;
+    startInstall(availableUpdate);
+  }, [availableUpdate, startInstall]);
 
   const handleDismiss = useCallback(() => {
     if (availableUpdate && typeof window !== 'undefined') {
@@ -149,86 +240,170 @@ export function AndroidUpdateBanner() {
     setDismissed(true);
   }, [availableUpdate]);
 
-  if (!availableUpdate || !installed || (dismissed && phase !== 'permission' && phase !== 'error')) {
+  if (
+    !availableUpdate ||
+    !installed ||
+    (dismissed && phase !== 'permission' && phase !== 'error' && phase !== 'downloading')
+  ) {
     return null;
   }
 
   const isBusy = phase === 'downloading' || phase === 'installing';
+  const hasSigningRisk = availableUpdate.persistentKeystore === false || errorCode === 'SIGNATURE_MISMATCH';
+  const buildDateLabel = formatBuildDate(availableUpdate.buildDate);
+
+  const heading =
+    phase === 'error'
+      ? 'Update Needs Attention'
+      : phase === 'permission'
+        ? 'Allow App Installs'
+        : phase === 'installing'
+          ? 'Ready to Install'
+          : phase === 'downloading'
+            ? 'Downloading Update'
+            : 'New Version Ready';
 
   return (
     <div
       data-testid="android-update-banner"
-      className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+148px)] z-[70] mx-auto max-w-md rounded-2xl border border-[var(--kova-signal)]/40 bg-[var(--kova-glass-strong)] backdrop-blur-2xl shadow-[0_14px_40px_rgba(0,0,0,0.45)] p-3.5 text-[var(--kova-text)]"
+      role="status"
+      aria-live="polite"
+      className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+146px)] z-[75] mx-auto max-w-md rounded-3xl bg-[var(--kova-glass-strong)] backdrop-blur-2xl shadow-[0_20px_56px_rgba(0,0,0,0.48)] border border-[var(--kova-glass-border)] p-4 text-[var(--kova-text)]"
     >
-      <div className="flex items-start justify-between gap-2.5">
-        <div className="min-w-0 space-y-0.5">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--kova-signal-text)]">
-            {phase === 'error' || phase === 'permission' ? (
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-500" />
-            ) : phase === 'installing' ? (
-              <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
-            ) : (
-              <Download className="w-3.5 h-3.5 shrink-0" />
-            )}
-            <span>Update Available</span>
-          </div>
-          <div className="text-[11px] font-mono text-[var(--kova-muted)] truncate">
-            v{installed.versionName} → v{availableUpdate.versionName}
-          </div>
-          {message && (
-            <div className="text-[11px] text-[var(--kova-muted)] leading-snug">{message}</div>
+      {/* Top Row: Icon + Heading + Version Jump + Dismiss */}
+      <div className="flex items-start gap-3">
+        <div
+          className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
+            phase === 'error' || phase === 'permission'
+              ? 'bg-amber-500/15 text-amber-500'
+              : phase === 'installing'
+                ? 'bg-emerald-500/15 text-emerald-500'
+                : 'bg-[var(--kova-signal)]/15 text-[var(--kova-signal)]'
+          }`}
+        >
+          {phase === 'downloading' ? (
+            <Loader2 className="w-5 h-5 animate-spin" />
+          ) : phase === 'installing' ? (
+            <CheckCircle2 className="w-5 h-5" />
+          ) : phase === 'error' || phase === 'permission' ? (
+            <AlertTriangle className="w-5 h-5" />
+          ) : (
+            <ArrowUpRight className="w-5 h-5" />
           )}
         </div>
 
-        {!isBusy && (
-          <button
-            type="button"
-            onClick={handleDismiss}
-            aria-label="Dismiss update banner"
-            className="rounded-lg p-1 text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-glass)] transition cursor-pointer shrink-0"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        )}
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-[15px] font-semibold tracking-tight text-[var(--kova-text)] truncate">
+              {heading}
+            </h3>
+            {!isBusy && (
+              <button
+                type="button"
+                onClick={handleDismiss}
+                aria-label="Dismiss update notification"
+                className="w-7 h-7 -mr-1 -mt-1 rounded-full flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface-alt)] transition cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          <p className="text-xs text-[var(--kova-muted)] mt-0.5 tabular-nums">
+            <span className="font-medium text-[var(--kova-text)]">v{availableUpdate.versionName}</span>
+            <span className="mx-1.5 opacity-50">·</span>
+            <span>from v{installed.versionName}</span>
+            {buildDateLabel && (
+              <>
+                <span className="mx-1.5 opacity-50">·</span>
+                <span>{buildDateLabel}</span>
+              </>
+            )}
+          </p>
+        </div>
       </div>
 
-      {phase === 'downloading' && (
-        <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--kova-glass)] border border-[var(--kova-glass-border)]">
-          <div
-            className="h-full bg-[var(--kova-signal)] transition-all duration-200"
-            style={{ width: `${percent}%` }}
-          />
+      {/* Status / Error Detail */}
+      {(message || hasSigningRisk) && (
+        <div
+          className={`mt-3 rounded-2xl px-3 py-2.5 text-xs leading-relaxed flex items-start gap-2 ${
+            hasSigningRisk || phase === 'error'
+              ? 'bg-amber-500/10 text-[var(--kova-text)]'
+              : 'bg-[var(--kova-surface-alt)]/70 text-[var(--kova-muted)]'
+          }`}
+        >
+          {(hasSigningRisk || phase === 'error') && (
+            <ShieldAlert className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+          )}
+          <div className="min-w-0 space-y-1">
+            {message && <p>{message}</p>}
+            {hasSigningRisk && (
+              <p className="text-[11px] text-[var(--kova-muted)]">
+                This release uses a rotated signing key. If Android refuses an in-place upgrade, download the APK directly, uninstall the old build, and install fresh (your cloud library stays synced).
+              </p>
+            )}
+          </div>
         </div>
       )}
 
-      <div className="mt-3 flex items-center gap-2">
+      {/* Smooth Progress Track */}
+      {phase === 'downloading' && (
+        <div className="mt-3 space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] text-[var(--kova-muted)] tabular-nums">
+            <span>Downloading APK</span>
+            <span className="font-semibold text-[var(--kova-text)]">{percent}%</span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--kova-surface-alt)]">
+            <div
+              className="h-full rounded-full bg-[var(--kova-signal)] transition-[width] duration-200 ease-out"
+              style={{ width: `${Math.max(4, percent)}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Clean Single-Row Action Bar */}
+      <div className="mt-3.5 flex items-center gap-2">
         <button
           type="button"
           onClick={handleUpgrade}
           disabled={isBusy}
-          className="flex-1 h-9 px-3 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:brightness-105 active:scale-[0.99] transition cursor-pointer disabled:opacity-70"
+          className="flex-1 h-10 px-4 rounded-2xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-[13px] font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.98] transition cursor-pointer disabled:opacity-70 whitespace-nowrap"
         >
           {isBusy ? (
             <>
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              {phase === 'installing' ? 'Installing...' : `${percent}%`}
+              <Loader2 className="w-4 h-4 animate-spin" />
+              {phase === 'installing' ? 'Opening Installer' : `${percent}%`}
+            </>
+          ) : phase === 'error' ? (
+            <>
+              <RefreshCw className="w-4 h-4" />
+              Retry Install
+            </>
+          ) : phase === 'permission' ? (
+            <>
+              <Download className="w-4 h-4" />
+              Install Now
             </>
           ) : (
             <>
-              <Download className="w-3.5 h-3.5" />
-              Upgrade Now
+              <Download className="w-4 h-4" />
+              Update App
             </>
           )}
         </button>
-        {!isBusy && (
-          <button
-            type="button"
-            onClick={handleDismiss}
-            className="h-9 px-3.5 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-xs font-semibold text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition cursor-pointer"
-          >
-            Later
-          </button>
-        )}
+
+        <a
+          href={availableUpdate.downloadUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Download APK in browser"
+          title="Direct APK link"
+          className="h-10 px-3 rounded-2xl bg-[var(--kova-surface-alt)] text-[var(--kova-muted)] hover:text-[var(--kova-text)] inline-flex items-center justify-center gap-1.5 text-xs font-medium transition whitespace-nowrap shrink-0"
+        >
+          <ExternalLink className="w-3.5 h-3.5" />
+          APK
+        </a>
       </div>
     </div>
   );

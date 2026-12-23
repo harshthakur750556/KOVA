@@ -87,6 +87,14 @@ interface WidgetAndroidBridge {
   syncWidgetState?: (jsonPayload: string) => void;
   consumePendingWidgetIntent?: () => string;
   getWidgetPlaybackSnapshot?: () => string;
+  handoffToWidgetAndMinimize?: (
+    jsonPayload: string,
+    trackId: string,
+    title: string,
+    artist: string,
+    streamUrl: string,
+    positionMs: number,
+  ) => boolean;
 }
 
 export function sanitizeDirectHttpsUrl(raw?: string | null): string | undefined {
@@ -216,7 +224,7 @@ export function buildAndroidWidgetPayloadJson(snapshot: WidgetStateSnapshot): st
     tracks: pl.trackIds
       .map((id) => trackMap.get(id))
       .filter((t): t is WidgetTrackSnapshot => Boolean(t))
-      .slice(0, 25)
+      .slice(0, MAX_WIDGET_TRACKS_PER_SNAPSHOT)
       .map((t) => ({
         id: t.id,
         title: t.title,
@@ -226,18 +234,22 @@ export function buildAndroidWidgetPayloadJson(snapshot: WidgetStateSnapshot): st
       })),
   }));
 
+  const trackId = snapshot.currentTrack?.id || '';
   return JSON.stringify({
     updatedAt: snapshot.updatedAt,
     isPlaying: snapshot.isPlaying,
     playlistId: snapshot.activePlaylistId || '',
     playlistName: snapshot.activePlaylistName || 'Library',
     currentIndex: Math.max(0, activeTrackIdx),
-    currentTrackId: snapshot.currentTrack?.id || '',
+    trackId,
+    currentTrackId: trackId,
     title: snapshot.currentTrack?.title || 'KOVA',
     artist: snapshot.currentTrack?.artist || 'Tap to play playlist',
     album: snapshot.currentTrack?.album || 'KOVA Studio',
+    currentTimeSec: Math.max(0, Number(snapshot.currentTimeSec || 0)),
     durationSec: Math.round(snapshot.durationSec || 0),
-    tracks: snapshot.tracks.slice(0, 40).map((t) => ({
+    activeSourceLabel: snapshot.activeSourceLabel || '',
+    tracks: snapshot.tracks.slice(0, MAX_WIDGET_TRACKS_PER_SNAPSHOT).map((t) => ({
       id: t.id,
       title: t.title,
       artist: t.artist,
@@ -264,24 +276,55 @@ export function getAndroidWidgetPlaybackSnapshot(): AndroidWidgetPlaybackSnapsho
   try {
     const raw = android.getWidgetPlaybackSnapshot();
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<AndroidWidgetPlaybackSnapshot>;
+    const parsed = JSON.parse(raw) as Partial<AndroidWidgetPlaybackSnapshot> & {
+      trackId?: string;
+      positionMs?: number;
+    };
     if (!parsed || typeof parsed !== 'object') return null;
+    const resolvedTrackId = String(parsed.currentTrackId || parsed.trackId || '');
+    const resolvedPosSec =
+      typeof parsed.positionSec === 'number' && Number.isFinite(parsed.positionSec)
+        ? Math.max(0, parsed.positionSec)
+        : typeof parsed.positionMs === 'number' && Number.isFinite(parsed.positionMs)
+          ? Math.max(0, parsed.positionMs / 1000)
+          : 0;
     return {
       playlistId: String(parsed.playlistId || ''),
       playlistName: String(parsed.playlistName || 'Library'),
       currentIndex: Number(parsed.currentIndex || 0),
-      currentTrackId: String(parsed.currentTrackId || ''),
+      currentTrackId: resolvedTrackId,
       title: String(parsed.title || ''),
       artist: String(parsed.artist || ''),
       album: String(parsed.album || ''),
       isPlaying: Boolean(parsed.isPlaying),
       headlessActive: Boolean(parsed.headlessActive),
-      positionSec: Number(parsed.positionSec || 0),
+      positionSec: resolvedPosSec,
       durationSec: Number(parsed.durationSec || 0),
       updatedAt: Number(parsed.updatedAt || 0),
     };
   } catch {
     return null;
+  }
+}
+
+export function handoffPlaybackToAndroidWidget(snapshot: WidgetStateSnapshot): boolean {
+  const android = getWidgetAndroidBridge();
+  if (!android?.handoffToWidgetAndMinimize) return false;
+  try {
+    const payload = buildAndroidWidgetPayloadJson(snapshot);
+    const cur = snapshot.currentTrack;
+    return Boolean(
+      android.handoffToWidgetAndMinimize(
+        payload,
+        cur?.id || '',
+        cur?.title || 'KOVA',
+        cur?.artist || '',
+        cur?.directUrl || '',
+        Math.max(0, Math.round((snapshot.currentTimeSec || 0) * 1000)),
+      ),
+    );
+  } catch {
+    return false;
   }
 }
 
@@ -305,8 +348,10 @@ function getWidgetBroadcastChannel(): BroadcastChannel | null {
 }
 
 function buildAndroidWidgetStateSignature(snapshot: WidgetStateSnapshot): string {
-  const firstId = snapshot.tracks[0]?.id || '';
-  const lastId = snapshot.tracks[Math.min(snapshot.tracks.length, 40) - 1]?.id || '';
+  const allTrackIds = snapshot.tracks
+    .slice(0, MAX_WIDGET_TRACKS_PER_SNAPSHOT)
+    .map((t) => `${t.id}:${t.directUrl ? '1' : '0'}`)
+    .join(',');
   const activeUrl = snapshot.currentTrack?.directUrl || '';
   return [
     snapshot.isPlaying ? '1' : '0',
@@ -317,9 +362,7 @@ function buildAndroidWidgetStateSignature(snapshot: WidgetStateSnapshot): string
     snapshot.currentTrack?.artist || '',
     Math.round(snapshot.durationSec || 0),
     snapshot.playlists.length,
-    snapshot.tracks.length,
-    firstId,
-    lastId,
+    allTrackIds,
     activeUrl,
   ].join('|');
 }

@@ -15,6 +15,7 @@ import {
   PanelRightOpen,
   Pause,
   Play,
+  RadioReceiver,
   Repeat,
   Repeat1,
   Shuffle,
@@ -81,6 +82,7 @@ interface MobileNowPlayingSheetProps {
   switchingSource?: boolean;
   onSwitchSource?: (target: AudioSourceId | 'next_match') => void;
   onOpenSourceSettings?: () => void;
+  onPlayInWidgetBackground?: () => void;
   getWaveFrame?: (bars?: number) => AudioWaveFrame;
   theme?: ThemeMode;
 }
@@ -132,6 +134,7 @@ export function MobileNowPlayingSheet({
   switchingSource = false,
   onSwitchSource,
   onOpenSourceSettings,
+  onPlayInWidgetBackground,
   getWaveFrame,
   theme = 'dark',
 }: MobileNowPlayingSheetProps) {
@@ -453,6 +456,21 @@ export function MobileNowPlayingSheet({
                         }
                       />
                     </div>
+                  )}
+
+                  {/* Play current song & queue in Widget (Background / Tray handoff) */}
+                  {onPlayInWidgetBackground && (
+                    <button
+                      type="button"
+                      data-testid="sheet-handoff-widget-btn"
+                      onClick={() => {
+                        onPlayInWidgetBackground();
+                      }}
+                      className="w-full h-11 px-4 rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)]/45 text-[13px] font-medium text-[var(--kova-text)] flex items-center justify-center gap-2 transition active:scale-[0.99] cursor-pointer whitespace-nowrap"
+                    >
+                      <RadioReceiver className="w-4 h-4 text-[var(--kova-signal)] shrink-0" />
+                      <span>Play in Widget &amp; Background</span>
+                    </button>
                   )}
 
                   {/* Mobile/Tablet Animated Live Lyrics Preview Card (Desktop has full half-page pane on right) */}

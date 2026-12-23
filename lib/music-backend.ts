@@ -1454,7 +1454,9 @@ export async function resolveFullAudioCandidates(
   const wantInvidious = sourceOrder.includes('invidious');
   const wantPiped = sourceOrder.includes('piped');
   const wantJamendo = sourceOrder.includes('jamendo');
-  const wantYouTube = !strictSource || preferredSource === 'youtube_music';
+  const wantYouTube = strictSource
+    ? preferredSource === 'youtube_music'
+    : sourceOrder.includes('youtube_music') || preferredSource === 'youtube_music';
   const youtubeForcedFirst = preferredSource === 'youtube_music';
   const topPriorityDirectSource = sourceOrder.find((id) => id !== 'youtube_music') ?? null;
 

@@ -547,7 +547,7 @@ export async function fetchClientLatestReleaseInfo(options?: {
     try {
       const apiUrl = resolveApiUrl(`/api/github-release${bypass ? `?t=${now}` : ''}`);
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5000);
+      const timer = setTimeout(() => controller.abort(), 5500);
       const res = await fetch(apiUrl, {
         signal: controller.signal,
         cache: 'no-store',
@@ -572,13 +572,17 @@ export async function fetchClientLatestReleaseInfo(options?: {
       cachedClientRelease = { atMs: Date.now(), release: fallback };
       return fallback;
     }
-    return cachedClientRelease?.release || null;
+    return bypass ? null : cachedClientRelease?.release || null;
   })();
 
-  inFlightClientRelease = task;
+  if (!bypass) {
+    inFlightClientRelease = task;
+  }
   try {
     return await task;
   } finally {
-    inFlightClientRelease = null;
+    if (inFlightClientRelease === task) {
+      inFlightClientRelease = null;
+    }
   }
 }

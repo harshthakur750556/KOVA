@@ -15,23 +15,25 @@ import {
 } from './sources-config';
 import { isKnownPreviewClipUrl } from './music-backend';
 
-test('default sources include all 7 full-track sources with always-on YouTube Music', () => {
+test('default sources include all 7 full-track sources with YouTube Music enabled by default and optional', () => {
   const state = getDefaultSourcesState();
   assert.deepEqual(
     state.sources.map((s) => s.id),
     ['jiosaavn', 'saavn_mirror', 'invidious', 'piped', 'audius', 'jamendo', 'youtube_music'],
   );
   const yt = state.sources.find((s) => s.id === 'youtube_music');
-  assert.equal(yt?.alwaysOn, true);
+  assert.equal(Boolean(yt?.alwaysOn), false);
   assert.equal(yt?.enabled, true);
 });
 
-test('toggleSourceEnabled toggles normal sources but keeps always-on YouTube Music active', () => {
+test('toggleSourceEnabled toggles every source including YouTube Music', () => {
   let state = getDefaultSourcesState();
   state = toggleSourceEnabled(state, 'jiosaavn');
   assert.equal(state.sources.find((s) => s.id === 'jiosaavn')?.enabled, false);
   state = toggleSourceEnabled(state, 'youtube_music');
-  assert.equal(state.sources.find((s) => s.id === 'youtube_music')?.enabled, true);
+  assert.equal(state.sources.find((s) => s.id === 'youtube_music')?.enabled, false);
+  const qs = serializeSourcesQueryParams(state);
+  assert.equal(qs.includes('youtube_music'), false);
 });
 
 test('moveSourcePriority reorders sources cleanly and serializes order param', () => {
@@ -65,13 +67,16 @@ test('addon validation accepts public HTTPS URLs and rejects private/HTTP/localh
   assert.equal(removed.addons.length, 0);
 });
 
-test('normalizeSourcesState preserves always-on defaults when restoring partial config', () => {
+test('normalizeSourcesState preserves defaults and respects disabled YouTube Music when restoring partial config', () => {
   const restored = normalizeSourcesState({
-    sources: [{ id: 'piped', name: 'Piped', subtitle: '', badge: '', enabled: true }],
+    sources: [
+      { id: 'piped', name: 'Piped', subtitle: '', badge: '', enabled: true },
+      { id: 'youtube_music', name: 'YouTube Music', subtitle: '', badge: '', enabled: false },
+    ],
   });
   assert.equal(restored.sources[0].id, 'piped');
   assert.equal(restored.sources.length, 7);
-  assert.equal(restored.sources.find((s) => s.id === 'youtube_music')?.enabled, true);
+  assert.equal(restored.sources.find((s) => s.id === 'youtube_music')?.enabled, false);
 });
 
 test('isFullLengthDuration and isFullLengthByteSize strictly reject 30s previews and short fragments', () => {

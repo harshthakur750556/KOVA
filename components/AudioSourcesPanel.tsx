@@ -86,7 +86,7 @@ export function AudioSourcesPanel({
       {/* Numbered Ordered Sources Stack */}
       <div className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] overflow-hidden divide-y divide-[var(--kova-line)] shadow-sm">
         {state.sources.map((src, index) => {
-          const isActive = src.enabled || Boolean(src.alwaysOn);
+          const isActive = src.enabled;
           return (
             <RevealItem
               key={src.id}
@@ -151,36 +151,27 @@ export function AudioSourcesPanel({
                 </div>
               </div>
 
-              {/* Right: Toggle Switch OR Always On label */}
+              {/* Right: Toggle Switch */}
               <div className="shrink-0">
-                {src.alwaysOn ? (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={src.enabled}
+                  aria-label={`Toggle ${src.name} source`}
+                  data-testid={`source-toggle-${src.id}`}
+                  onClick={() => onToggleSource(src.id)}
+                  className={`relative w-12 h-7 rounded-full transition-colors cursor-pointer p-0.5 ${
+                    src.enabled
+                      ? 'bg-emerald-500 shadow-[0_0_12px_rgba(16,185,129,0.35)]'
+                      : 'bg-[var(--kova-line)]'
+                  }`}
+                >
                   <span
-                    data-testid={`source-always-on-${src.id}`}
-                    className="font-mono text-xs font-medium text-[var(--kova-muted)] px-2"
-                  >
-                    Always on
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={src.enabled}
-                    aria-label={`Toggle ${src.name} source`}
-                    data-testid={`source-toggle-${src.id}`}
-                    onClick={() => onToggleSource(src.id)}
-                    className={`relative w-12 h-7 rounded-full transition-colors cursor-pointer p-0.5 ${
-                      src.enabled
-                        ? 'bg-emerald-500 shadow-[0_0_12px_rgba(16,185,129,0.35)]'
-                        : 'bg-[var(--kova-line)]'
+                    className={`block w-6 h-6 rounded-full bg-white shadow-md transition-transform ${
+                      src.enabled ? 'translate-x-5' : 'translate-x-0'
                     }`}
-                  >
-                    <span
-                      className={`block w-6 h-6 rounded-full bg-white shadow-md transition-transform ${
-                        src.enabled ? 'translate-x-5' : 'translate-x-0'
-                      }`}
-                    />
-                  </button>
-                )}
+                  />
+                </button>
               </div>
             </RevealItem>
           );

@@ -158,6 +158,7 @@ import {
   getAndroidWidgetPlaybackSnapshot,
   getWidgetAndroidBridge,
   getWidgetElectronBridge,
+  handoffPlaybackToAndroidWidget,
   parseWidgetDeepLinkExpand,
   publishWidgetState,
   subscribeWidgetCommands,
@@ -1023,7 +1024,13 @@ export function KovaApp() {
 
         const candidateUrls: string[] = [];
         let resolvedVideoId: string | null = null;
-        if (track.directFullAudioUrl) candidateUrls.push(track.directFullAudioUrl);
+        const cachedLiveDirect = directUrlByTrackIdRef.current.get(track.id);
+        if (cachedLiveDirect && /^https:\/\//i.test(cachedLiveDirect)) {
+          candidateUrls.push(cachedLiveDirect);
+        }
+        if (track.directFullAudioUrl && !candidateUrls.includes(track.directFullAudioUrl)) {
+          candidateUrls.push(track.directFullAudioUrl);
+        }
         if (track.source !== 'local') {
           const effectiveQuality = resolveEffectiveApiQuality(
             qualityModeRef.current,
@@ -1114,7 +1121,7 @@ export function KovaApp() {
             ).filter(Boolean);
 
             const pickFromSaavn = async (query: string, strictArtist: boolean): Promise<string | null> => {
-              const mirrors = ['https://saavn.sumit.co', 'https://saavn.dev'];
+              const mirrors = ['https://saavn.sumit.co'];
               for (const baseUrl of mirrors) {
                 const saavnController = new AbortController();
                 const saavnTimer = window.setTimeout(() => saavnController.abort(), 5500);
@@ -1131,18 +1138,39 @@ export function KovaApp() {
                     results?: Array<{
                       name?: string;
                       duration?: number | string;
+                      language?: string;
+                      label?: string;
                       artists?: { primary?: Array<{ name?: string }> };
                       downloadUrl?: Array<{ quality?: string; url?: string; link?: string }>;
                     }>;
                   };
                 } | null;
+                const expLow = track.title.toLowerCase();
                 for (const item of sData?.data?.results || []) {
-                  const itemTitle = normText(String(item.name || ''));
+                  const itemLang = String(item.language || '').toLowerCase();
+                  const itemRawTitle = String(item.name || '');
+                  const itemLabel = String(item.label || '');
+                  const variantHay = `${itemRawTitle} ${itemLabel}`.toLowerCase();
+                  if (itemLang === 'instrumental' && !expLow.includes('instrumental')) continue;
+                  if (
+                    /(karaoke|instrumental|ambient|nightcore|velocity|slowed|reverb|lullaby|music box|zzang|ringtone)/i.test(
+                      variantHay,
+                    ) &&
+                    !/(karaoke|instrumental|ambient|nightcore|velocity|slowed|reverb|lullaby|music box)/i.test(
+                      expLow,
+                    )
+                  ) {
+                    continue;
+                  }
+                  const itemTitle = normText(itemRawTitle);
                   const itemArtist = (item.artists?.primary || [])
                     .map((a) => String(a.name || '').toLowerCase())
                     .join(' ');
                   const dur = Number(item.duration || 0);
                   if (!itemTitle || dur < 65) continue;
+                  if (track.durationSec >= 90 && dur < Math.max(65, Math.round(track.durationSec * 0.65))) {
+                    continue;
+                  }
                   const titleMatches =
                     itemTitle === normTitle ||
                     (normTitle.length >= 3 && (itemTitle.includes(normTitle) || normTitle.includes(itemTitle)));
@@ -3966,9 +3994,18 @@ export function KovaApp() {
     }
   }, [defaultPlaylist?.id, playTrack, showToast]);
 
+  const lastAppPlaybackActionAtRef = useRef<number>(0);
+
   const applyWidgetSyncSnapshot = useCallback(
     (snap: AndroidWidgetPlaybackSnapshot | null) => {
-      if (!snap || (!snap.headlessActive && !snap.currentTrackId && !snap.playlistId)) return;
+      // App is authoritative! Only pull from the native widget when headless widget playback
+      // is genuinely active AND strictly newer than the user's last action inside the app.
+      if (!snap || !snap.headlessActive) return;
+      if (snap.updatedAt > 0 && snap.updatedAt <= lastAppPlaybackActionAtRef.current + 1200) {
+        return;
+      }
+      if (!snap.currentTrackId && !snap.title) return;
+
       const pl =
         (snap.playlistId && playlistsRef.current.find((p) => p.id === snap.playlistId)) ||
         playlistsRef.current.find((p) => p.isDefaultSet) ||
@@ -3981,24 +4018,28 @@ export function KovaApp() {
       const map = new Map(tracksRef.current.map((t) => [t.id, t]));
       const ordered = pl
         ? pl.trackIds.map((id) => map.get(id)).filter((t): t is Track => Boolean(t))
-        : tracksRef.current;
+        : activeQueueRef.current.length > 0
+          ? activeQueueRef.current
+          : tracksRef.current;
 
       const matched =
         (snap.currentTrackId && tracksRef.current.find((t) => t.id === snap.currentTrackId)) ||
-        ordered[snap.currentIndex] ||
         tracksRef.current.find(
           (t) =>
             snap.title &&
             t.title.toLowerCase() === snap.title.toLowerCase() &&
             (!snap.artist || t.artist.toLowerCase().includes(snap.artist.toLowerCase())),
         ) ||
+        ordered[snap.currentIndex] ||
         null;
 
       if (!matched) return;
       const seekSec = Math.max(0, snap.positionSec || 0);
       setCurrentTrackId(matched.id);
+      currentTrackIdRef.current = matched.id;
       if (ordered.length > 0) {
         setActiveQueue(ordered);
+        activeQueueRef.current = ordered;
         if (pl) {
           setQueueSource({ type: 'playlist', playlistId: pl.id, label: pl.name });
         }
@@ -4076,12 +4117,16 @@ export function KovaApp() {
       const activePlId = queueSourceRef.current.type === 'playlist' ? queueSourceRef.current.playlistId : null;
       const pl = (activePlId && playlistsRef.current.find((p) => p.id === activePlId)) || playlistsRef.current.find((p) => p.isDefaultSet) || playlistsRef.current[0];
       const map = new Map(tracksRef.current.map((t) => [t.id, t]));
-      const ordered = pl
-        ? pl.trackIds.map((id) => map.get(id)).filter((t): t is Track => Boolean(t))
-        : tracksRef.current;
+      const ordered =
+        activeQueueRef.current.length > 0
+          ? activeQueueRef.current
+          : pl
+            ? pl.trackIds.map((id) => map.get(id)).filter((t): t is Track => Boolean(t))
+            : tracksRef.current;
       const target = ordered[idx];
       if (target) {
-        void playTrack(target, ordered, pl ? { type: 'playlist', playlistId: pl.id, label: pl.name } : undefined);
+        lastAppPlaybackActionAtRef.current = Date.now();
+        void playTrack(target, ordered, pl ? { type: 'playlist', playlistId: pl.id, label: pl.name } : queueSourceRef.current);
       }
     };
 
@@ -4506,6 +4551,9 @@ export function KovaApp() {
     }
     lastWidgetMetaSigRef.current = metaSig;
     lastWidgetPublishRef.current = now;
+    if (metaChanged) {
+      lastAppPlaybackActionAtRef.current = now;
+    }
     publishWidgetState(
       buildWidgetStateSnapshot({
         theme,
@@ -4517,7 +4565,9 @@ export function KovaApp() {
         activeLyric: activeLyricText,
         currentTrack,
         playlists,
-        allTracks: tracks,
+        allTracks: activeQueue.length > 0
+          ? Array.from(new Map([...activeQueue, ...tracks].map((t) => [t.id, t])).values())
+          : tracks,
         activePlaylistId: activePlId ?? null,
         repeatMode: repeat,
         shuffle,
@@ -4539,8 +4589,65 @@ export function KovaApp() {
     currentTrack,
     playlists,
     tracks,
+    activeQueue,
     queueSource,
     defaultPlaylist,
+  ]);
+
+  const handlePlayInWidgetBackground = useCallback(() => {
+    if (!currentTrack) {
+      showToast('Select a song first to play it in the widget.');
+      return;
+    }
+    const activePlId = queueSourceRef.current.type === 'playlist' ? queueSourceRef.current.playlistId : defaultPlaylist?.id || null;
+    const mergedQueueTracks = Array.from(
+      new Map([...activeQueueRef.current, ...tracksRef.current].map((t) => [t.id, t])).values(),
+    );
+    const snap = buildWidgetStateSnapshot({
+      theme: themeRef.current,
+      isPlaying: true,
+      isBuffering: false,
+      currentTimeSec: engineRef.current?.getCurrentTime() ?? currentTimeRef.current,
+      durationSec: trackDurationSec || currentTrack.durationSec || 0,
+      qualityMode: qualityModeRef.current,
+      activeLyric: activeLyricText,
+      currentTrack,
+      playlists: playlistsRef.current,
+      allTracks: mergedQueueTracks,
+      activePlaylistId: activePlId ?? null,
+      repeatMode: repeatRef.current,
+      shuffle: shuffleRef.current,
+      activeSourceLabel,
+      directUrlMap: directUrlByTrackIdRef.current,
+      spectrum: engineRef.current?.getSpectrumLevels(14) || [],
+    });
+    lastAppPlaybackActionAtRef.current = Date.now();
+    publishWidgetState(snap);
+
+    const handedOffAndroid = handoffPlaybackToAndroidWidget(snap);
+    if (handedOffAndroid) {
+      engineRef.current?.pause();
+      showToast(`Playing "${currentTrack.title}" & queue in background widget.`);
+      return;
+    }
+
+    const desktop = getWidgetElectronBridge();
+    if (desktop?.openWidgetWindow) {
+      void desktop.openWidgetWindow(true).catch(() => {});
+      showToast(`Handed "${currentTrack.title}" & queue to desktop widget.`);
+      return;
+    }
+
+    setWidgetOpen(true);
+    setWidgetPlaylistExpanded(true);
+    showToast(`Widget opened with "${currentTrack.title}" & active queue.`);
+  }, [
+    currentTrack,
+    defaultPlaylist?.id,
+    trackDurationSec,
+    activeLyricText,
+    activeSourceLabel,
+    showToast,
   ]);
 
   const handlePopOutDocumentPip = useCallback(async () => {
@@ -6783,6 +6890,7 @@ export function KovaApp() {
         onToggleDock={() => setDockOpen((o) => !o)}
         onOpenQueue={handleOpenQueue}
         onToggleWidget={() => setWidgetOpen((o) => !o)}
+        onPlayInWidgetBackground={handlePlayInWidgetBackground}
         onExpandFullPlayer={() => setMobileSheetOpen(true)}
         onOpenPlaylistPicker={(t) => setAddToPlaylistTrack(t)}
         onOpenArtist={(name) => void openArtistPage({ name } as ArtistProfile)}
@@ -6957,6 +7065,7 @@ export function KovaApp() {
           setMobileSheetOpen(false);
           setActiveNav('settings');
         }}
+        onPlayInWidgetBackground={handlePlayInWidgetBackground}
         theme={theme}
       />
 

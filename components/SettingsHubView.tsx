@@ -277,7 +277,7 @@ export function SettingsHubView({
   }, [checkAppUpdates]);
 
   const activeSkinDef = INTERFACE_SKINS.find((s) => s.id === uiSkin) || INTERFACE_SKINS[0];
-  const enabledSourcesCount = sourcesState.sources.filter((s) => s.enabled || s.alwaysOn).length;
+  const enabledSourcesCount = sourcesState.sources.filter((s) => s.enabled).length;
   const offlinePct =
     totalTracks > 0 ? Math.min(100, Math.round((offlineCount / totalTracks) * 100)) : 0;
 

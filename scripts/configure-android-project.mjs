@@ -1539,19 +1539,22 @@ public final class KovaWidgetStore {
             SharedPreferences sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
             int nextIndex = obj.optInt("currentIndex", 0);
             JSONArray tracksArr = obj.optJSONArray("tracks");
-            String nextSig = "";
+            StringBuilder sigBuilder = new StringBuilder();
             if (tracksArr != null && tracksArr.length() > 0) {
-                JSONObject first = tracksArr.optJSONObject(0);
-                JSONObject last = tracksArr.optJSONObject(tracksArr.length() - 1);
-                nextSig = tracksArr.length() + "|"
-                    + (first != null ? first.optString("id", "") : "") + "|"
-                    + (last != null ? last.optString("id", "") : "");
+                for (int i = 0; i < Math.min(tracksArr.length(), 80); i++) {
+                    JSONObject item = tracksArr.optJSONObject(i);
+                    if (item != null) {
+                        sigBuilder.append(item.optString("id", "")).append(',');
+                    }
+                }
             }
+            String nextSig = sigBuilder.toString();
             boolean listChanged = !nextSig.equals(lastTracksSig) || nextIndex != lastNotifiedIndex;
             lastTracksSig = nextSig;
             lastNotifiedIndex = nextIndex;
             long posMs = Math.round(obj.optDouble("currentTimeSec", 0.0) * 1000.0);
             int durSec = obj.optInt("durationSec", 0);
+            String tid = obj.optString("trackId", obj.optString("currentTrackId", ""));
             sp.edit()
                 .putString(KEY_JSON, json)
                 .putBoolean(KEY_PLAYING, obj.optBoolean("isPlaying", false))
@@ -1560,7 +1563,7 @@ public final class KovaWidgetStore {
                 .putString(KEY_ARTIST, obj.optString("artist", "Tap play"))
                 .putString(KEY_PLAYLIST, obj.optString("playlistName", "Library"))
                 .putString(KEY_PLAYLIST_ID, obj.optString("playlistId", ""))
-                .putString(KEY_TRACK_ID, obj.optString("trackId", ""))
+                .putString(KEY_TRACK_ID, tid)
                 .putLong(KEY_POSITION_MS, Math.max(0L, posMs))
                 .putInt(KEY_DURATION_SEC, Math.max(0, durSec))
                 .putString(KEY_SOURCE_LABEL, obj.optString("activeSourceLabel", ""))
@@ -1675,14 +1678,18 @@ public final class KovaWidgetStore {
         SharedPreferences sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
         JSONObject out = new JSONObject();
         try {
+            String tid = sp.getString(KEY_TRACK_ID, "");
+            long posMs = sp.getLong(KEY_POSITION_MS, 0L);
             out.put("isPlaying", sp.getBoolean(KEY_PLAYING, false));
             out.put("currentIndex", sp.getInt(KEY_INDEX, 0));
-            out.put("trackId", sp.getString(KEY_TRACK_ID, ""));
+            out.put("trackId", tid);
+            out.put("currentTrackId", tid);
             out.put("title", sp.getString(KEY_TITLE, "KOVA Studio"));
             out.put("artist", sp.getString(KEY_ARTIST, ""));
             out.put("playlistId", sp.getString(KEY_PLAYLIST_ID, ""));
             out.put("playlistName", sp.getString(KEY_PLAYLIST, "Library"));
-            out.put("positionMs", sp.getLong(KEY_POSITION_MS, 0L));
+            out.put("positionMs", posMs);
+            out.put("positionSec", posMs / 1000.0);
             out.put("durationSec", sp.getInt(KEY_DURATION_SEC, 0));
             out.put("activeSourceLabel", sp.getString(KEY_SOURCE_LABEL, ""));
             out.put("headlessActive", sp.getBoolean(KEY_HEADLESS_ACTIVE, false));
@@ -2339,18 +2346,80 @@ public class KovaMediaPlaybackService extends Service {
         }
     }
 
-    private String pickBestSaavnUrl(String jsonBody) {
+    private static String normalizeMatch(String raw) {
+        if (raw == null) return "";
+        return raw.toLowerCase(Locale.ROOT)
+            .replaceAll("\\\\((?:feat|ft|with|from|official|remaster|deluxe|version|audio|video|lyric)[^)]*\\\\)", " ")
+            .replaceAll("\\\\[[^\\\\]]*\\\\]", " ")
+            .replaceAll("[^a-z0-9]+", " ")
+            .trim();
+    }
+
+    private static boolean isBlockedOfficialVariant(String candidateTitle, String expectedTitle, String language, String extra) {
+        String hay = ((candidateTitle != null ? candidateTitle : "") + " " + (extra != null ? extra : "")).toLowerCase(Locale.ROOT);
+        String expLow = expectedTitle != null ? expectedTitle.toLowerCase(Locale.ROOT) : "";
+        String langLow = language != null ? language.toLowerCase(Locale.ROOT).trim() : "";
+        if ("instrumental".equals(langLow) && !expLow.contains("instrumental")) return true;
+        String[] blocked = new String[]{
+            "karaoke", "instrumental", "ambient", "nightcore", "velocity", "slowed",
+            "reverb", "8d audio", "lofi", "lo-fi", "music box", "lullaby", "ringtone",
+            "cover", "tribute", "sped up", "speed up", "bass boosted", "backing track",
+            "piano version", "guitar version", "acoustic cover", "flute cover", "violin cover",
+            "zzang", "sing king", "karafun"
+        };
+        for (String term : blocked) {
+            if (hay.contains(term) && !expLow.contains(term)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean matchesOfficialTrack(String candTitle, String candArtist, String expectedTitle, String expectedArtist) {
+        String nt = normalizeMatch(candTitle);
+        String et = normalizeMatch(expectedTitle);
+        if (nt.isEmpty() || et.isEmpty()) return false;
+        boolean titleOk = nt.equals(et) || (et.length() >= 3 && (nt.contains(et) || et.contains(nt)));
+        if (!titleOk) return false;
+        String ea = normalizeMatch(expectedArtist != null ? expectedArtist.split(",")[0] : "");
+        if (ea.isEmpty()) return true;
+        String na = normalizeMatch(candArtist);
+        if (na.contains(ea) || ea.contains(na)) return true;
+        for (String tok : ea.split(" ")) {
+            if (tok.length() >= 3 && na.contains(tok)) return true;
+        }
+        return false;
+    }
+
+    private String pickBestSaavnUrl(String jsonBody, String expectedTitle, String expectedArtist, int expectedDurSec) {
         if (jsonBody == null || jsonBody.isEmpty()) return null;
         try {
             JSONObject root = new JSONObject(jsonBody);
             JSONObject data = root.optJSONObject("data");
             JSONArray results = data != null ? data.optJSONArray("results") : null;
             if (results == null || results.length() == 0) return null;
-            for (int i = 0; i < Math.min(results.length(), 4); i++) {
+            for (int i = 0; i < Math.min(results.length(), 8); i++) {
                 JSONObject item = results.optJSONObject(i);
                 if (item == null) continue;
                 int dur = item.optInt("duration", 0);
-                if (dur > 0 && dur < 45) continue;
+                if (dur < 65) continue;
+                if (expectedDurSec >= 90 && dur < Math.max(65, (int) Math.round(expectedDurSec * 0.65))) continue;
+                String name = item.optString("name", item.optString("title", ""));
+                String lang = item.optString("language", "");
+                String label = item.optString("label", "");
+                StringBuilder artistBuf = new StringBuilder();
+                JSONObject artistsObj = item.optJSONObject("artists");
+                if (artistsObj != null) {
+                    JSONArray primary = artistsObj.optJSONArray("primary");
+                    if (primary != null) {
+                        for (int k = 0; k < primary.length(); k++) {
+                            JSONObject a = primary.optJSONObject(k);
+                            if (a != null) artistBuf.append(a.optString("name", "")).append(" ");
+                        }
+                    }
+                }
+                if (isBlockedOfficialVariant(name, expectedTitle, lang, label)) continue;
+                if (!matchesOfficialTrack(name, artistBuf.toString(), expectedTitle, expectedArtist)) continue;
                 JSONArray dl = item.optJSONArray("downloadUrl");
                 if (dl != null && dl.length() > 0) {
                     String best = null;
@@ -2371,18 +2440,29 @@ public class KovaMediaPlaybackService extends Service {
         return null;
     }
 
-    private String pickBestAudiusUrl(String jsonBody) {
+    private String pickBestAudiusUrl(String jsonBody, String expectedTitle, String expectedArtist, int expectedDurSec) {
         if (jsonBody == null || jsonBody.isEmpty()) return null;
         try {
             JSONObject root = new JSONObject(jsonBody);
             JSONArray data = root.optJSONArray("data");
             if (data == null || data.length() == 0) return null;
-            for (int i = 0; i < Math.min(data.length(), 4); i++) {
+            for (int i = 0; i < Math.min(data.length(), 8); i++) {
                 JSONObject item = data.optJSONObject(i);
                 if (item == null || !item.optBoolean("is_streamable", true)) continue;
                 int dur = item.optInt("duration", 0);
+                if (dur < 65) continue;
+                if (expectedDurSec >= 90 && dur < Math.max(65, (int) Math.round(expectedDurSec * 0.65))) continue;
                 String tid = item.optString("id", "");
-                if (dur >= 65 && !tid.isEmpty()) {
+                String name = item.optString("title", "");
+                String origFile = item.optString("orig_filename", "");
+                if (origFile.matches(".*\\\\[[a-zA-Z0-9_-]{11}\\\\].*")) continue;
+                JSONObject user = item.optJSONObject("user");
+                String artistName = user != null ? user.optString("name", "") : "";
+                boolean verified = user != null && user.optBoolean("is_verified", false);
+                if (isBlockedOfficialVariant(name, expectedTitle, "", origFile)) continue;
+                if (!verified && !matchesOfficialTrack(name, artistName, expectedTitle, expectedArtist)) continue;
+                if (!matchesOfficialTrack(name, artistName, expectedTitle, expectedArtist)) continue;
+                if (!tid.isEmpty()) {
                     return "https://discoveryprovider.audius.co/v1/tracks/" + URLEncoder.encode(tid, "UTF-8") + "/stream?app_name=KOVA";
                 }
             }
@@ -2400,47 +2480,56 @@ public class KovaMediaPlaybackService extends Service {
         if (allowDirectUrl && unwrappedDirect.startsWith("https://") && !unwrappedDirect.contains("/api/ytdlp-audio")) {
             return unwrappedDirect;
         }
-        String query = ((title != null ? title : "") + " " + (artist != null ? artist : "")).trim();
+        String safeTitle = title != null ? title : "";
+        String safeArtist = artist != null ? artist : "";
+        int expectedDur = KovaWidgetStore.getDurationSec(app);
+        String query = (safeTitle + " " + safeArtist).trim();
         if (!query.isEmpty()) {
+            // 1. Primary: Official KOVA /api/full-audio resolver (strict official verification!)
             try {
-                String qEnc = URLEncoder.encode(query, "UTF-8");
-                String[] mirrors = new String[]{
-                    "https://saavn.sumit.co/api/search/songs?query=" + qEnc + "&limit=5",
-                    "https://saavn.dev/api/search/songs?query=" + qEnc + "&limit=5"
-                };
-                for (String mirrorUrl : mirrors) {
-                    String found = pickBestSaavnUrl(httpGetString(mirrorUrl, 4500));
-                    if (found != null && found.startsWith("https://")) return found;
-                }
-                String audiusFound = pickBestAudiusUrl(httpGetString("https://discoveryprovider.audius.co/v1/tracks/search?query=" + qEnc + "&app_name=KOVA", 4000));
-                if (audiusFound != null && audiusFound.startsWith("https://")) return audiusFound;
-            } catch (Exception ignored) {}
-
-            try {
-                String tEnc = URLEncoder.encode(title != null ? title : query, "UTF-8");
-                String aEnc = URLEncoder.encode(artist != null ? artist : "", "UTF-8");
-                String apiUrl = "https://" + DEFAULT_API_HOST + "/api/full-audio?title=" + tEnc + "&artist=" + aEnc + "&broad=1";
-                String body = httpGetString(apiUrl, 6000);
+                String tEnc = URLEncoder.encode(safeTitle.isEmpty() ? query : safeTitle, "UTF-8");
+                String aEnc = URLEncoder.encode(safeArtist, "UTF-8");
+                String apiUrl = "https://" + DEFAULT_API_HOST + "/api/full-audio?title=" + tEnc + "&artist=" + aEnc
+                    + (expectedDur > 20 ? "&duration=" + expectedDur : "");
+                String body = httpGetString(apiUrl, 6500);
                 if (body != null && !body.isEmpty()) {
                     JSONObject obj = new JSONObject(body);
-                    JSONArray direct = obj.optJSONArray("directUrls");
-                    if (direct != null && direct.length() > 0) {
-                        JSONObject first = direct.optJSONObject(0);
-                        String u = first != null ? first.optString("url", "") : direct.optString(0, "");
-                        u = unwrapDirectCdnUrl(u);
-                        if (u.startsWith("https://")) return u;
+                    JSONArray candidates = obj.optJSONArray("directAudioCandidates");
+                    if (candidates != null && candidates.length() > 0) {
+                        for (int ci = 0; ci < candidates.length(); ci++) {
+                            JSONObject first = candidates.optJSONObject(ci);
+                            String u = first != null ? first.optString("url", "") : candidates.optString(ci, "");
+                            u = unwrapDirectCdnUrl(u);
+                            if (u.startsWith("https://")) return u;
+                        }
                     }
-                    String single = unwrapDirectCdnUrl(obj.optString("url", ""));
+                    String single = unwrapDirectCdnUrl(obj.optString("directAudioUrl", ""));
                     if (single.startsWith("https://")) return single;
                 }
             } catch (Exception ignored) {}
+
+            // 2. Fallback: Direct CORS mirror with strict official title/artist/duration/variant filtering
+            try {
+                String qEnc = URLEncoder.encode(query, "UTF-8");
+                String found = pickBestSaavnUrl(
+                    httpGetString("https://saavn.sumit.co/api/search/songs?query=" + qEnc + "&limit=8", 5000),
+                    safeTitle, safeArtist, expectedDur
+                );
+                if (found != null && found.startsWith("https://")) return found;
+                String audiusFound = pickBestAudiusUrl(
+                    httpGetString("https://discoveryprovider.audius.co/v1/tracks/search?query=" + qEnc + "&app_name=KOVA", 4500),
+                    safeTitle, safeArtist, expectedDur
+                );
+                if (audiusFound != null && audiusFound.startsWith("https://")) return audiusFound;
+            } catch (Exception ignored) {}
         }
 
+        // 3. On-device yt-dlp official audio extraction (full track, phone IP)
         try {
             JSONObject envelope = new JSONObject();
-            envelope.put("title", title != null ? title : "");
-            envelope.put("artist", artist != null ? artist : "");
-            envelope.put("durationSec", KovaWidgetStore.getDurationSec(app));
+            envelope.put("title", safeTitle);
+            envelope.put("artist", safeArtist);
+            envelope.put("durationSec", expectedDur);
             return KovaYtDlpEngine.resolveDirectStreamUrl(app, null, "kova_q::" + envelope.toString());
         } catch (Exception ignored) {
             return KovaYtDlpEngine.resolveDirectStreamUrl(app, null, query);
@@ -2502,7 +2591,7 @@ public class KovaMediaPlaybackService extends Service {
                 if (reqSeq != activeRequestSeq) return;
                 retryOrFailHeadless(reqSeq, idx, trackId, title, artist, startPositionMs, allowRetryWithoutDirect);
             };
-            mainHandler.postDelayed(prepareWatchdogRunnable, 10000L);
+            mainHandler.postDelayed(prepareWatchdogRunnable, 16000L);
 
             mp.setOnPreparedListener(player -> {
                 cancelHeadlessWatchdogs();
@@ -2539,7 +2628,7 @@ public class KovaMediaPlaybackService extends Service {
                         if (reqSeq != activeRequestSeq || !isPlayingState) return;
                         retryOrFailHeadless(reqSeq, idx, trackId, title, artist, resumePos, allowRetryWithoutDirect);
                     };
-                    mainHandler.postDelayed(bufferingWatchdogRunnable, 12000L);
+                    mainHandler.postDelayed(bufferingWatchdogRunnable, 18000L);
                 } else if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END) {
                     if (bufferingWatchdogRunnable != null) {
                         mainHandler.removeCallbacks(bufferingWatchdogRunnable);
@@ -2559,14 +2648,16 @@ public class KovaMediaPlaybackService extends Service {
                 cancelHeadlessWatchdogs();
                 stopProgressTick();
                 if (reqSeq != activeRequestSeq) return true;
-                retryOrFailHeadless(reqSeq, idx, trackId, title, artist, 0L, allowRetryWithoutDirect);
+                long curPos = startPositionMs;
+                try { curPos = Math.max(startPositionMs, player.getCurrentPosition()); } catch (Exception ignored) {}
+                retryOrFailHeadless(reqSeq, idx, trackId, title, artist, curPos, allowRetryWithoutDirect);
                 return true;
             });
             headlessPlayer = mp;
             mp.prepareAsync();
         } catch (Exception ignored) {
             cancelHeadlessWatchdogs();
-            retryOrFailHeadless(reqSeq, idx, trackId, title, artist, 0L, allowRetryWithoutDirect);
+            retryOrFailHeadless(reqSeq, idx, trackId, title, artist, startPositionMs, allowRetryWithoutDirect);
         }
     }
 
@@ -2975,11 +3066,15 @@ fs.writeFileSync(
 
 import android.Manifest;
 import android.app.DownloadManager;
+import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.content.pm.Signature;
 import android.net.Uri;
+import java.util.List;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
@@ -3442,6 +3537,60 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public boolean handoffToWidgetAndMinimize(
+            final String jsonPayload,
+            final String trackId,
+            final String title,
+            final String artist,
+            final String streamUrl,
+            final long positionMs
+        ) {
+            try {
+                if (jsonPayload != null && !jsonPayload.isEmpty()) {
+                    KovaWidgetStore.saveSnapshot(getApplicationContext(), jsonPayload);
+                }
+                if (trackId != null && !trackId.isEmpty()) lastActiveTrackId = trackId;
+                if (title != null && !title.isEmpty()) lastActiveTitle = title;
+                if (artist != null) lastActiveArtist = artist;
+                final String directStream = KovaMediaPlaybackService.unwrapDirectCdnUrl(streamUrl);
+                if (!directStream.isEmpty() && directStream.startsWith("https://")) {
+                    lastActiveStreamUrl = directStream;
+                }
+                final long safePos = Math.max(0L, positionMs);
+                lastActivePositionMs = safePos;
+                backgroundPlaybackActive = true;
+                KovaWidgetStore.updateStreamContext(
+                    getApplicationContext(),
+                    lastActiveTrackId,
+                    lastActiveTitle,
+                    lastActiveArtist,
+                    lastActiveStreamUrl,
+                    safePos
+                );
+                runOnUiThread(() -> {
+                    try {
+                        Intent handoff = new Intent(getApplicationContext(), KovaMediaPlaybackService.class);
+                        handoff.setAction(KovaMediaPlaybackService.ACTION_HANDOFF_PLAY);
+                        handoff.putExtra("trackId", lastActiveTrackId != null ? lastActiveTrackId : "");
+                        handoff.putExtra("title", lastActiveTitle != null ? lastActiveTitle : "");
+                        handoff.putExtra("artist", lastActiveArtist != null ? lastActiveArtist : "");
+                        handoff.putExtra("streamUrl", lastActiveStreamUrl != null ? lastActiveStreamUrl : "");
+                        handoff.putExtra("positionMs", safePos);
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            getApplicationContext().startForegroundService(handoff);
+                        } else {
+                            getApplicationContext().startService(handoff);
+                        }
+                        moveTaskToBack(true);
+                    } catch (Exception ignored) {}
+                });
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
         public boolean downloadToDevice(String rawUrl, String fileName, String mimeType) {
             if (rawUrl == null || rawUrl.trim().isEmpty()) return false;
             try {
@@ -3566,18 +3715,130 @@ public class MainActivity extends BridgeActivity {
         }
 
         private void emitProgress(String status, int percent, String message) {
+            emitProgress(status, percent, message, null);
+        }
+
+        private void emitProgress(String status, int percent, String message, String code) {
             if (MainActivity.this.bridge == null || MainActivity.this.bridge.getWebView() == null) return;
             try {
                 JSONObject detail = new JSONObject();
                 detail.put("status", status);
                 detail.put("percent", percent);
                 if (message != null && !message.isEmpty()) detail.put("message", message);
+                if (code != null && !code.isEmpty()) detail.put("code", code);
                 final String json = detail.toString();
                 MainActivity.this.bridge.getWebView().post(() -> {
                     String js = "window.dispatchEvent(new CustomEvent('kova-apk-update-progress',{detail:" + json + "}));";
                     MainActivity.this.bridge.getWebView().evaluateJavascript(js, null);
                 });
             } catch (Exception ignored) {}
+        }
+
+        private File getUpdateApkFile() {
+            File updatesDir = new File(getCacheDir(), "updates");
+            if (!updatesDir.exists()) updatesDir.mkdirs();
+            return new File(updatesDir, "kova-update.apk");
+        }
+
+        private boolean isValidZipMagic(File f) {
+            if (f == null || !f.exists() || f.length() < 500_000L) return false;
+            try (FileInputStream fis = new FileInputStream(f)) {
+                byte[] header = new byte[4];
+                int n = fis.read(header);
+                return n >= 2 && header[0] == 0x50 && header[1] == 0x4B;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        private boolean launchApkInstaller(File apkFile) {
+            try {
+                PackageManager pm = getPackageManager();
+                int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                    ? PackageManager.GET_SIGNING_CERTIFICATES
+                    : PackageManager.GET_SIGNATURES;
+                PackageInfo archive = pm.getPackageArchiveInfo(apkFile.getAbsolutePath(), flags);
+                if (archive == null) {
+                    emitProgress("error", 0, "Downloaded APK appears corrupted. Please retry or download via browser.", "INVALID_APK");
+                    return false;
+                }
+                if (archive.packageName != null && !archive.packageName.equals(getPackageName())) {
+                    emitProgress("error", 0, "Update package ID does not match this app.", "PACKAGE_MISMATCH");
+                    return false;
+                }
+                try {
+                    PackageInfo installed = pm.getPackageInfo(getPackageName(), flags);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        Signature[] instSigs = installed.signingInfo != null ? installed.signingInfo.getApkContentsSigners() : null;
+                        Signature[] archSigs = archive.signingInfo != null ? archive.signingInfo.getApkContentsSigners() : null;
+                        if (instSigs != null && instSigs.length > 0 && archSigs != null && archSigs.length > 0) {
+                            if (!instSigs[0].equals(archSigs[0])) {
+                                emitProgress("error", 0, "Signing key changed — uninstall the current build and install this APK fresh.", "SIGNATURE_MISMATCH");
+                                return false;
+                            }
+                        }
+                    } else if (installed.signatures != null && installed.signatures.length > 0
+                        && archive.signatures != null && archive.signatures.length > 0
+                        && !installed.signatures[0].equals(archive.signatures[0])) {
+                        emitProgress("error", 0, "Signing key changed — uninstall the current build and install this APK fresh.", "SIGNATURE_MISMATCH");
+                        return false;
+                    }
+                } catch (Exception ignored) {}
+
+                final Uri apkUri = FileProvider.getUriForFile(
+                    MainActivity.this,
+                    getPackageName() + ".kovafileprovider",
+                    apkFile
+                );
+                emitProgress("installing", 100, "Opening Android package installer...");
+                runOnUiThread(() -> {
+                    try {
+                        Intent installIntent = new Intent(Intent.ACTION_VIEW);
+                        installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+                        installIntent.setClipData(ClipData.newRawUri("KOVA Update", apkUri));
+                        installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                        List<ResolveInfo> resolvers = getPackageManager().queryIntentActivities(installIntent, PackageManager.MATCH_DEFAULT_ONLY);
+                        for (ResolveInfo ri : resolvers) {
+                            if (ri.activityInfo != null && ri.activityInfo.packageName != null) {
+                                grantUriPermission(ri.activityInfo.packageName, apkUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            }
+                        }
+                        startActivity(installIntent);
+                    } catch (Exception e) {
+                        emitProgress("error", 0, "Android package manager declined this APK. Download directly using the APK button.", "INSTALL_FAILED");
+                    }
+                });
+                return true;
+            } catch (Exception e) {
+                emitProgress("error", 0, "Could not launch package installer. Try downloading directly.", "INSTALL_FAILED");
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean canInstallPackages() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true;
+            try {
+                return getPackageManager().canRequestPackageInstalls();
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean hasDownloadedApk() {
+            return isValidZipMagic(getUpdateApkFile());
+        }
+
+        @JavascriptInterface
+        public boolean openDownloadedApk() {
+            File apkFile = getUpdateApkFile();
+            if (!isValidZipMagic(apkFile)) return false;
+            if (!canInstallPackages()) {
+                emitProgress("permission", 0, "Allow KOVA to install unknown apps in Settings, then return.");
+                return false;
+            }
+            return launchApkInstaller(apkFile);
         }
 
         @JavascriptInterface
@@ -3603,7 +3864,7 @@ public class MainActivity extends BridgeActivity {
         public boolean downloadAndInstallApk(final String rawUrl, final String versionName) {
             if (downloading) return true;
             if (!isTrustedUpdateUrl(rawUrl)) {
-                emitProgress("error", 0, "Blocked untrusted update source URL.");
+                emitProgress("error", 0, "Blocked untrusted update source URL.", "UNTRUSTED_URL");
                 return false;
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {
@@ -3614,7 +3875,7 @@ public class MainActivity extends BridgeActivity {
                         startActivity(permIntent);
                     } catch (Exception ignored) {}
                 });
-                emitProgress("permission", 0, "Allow KOVA to install updates, then tap Upgrade Now again.");
+                emitProgress("permission", 0, "Enable \"Install unknown apps\" for KOVA, then return here to install.");
                 return false;
             }
 
@@ -3624,19 +3885,21 @@ public class MainActivity extends BridgeActivity {
                 HttpURLConnection conn = null;
                 InputStream in = null;
                 FileOutputStream out = null;
+                File apkFile = null;
                 try {
                     String currentUrl = rawUrl.trim();
                     int redirects = 0;
-                    while (redirects < 5) {
+                    while (redirects < 6) {
                         if (!isTrustedUpdateUrl(currentUrl)) {
-                            emitProgress("error", 0, "Redirect host is not allowed for updates.");
+                            emitProgress("error", 0, "Redirect host is not allowed for updates.", "UNTRUSTED_URL");
                             return;
                         }
                         conn = (HttpURLConnection) new URL(currentUrl).openConnection();
                         conn.setInstanceFollowRedirects(false);
                         conn.setConnectTimeout(15000);
-                        conn.setReadTimeout(30000);
+                        conn.setReadTimeout(45000);
                         conn.setRequestProperty("User-Agent", "KOVA-Android-Updater/1.0");
+                        conn.setRequestProperty("Accept", "application/vnd.android.package-archive,application/octet-stream,*/*");
                         int code = conn.getResponseCode();
                         if (code >= 300 && code < 400) {
                             String loc = conn.getHeaderField("Location");
@@ -3649,7 +3912,7 @@ public class MainActivity extends BridgeActivity {
                         break;
                     }
                     if (conn == null || conn.getResponseCode() != HttpURLConnection.HTTP_OK) {
-                        emitProgress("error", 0, "Could not download the latest APK. Try again shortly.");
+                        emitProgress("error", 0, "Could not download the latest APK. Try the direct APK link.", "HTTP_ERROR");
                         return;
                     }
 
@@ -3658,12 +3921,13 @@ public class MainActivity extends BridgeActivity {
                         emitProgress("error", 0, "Could not prepare update cache directory.");
                         return;
                     }
-                    File apkFile = new File(updatesDir, "kova-update.apk");
+                    apkFile = new File(updatesDir, "kova-update.apk");
                     String canonicalDir = updatesDir.getCanonicalPath() + File.separator;
                     if (!apkFile.getCanonicalPath().startsWith(canonicalDir)) {
                         emitProgress("error", 0, "Invalid update destination path.");
                         return;
                     }
+                    if (apkFile.exists()) apkFile.delete();
 
                     long total = conn.getContentLengthLong();
                     long received = 0;
@@ -3687,30 +3951,16 @@ public class MainActivity extends BridgeActivity {
                     out.close();
                     out = null;
 
-                    if (apkFile.length() < 500_000L) {
-                        apkFile.delete();
-                        emitProgress("error", 0, "Downloaded file was incomplete. Please retry.");
+                    if (!isValidZipMagic(apkFile)) {
+                        if (apkFile.exists()) apkFile.delete();
+                        emitProgress("error", 0, "Downloaded file was not a valid APK. Try the direct APK link.", "INVALID_APK");
                         return;
                     }
 
-                    final Uri apkUri = FileProvider.getUriForFile(
-                        MainActivity.this,
-                        getPackageName() + ".kovafileprovider",
-                        apkFile
-                    );
-                    emitProgress("installing", 100, "Opening Android installer...");
-                    runOnUiThread(() -> {
-                        try {
-                            Intent installIntent = new Intent(Intent.ACTION_VIEW);
-                            installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
-                            installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-                            startActivity(installIntent);
-                        } catch (Exception e) {
-                            emitProgress("error", 0, "Could not launch installer. Update may require matching signing key.");
-                        }
-                    });
+                    launchApkInstaller(apkFile);
                 } catch (Exception e) {
-                    emitProgress("error", 0, "Update download failed. Check your connection and retry.");
+                    if (apkFile != null && apkFile.exists()) apkFile.delete();
+                    emitProgress("error", 0, "Update download failed. Check your connection or use the APK link.", "DOWNLOAD_FAILED");
                 } finally {
                     downloading = false;
                     try { if (in != null) in.close(); } catch (Exception ignored) {}

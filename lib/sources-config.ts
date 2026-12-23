@@ -51,7 +51,6 @@ export const DEFAULT_AUDIO_SOURCES: AudioSourceConfig[] = [
     subtitle: 'Full Catalogue · Multi-Candidate Official Audio & Lyrics Fallback',
     badge: 'FULL CATALOG',
     enabled: true,
-    alwaysOn: true,
   },
 ];
 
@@ -60,7 +59,7 @@ export function buildPreferredSourceOrder(
   preferredId: AudioSourceId,
 ): AudioSourceId[] {
   const rest = state.sources
-    .filter((s) => (s.enabled || s.alwaysOn) && s.id !== preferredId)
+    .filter((s) => s.enabled && s.id !== preferredId)
     .map((s) => s.id);
   return [preferredId, ...rest];
 }
@@ -116,7 +115,7 @@ export function normalizeSourcesState(input: Partial<AudioSourcesState> | null |
     seen.add(def.id);
     ordered.push({
       ...def,
-      enabled: def.alwaysOn ? true : Boolean(item.enabled),
+      enabled: Boolean(item.enabled),
     });
   }
 
@@ -126,8 +125,7 @@ export function normalizeSourcesState(input: Partial<AudioSourcesState> | null |
     }
   }
 
-  // Always keep youtube_music enabled
-  const normalizedSources = ordered.map((s) => (s.alwaysOn ? { ...s, enabled: true } : s));
+  const normalizedSources = ordered.map((s) => ({ ...s, alwaysOn: false }));
 
   const addons: AudioAddonServer[] = [];
   if (Array.isArray(input.addons)) {
@@ -153,7 +151,7 @@ export function toggleSourceEnabled(state: AudioSourcesState, id: AudioSourceId)
   return {
     ...state,
     sources: state.sources.map((s) => {
-      if (s.id !== id || s.alwaysOn) return s;
+      if (s.id !== id) return s;
       return { ...s, enabled: !s.enabled };
     }),
   };
@@ -221,7 +219,7 @@ export function toggleAddonEnabled(state: AudioSourcesState, addonId: string): A
 }
 
 export function serializeSourcesQueryParams(state: AudioSourcesState): string {
-  const enabledOrder = state.sources.filter((s) => s.enabled || s.alwaysOn).map((s) => s.id);
+  const enabledOrder = state.sources.filter((s) => s.enabled).map((s) => s.id);
   const enabledAddons = state.addons.filter((a) => a.enabled).map((a) => a.url);
   const params = new URLSearchParams();
   if (enabledOrder.length > 0) params.set('order', enabledOrder.join(','));

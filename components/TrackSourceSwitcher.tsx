@@ -155,7 +155,7 @@ export function TrackSourceSwitcher({
                   </span>
                 </div>
                 <div className="text-[10px] text-[var(--kova-muted)] truncate">
-                  {src.enabled || src.alwaysOn ? 'Available' : 'Disabled in priority (tap to force)'}
+                  {src.enabled ? 'Enabled · Tap to switch' : 'Off in priority · Tap to try'}
                 </div>
               </div>
               {active && <Check className="w-4 h-4 text-[var(--kova-signal)] shrink-0" />}
@@ -192,7 +192,10 @@ export function TrackSourceSwitcher({
         aria-label={`Switch audio source (${activeSourceLabel || 'Auto'})`}
         aria-expanded={open}
         title="Wrong song or low quality? Switch audio source"
-        onClick={() => setOpen((v) => !v)}
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((v) => !v);
+        }}
         className={`h-8 rounded-xl border transition cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-40 disabled:cursor-default ${
           compact ? 'px-2.5 text-[11px]' : 'px-2.5 text-xs'
         } ${
