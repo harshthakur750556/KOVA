@@ -98,6 +98,7 @@ import {
   touchOfflineAudioRecord,
 } from '@/lib/offline-vault';
 import { downloadTrackFileLocally } from '@/lib/download-track';
+import { installGlobalBetaErrorHooks, logBetaEvent } from '@/lib/beta-logger';
 import { getActiveLyricIndex, parseLrc } from '@/lib/lyrics-engine';
 import {
   clearAllListeningEventsFromCloud,
@@ -1231,7 +1232,20 @@ export function KovaApp() {
               credentials: 'omit',
               signal: dlController.signal,
             }).catch(() => null);
-            if (!res || !res.ok) continue;
+            if (!res || !res.ok) {
+              logBetaEvent(
+                'OFFLINE',
+                'cache_candidate_http_fail',
+                {
+                  trackId: track.id,
+                  title: track.title,
+                  status: res?.status ?? 0,
+                  isProxy: targetUrl.includes('/api/audio-proxy'),
+                },
+                'warn',
+              );
+              continue;
+            }
             const contentType = (res.headers.get('content-type') || '').toLowerCase();
             if (
               contentType.includes('application/json') ||
@@ -1321,6 +1335,19 @@ export function KovaApp() {
         }
 
         if (!blob || options?.signal?.aborted) {
+          logBetaEvent(
+            'OFFLINE',
+            'cache_track_no_blob',
+            {
+              trackId: track.id,
+              title: track.title,
+              candidateCount: fetchCandidates.length,
+              resolvedVideoId,
+              ytdlpStatus: ytdlpStatusRef.current,
+              aborted: Boolean(options?.signal?.aborted),
+            },
+            'warn',
+          );
           return false;
         }
         await evictIfOverBudget(blob.size);
@@ -1344,8 +1371,21 @@ export function KovaApp() {
           });
         }
         if (saved) refreshOfflineVaultStats();
+        logBetaEvent(
+          'OFFLINE',
+          saved ? 'cache_track_saved' : 'cache_track_save_failed',
+          {
+            trackId: track.id,
+            title: track.title,
+            bytes: blob.size,
+            mime: blob.type || 'unknown',
+            playlistId: resolvedPlaylistId || null,
+          },
+          saved ? 'info' : 'error',
+        );
         return saved;
-      } catch {
+      } catch (err) {
+        logBetaEvent('OFFLINE', 'cache_track_exception', { trackId: track.id, error: err }, 'error');
         return false;
       }
     },
@@ -2592,7 +2632,11 @@ export function KovaApp() {
 
   // Firebase Auth & Real-Time Firestore Sync (Tracks, Playlists, AND Listening Insights!)
   useEffect(() => {
-    void verifyFirestoreConnection().then(setFirestoreReachable);
+    installGlobalBetaErrorHooks();
+    void verifyFirestoreConnection().then((ok) => {
+      setFirestoreReachable(ok);
+      logBetaEvent('AUTH_SYNC', 'firestore_connectivity_check', { ok }, ok ? 'info' : 'warn');
+    });
     void processAuthRedirectResult();
     let unsubTracks: (() => void) | null = null;
     let unsubPlaylists: (() => void) | null = null;
@@ -2688,7 +2732,22 @@ export function KovaApp() {
           const remoteSavedMs = Date.parse(remotePs.savedAt) || 0;
           const isSameDevice = Boolean(remotePs.deviceId && remotePs.deviceId === deviceIdRef.current);
           // Apply remote resume state only when newer, from another device, and local device isn't actively playing
-          if (!isSameDevice && remoteSavedMs > localPlaybackSavedAtRef.current && !isPlayingRef.current) {
+          const willApplyRemote =
+            !isSameDevice && remoteSavedMs > localPlaybackSavedAtRef.current && !isPlayingRef.current;
+          logBetaEvent(
+            'AUTH_SYNC',
+            'remote_playback_resume_eval',
+            {
+              remoteTrackId: remotePs.track.id,
+              isSameDevice,
+              remoteSavedMs,
+              localSavedMs: localPlaybackSavedAtRef.current,
+              localIsPlaying: isPlayingRef.current,
+              applied: willApplyRemote,
+            },
+            'info',
+          );
+          if (willApplyRemote) {
             localPlaybackSavedAtRef.current = remoteSavedMs;
             const restoredQueue =
               Array.isArray(remotePs.queue) && remotePs.queue.length > 0
@@ -3185,6 +3244,19 @@ export function KovaApp() {
       setTrackDurationSec(track.durationSec);
       setActiveSourceLabel(null);
       setIsPlaying(true);
+      logBetaEvent(
+        'AUDIO',
+        'play_track_requested',
+        {
+          trackId: track.id,
+          title: track.title,
+          artist: track.artist,
+          sourceType: sourceOverride?.type || 'taste',
+          offlineCached: Boolean(track.offlineCached),
+          queueLength: activeQueueRef.current.length,
+        },
+        'action',
+      );
       recordListeningEvent(track);
       persistLastPlayback({ track, currentTime: 0, durationSec: track.durationSec, syncCloudNow: true, isPlayingOverride: true });
       if (engineRef.current) {
@@ -3680,9 +3752,21 @@ export function KovaApp() {
   const handleSwitchTrackSource = useCallback(
     async (target: AudioSourceId | 'next_match') => {
       if (!engineRef.current || !currentTrackIdRef.current) return;
+      logBetaEvent(
+        'SOURCE_SWITCH',
+        'ui_switch_source_click',
+        { target, trackId: currentTrackIdRef.current },
+        'action',
+      );
       setSwitchingSource(true);
       try {
         const res = await engineRef.current.switchTrackSource(target);
+        logBetaEvent(
+          'SOURCE_SWITCH',
+          'ui_switch_source_result',
+          { target, ok: res.ok, sourceLabel: res.sourceLabel },
+          res.ok ? 'info' : 'warn',
+        );
         if (res.ok && res.sourceLabel) {
           showToast(`Switched audio source to ${res.sourceLabel}.`);
         } else {
@@ -4047,6 +4131,18 @@ export function KovaApp() {
       setIsPlaying(snap.isPlaying);
       if (seekSec > 0) setCurrentTime(seekSec);
       if (snap.durationSec > 0) setTrackDurationSec(snap.durationSec);
+      logBetaEvent(
+        'WIDGET',
+        'apply_widget_sync_snapshot',
+        {
+          matchedTrackId: matched.id,
+          title: matched.title,
+          isPlaying: snap.isPlaying,
+          seekSec: Math.round(seekSec),
+          headlessActive: snap.headlessActive,
+        },
+        'info',
+      );
 
       if (snap.headlessActive && snap.isPlaying && engineRef.current) {
         const enginePlaying = engineRef.current.getAudioWaveFrame(1).isPlaying;
@@ -4324,6 +4420,16 @@ export function KovaApp() {
 
       ytdlpStatusRef.current = 'unknown';
       batchDownloadActiveRef.current = { playlistId: playlistId ?? '__batch__', cancelled: false };
+      logBetaEvent(
+        'OFFLINE',
+        'batch_download_start',
+        {
+          playlistId: playlistId || null,
+          pendingCount: pending.length,
+          totalCount: list.length,
+        },
+        'action',
+      );
       setBatchDownload({ active: true, done: 0, total: pending.length, succeeded: 0, failed: 0 });
       let completed = 0;
       let succeeded = 0;
@@ -4388,6 +4494,19 @@ export function KovaApp() {
         batchDownloadActiveRef.current = { playlistId: null, cancelled: false };
         setBatchDownload(null);
         refreshOfflineVaultStats();
+        logBetaEvent(
+          'OFFLINE',
+          'batch_download_complete',
+          {
+            playlistId: playlistId || null,
+            wasCancelled,
+            succeeded,
+            failed,
+            pendingTotal: pending.length,
+            ytdlpState,
+          },
+          failed > 0 ? 'warn' : 'info',
+        );
         if (!wasCancelled) {
           const hint =
             ytdlpState === 'unavailable'
@@ -4625,6 +4744,18 @@ export function KovaApp() {
     publishWidgetState(snap);
 
     const handedOffAndroid = handoffPlaybackToAndroidWidget(snap);
+    logBetaEvent(
+      'WIDGET',
+      'play_in_widget_background_trigger',
+      {
+        trackId: currentTrack.id,
+        title: currentTrack.title,
+        handedOffAndroid,
+        queueLength: snap.tracks.length,
+        hasDirectUrl: Boolean(snap.currentTrack?.directUrl),
+      },
+      'action',
+    );
     if (handedOffAndroid) {
       engineRef.current?.pause();
       showToast(`Playing "${currentTrack.title}" & queue in background widget.`);
@@ -6717,6 +6848,17 @@ export function KovaApp() {
                 }}
                 onOpenShortcuts={() => setShortcutsOpen(true)}
                 onPersistFeedback={submitFeedbackToCloud}
+                diagContext={{
+                  cloudUserUid: cloudUser?.uid || null,
+                  cloudUserEmail: cloudUser?.email || null,
+                  activeNav,
+                  currentTrackTitle: currentTrack?.title || null,
+                  currentTrackArtist: currentTrack?.artist || null,
+                  activeSourceLabel: activeSourceLabel || null,
+                  isPlaying,
+                  offlineCount,
+                  totalTracks: tracks.length,
+                }}
               />
             ) : activeNav === 'creator' ? (
               <div className="space-y-6 max-w-5xl" data-testid="creator-page-view">

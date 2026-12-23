@@ -133,9 +133,16 @@ export function parseAndroidVersionFromAssetName(fileName: string | null | undef
 }
 
 export function isNewerAndroidRelease(
-  installed: { versionName?: string | null; versionCode?: number | null },
-  latest: { versionName?: string | null; versionCode?: number | null },
+  installed: { versionName?: string | null; versionCode?: number | null; packageName?: string | null },
+  latest: { versionName?: string | null; versionCode?: number | null; packageName?: string | null },
 ): boolean {
+  if (
+    installed.packageName &&
+    latest.packageName &&
+    installed.packageName.trim() !== latest.packageName.trim()
+  ) {
+    return false;
+  }
   const instCode = typeof installed.versionCode === 'number' && Number.isFinite(installed.versionCode)
     ? installed.versionCode
     : null;
@@ -479,6 +486,8 @@ async function fetchDirectGitHubReleaseFallback(repo = 'harshthakur750556/KOVA')
               buildDate?: string;
               fileName?: string;
               persistentKeystore?: boolean;
+              packageName?: string;
+              isBetaClone?: boolean;
             } | null;
             if (mJson?.versionName) {
               androidVersion = {
@@ -494,6 +503,8 @@ async function fetchDirectGitHubReleaseFallback(repo = 'harshthakur750556/KOVA')
                     : androidTarget.fileName,
                 downloadUrl: androidTarget.upstreamUrl || androidTarget.downloadUrl,
                 persistentKeystore: Boolean(mJson.persistentKeystore),
+                packageName: typeof mJson.packageName === 'string' ? mJson.packageName : null,
+                isBetaClone: Boolean(mJson.isBetaClone),
               };
             }
           }

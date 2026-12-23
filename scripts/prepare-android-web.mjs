@@ -30,7 +30,12 @@ try {
   fs.rmSync(outDir, { recursive: true, force: true });
   fs.rmSync(mobileOutDir, { recursive: true, force: true });
 
-  console.log(`Building standalone Android web bundle with API origin: ${apiOrigin}`);
+const isBetaClone =
+  process.env.KOVA_BETA_CLONE === '1' ||
+  process.env.KOVA_BETA_CLONE === 'true' ||
+  process.env.NEXT_PUBLIC_KOVA_BETA_BUILD === '1';
+
+  console.log(`Building standalone Android web bundle with API origin: ${apiOrigin}${isBetaClone ? ' (BETA CLONE)' : ''}`);
   execSync('npx next build', {
     cwd: rootDir,
     stdio: 'inherit',
@@ -40,6 +45,7 @@ try {
       KOVA_MOBILE_EXPORT: '1',
       NEXT_PUBLIC_KOVA_APP_TARGET: 'android',
       NEXT_PUBLIC_KOVA_API_ORIGIN: apiOrigin,
+      NEXT_PUBLIC_KOVA_BETA_BUILD: isBetaClone ? '1' : '0',
       NEXT_TELEMETRY_DISABLED: '1',
     },
   });

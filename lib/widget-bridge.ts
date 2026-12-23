@@ -1,4 +1,5 @@
 import type { AudioSourceId, Playlist, QualityMode, ThemeMode, Track } from './types';
+import { logBetaEvent } from './beta-logger';
 
 export const WIDGET_SYNC_CHANNEL = 'kova-widget-sync';
 export const WIDGET_STORAGE_KEY = 'kova_widget_snapshot_v1';
@@ -309,11 +310,14 @@ export function getAndroidWidgetPlaybackSnapshot(): AndroidWidgetPlaybackSnapsho
 
 export function handoffPlaybackToAndroidWidget(snapshot: WidgetStateSnapshot): boolean {
   const android = getWidgetAndroidBridge();
-  if (!android?.handoffToWidgetAndMinimize) return false;
+  if (!android?.handoffToWidgetAndMinimize) {
+    logBetaEvent('WIDGET', 'android_handoff_bridge_unavailable', undefined, 'warn');
+    return false;
+  }
   try {
     const payload = buildAndroidWidgetPayloadJson(snapshot);
     const cur = snapshot.currentTrack;
-    return Boolean(
+    const ok = Boolean(
       android.handoffToWidgetAndMinimize(
         payload,
         cur?.id || '',
@@ -323,7 +327,22 @@ export function handoffPlaybackToAndroidWidget(snapshot: WidgetStateSnapshot): b
         Math.max(0, Math.round((snapshot.currentTimeSec || 0) * 1000)),
       ),
     );
-  } catch {
+    logBetaEvent(
+      'WIDGET',
+      'android_handoff_result',
+      {
+        ok,
+        trackId: cur?.id || null,
+        title: cur?.title || null,
+        hasDirectUrl: Boolean(cur?.directUrl),
+        queueLength: snapshot.tracks.length,
+        posSec: Math.round(snapshot.currentTimeSec || 0),
+      },
+      ok ? 'action' : 'warn',
+    );
+    return ok;
+  } catch (err) {
+    logBetaEvent('WIDGET', 'android_handoff_exception', { error: err }, 'error');
     return false;
   }
 }
@@ -394,8 +413,22 @@ export function publishWidgetState(snapshot: WidgetStateSnapshot): void {
       lastAndroidWidgetSig = sig;
       try {
         android.syncWidgetState(buildAndroidWidgetPayloadJson(snapshot));
-      } catch {
-        /* ignore */
+        logBetaEvent(
+          'WIDGET',
+          'publish_android_widget_snapshot',
+          {
+            trackId: snapshot.currentTrack?.id || null,
+            title: snapshot.currentTrack?.title || null,
+            isPlaying: snapshot.isPlaying,
+            playlistId: snapshot.activePlaylistId,
+            tracksCount: snapshot.tracks.length,
+            hasDirectUrl: Boolean(snapshot.currentTrack?.directUrl),
+            sourceLabel: snapshot.activeSourceLabel || null,
+          },
+          'info',
+        );
+      } catch (err) {
+        logBetaEvent('WIDGET', 'publish_android_widget_error', { error: err }, 'warn');
       }
     }
   }
@@ -503,5 +536,5 @@ export function subscribeWidgetState(onState: (snapshot: WidgetStateSnapshot) =>
 export function parseWidgetDeepLinkExpand(rawUrlOrSearch: string): boolean {
   const s = (rawUrlOrSearch || '').trim();
   if (!s) return false;
-  return /kova:\/\/widget/i.test(s) || /[?&]widget=(?:1|true|playlist|expand)/i.test(s);
+  return /kova(?:-beta)?:\/\/widget/i.test(s) || /[?&]widget=(?:1|true|playlist|expand)/i.test(s);
 }

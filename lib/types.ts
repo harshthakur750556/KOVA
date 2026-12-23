@@ -250,6 +250,8 @@ export interface AndroidReleaseVersionInfo {
   fileName: string;
   downloadUrl: string;
   persistentKeystore?: boolean;
+  packageName?: string | null;
+  isBetaClone?: boolean;
 }
 
 export interface GitHubReleaseTarget {

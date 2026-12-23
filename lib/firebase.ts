@@ -63,6 +63,7 @@ import {
   buildInvertedEventId,
   type VercelAnalyticsEventRecord,
 } from './vercel-analytics-bridge';
+import { logBetaEvent } from './beta-logger';
 
 export enum OperationType {
   CREATE = 'create',
@@ -161,6 +162,17 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
     path,
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
+  logBetaEvent(
+    'AUTH_SYNC',
+    'firestore_error',
+    {
+      operationType,
+      path,
+      error: errInfo.error,
+      uid: currentUser?.uid || null,
+    },
+    'error',
+  );
 }
 
 export async function verifyFirestoreConnection(): Promise<boolean> {
@@ -220,9 +232,11 @@ export async function processAuthRedirectResult(): Promise<User | null> {
   if (pendingUrl) {
     win.__kovaPendingNativeAuth = undefined;
     try {
-      return await signInWithGoogleCredentialToken(pendingUrl);
-    } catch {
-      /* ignore malformed deep link */
+      const u = await signInWithGoogleCredentialToken(pendingUrl);
+      logBetaEvent('AUTH_SYNC', 'native_auth_redirect_consumed', { uid: u.uid }, 'info');
+      return u;
+    } catch (err) {
+      logBetaEvent('AUTH_SYNC', 'native_auth_redirect_invalid', { error: err }, 'warn');
     }
   }
 
@@ -233,8 +247,12 @@ export async function processAuthRedirectResult(): Promise<User | null> {
 
   try {
     const res = await getRedirectResult(getFirebaseAuth());
+    if (res?.user) {
+      logBetaEvent('AUTH_SYNC', 'web_redirect_auth_success', { uid: res.user.uid }, 'info');
+    }
     return res?.user || null;
-  } catch {
+  } catch (err) {
+    logBetaEvent('AUTH_SYNC', 'web_redirect_auth_error', { error: err }, 'warn');
     return null;
   }
 }
@@ -382,12 +400,23 @@ async function tryAndroidNativeGoogleSignIn(): Promise<User | 'cancelled' | null
 
     const onResult = async (ev: Event) => {
       const detail = (ev as CustomEvent<{ idToken?: string; code?: string | number; error?: string }>).detail;
+      logBetaEvent(
+        'AUTH_SYNC',
+        'android_native_google_result',
+        {
+          hasToken: Boolean(detail?.idToken),
+          code: detail?.code ?? null,
+          error: detail?.error ?? null,
+        },
+        'info',
+      );
       if (detail?.idToken) {
         try {
           const credential = GoogleAuthProvider.credential(detail.idToken, null);
           const res = await signInWithCredential(getFirebaseAuth(), credential);
           finish(res.user);
-        } catch {
+        } catch (err) {
+          logBetaEvent('AUTH_SYNC', 'android_native_google_credential_failed', { error: err }, 'error');
           finish(null);
         }
         return;
@@ -403,7 +432,8 @@ async function tryAndroidNativeGoogleSignIn(): Promise<User | 'cancelled' | null
     window.addEventListener('kova-native-google-result', onResult as EventListener);
     try {
       startNative(serverClientId);
-    } catch {
+    } catch (err) {
+      logBetaEvent('AUTH_SYNC', 'android_native_google_start_failed', { error: err }, 'warn');
       finish(null);
     }
   });
@@ -416,6 +446,15 @@ export async function signInWithGoogleVault(): Promise<User | null> {
 
   const signals = readBrowserPlatformSignals();
   const runtimeKind = getAppRuntimeKind(signals);
+  logBetaEvent(
+    'AUTH_SYNC',
+    'google_signin_start',
+    {
+      runtimeKind,
+      canUsePopup: canUseFirebasePopupInRuntime(runtimeKind),
+    },
+    'action',
+  );
 
   // Never call Firebase signInWithPopup inside Capacitor Android WebView:
   // Android kicks `*.firebaseapp.com/__/auth/handler` into Chrome with no window.opener,
@@ -428,8 +467,10 @@ export async function signInWithGoogleVault(): Promise<User | null> {
       throw cancelErr;
     }
     if (nativeResult) {
+      logBetaEvent('AUTH_SYNC', 'google_signin_native_success', { uid: nativeResult.uid }, 'info');
       return nativeResult;
     }
+    logBetaEvent('AUTH_SYNC', 'google_signin_browser_handoff_fallback', undefined, 'info');
     // Seamlessly open KOVA's styled in-app Chrome Custom Tab / handoff flow
     // which returns via kova://auth?idToken=... and signs in inside the app.
     return signInWithGoogleBrowserHandoff();
@@ -697,6 +738,20 @@ export function subscribeUserProfile(
         historyClearedAt: data.historyClearedAt ? String(data.historyClearedAt) : undefined,
         playbackState,
       });
+      if (playbackState) {
+        logBetaEvent(
+          'AUTH_SYNC',
+          'cloud_profile_playback_snapshot',
+          {
+            trackId: playbackState.track.id,
+            deviceId: playbackState.deviceId,
+            savedAt: playbackState.savedAt,
+            isPlaying: playbackState.isPlaying,
+            posSec: Math.round(playbackState.currentTime),
+          },
+          'info',
+        );
+      }
     },
     (err) => handleFirestoreError(err, OperationType.GET, `users/${uid}`),
   );
@@ -780,6 +835,7 @@ export function subscribeUserTracks(uid: string, onTracks: (tracks: Track[]) => 
   return onSnapshot(
     collection(getFirebaseDb(), 'users', uid, 'tracks'),
     (snap) => {
+      logBetaEvent('AUTH_SYNC', 'cloud_tracks_snapshot', { count: snap.docs.length }, 'info');
       onTracks(
         snap.docs.map((d) => {
           const data = d.data();
@@ -824,6 +880,7 @@ export function subscribeUserPlaylists(uid: string, onPlaylists: (playlists: Pla
   return onSnapshot(
     collection(getFirebaseDb(), 'users', uid, 'playlists'),
     (snap) => {
+      logBetaEvent('AUTH_SYNC', 'cloud_playlists_snapshot', { count: snap.docs.length }, 'info');
       onPlaylists(
         snap.docs.map((d) => {
           const data = d.data();

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { AndroidReleaseVersionInfo } from '@/lib/types';
 import { fetchClientLatestReleaseInfo, isNewerAndroidRelease } from '@/lib/release-links';
+import { logBetaEvent } from '@/lib/beta-logger';
 
 interface KovaAndroidUpdaterBridge {
   getInstalledAppVersion?: () => string;
@@ -26,6 +27,8 @@ interface KovaAndroidUpdaterBridge {
 interface InstalledAppVersion {
   versionName: string;
   versionCode: number;
+  packageName?: string;
+  isBetaClone?: boolean;
 }
 
 interface UpdateProgressEventDetail {
@@ -80,11 +83,25 @@ export function AndroidUpdateBanner() {
     if (typeof window === 'undefined') return;
     const bridge = (window as unknown as { KovaAndroidUpdater?: KovaAndroidUpdaterBridge })
       .KovaAndroidUpdater;
-    if (!bridge?.downloadAndInstallApk) return;
+    if (!bridge?.downloadAndInstallApk) {
+      logBetaEvent('UPDATER', 'updater_bridge_missing_on_install', undefined, 'warn');
+      return;
+    }
     setErrorCode(null);
     setPhase('downloading');
     setPercent(0);
     setMessage(`Fetching v${target.versionName}...`);
+    logBetaEvent(
+      'UPDATER',
+      'apk_install_started',
+      {
+        versionName: target.versionName,
+        versionCode: target.versionCode ?? null,
+        packageName: target.packageName ?? null,
+        persistentKeystore: target.persistentKeystore ?? null,
+      },
+      'action',
+    );
     bridge.downloadAndInstallApk(target.downloadUrl, target.versionName);
   }, []);
 
@@ -100,6 +117,8 @@ export function AndroidUpdateBanner() {
       current = {
         versionName: String(parsed.versionName || '0.0.0'),
         versionCode: Number(parsed.versionCode || 0),
+        packageName: parsed.packageName ? String(parsed.packageName) : undefined,
+        isBetaClone: Boolean(parsed.isBetaClone),
       };
     } catch {
       return;
@@ -116,7 +135,23 @@ export function AndroidUpdateBanner() {
         if (cancelled || !release?.androidVersion) return;
         const latest = release.androidVersion;
         if (!latest.downloadUrl) return;
-        if (!isNewerAndroidRelease(current, latest)) {
+        const newer = isNewerAndroidRelease(current, latest);
+        logBetaEvent(
+          'UPDATER',
+          'update_check_result',
+          {
+            force,
+            installedVersion: current.versionName,
+            installedCode: current.versionCode,
+            installedPkg: current.packageName || null,
+            latestVersion: latest.versionName,
+            latestCode: latest.versionCode ?? null,
+            latestPkg: latest.packageName ?? null,
+            newer,
+          },
+          'info',
+        );
+        if (!newer) {
           setAvailableUpdate(null);
           return;
         }
@@ -148,8 +183,8 @@ export function AndroidUpdateBanner() {
         setInstalled(current);
         setAvailableUpdate(latest);
         setDismissed(false);
-      } catch {
-        /* non-fatal update check error */
+      } catch (err) {
+        logBetaEvent('UPDATER', 'update_check_failed', { error: err }, 'warn');
       }
     };
 
@@ -181,6 +216,17 @@ export function AndroidUpdateBanner() {
 
     const onProgress = (ev: Event) => {
       const detail = (ev as CustomEvent<UpdateProgressEventDetail>).detail || {};
+      if (detail.status && detail.status !== 'downloading') {
+        logBetaEvent(
+          'UPDATER',
+          `apk_update_${detail.status}`,
+          {
+            code: detail.code || null,
+            message: detail.message || null,
+          },
+          detail.status === 'error' ? 'error' : 'info',
+        );
+      }
       if (detail.status === 'downloading') {
         setErrorCode(null);
         setPhase('downloading');

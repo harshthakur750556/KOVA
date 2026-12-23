@@ -208,6 +208,20 @@ test('parses merged APK version names, compares updates, and points workflow lin
     ),
     false,
   );
+  assert.equal(
+    isNewerAndroidRelease(
+      { versionName: '0.1.41-2026.12.21', versionCode: 1041, packageName: 'com.xeno.kova' },
+      { versionName: '0.1.42-2026.12.22', versionCode: 1042, packageName: 'com.xeno.kova.beta' },
+    ),
+    false,
+  );
+  assert.equal(
+    isNewerAndroidRelease(
+      { versionName: '0.1.41-2026.12.21', versionCode: 1041, packageName: 'com.xeno.kova.beta' },
+      { versionName: '0.1.42-2026.12.22', versionCode: 1042, packageName: 'com.xeno.kova.beta' },
+    ),
+    true,
+  );
 
   const picked = selectPreferredAssetForTarget(
     [

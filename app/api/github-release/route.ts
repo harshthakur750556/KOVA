@@ -257,6 +257,8 @@ export async function GET(req: NextRequest) {
               buildDate?: string;
               fileName?: string;
               persistentKeystore?: boolean;
+              packageName?: string;
+              isBetaClone?: boolean;
             } | null;
             if (mJson?.versionName) {
               androidVersion = {
@@ -272,6 +274,8 @@ export async function GET(req: NextRequest) {
                     : androidTarget.fileName,
                 downloadUrl: androidTarget.upstreamUrl || androidTarget.downloadUrl,
                 persistentKeystore: Boolean(mJson.persistentKeystore),
+                packageName: typeof mJson.packageName === 'string' ? mJson.packageName : null,
+                isBetaClone: Boolean(mJson.isBetaClone),
               };
             }
           }

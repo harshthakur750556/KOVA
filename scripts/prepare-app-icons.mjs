@@ -170,6 +170,47 @@ function renderKovaIconRgba(width, height, options = {}) {
     }
   }
 
+  // 3. Optional crisp Beta Clone badge (bottom-right safe zone corner dot/bar for Android side-by-side testing)
+  if (options.betaBadge) {
+    const safeOffset = shape === 'foreground' ? minDim * 0.23 : minDim * 0.08;
+    const badgeW = Math.max(6, minDim * (shape === 'foreground' ? 0.2 : 0.26));
+    const badgeH = Math.max(4, minDim * (shape === 'foreground' ? 0.1 : 0.13));
+    const bx = width - safeOffset - badgeW / 2;
+    const by = height - safeOffset - badgeH / 2;
+    const br = Math.max(1.5, badgeH * 0.35);
+    const x0 = Math.max(0, Math.floor(bx - badgeW / 2 - 2));
+    const x1 = Math.min(width - 1, Math.ceil(bx + badgeW / 2 + 2));
+    const y0 = Math.max(0, Math.floor(by - badgeH / 2 - 2));
+    const y1 = Math.min(height - 1, Math.ceil(by + badgeH / 2 + 2));
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const d = roundedRectSdf(x + 0.5, y + 0.5, bx, by, badgeW / 2, badgeH / 2, br);
+        const cov = Math.max(0, Math.min(1, 0.5 - d));
+        if (cov > 0) {
+          setPixelBlend(rgba, width, height, x, y, 255, 98, 26, cov);
+        }
+      }
+    }
+    // Crisp inner cyan/white "B" pixel glyph blocks inside the Beta marker
+    const dotSize = Math.max(1.5, badgeH * 0.34);
+    const offsets = [-badgeW * 0.2, 0, badgeW * 0.2];
+    for (const ox of offsets) {
+      const dx0 = Math.max(0, Math.floor(bx + ox - dotSize / 2 - 1));
+      const dx1 = Math.min(width - 1, Math.ceil(bx + ox + dotSize / 2 + 1));
+      const dy0 = Math.max(0, Math.floor(by - dotSize / 2 - 1));
+      const dy1 = Math.min(height - 1, Math.ceil(by + dotSize / 2 + 1));
+      for (let y = dy0; y <= dy1; y++) {
+        for (let x = dx0; x <= dx1; x++) {
+          const d = roundedRectSdf(x + 0.5, y + 0.5, bx + ox, by, dotSize / 2, dotSize / 2, dotSize * 0.3);
+          const cov = Math.max(0, Math.min(1, 0.5 - d));
+          if (cov > 0) {
+            setPixelBlend(rgba, width, height, x, y, 255, 255, 255, cov);
+          }
+        }
+      }
+    }
+  }
+
   return rgba;
 }
 
@@ -273,6 +314,11 @@ for (const size of linuxSizes) {
 fs.writeFileSync(path.join(iconsDir, 'icon.ico'), buildMultiResIco(icoEntries));
 
 // 2. Android Adaptive Launcher, Round, Foreground & Splash Assets across all DPIs
+const isBetaClone =
+  process.env.KOVA_BETA_CLONE === '1' ||
+  process.env.KOVA_BETA_CLONE === 'true' ||
+  process.env.NEXT_PUBLIC_KOVA_BETA_BUILD === '1';
+
 const androidMipmaps = [
   { density: 'mdpi', size: 48, fgSize: 108 },
   { density: 'hdpi', size: 72, fgSize: 162 },
@@ -286,14 +332,17 @@ for (const { density, size, fgSize } of androidMipmaps) {
   writePng(path.join(dir, 'ic_launcher.png'), size, size, {
     shape: 'square',
     paddingRatio: 0.14,
+    betaBadge: isBetaClone,
   });
   writePng(path.join(dir, 'ic_launcher_round.png'), size, size, {
     shape: 'round',
     paddingRatio: 0.18,
+    betaBadge: isBetaClone,
   });
   writePng(path.join(dir, 'ic_launcher_foreground.png'), fgSize, fgSize, {
     shape: 'foreground',
     paddingRatio: 0.27,
+    betaBadge: isBetaClone,
   });
 }
 
@@ -302,4 +351,6 @@ writePng(path.join(androidDir, 'splash.png'), 720, 1280, {
   paddingRatio: 0.34,
 });
 
-console.log('Generated KOVA desktop (.ico, .png, Linux icon set) and Android adaptive icons in build/icons/.');
+console.log(
+  `Generated KOVA desktop (.ico, .png, Linux icon set) and Android adaptive icons${isBetaClone ? ' (BETA CLONE BADGE)' : ''} in build/icons/.`,
+);

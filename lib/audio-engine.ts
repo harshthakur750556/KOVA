@@ -30,6 +30,7 @@ import {
   resolveEffectiveApiQuality,
   shouldPrefetchUpcomingTrack,
 } from './network-policy';
+import { logBetaEvent } from './beta-logger';
 
 export interface YTPlayerInstance {
   loadVideoById: (opts: { videoId: string; startSeconds?: number; suggestedQuality?: string } | string) => void;
@@ -913,9 +914,56 @@ export class KovaAudioEngine {
           signal: controller?.signal,
           cache: bypassCache ? 'no-store' : 'default',
         });
-        if (!res.ok) return null;
-        return (await res.json()) as FullAudioApiPayload;
-      } catch {
+        if (!res.ok) {
+          logBetaEvent(
+            'API',
+            'full_audio_http_error',
+            {
+              trackId: track.id,
+              title: track.title,
+              status: res.status,
+              broad,
+              preferredSource: preferredSource || null,
+            },
+            'warn',
+          );
+          return null;
+        }
+        const payload = (await res.json()) as FullAudioApiPayload;
+        logBetaEvent(
+          'API',
+          'full_audio_resolved',
+          {
+            trackId: track.id,
+            title: track.title,
+            broad,
+            preferredSource: preferredSource || null,
+            strictSource,
+            directCount: Array.isArray(payload.directAudioCandidates)
+              ? payload.directAudioCandidates.length
+              : payload.directAudioUrl
+                ? 1
+                : 0,
+            ytCount: Array.isArray(payload.videoIds) ? payload.videoIds.length : 0,
+            sourceLabel: payload.sourceLabel || null,
+            durationSec: payload.durationSec || null,
+          },
+          'info',
+        );
+        return payload;
+      } catch (err) {
+        logBetaEvent(
+          'API',
+          'full_audio_fetch_failed',
+          {
+            trackId: track.id,
+            title: track.title,
+            broad,
+            preferredSource: preferredSource || null,
+            error: err,
+          },
+          'warn',
+        );
         return null;
       } finally {
         clearTimeout(timer);
@@ -1244,6 +1292,19 @@ export class KovaAudioEngine {
 
   private handleFullSongUnavailable(seq: number): void {
     if (this.disposed || seq !== this.loadSeq) return;
+    logBetaEvent(
+      'AUDIO',
+      'full_song_unavailable',
+      {
+        trackId: this.currentTrack?.id || null,
+        title: this.currentTrack?.title || null,
+        artist: this.currentTrack?.artist || null,
+        directTried: this.directCandidateIdx + 1,
+        directTotal: this.directCandidates.length,
+        ytTotal: this.ytCandidates.length,
+      },
+      'error',
+    );
     this.stopAllOutputs(true);
     this.playbackMode = 'idle';
     this.isPlaying = false;
@@ -1348,6 +1409,16 @@ export class KovaAudioEngine {
                       dur > 0 &&
                       !isFullLengthDuration(dur, this.currentTrack?.durationSec)
                     ) {
+                      logBetaEvent(
+                        'AUDIO',
+                        'yt_candidate_rejected_short',
+                        {
+                          trackId: this.currentTrack?.id || null,
+                          durSec: Math.round(dur),
+                          expectedSec: this.currentTrack?.durationSec || null,
+                        },
+                        'warn',
+                      );
                       ev.target.stopVideo();
                       this.activeAttemptId += 1;
                       this.advanceYouTubeCandidateOrError(this.loadSeq);
@@ -1438,8 +1509,18 @@ export class KovaAudioEngine {
                   this.dispatchEndedOnce();
                 }
               },
-              onError: () => {
+              onError: (ev) => {
                 if (this.disposed || this.playbackMode !== 'youtube_full') return;
+                logBetaEvent(
+                  'AUDIO',
+                  'yt_player_error',
+                  {
+                    trackId: this.currentTrack?.id || null,
+                    ytCode: ev?.data ?? null,
+                    candidateIdx: this.ytCandidateIdx,
+                  },
+                  'warn',
+                );
                 this.activeAttemptId += 1;
                 this.advanceYouTubeCandidateOrError(this.loadSeq);
               },
@@ -1541,6 +1622,17 @@ export class KovaAudioEngine {
           this.isResolvingTrack = false;
           this.activeObjectUrl = URL.createObjectURL(cachedBlob);
           this.activeSourceLabel = 'Offline Cache';
+          logBetaEvent(
+            'AUDIO',
+            'load_offline_cache_hit',
+            {
+              trackId: track.id,
+              title: track.title,
+              bytes: cachedBlob.size,
+              mime: cachedBlob.type || 'unknown',
+            },
+            'info',
+          );
           this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
           await this.loadHtmlAudioUrl(this.activeObjectUrl, autoPlay, seq, false);
           return;
@@ -1622,6 +1714,17 @@ export class KovaAudioEngine {
           const streamUrl = this.getPreferredStreamUrl(firstDirect.url);
           const proxiedUrl = resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(firstDirect.url)}`);
           this.activeSourceLabel = firstDirect.sourceLabel;
+          logBetaEvent(
+            'AUDIO',
+            'load_direct_stream',
+            {
+              trackId: track.id,
+              sourceId: firstDirect.sourceId,
+              sourceLabel: firstDirect.sourceLabel,
+              viaProxy: streamUrl.includes('/api/audio-proxy'),
+            },
+            'info',
+          );
           this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
           this.onDirectStreamResolvedCallback?.(track, proxiedUrl, firstDirect.url);
           await this.loadHtmlAudioUrl(streamUrl, shouldPlayNow, seq, true);
@@ -1677,6 +1780,15 @@ export class KovaAudioEngine {
         // Priority C: Verified full-length YouTube Music audio candidates (strictly >=65s)
         if (this.ytCandidates.length > 0) {
           this.activeSourceLabel = 'YouTube Music Full';
+          logBetaEvent(
+            'AUDIO',
+            'load_youtube_iframe',
+            {
+              trackId: track.id,
+              candidates: this.ytCandidates.length,
+            },
+            'info',
+          );
           this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
           await this.startYouTubeCandidatesPlayback(track, this.ytCandidates, shouldPlayNow, seq);
           return;
@@ -1755,6 +1867,17 @@ export class KovaAudioEngine {
       const streamUrl = this.getPreferredStreamUrl(nextCand.url);
       const proxiedUrl = resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(nextCand.url)}`);
       this.activeSourceLabel = nextCand.sourceLabel;
+      logBetaEvent(
+        'AUDIO',
+        'failover_next_direct',
+        {
+          trackId: this.currentTrack.id,
+          nextIdx: this.directCandidateIdx,
+          sourceId: nextCand.sourceId,
+          sourceLabel: nextCand.sourceLabel,
+        },
+        'info',
+      );
       this.onSourceResolvedCallback?.(this.activeSourceLabel, this.currentTrack.id);
       this.onDirectStreamResolvedCallback?.(this.currentTrack, proxiedUrl, nextCand.url);
       await this.loadHtmlAudioUrl(streamUrl, autoPlay, seq, true);
@@ -1889,6 +2012,22 @@ export class KovaAudioEngine {
     this.prepareForUserGesture();
     const resumeAt = this.getCurrentTime();
     const shouldPlay = true;
+    logBetaEvent(
+      'SOURCE_SWITCH',
+      'switch_track_source_start',
+      {
+        trackId: track.id,
+        title: track.title,
+        target,
+        currentSource: this.activeSourceLabel,
+        playbackMode: this.playbackMode,
+        directCount: this.directCandidates.length,
+        directIdx: this.directCandidateIdx,
+        ytCount: this.ytCandidates.length,
+        resumeAtSec: Math.round(resumeAt),
+      },
+      'action',
+    );
 
     // Fast path: cycle to next already-resolved candidate without extra network latency
     if (target === 'next_match') {
@@ -2092,8 +2231,28 @@ export class KovaAudioEngine {
         }
       }
 
+      logBetaEvent(
+        'SOURCE_SWITCH',
+        'switch_track_source_no_match',
+        {
+          trackId: track.id,
+          target,
+          keptSource: prevSourceLabel,
+        },
+        'warn',
+      );
       return { ok: false, sourceLabel: prevSourceLabel };
-    } catch {
+    } catch (err) {
+      logBetaEvent(
+        'SOURCE_SWITCH',
+        'switch_track_source_error',
+        {
+          trackId: track.id,
+          target,
+          error: err,
+        },
+        'error',
+      );
       return { ok: false, sourceLabel: prevSourceLabel };
     } finally {
       this.isResolvingTrack = false;
@@ -2188,6 +2347,17 @@ export class KovaAudioEngine {
         actualDur > 0 &&
         !isFullLengthDuration(actualDur, this.currentTrack?.durationSec)
       ) {
+        logBetaEvent(
+          'AUDIO',
+          'html_audio_rejected_short_duration',
+          {
+            trackId: this.currentTrack?.id || null,
+            actualDur: Math.round(actualDur),
+            expectedDur: this.currentTrack?.durationSec || null,
+            sourceLabel: this.activeSourceLabel,
+          },
+          'warn',
+        );
         this.activeAttemptId += 1;
         this.stopAllOutputs(true);
         void this.failoverNextDirectOrYouTube(this.isPlaying || autoPlay, seq);
@@ -2307,6 +2477,20 @@ export class KovaAudioEngine {
       ) {
         return;
       }
+      logBetaEvent(
+        'AUDIO',
+        'html_audio_onerror',
+        {
+          trackId: this.currentTrack?.id || null,
+          sourceLabel: this.activeSourceLabel,
+          isBlob: url.startsWith('blob:'),
+          mediaErrorCode: audio.error?.code ?? null,
+          mediaErrorMsg: audio.error?.message || null,
+          networkState: audio.networkState,
+          readyState: audio.readyState,
+        },
+        'warn',
+      );
       const resumeAt = Number.isFinite(audio.currentTime) && audio.currentTime > 1.5 ? audio.currentTime : this.pendingSeekSec;
       if (resumeAt && resumeAt > 1.5) {
         this.pendingSeekSec = resumeAt;
@@ -2396,6 +2580,17 @@ export class KovaAudioEngine {
         if (errName === 'AbortError' || seq !== this.loadSeq || attemptId !== this.activeAttemptId || this.disposed) {
           return;
         }
+        logBetaEvent(
+          'AUDIO',
+          'html_audio_play_rejected',
+          {
+            trackId: this.currentTrack?.id || null,
+            errName,
+            error: err,
+            sourceLabel: this.activeSourceLabel,
+          },
+          'warn',
+        );
         // If browser blocked autoplay (NotAllowedError), stay paused cleanly on the full stream so 1 tap plays it
         // — NEVER fall back to a 30s preview or duplicate player!
         if (errName === 'NotAllowedError') {

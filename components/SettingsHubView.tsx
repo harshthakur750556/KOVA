@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowUpRight,
+  Bug,
   Check,
   ChevronRight,
   Cloud,
@@ -46,6 +47,7 @@ import {
   isNewerAndroidRelease,
 } from '@/lib/release-links';
 import { canAccessAdmin, canAccessChosenSpace, type UserRole } from '@/lib/rbac';
+import type { BetaDiagnosticReportContext } from '@/lib/beta-logger';
 import { useHostingStatus } from '@/hooks/use-hosting-status';
 import { CreatorProfileCard } from './CreatorProfileCard';
 import { FeedbackSectionCard } from './FeedbackSectionCard';
@@ -53,8 +55,9 @@ import { AudioSourcesPanel } from './AudioSourcesPanel';
 import { InterfaceStyleCard } from './InterfaceStyleCard';
 import { ChosenOnesSpaceCard } from './ChosenOnesSpaceCard';
 import { OnlineMemberFinderCard } from './OnlineMemberFinderCard';
+import { BetaDiagnosticsPanel } from './BetaDiagnosticsPanel';
 
-type SettingsTabId = 'general' | 'appearance' | 'sources' | 'sync' | 'circle' | 'about';
+type SettingsTabId = 'general' | 'appearance' | 'sources' | 'sync' | 'diagnostics' | 'circle' | 'about';
 
 interface SettingsSectionMeta {
   id: SettingsTabId;
@@ -68,6 +71,8 @@ interface SettingsSectionMeta {
 interface InstalledAndroidAppInfo {
   versionName: string;
   versionCode: number;
+  packageName?: string;
+  isBetaClone?: boolean;
 }
 
 interface KovaAndroidUpdaterWindowBridge {
@@ -125,6 +130,7 @@ interface SettingsHubViewProps {
     senderAlias: string;
     createdAt: string;
   }) => Promise<void>;
+  diagContext?: BetaDiagnosticReportContext;
 }
 
 function SettingsRow({
@@ -210,6 +216,7 @@ export function SettingsHubView({
   onNavigate,
   onOpenShortcuts,
   onPersistFeedback,
+  diagContext,
 }: SettingsHubViewProps) {
   const showAdminAccess = canAccessAdmin(userRole);
   const showChosenSpace = canAccessChosenSpace(userRole);
@@ -240,6 +247,8 @@ export function SettingsHubView({
       return {
         versionName: String(parsed.versionName || '0.0.0'),
         versionCode: Number(parsed.versionCode || 0),
+        packageName: parsed.packageName ? String(parsed.packageName) : undefined,
+        isBetaClone: Boolean(parsed.isBetaClone),
       };
     } catch {
       return null;
@@ -330,6 +339,14 @@ export function SettingsHubView({
         group: 'Library & Data',
         icon: Cloud,
         keywords: ['cloud', 'sync', 'storage', 'offline', 'cache', 'import', 'spotify', 'm3u', 'download', 'apps', 'apk'],
+      },
+      {
+        id: 'diagnostics',
+        label: 'Beta Diagnostics',
+        subtitle: 'App, widget & native bug logs',
+        group: 'Library & Data',
+        icon: Bug,
+        keywords: ['beta', 'log', 'logs', 'diagnostics', 'bug', 'debug', 'report', 'export', 'widget', 'trace'],
       },
     ];
 
@@ -632,6 +649,16 @@ export function SettingsHubView({
           {/* SECTION 1: GENERAL */}
           {effectiveTab === 'general' && (
             <div className="space-y-5">
+              <BetaDiagnosticsPanel
+                compact
+                diagContext={{
+                  ...diagContext,
+                  installedVersionName: installedApk?.versionName ?? diagContext?.installedVersionName,
+                  installedVersionCode: installedApk?.versionCode ?? diagContext?.installedVersionCode,
+                }}
+                onOpenFullTab={() => setActiveTab('diagnostics')}
+              />
+
               {/* Background Playback & Explicit Widget Guidance Box */}
               <section className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] overflow-hidden divide-y divide-[var(--kova-line)]">
                 <SettingsRow
@@ -1075,6 +1102,17 @@ export function SettingsHubView({
                 )}
               </section>
             </div>
+          )}
+
+          {/* SECTION 4B: BETA DIAGNOSTICS */}
+          {effectiveTab === 'diagnostics' && (
+            <BetaDiagnosticsPanel
+              diagContext={{
+                ...diagContext,
+                installedVersionName: installedApk?.versionName ?? diagContext?.installedVersionName,
+                installedVersionCode: installedApk?.versionCode ?? diagContext?.installedVersionCode,
+              }}
+            />
           )}
 
           {/* SECTION 5: CHOSEN CIRCLE & CREATOR ADMIN */}

@@ -5,6 +5,13 @@ const rootDir = process.cwd();
 const androidDir = path.join(rootDir, 'android');
 const resDir = path.join(androidDir, 'app', 'src', 'main', 'res');
 const iconsSrcDir = path.join(rootDir, 'build', 'icons', 'android');
+const isBetaClone =
+  process.env.KOVA_BETA_CLONE === '1' ||
+  process.env.KOVA_BETA_CLONE === 'true' ||
+  process.env.NEXT_PUBLIC_KOVA_BETA_BUILD === '1';
+const targetAppId = isBetaClone ? 'com.xeno.kova.beta' : 'com.xeno.kova';
+const appDisplayName = isBetaClone ? 'KOVA Beta' : 'KOVA';
+const widgetScheme = isBetaClone ? 'kova-beta' : 'kova';
 
 if (!fs.existsSync(resDir)) {
   console.error('android/app/src/main/res not found. Run `npx cap add android` first.');
@@ -37,6 +44,18 @@ fs.writeFileSync(
 </resources>
 `,
 );
+
+// 2b. Patch strings.xml for KOVA vs side-by-side KOVA Beta Clone
+const stringsXmlPath = path.join(valuesDir, 'strings.xml');
+if (fs.existsSync(stringsXmlPath)) {
+  let stringsXml = fs.readFileSync(stringsXmlPath, 'utf8');
+  stringsXml = stringsXml
+    .replace(/(<string name="app_name">)[^<]*(<\/string>)/, `$1${appDisplayName}$2`)
+    .replace(/(<string name="title_activity_main">)[^<]*(<\/string>)/, `$1${appDisplayName}$2`)
+    .replace(/(<string name="package_name">)[^<]*(<\/string>)/, `$1${targetAppId}$2`)
+    .replace(/(<string name="custom_url_scheme">)[^<]*(<\/string>)/, `$1${widgetScheme}$2`);
+  fs.writeFileSync(stringsXmlPath, stringsXml);
+}
 
 const anyDpiDir = path.join(resDir, 'mipmap-anydpi-v26');
 fs.mkdirSync(anyDpiDir, { recursive: true });
@@ -1091,7 +1110,7 @@ if (fs.existsSync(manifestPath)) {
       `        <receiver
             android:name=".KovaAppWidgetProvider"
             android:exported="true"
-            android:label="KOVA Playlist (4×3)">
+            android:label="${appDisplayName} Playlist (4×3)">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -1108,7 +1127,7 @@ if (fs.existsSync(manifestPath)) {
       `        <receiver
             android:name=".KovaCompactWidgetProvider"
             android:exported="true"
-            android:label="KOVA Compact (4×2)">
+            android:label="${appDisplayName} Compact (4×2)">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -1125,7 +1144,7 @@ if (fs.existsSync(manifestPath)) {
       `        <receiver
             android:name=".KovaMiniWidgetProvider"
             android:exported="true"
-            android:label="KOVA Mini (4×1)">
+            android:label="${appDisplayName} Mini (4×1)">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -1158,7 +1177,23 @@ if (fs.existsSync(manifestPath)) {
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="kova" android:host="widget" />
+            </intent-filter>${
+              isBetaClone
+                ? `
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="kova-beta" android:host="auth" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="kova-beta" android:host="widget" />
+            </intent-filter>`
+                : ''
+            }
         </activity>`,
     );
   } else if (!manifest.includes('android:host="widget"')) {
@@ -1169,7 +1204,23 @@ if (fs.existsSync(manifestPath)) {
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="kova" android:host="widget" />
+            </intent-filter>${
+              isBetaClone
+                ? `
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="kova-beta" android:host="auth" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="kova-beta" android:host="widget" />
+            </intent-filter>`
+                : ''
+            }
         </activity>`,
     );
   }
@@ -1204,6 +1255,252 @@ try {
 
 const javaPkgDir = path.join(androidDir, 'app', 'src', 'main', 'java', 'com', 'xeno', 'kova');
 fs.mkdirSync(javaPkgDir, { recursive: true });
+
+// 4.0 Thread-safe persistent rolling native diagnostic logger & Downloads exporter (Beta Testing Clone)
+fs.writeFileSync(
+  path.join(javaPkgDir, 'KovaBetaLogger.java'),
+  `package com.xeno.kova;
+
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.content.Context;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.TimeZone;
+import org.json.JSONObject;
+
+public final class KovaBetaLogger {
+    private static final Object LOCK = new Object();
+    private static final boolean BETA_BUILD = ${isBetaClone ? 'true' : 'false'};
+    private static final String LOG_FILE_NAME = "kova-beta-native.log";
+    private static final long MAX_BYTES = 340L * 1024L;
+    private static final long TRIM_KEEP_BYTES = 240L * 1024L;
+
+    private KovaBetaLogger() {}
+
+    public static boolean isBetaBuild() {
+        return BETA_BUILD;
+    }
+
+    private static File getLogFile(Context ctx) {
+        return new File(ctx.getFilesDir(), LOG_FILE_NAME);
+    }
+
+    private static String nowIsoUtc() {
+        SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
+        fmt.setTimeZone(TimeZone.getTimeZone("UTC"));
+        return fmt.format(new Date());
+    }
+
+    public static String sanitize(String raw) {
+        if (raw == null) return "";
+        String cleaned = raw.replace('\\r', ' ').replace('\\n', ' ');
+        cleaned = cleaned.replaceAll("(?i)Bearer\\\\s+[A-Za-z0-9._\\\\-~+/=]+", "Bearer [REDACTED]");
+        cleaned = cleaned.replaceAll("(?i)(token|id_token|access_token|refresh_token|password|secret|apikey|api_key|key|cookie|code)=[^&\\\\s\\\"]+", "$1=[REDACTED]");
+        if (cleaned.length() > 900) {
+            cleaned = cleaned.substring(0, 900) + "...(truncated)";
+        }
+        return cleaned;
+    }
+
+    public static void log(Context ctx, String level, String tag, String message) {
+        if (ctx == null) return;
+        try {
+            String lvl = (level == null || level.isEmpty()) ? "INFO" : level.toUpperCase(Locale.US);
+            String tg = (tag == null || tag.isEmpty()) ? "NATIVE" : tag.toUpperCase(Locale.US);
+            String line = "[" + nowIsoUtc() + "] [" + lvl + "] [" + tg + "] " + sanitize(message) + "\\n";
+            synchronized (LOCK) {
+                File f = getLogFile(ctx.getApplicationContext());
+                try (FileOutputStream fos = new FileOutputStream(f, true)) {
+                    fos.write(line.getBytes(StandardCharsets.UTF_8));
+                }
+                if (f.length() > MAX_BYTES) {
+                    trimLogFile(f);
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static void trimLogFile(File f) {
+        try {
+            long len = f.length();
+            if (len <= TRIM_KEEP_BYTES) return;
+            byte[] buf = new byte[(int) Math.min(len, TRIM_KEEP_BYTES)];
+            try (FileInputStream fis = new FileInputStream(f)) {
+                long skip = Math.max(0L, len - buf.length);
+                long skipped = fis.skip(skip);
+                while (skipped < skip) {
+                    long more = fis.skip(skip - skipped);
+                    if (more <= 0) break;
+                    skipped += more;
+                }
+                int n = fis.read(buf);
+                if (n <= 0) return;
+                String tail = new String(buf, 0, n, StandardCharsets.UTF_8);
+                int firstNl = tail.indexOf('\\n');
+                if (firstNl >= 0 && firstNl + 1 < tail.length()) {
+                    tail = tail.substring(firstNl + 1);
+                }
+                String header = "[" + nowIsoUtc() + "] [INFO] [NATIVE_LOG] Trimmed older native log lines to stay within storage cap\\n";
+                try (FileOutputStream fos = new FileOutputStream(f, false)) {
+                    fos.write((header + tail).getBytes(StandardCharsets.UTF_8));
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    public static String readAll(Context ctx) {
+        if (ctx == null) return "";
+        synchronized (LOCK) {
+            File f = getLogFile(ctx.getApplicationContext());
+            if (!f.exists() || f.length() == 0L) return "";
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) {
+                    sb.append(line).append('\\n');
+                }
+            } catch (Throwable ignored) {}
+            return sb.toString();
+        }
+    }
+
+    public static String getStatsJson(Context ctx) {
+        JSONObject obj = new JSONObject();
+        int lines = 0;
+        long bytes = 0L;
+        if (ctx != null) {
+            synchronized (LOCK) {
+                File f = getLogFile(ctx.getApplicationContext());
+                if (f.exists()) {
+                    bytes = f.length();
+                    try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
+                        while (br.readLine() != null) lines++;
+                    } catch (Throwable ignored) {}
+                }
+            }
+        }
+        try {
+            obj.put("bytes", bytes);
+            obj.put("lineCount", lines);
+            obj.put("nativeFileBytes", bytes);
+            obj.put("nativeLineCount", lines);
+            obj.put("isBetaClone", BETA_BUILD);
+            obj.put("packageName", ctx != null ? ctx.getPackageName() : "");
+        } catch (Exception ignored) {}
+        return obj.toString();
+    }
+
+    public static void clear(Context ctx) {
+        if (ctx == null) return;
+        synchronized (LOCK) {
+            File f = getLogFile(ctx.getApplicationContext());
+            if (f.exists()) {
+                try { f.delete(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    public static String saveToDownloads(Context ctx, String rawName, String content) {
+        JSONObject res = new JSONObject();
+        try {
+            if (ctx == null || content == null) {
+                res.put("ok", false);
+                res.put("error", "Missing log content or Android context");
+                return res.toString();
+            }
+            String safeName = (rawName != null ? rawName : "kova-beta-diagnostic-log.txt")
+                .replaceAll("[\\\\\\\\/:*?\\\"<>|\\\\p{Cntrl}]+", "_")
+                .trim();
+            if (safeName.isEmpty()) safeName = "kova-beta-diagnostic-log.txt";
+            if (!safeName.toLowerCase(Locale.US).endsWith(".txt")) safeName += ".txt";
+            if (safeName.length() > 120) safeName = safeName.substring(0, 116) + ".txt";
+
+            byte[] payload = content.getBytes(StandardCharsets.UTF_8);
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                try {
+                    ContentResolver resolver = ctx.getContentResolver();
+                    ContentValues cv = new ContentValues();
+                    cv.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
+                    cv.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
+                    cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/KOVA");
+                    cv.put(MediaStore.Downloads.IS_PENDING, 1);
+                    Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                    if (uri != null) {
+                        try (OutputStream os = resolver.openOutputStream(uri)) {
+                            if (os != null) {
+                                os.write(payload);
+                                os.flush();
+                            }
+                        }
+                        cv.clear();
+                        cv.put(MediaStore.Downloads.IS_PENDING, 0);
+                        resolver.update(uri, cv, null, null);
+                        res.put("ok", true);
+                        res.put("fileName", safeName);
+                        res.put("path", "Downloads/KOVA/" + safeName);
+                        res.put("location", "Downloads/KOVA/" + safeName);
+                        return res.toString();
+                    }
+                } catch (Throwable ignored) {}
+            }
+
+            try {
+                File pubDir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "KOVA");
+                if (!pubDir.exists()) pubDir.mkdirs();
+                File outFile = new File(pubDir, safeName);
+                try (FileOutputStream fos = new FileOutputStream(outFile, false)) {
+                    fos.write(payload);
+                    fos.flush();
+                }
+                res.put("ok", true);
+                res.put("fileName", safeName);
+                res.put("path", outFile.getAbsolutePath());
+                res.put("location", outFile.getAbsolutePath());
+                return res.toString();
+            } catch (Throwable ignored) {}
+
+            File appDir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+            if (appDir != null) {
+                if (!appDir.exists()) appDir.mkdirs();
+                File fallbackFile = new File(appDir, safeName);
+                try (FileOutputStream fos = new FileOutputStream(fallbackFile, false)) {
+                    fos.write(payload);
+                    fos.flush();
+                }
+                res.put("ok", true);
+                res.put("fileName", safeName);
+                res.put("path", fallbackFile.getAbsolutePath());
+                res.put("location", fallbackFile.getAbsolutePath());
+                return res.toString();
+            }
+
+            res.put("ok", false);
+            res.put("error", "Could not access Downloads folder on device");
+        } catch (Throwable t) {
+            try {
+                res.put("ok", false);
+                res.put("error", t.getMessage() != null ? t.getMessage() : "Write error");
+            } catch (Exception ignored) {}
+        }
+        return res.toString();
+    }
+}
+`,
+);
 
 // 4a. On-device Android yt-dlp + aria2c + ffmpeg engine (youtubedl-android 0.18.1) with strict artist+title+duration verification
 fs.writeFileSync(
@@ -1251,18 +1548,24 @@ public final class KovaYtDlpEngine {
         try {
             YoutubeDL.getInstance().init(appContext);
             initialized = true;
-        } catch (Throwable ignored) {
+            KovaBetaLogger.log(appContext, "INFO", "YTDLP_INIT", "YoutubeDL initialized");
+        } catch (Throwable err) {
             initialized = false;
+            KovaBetaLogger.log(appContext, "ERROR", "YTDLP_INIT", "YoutubeDL init failed: " + err.getMessage());
             return false;
         }
         try {
             FFmpeg.getInstance().init(appContext);
-        } catch (Throwable ignored) {}
+        } catch (Throwable err) {
+            KovaBetaLogger.log(appContext, "WARN", "YTDLP_INIT", "FFmpeg init skipped: " + err.getMessage());
+        }
         try {
             Aria2c.getInstance().init(appContext);
             aria2Ready = true;
-        } catch (Throwable ignored) {
+            KovaBetaLogger.log(appContext, "INFO", "YTDLP_INIT", "Aria2c initialized");
+        } catch (Throwable err) {
             aria2Ready = false;
+            KovaBetaLogger.log(appContext, "WARN", "YTDLP_INIT", "Aria2c init failed: " + err.getMessage());
         }
         return true;
     }
@@ -1445,6 +1748,7 @@ public final class KovaYtDlpEngine {
     public static String resolveDirectStreamUrl(Context ctx, String videoId, String query) {
         if (!ensureInitBlocking(ctx)) return null;
         String target = resolveVerifiedTargetUrl(videoId, query);
+        KovaBetaLogger.log(ctx, target != null ? "INFO" : "WARN", "YTDLP_RESOLVE", "videoId=" + videoId + " target=" + (target != null ? target : "NONE"));
         if (target == null) return null;
         try {
             YoutubeDLRequest req = new YoutubeDLRequest(target);
@@ -1455,23 +1759,34 @@ public final class KovaYtDlpEngine {
             req.addOption("-g");
             YoutubeDLResponse res = YoutubeDL.getInstance().execute(req);
             String out = res != null ? res.getOut() : null;
-            if (out == null) return null;
+            if (out == null) {
+                KovaBetaLogger.log(ctx, "WARN", "YTDLP_RESOLVE", "Empty stdout for target=" + target);
+                return null;
+            }
             for (String line : out.split("\\\\r?\\\\n")) {
                 String trimmed = line.trim();
                 if (trimmed.startsWith("https://")) {
+                    KovaBetaLogger.log(ctx, "INFO", "YTDLP_RESOLVE", "Resolved stream URL ok for videoId=" + videoId);
                     return trimmed;
                 }
             }
-        } catch (Throwable ignored) {}
+            KovaBetaLogger.log(ctx, "WARN", "YTDLP_RESOLVE", "No https stream line returned for target=" + target);
+        } catch (Throwable err) {
+            KovaBetaLogger.log(ctx, "ERROR", "YTDLP_RESOLVE", "Stream resolve failed: " + err.getMessage());
+        }
         return null;
     }
 
     public static File downloadAudioFile(Context ctx, String videoId, String query, String trackId) {
         if (!ensureInitBlocking(ctx)) return null;
         File existing = findCachedAudio(ctx, trackId);
-        if (existing != null) return existing;
+        if (existing != null) {
+            KovaBetaLogger.log(ctx, "INFO", "YTDLP_DL", "Offline file cache hit trackId=" + trackId + " bytes=" + existing.length());
+            return existing;
+        }
 
         String target = resolveVerifiedTargetUrl(videoId, query);
+        KovaBetaLogger.log(ctx, target != null ? "INFO" : "WARN", "YTDLP_DL", "trackId=" + trackId + " videoId=" + videoId + " target=" + (target != null ? target : "NONE"));
         if (target == null) return null;
 
         String key = safeTrackFileKey(trackId);
@@ -1490,8 +1805,11 @@ public final class KovaYtDlpEngine {
                 req.addOption("--concurrent-fragments", "4");
             }
             YoutubeDL.getInstance().execute(req);
-            return findCachedAudio(ctx, trackId);
-        } catch (Throwable ignored) {
+            File done = findCachedAudio(ctx, trackId);
+            KovaBetaLogger.log(ctx, done != null ? "INFO" : "WARN", "YTDLP_DL", "Download finished trackId=" + trackId + " ok=" + (done != null) + " bytes=" + (done != null ? done.length() : 0));
+            return done;
+        } catch (Throwable err) {
+            KovaBetaLogger.log(ctx, "ERROR", "YTDLP_DL", "Download failed trackId=" + trackId + " err=" + err.getMessage());
             return null;
         }
     }
@@ -1569,8 +1887,22 @@ public final class KovaWidgetStore {
                 .putString(KEY_SOURCE_LABEL, obj.optString("activeSourceLabel", ""))
                 .putLong(KEY_UPDATED_AT, System.currentTimeMillis())
                 .apply();
+            if (listChanged) {
+                KovaBetaLogger.log(
+                    ctx,
+                    "INFO",
+                    "WIDGET_STORE",
+                    "saveSnapshot listChanged idx=" + nextIndex
+                        + " tracks=" + (tracksArr != null ? tracksArr.length() : 0)
+                        + " playing=" + obj.optBoolean("isPlaying", false)
+                        + " title=" + obj.optString("title", "KOVA")
+                        + " playlist=" + obj.optString("playlistName", "Library")
+                );
+            }
             notifyWidgets(ctx, listChanged);
-        } catch (Exception ignored) {}
+        } catch (Exception err) {
+            KovaBetaLogger.log(ctx, "ERROR", "WIDGET_STORE", "saveSnapshot failed: " + err.getMessage());
+        }
     }
 
     public static void updateState(Context ctx, boolean playing, int index, String title, String artist) {
@@ -1893,7 +2225,7 @@ public class KovaAppWidgetProvider extends AppWidgetProvider {
     }
 
     static PendingIntent openLibraryIntent(Context ctx, int reqCode) {
-        Intent openIntent = new Intent(Intent.ACTION_VIEW, Uri.parse("kova://widget?open=library"), ctx, MainActivity.class);
+        Intent openIntent = new Intent(Intent.ACTION_VIEW, Uri.parse("${widgetScheme}://widget?open=library"), ctx, MainActivity.class);
         openIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         int openFlags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -2474,10 +2806,14 @@ public class KovaMediaPlaybackService extends Service {
         Context app = getApplicationContext();
         if (trackId != null && !trackId.isEmpty()) {
             File cached = KovaYtDlpEngine.findCachedAudio(app, trackId);
-            if (cached != null) return cached.getAbsolutePath();
+            if (cached != null) {
+                KovaBetaLogger.log(app, "INFO", "SVC_RESOLVE", "Tier 0 native offline file hit trackId=" + trackId);
+                return cached.getAbsolutePath();
+            }
         }
         String unwrappedDirect = unwrapDirectCdnUrl(directUrl);
         if (allowDirectUrl && unwrappedDirect.startsWith("https://") && !unwrappedDirect.contains("/api/ytdlp-audio")) {
+            KovaBetaLogger.log(app, "INFO", "SVC_RESOLVE", "Tier 0b reused direct CDN URL for trackId=" + trackId);
             return unwrappedDirect;
         }
         String safeTitle = title != null ? title : "";
@@ -2500,13 +2836,22 @@ public class KovaMediaPlaybackService extends Service {
                             JSONObject first = candidates.optJSONObject(ci);
                             String u = first != null ? first.optString("url", "") : candidates.optString(ci, "");
                             u = unwrapDirectCdnUrl(u);
-                            if (u.startsWith("https://")) return u;
+                            if (u.startsWith("https://")) {
+                                KovaBetaLogger.log(app, "INFO", "SVC_RESOLVE", "Tier 1 /api/full-audio candidate[" + ci + "] matched track=" + safeTitle);
+                                return u;
+                            }
                         }
                     }
                     String single = unwrapDirectCdnUrl(obj.optString("directAudioUrl", ""));
-                    if (single.startsWith("https://")) return single;
+                    if (single.startsWith("https://")) {
+                        KovaBetaLogger.log(app, "INFO", "SVC_RESOLVE", "Tier 1 /api/full-audio single url matched track=" + safeTitle);
+                        return single;
+                    }
                 }
-            } catch (Exception ignored) {}
+                KovaBetaLogger.log(app, "WARN", "SVC_RESOLVE", "Tier 1 /api/full-audio returned no HTTPS candidate for track=" + safeTitle);
+            } catch (Exception err) {
+                KovaBetaLogger.log(app, "WARN", "SVC_RESOLVE", "Tier 1 /api/full-audio error: " + err.getMessage());
+            }
 
             // 2. Fallback: Direct CORS mirror with strict official title/artist/duration/variant filtering
             try {
@@ -2515,13 +2860,21 @@ public class KovaMediaPlaybackService extends Service {
                     httpGetString("https://saavn.sumit.co/api/search/songs?query=" + qEnc + "&limit=8", 5000),
                     safeTitle, safeArtist, expectedDur
                 );
-                if (found != null && found.startsWith("https://")) return found;
+                if (found != null && found.startsWith("https://")) {
+                    KovaBetaLogger.log(app, "INFO", "SVC_RESOLVE", "Tier 2 Saavn fallback matched track=" + safeTitle);
+                    return found;
+                }
                 String audiusFound = pickBestAudiusUrl(
                     httpGetString("https://discoveryprovider.audius.co/v1/tracks/search?query=" + qEnc + "&app_name=KOVA", 4500),
                     safeTitle, safeArtist, expectedDur
                 );
-                if (audiusFound != null && audiusFound.startsWith("https://")) return audiusFound;
-            } catch (Exception ignored) {}
+                if (audiusFound != null && audiusFound.startsWith("https://")) {
+                    KovaBetaLogger.log(app, "INFO", "SVC_RESOLVE", "Tier 2 Audius fallback matched track=" + safeTitle);
+                    return audiusFound;
+                }
+            } catch (Exception err) {
+                KovaBetaLogger.log(app, "WARN", "SVC_RESOLVE", "Tier 2 mirror error: " + err.getMessage());
+            }
         }
 
         // 3. On-device yt-dlp official audio extraction (full track, phone IP)
@@ -2530,8 +2883,10 @@ public class KovaMediaPlaybackService extends Service {
             envelope.put("title", safeTitle);
             envelope.put("artist", safeArtist);
             envelope.put("durationSec", expectedDur);
-            return KovaYtDlpEngine.resolveDirectStreamUrl(app, null, "kova_q::" + envelope.toString());
-        } catch (Exception ignored) {
+            String ytdlpUrl = KovaYtDlpEngine.resolveDirectStreamUrl(app, null, "kova_q::" + envelope.toString());
+            KovaBetaLogger.log(app, ytdlpUrl != null ? "INFO" : "WARN", "SVC_RESOLVE", "Tier 3 on-device yt-dlp result ok=" + (ytdlpUrl != null) + " track=" + safeTitle);
+            return ytdlpUrl;
+        } catch (Exception err) {
             return KovaYtDlpEngine.resolveDirectStreamUrl(app, null, query);
         }
     }
@@ -2589,6 +2944,7 @@ public class KovaMediaPlaybackService extends Service {
 
             prepareWatchdogRunnable = () -> {
                 if (reqSeq != activeRequestSeq) return;
+                KovaBetaLogger.log(getApplicationContext(), "WARN", "SVC_PLAYER", "Prepare timeout (16s) for track=" + title + " retry=" + allowRetryWithoutDirect);
                 retryOrFailHeadless(reqSeq, idx, trackId, title, artist, startPositionMs, allowRetryWithoutDirect);
             };
             mainHandler.postDelayed(prepareWatchdogRunnable, 16000L);
@@ -2603,9 +2959,12 @@ public class KovaMediaPlaybackService extends Service {
                 headlessActive = true;
                 isPlayingState = true;
                 KovaWidgetStore.setHeadlessActive(getApplicationContext(), true);
-                if (startPositionMs > 1500L && player.getDuration() > 0) {
+                int mpDur = 0;
+                try { mpDur = player.getDuration(); } catch (Exception ignored) {}
+                KovaBetaLogger.log(getApplicationContext(), "INFO", "SVC_PLAYER", "Headless prepared idx=" + idx + " title=" + title + " durMs=" + mpDur + " seekMs=" + startPositionMs);
+                if (startPositionMs > 1500L && mpDur > 0) {
                     try {
-                        int safePos = (int) Math.min(startPositionMs, Math.max(0, player.getDuration() - 1000));
+                        int safePos = (int) Math.min(startPositionMs, Math.max(0, mpDur - 1000));
                         player.seekTo(safePos);
                     } catch (Exception ignored) {}
                 }
@@ -2623,9 +2982,11 @@ public class KovaMediaPlaybackService extends Service {
                     if (bufferingWatchdogRunnable != null) mainHandler.removeCallbacks(bufferingWatchdogRunnable);
                     long curPos = 0L;
                     try { curPos = Math.max(0L, player.getCurrentPosition()); } catch (Exception ignored) {}
+                    KovaBetaLogger.log(getApplicationContext(), "WARN", "SVC_PLAYER", "Buffering stall start title=" + title + " posMs=" + curPos);
                     final long resumePos = curPos;
                     bufferingWatchdogRunnable = () -> {
                         if (reqSeq != activeRequestSeq || !isPlayingState) return;
+                        KovaBetaLogger.log(getApplicationContext(), "WARN", "SVC_PLAYER", "Buffering watchdog fired (18s) recovering title=" + title + " posMs=" + resumePos);
                         retryOrFailHeadless(reqSeq, idx, trackId, title, artist, resumePos, allowRetryWithoutDirect);
                     };
                     mainHandler.postDelayed(bufferingWatchdogRunnable, 18000L);
@@ -2642,6 +3003,7 @@ public class KovaMediaPlaybackService extends Service {
                 stopProgressTick();
                 if (reqSeq != activeRequestSeq) return;
                 consecutiveErrors = 0;
+                KovaBetaLogger.log(getApplicationContext(), "INFO", "SVC_PLAYER", "Completed idx=" + idx + " title=" + title + " advancing to next");
                 playHeadlessTrackAt(idx + 1, 0L, true);
             });
             mp.setOnErrorListener((player, what, extra) -> {
@@ -2650,13 +3012,15 @@ public class KovaMediaPlaybackService extends Service {
                 if (reqSeq != activeRequestSeq) return true;
                 long curPos = startPositionMs;
                 try { curPos = Math.max(startPositionMs, player.getCurrentPosition()); } catch (Exception ignored) {}
+                KovaBetaLogger.log(getApplicationContext(), "ERROR", "SVC_PLAYER", "MediaPlayer error what=" + what + " extra=" + extra + " title=" + title + " retry=" + allowRetryWithoutDirect);
                 retryOrFailHeadless(reqSeq, idx, trackId, title, artist, curPos, allowRetryWithoutDirect);
                 return true;
             });
             headlessPlayer = mp;
             mp.prepareAsync();
-        } catch (Exception ignored) {
+        } catch (Exception err) {
             cancelHeadlessWatchdogs();
+            KovaBetaLogger.log(getApplicationContext(), "ERROR", "SVC_PLAYER", "startHeadlessSource exception=" + err.getMessage());
             retryOrFailHeadless(reqSeq, idx, trackId, title, artist, startPositionMs, allowRetryWithoutDirect);
         }
     }
@@ -2665,6 +3029,7 @@ public class KovaMediaPlaybackService extends Service {
         cancelHeadlessWatchdogs();
         stopProgressTick();
         consecutiveErrors += 1;
+        KovaBetaLogger.log(getApplicationContext(), "ERROR", "SVC_PLAYER", "handleTrackFailure idx=" + idx + " title=" + title + " consecutive=" + consecutiveErrors);
         if (consecutiveErrors < 3) {
             playHeadlessTrackAt(idx + 1, 0L, true);
             return;
@@ -2970,6 +3335,7 @@ public class KovaMediaPlaybackService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : ACTION_UPDATE;
+        KovaBetaLogger.log(getApplicationContext(), "INFO", "SVC_CMD", "action=" + action + " fgVisible=" + MainActivity.isForegroundVisible() + " headless=" + headlessActive);
         if (ACTION_STOP.equals(action)) {
             boolean fromApp = intent != null && intent.getBooleanExtra("fromApp", false);
             if (headlessActive || (!fromApp && isPlayingState)) return START_STICKY;
@@ -3026,6 +3392,7 @@ public class KovaMediaPlaybackService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
+        KovaBetaLogger.log(getApplicationContext(), "INFO", "SVC_TASK", "onTaskRemoved isPlayingState=" + isPlayingState + " headlessActive=" + headlessActive);
         if (isPlayingState && !headlessActive) {
             startHandoffPlayback(null);
         } else if (!isPlayingState && !MainActivity.isActiveInstanceAlive()) {
@@ -3181,6 +3548,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         activeInstance = this;
+        KovaBetaLogger.log(getApplicationContext(), "INFO", "APP_LIFE", "MainActivity onCreate pkg=" + getPackageName() + " beta=" + KovaBetaLogger.isBetaBuild());
 
         // Lazily initialize on-device yt-dlp + ffmpeg + aria2c on background thread
         KovaYtDlpEngine.ensureInitAsync(getApplicationContext());
@@ -3195,6 +3563,7 @@ public class MainActivity extends BridgeActivity {
             @Override
             public void handleOnBackPressed() {
                 if (backgroundPlaybackActive) {
+                    KovaBetaLogger.log(getApplicationContext(), "INFO", "APP_LIFE", "Back pressed during active background playback -> moveTaskToBack");
                     moveTaskToBack(true);
                     return;
                 }
@@ -3211,6 +3580,7 @@ public class MainActivity extends BridgeActivity {
             webView.addJavascriptInterface(new KovaBackgroundBridge(), "KovaAndroidBackground");
             webView.addJavascriptInterface(new KovaYtDlpBridge(), "KovaAndroidYtDlp");
             webView.addJavascriptInterface(new KovaUpdaterBridge(), "KovaAndroidUpdater");
+            webView.addJavascriptInterface(new KovaBetaLoggerBridge(), "KovaBetaLogger");
         }
         captureIntentAuth(getIntent());
     }
@@ -3219,6 +3589,7 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         foregroundVisible = true;
+        KovaBetaLogger.log(getApplicationContext(), "INFO", "APP_LIFE", "MainActivity onResume bgActive=" + backgroundPlaybackActive);
         dispatchWidgetSyncSnapshot();
         if (backgroundPlaybackActive && this.bridge != null && this.bridge.getWebView() != null) {
             dispatchJsMediaEvent("kova-bg-foreground");
@@ -3245,6 +3616,7 @@ public class MainActivity extends BridgeActivity {
     public void onStop() {
         super.onStop();
         foregroundVisible = false;
+        KovaBetaLogger.log(getApplicationContext(), "INFO", "APP_LIFE", "MainActivity onStop bgActive=" + backgroundPlaybackActive);
         keepWebViewActiveInBackground(true);
     }
 
@@ -3259,6 +3631,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onDestroy() {
         foregroundVisible = false;
+        KovaBetaLogger.log(getApplicationContext(), "INFO", "APP_LIFE", "MainActivity onDestroy configChange=" + isChangingConfigurations() + " bgActive=" + backgroundPlaybackActive + " track=" + lastActiveTitle);
         if (!isChangingConfigurations() && backgroundPlaybackActive) {
             try {
                 Intent handoff = new Intent(getApplicationContext(), KovaMediaPlaybackService.class);
@@ -3273,7 +3646,9 @@ public class MainActivity extends BridgeActivity {
                 } else {
                     getApplicationContext().startService(handoff);
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception err) {
+                KovaBetaLogger.log(getApplicationContext(), "ERROR", "APP_LIFE", "onDestroy handoff failed: " + err.getMessage());
+            }
         }
         if (activeInstance == this) {
             activeInstance = null;
@@ -3292,7 +3667,8 @@ public class MainActivity extends BridgeActivity {
     private void captureIntentAuth(Intent intent) {
         if (intent == null) return;
         Uri data = intent.getData();
-        if (data != null && "kova".equals(data.getScheme())) {
+        if (data != null && ("kova".equals(data.getScheme()) || "kova-beta".equals(data.getScheme()))) {
+            KovaBetaLogger.log(getApplicationContext(), "INFO", "DEEP_LINK", "scheme=" + data.getScheme() + " host=" + data.getHost());
             if ("auth".equals(data.getHost())) {
                 pendingAuthUrl = data.toString();
                 dispatchPendingAuthToWebView();
@@ -3546,6 +3922,7 @@ public class MainActivity extends BridgeActivity {
             final long positionMs
         ) {
             try {
+                KovaBetaLogger.log(getApplicationContext(), "INFO", "WIDGET_HANDOFF", "trackId=" + trackId + " title=" + title + " posMs=" + positionMs + " hasStream=" + (streamUrl != null && !streamUrl.isEmpty()));
                 if (jsonPayload != null && !jsonPayload.isEmpty()) {
                     KovaWidgetStore.saveSnapshot(getApplicationContext(), jsonPayload);
                 }
@@ -3582,10 +3959,13 @@ public class MainActivity extends BridgeActivity {
                             getApplicationContext().startService(handoff);
                         }
                         moveTaskToBack(true);
-                    } catch (Exception ignored) {}
+                    } catch (Exception err) {
+                        KovaBetaLogger.log(getApplicationContext(), "ERROR", "WIDGET_HANDOFF", "UI dispatch error: " + err.getMessage());
+                    }
                 });
                 return true;
-            } catch (Exception ignored) {
+            } catch (Exception err) {
+                KovaBetaLogger.log(getApplicationContext(), "ERROR", "WIDGET_HANDOFF", "handoff failed: " + err.getMessage());
                 return false;
             }
         }
@@ -3759,10 +4139,13 @@ public class MainActivity extends BridgeActivity {
                     : PackageManager.GET_SIGNATURES;
                 PackageInfo archive = pm.getPackageArchiveInfo(apkFile.getAbsolutePath(), flags);
                 if (archive == null) {
+                    KovaBetaLogger.log(getApplicationContext(), "ERROR", "UPDATER", "getPackageArchiveInfo returned null len=" + apkFile.length());
                     emitProgress("error", 0, "Downloaded APK appears corrupted. Please retry or download via browser.", "INVALID_APK");
                     return false;
                 }
+                KovaBetaLogger.log(getApplicationContext(), "INFO", "UPDATER", "Archive pkg=" + archive.packageName + " installedPkg=" + getPackageName() + " size=" + apkFile.length());
                 if (archive.packageName != null && !archive.packageName.equals(getPackageName())) {
+                    KovaBetaLogger.log(getApplicationContext(), "ERROR", "UPDATER", "PACKAGE_MISMATCH archive=" + archive.packageName + " installed=" + getPackageName());
                     emitProgress("error", 0, "Update package ID does not match this app.", "PACKAGE_MISMATCH");
                     return false;
                 }
@@ -3773,6 +4156,7 @@ public class MainActivity extends BridgeActivity {
                         Signature[] archSigs = archive.signingInfo != null ? archive.signingInfo.getApkContentsSigners() : null;
                         if (instSigs != null && instSigs.length > 0 && archSigs != null && archSigs.length > 0) {
                             if (!instSigs[0].equals(archSigs[0])) {
+                                KovaBetaLogger.log(getApplicationContext(), "ERROR", "UPDATER", "SIGNATURE_MISMATCH (API 28+)");
                                 emitProgress("error", 0, "Signing key changed — uninstall the current build and install this APK fresh.", "SIGNATURE_MISMATCH");
                                 return false;
                             }
@@ -3780,16 +4164,20 @@ public class MainActivity extends BridgeActivity {
                     } else if (installed.signatures != null && installed.signatures.length > 0
                         && archive.signatures != null && archive.signatures.length > 0
                         && !installed.signatures[0].equals(archive.signatures[0])) {
+                        KovaBetaLogger.log(getApplicationContext(), "ERROR", "UPDATER", "SIGNATURE_MISMATCH (legacy)");
                         emitProgress("error", 0, "Signing key changed — uninstall the current build and install this APK fresh.", "SIGNATURE_MISMATCH");
                         return false;
                     }
-                } catch (Exception ignored) {}
+                } catch (Exception sigErr) {
+                    KovaBetaLogger.log(getApplicationContext(), "WARN", "UPDATER", "Signature precheck skipped: " + sigErr.getMessage());
+                }
 
                 final Uri apkUri = FileProvider.getUriForFile(
                     MainActivity.this,
                     getPackageName() + ".kovafileprovider",
                     apkFile
                 );
+                KovaBetaLogger.log(getApplicationContext(), "INFO", "UPDATER", "Launching installer uri=" + apkUri);
                 emitProgress("installing", 100, "Opening Android package installer...");
                 runOnUiThread(() -> {
                     try {
@@ -3798,6 +4186,7 @@ public class MainActivity extends BridgeActivity {
                         installIntent.setClipData(ClipData.newRawUri("KOVA Update", apkUri));
                         installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
                         List<ResolveInfo> resolvers = getPackageManager().queryIntentActivities(installIntent, PackageManager.MATCH_DEFAULT_ONLY);
+                        KovaBetaLogger.log(getApplicationContext(), "INFO", "UPDATER", "Installer resolvers count=" + (resolvers != null ? resolvers.size() : 0));
                         for (ResolveInfo ri : resolvers) {
                             if (ri.activityInfo != null && ri.activityInfo.packageName != null) {
                                 grantUriPermission(ri.activityInfo.packageName, apkUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -3805,11 +4194,13 @@ public class MainActivity extends BridgeActivity {
                         }
                         startActivity(installIntent);
                     } catch (Exception e) {
+                        KovaBetaLogger.log(getApplicationContext(), "ERROR", "UPDATER", "startActivity installer error: " + e.getMessage());
                         emitProgress("error", 0, "Android package manager declined this APK. Download directly using the APK button.", "INSTALL_FAILED");
                     }
                 });
                 return true;
             } catch (Exception e) {
+                KovaBetaLogger.log(getApplicationContext(), "ERROR", "UPDATER", "launchApkInstaller error: " + e.getMessage());
                 emitProgress("error", 0, "Could not launch package installer. Try downloading directly.", "INSTALL_FAILED");
                 return false;
             }
@@ -3851,10 +4242,14 @@ public class MainActivity extends BridgeActivity {
                     : info.versionCode;
                 obj.put("versionName", info.versionName != null ? info.versionName : "0.0.0");
                 obj.put("versionCode", code);
+                obj.put("packageName", getPackageName());
+                obj.put("isBetaClone", KovaBetaLogger.isBetaBuild());
             } catch (Exception ignored) {
                 try {
                     obj.put("versionName", "0.0.0");
                     obj.put("versionCode", 0);
+                    obj.put("packageName", getPackageName());
+                    obj.put("isBetaClone", KovaBetaLogger.isBetaBuild());
                 } catch (Exception ignored2) {}
             }
             return obj.toString();
@@ -3863,11 +4258,14 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public boolean downloadAndInstallApk(final String rawUrl, final String versionName) {
             if (downloading) return true;
+            KovaBetaLogger.log(getApplicationContext(), "INFO", "UPDATER", "downloadAndInstallApk requested version=" + versionName + " url=" + rawUrl);
             if (!isTrustedUpdateUrl(rawUrl)) {
+                KovaBetaLogger.log(getApplicationContext(), "ERROR", "UPDATER", "UNTRUSTED_URL: " + rawUrl);
                 emitProgress("error", 0, "Blocked untrusted update source URL.", "UNTRUSTED_URL");
                 return false;
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {
+                KovaBetaLogger.log(getApplicationContext(), "WARN", "UPDATER", "Missing REQUEST_INSTALL_PACKAGES permission -> opening settings");
                 runOnUiThread(() -> {
                     try {
                         Intent permIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()));
@@ -3875,7 +4273,7 @@ public class MainActivity extends BridgeActivity {
                         startActivity(permIntent);
                     } catch (Exception ignored) {}
                 });
-                emitProgress("permission", 0, "Enable \"Install unknown apps\" for KOVA, then return here to install.");
+                emitProgress("permission", 0, "Enable 'Install unknown apps' for KOVA, then return here to install.");
                 return false;
             }
 
@@ -3891,6 +4289,7 @@ public class MainActivity extends BridgeActivity {
                     int redirects = 0;
                     while (redirects < 6) {
                         if (!isTrustedUpdateUrl(currentUrl)) {
+                            KovaBetaLogger.log(getApplicationContext(), "ERROR", "UPDATER", "Redirect blocked UNTRUSTED_URL: " + currentUrl);
                             emitProgress("error", 0, "Redirect host is not allowed for updates.", "UNTRUSTED_URL");
                             return;
                         }
@@ -3911,7 +4310,9 @@ public class MainActivity extends BridgeActivity {
                         }
                         break;
                     }
-                    if (conn == null || conn.getResponseCode() != HttpURLConnection.HTTP_OK) {
+                    int httpCode = conn != null ? conn.getResponseCode() : -1;
+                    if (conn == null || httpCode != HttpURLConnection.HTTP_OK) {
+                        KovaBetaLogger.log(getApplicationContext(), "ERROR", "UPDATER", "Download HTTP error code=" + httpCode + " redirects=" + redirects);
                         emitProgress("error", 0, "Could not download the latest APK. Try the direct APK link.", "HTTP_ERROR");
                         return;
                     }
@@ -3952,13 +4353,16 @@ public class MainActivity extends BridgeActivity {
                     out = null;
 
                     if (!isValidZipMagic(apkFile)) {
+                        KovaBetaLogger.log(getApplicationContext(), "ERROR", "UPDATER", "INVALID_APK bytes=" + received);
                         if (apkFile.exists()) apkFile.delete();
                         emitProgress("error", 0, "Downloaded file was not a valid APK. Try the direct APK link.", "INVALID_APK");
                         return;
                     }
 
+                    KovaBetaLogger.log(getApplicationContext(), "INFO", "UPDATER", "APK download complete bytes=" + received + " -> launchApkInstaller");
                     launchApkInstaller(apkFile);
                 } catch (Exception e) {
+                    KovaBetaLogger.log(getApplicationContext(), "ERROR", "UPDATER", "Download exception: " + e.getMessage());
                     if (apkFile != null && apkFile.exists()) apkFile.delete();
                     emitProgress("error", 0, "Update download failed. Check your connection or use the APK link.", "DOWNLOAD_FAILED");
                 } finally {
@@ -3969,6 +4373,54 @@ public class MainActivity extends BridgeActivity {
                 }
             }).start();
             return true;
+        }
+    }
+
+    public class KovaBetaLoggerBridge {
+        @JavascriptInterface
+        public boolean isBetaBuild() {
+            return KovaBetaLogger.isBetaBuild();
+        }
+
+        @JavascriptInterface
+        public String getPackageName() {
+            return MainActivity.this.getPackageName();
+        }
+
+        @JavascriptInterface
+        public void log(String level, String tag, String message) {
+            KovaBetaLogger.log(getApplicationContext(), level, tag, message);
+        }
+
+        @JavascriptInterface
+        public void logAppEvent(String level, String category, String event, String detailsJson) {
+            String suffix = (detailsJson != null && !detailsJson.isEmpty() && !"{}".equals(detailsJson)) ? " | " + detailsJson : "";
+            KovaBetaLogger.log(getApplicationContext(), level, category, (event != null ? event : "") + suffix);
+        }
+
+        @JavascriptInterface
+        public String getNativeLogs() {
+            return KovaBetaLogger.readAll(getApplicationContext());
+        }
+
+        @JavascriptInterface
+        public String getNativeLogStats() {
+            return KovaBetaLogger.getStatsJson(getApplicationContext());
+        }
+
+        @JavascriptInterface
+        public String getNativeStatsJson() {
+            return KovaBetaLogger.getStatsJson(getApplicationContext());
+        }
+
+        @JavascriptInterface
+        public void clearNativeLogs() {
+            KovaBetaLogger.clear(getApplicationContext());
+        }
+
+        @JavascriptInterface
+        public String saveLogToDownloads(String fileName, String content) {
+            return KovaBetaLogger.saveToDownloads(getApplicationContext(), fileName, content);
         }
     }
 }
@@ -3997,6 +4449,7 @@ if (fs.existsSync(appGradlePath)) {
   const versionCode = Number(process.env.KOVA_ANDROID_VERSION_CODE || '100') || 100;
   const versionName = (process.env.KOVA_ANDROID_VERSION_NAME || '1.0.0').replace(/^v/i, '');
 
+  gradle = gradle.replace(/applicationId\s+"[^"]+"/, `applicationId "${targetAppId}"`);
   gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${versionCode}`);
   gradle = gradle.replace(/versionName\s+"[^"]+"/, `versionName "${versionName}"`);
   gradle = gradle.replace(/minSdkVersion\s+(?:rootProject\.ext\.minSdkVersion|2[0-3]|1\d)/g, 'minSdkVersion 24');
