@@ -2502,7 +2502,7 @@ public class KovaMediaPlaybackService extends Service {
                         retryOrFailHeadless(reqSeq, idx, trackId, title, artist, resumePos, allowRetryWithoutDirect);
                     };
                     mainHandler.postDelayed(bufferingWatchdogRunnable, 12000L);
-                } else if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END || what == MediaPlayer.MEDIA_INFO_AUDIO_RENDERING_START) {
+                } else if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END) {
                     if (bufferingWatchdogRunnable != null) {
                         mainHandler.removeCallbacks(bufferingWatchdogRunnable);
                         bufferingWatchdogRunnable = null;
