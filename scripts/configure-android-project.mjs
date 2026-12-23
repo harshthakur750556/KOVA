@@ -3875,7 +3875,7 @@ public class MainActivity extends BridgeActivity {
                         startActivity(permIntent);
                     } catch (Exception ignored) {}
                 });
-                emitProgress("permission", 0, "Enable \"Install unknown apps\" for KOVA, then return here to install.");
+                emitProgress("permission", 0, "Enable Install unknown apps for KOVA, then return here to install.");
                 return false;
             }
 
