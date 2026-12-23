@@ -84,9 +84,9 @@ fs.writeFileSync(
   path.join(drawableDir, 'kova_widget_bg.xml'),
   `<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <corners android:radius="24dp" />
-    <solid android:color="#F2101014" />
-    <stroke android:width="1dp" android:color="#26FFFFFF" />
+    <corners android:radius="28dp" />
+    <solid android:color="#F50C0D12" />
+    <stroke android:width="1dp" android:color="#22FFFFFF" />
 </shape>
 `,
 );
@@ -96,8 +96,8 @@ fs.writeFileSync(
   `<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
     <corners android:radius="28dp" />
-    <solid android:color="#F2101014" />
-    <stroke android:width="1dp" android:color="#28FFFFFF" />
+    <solid android:color="#F50C0D12" />
+    <stroke android:width="1dp" android:color="#24FFFFFF" />
 </shape>
 `,
 );
@@ -168,24 +168,37 @@ fs.writeFileSync(
   path.join(drawableDir, 'kova_ic_wave_fluid.xml'),
   `<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="96dp"
-    android:height="24dp"
-    android:viewportWidth="96"
-    android:viewportHeight="24">
+    android:width="220dp"
+    android:height="36dp"
+    android:viewportWidth="220"
+    android:viewportHeight="36">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#28FF6200"
+        android:strokeWidth="1.2"
+        android:strokeLineCap="round"
+        android:pathData="M2,19 L218,19" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#48FF883A"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M2,19 C20,19 28,28 46,24 C64,20 76,8 96,14 C116,20 128,30 148,22 C168,14 182,25 200,20 C208,18 214,19 218,19" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#7CFF9C5C"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M2,19 C18,18 30,10 48,13 C66,16 78,27 98,19 C118,11 132,7 152,15 C172,23 186,13 202,17 C210,19 214,19 218,19" />
     <path
         android:fillColor="#00000000"
         android:strokeColor="#FFFF6200"
-        android:strokeWidth="2.1"
+        android:strokeWidth="2.4"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M2,12 C6,3 10,21 15,8 C20,-2 24,22 29,11 C34,2 39,20 44,9 C49,-1 54,23 59,11 C64,1 69,21 74,10 C79,3 84,19 89,12 C91,9 93,12 94,12" />
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#66FF9E5E"
-        android:strokeWidth="1.4"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M2,12 C7,18 12,6 18,14 C24,21 29,5 35,13 C41,20 46,6 52,14 C58,21 63,5 69,13 C75,19 81,7 87,12 C90,14 92,12 94,12" />
+        android:pathData="M2,19 C18,17 28,5 46,11 C64,17 76,30 96,14 C116,-2 130,31 150,15 C170,-1 182,26 200,17 C208,13 214,19 218,19" />
 </vector>
 `,
 );
@@ -194,16 +207,22 @@ fs.writeFileSync(
   path.join(drawableDir, 'kova_ic_wave_idle.xml'),
   `<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="96dp"
-    android:height="24dp"
-    android:viewportWidth="96"
-    android:viewportHeight="24">
+    android:width="220dp"
+    android:height="36dp"
+    android:viewportWidth="220"
+    android:viewportHeight="36">
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#55FFFFFF"
+        android:strokeColor="#26FF6200"
+        android:strokeWidth="1.1"
+        android:strokeLineCap="round"
+        android:pathData="M2,19 C42,15 78,23 114,19 C150,15 184,23 218,19" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#52FFFFFF"
         android:strokeWidth="1.6"
         android:strokeLineCap="round"
-        android:pathData="M2,12 C16,9 28,15 44,12 C60,9 74,15 94,12" />
+        android:pathData="M2,19 C38,22 76,16 112,19 C148,22 184,16 218,19" />
 </vector>
 `,
 );
@@ -512,8 +531,12 @@ fs.writeFileSync(
     android:background="@drawable/kova_widget_bg"
     android:orientation="vertical"
     android:gravity="center_vertical"
-    android:padding="12dp">
+    android:paddingLeft="14dp"
+    android:paddingRight="14dp"
+    android:paddingTop="10dp"
+    android:paddingBottom="10dp">
 
+    <!-- Quiet Top Row -->
     <LinearLayout
         android:id="@+id/widget_banner"
         android:layout_width="match_parent"
@@ -522,10 +545,10 @@ fs.writeFileSync(
         android:gravity="center_vertical">
 
         <ImageView
-            android:layout_width="26dp"
-            android:layout_height="26dp"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
             android:background="@drawable/kova_widget_badge_bg"
-            android:padding="5dp"
+            android:padding="4dp"
             android:src="@drawable/kova_ic_music_badge"
             android:contentDescription="KOVA" />
 
@@ -533,14 +556,16 @@ fs.writeFileSync(
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:orientation="vertical"
-            android:paddingLeft="8dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingLeft="7dp"
             android:paddingRight="6dp">
 
             <TextView
                 android:id="@+id/widget_playlist_label"
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:maxWidth="136dp"
                 android:text="KOVA"
                 android:textColor="#FFFFFFFF"
                 android:textSize="11sp"
@@ -550,29 +575,22 @@ fs.writeFileSync(
 
             <TextView
                 android:id="@+id/widget_status_label"
-                android:layout_width="match_parent"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:paddingLeft="6dp"
                 android:text="Ready"
-                android:textColor="#88FFFFFF"
-                android:textSize="9sp"
+                android:textColor="#7FFFFFFF"
+                android:textSize="9.5sp"
                 android:singleLine="true"
                 android:ellipsize="end" />
         </LinearLayout>
 
-        <ImageView
-            android:id="@+id/widget_wave_img"
-            android:layout_width="58dp"
-            android:layout_height="18dp"
-            android:layout_marginRight="6dp"
-            android:scaleType="fitCenter"
-            android:src="@drawable/kova_ic_wave_idle"
-            android:contentDescription="Fluid Audio Wave" />
-
         <ImageButton
             android:id="@+id/widget_btn_cycle_playlist"
-            android:layout_width="26dp"
-            android:layout_height="26dp"
-            android:layout_marginRight="5dp"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_marginRight="4dp"
             android:background="@drawable/kova_widget_ctrl_btn"
             android:padding="5dp"
             android:scaleType="fitCenter"
@@ -581,8 +599,8 @@ fs.writeFileSync(
 
         <ImageButton
             android:id="@+id/widget_btn_expand"
-            android:layout_width="26dp"
-            android:layout_height="26dp"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
             android:background="@drawable/kova_widget_ctrl_btn"
             android:padding="5dp"
             android:scaleType="fitCenter"
@@ -590,12 +608,13 @@ fs.writeFileSync(
             android:contentDescription="Open KOVA" />
     </LinearLayout>
 
+    <!-- Track Info + Transport Controls -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:paddingTop="8dp">
+        android:paddingTop="5dp">
 
         <LinearLayout
             android:layout_width="0dp"
@@ -620,7 +639,7 @@ fs.writeFileSync(
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="Press play to start"
-                android:textColor="#AAFFFFFF"
+                android:textColor="#A0FFFFFF"
                 android:textSize="11sp"
                 android:singleLine="true"
                 android:ellipsize="end" />
@@ -638,12 +657,12 @@ fs.writeFileSync(
 
         <ImageButton
             android:id="@+id/widget_btn_play_pause"
-            android:layout_width="38dp"
-            android:layout_height="38dp"
-            android:layout_marginLeft="6dp"
-            android:layout_marginRight="6dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginLeft="7dp"
+            android:layout_marginRight="7dp"
             android:background="@drawable/kova_widget_play_btn"
-            android:padding="9dp"
+            android:padding="10dp"
             android:scaleType="fitCenter"
             android:src="@drawable/kova_ic_play"
             android:contentDescription="Play or pause" />
@@ -659,19 +678,30 @@ fs.writeFileSync(
             android:contentDescription="Next track" />
     </LinearLayout>
 
+    <!-- Dedicated Full-Width Fluid Bezier Wave -->
+    <ImageView
+        android:id="@+id/widget_wave_img"
+        android:layout_width="match_parent"
+        android:layout_height="16dp"
+        android:layout_marginTop="4dp"
+        android:scaleType="fitXY"
+        android:src="@drawable/kova_ic_wave_idle"
+        android:contentDescription="Fluid Audio Wave" />
+
+    <!-- Timeline Progress Bar -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:paddingTop="6dp">
+        android:paddingTop="3dp">
 
         <TextView
             android:id="@+id/widget_time_elapsed"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="0:00"
-            android:textColor="#88FFFFFF"
+            android:textColor="#80FFFFFF"
             android:textSize="9sp"
             android:fontFamily="monospace" />
 
@@ -679,7 +709,7 @@ fs.writeFileSync(
             android:id="@+id/widget_progress_bar"
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="0dp"
-            android:layout_height="4dp"
+            android:layout_height="3dp"
             android:layout_weight="1"
             android:layout_marginLeft="8dp"
             android:layout_marginRight="8dp"
@@ -692,7 +722,7 @@ fs.writeFileSync(
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="0:00"
-            android:textColor="#88FFFFFF"
+            android:textColor="#80FFFFFF"
             android:textSize="9sp"
             android:fontFamily="monospace" />
     </LinearLayout>
@@ -700,7 +730,7 @@ fs.writeFileSync(
 `,
 );
 
-// Variant 3: Redesigned 4x3+ Resizable Playlist Widget (fluid Bezier wave, playlist switcher, timeline progress bar, queue)
+// Variant 3: Redesigned 4x3+ Resizable Playlist Widget (spacious single-surface studio card, full-width fluid Bezier wave, centered controls, queue)
 fs.writeFileSync(
   path.join(layoutDir, 'kova_app_widget.xml'),
   `<?xml version="1.0" encoding="utf-8"?>
@@ -710,22 +740,25 @@ fs.writeFileSync(
     android:layout_height="match_parent"
     android:background="@drawable/kova_widget_bg"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:paddingLeft="16dp"
+    android:paddingRight="16dp"
+    android:paddingTop="14dp"
+    android:paddingBottom="12dp">
 
-    <!-- Header Row with Playlist Switcher & Fluid Audio Wave -->
+    <!-- Quiet Header Row -->
     <LinearLayout
         android:id="@+id/widget_banner"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:paddingBottom="6dp">
+        android:paddingBottom="8dp">
 
         <ImageView
-            android:layout_width="28dp"
-            android:layout_height="28dp"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
             android:background="@drawable/kova_widget_badge_bg"
-            android:padding="5dp"
+            android:padding="4dp"
             android:src="@drawable/kova_ic_music_badge"
             android:contentDescription="KOVA" />
 
@@ -733,14 +766,16 @@ fs.writeFileSync(
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:orientation="vertical"
-            android:paddingLeft="9dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingLeft="8dp"
             android:paddingRight="6dp">
 
             <TextView
                 android:id="@+id/widget_playlist_label"
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:maxWidth="150dp"
                 android:text="KOVA"
                 android:textColor="#FFFFFFFF"
                 android:textSize="12sp"
@@ -750,39 +785,32 @@ fs.writeFileSync(
 
             <TextView
                 android:id="@+id/widget_status_label"
-                android:layout_width="match_parent"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:paddingLeft="6dp"
                 android:text="Ready"
-                android:textColor="#88FFFFFF"
+                android:textColor="#80FFFFFF"
                 android:textSize="10sp"
                 android:singleLine="true"
                 android:ellipsize="end" />
         </LinearLayout>
 
-        <ImageView
-            android:id="@+id/widget_wave_img"
-            android:layout_width="64dp"
-            android:layout_height="20dp"
-            android:layout_marginRight="6dp"
-            android:scaleType="fitCenter"
-            android:src="@drawable/kova_ic_wave_idle"
-            android:contentDescription="Fluid Audio Wave" />
-
         <ImageButton
             android:id="@+id/widget_btn_cycle_playlist"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
             android:layout_marginRight="6dp"
             android:background="@drawable/kova_widget_ctrl_btn"
-            android:padding="5dp"
+            android:padding="6dp"
             android:scaleType="fitCenter"
             android:src="@drawable/kova_ic_playlist_cycle"
             android:contentDescription="Switch playlist" />
 
         <ImageButton
             android:id="@+id/widget_btn_expand"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
             android:background="@drawable/kova_widget_ctrl_btn"
             android:padding="6dp"
             android:scaleType="fitCenter"
@@ -790,76 +818,45 @@ fs.writeFileSync(
             android:contentDescription="Open playlist in KOVA" />
     </LinearLayout>
 
-    <!-- Active Song + Playback Controls -->
+    <!-- Full-Width Track Title & Artist -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingTop="2dp"
+        android:orientation="vertical"
         android:paddingBottom="6dp">
 
-        <LinearLayout
-            android:layout_width="0dp"
+        <TextView
+            android:id="@+id/widget_track_title"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical"
-            android:paddingRight="10dp">
+            android:text="KOVA Studio"
+            android:textColor="#FFFFFFFF"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:singleLine="true"
+            android:ellipsize="end" />
 
-            <TextView
-                android:id="@+id/widget_track_title"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="KOVA Studio"
-                android:textColor="#FFFFFFFF"
-                android:textSize="15sp"
-                android:textStyle="bold"
-                android:singleLine="true"
-                android:ellipsize="end" />
-
-            <TextView
-                android:id="@+id/widget_track_artist"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Tap play or pick a track"
-                android:textColor="#AAFFFFFF"
-                android:textSize="11sp"
-                android:singleLine="true"
-                android:ellipsize="end" />
-        </LinearLayout>
-
-        <ImageButton
-            android:id="@+id/widget_btn_prev"
-            android:layout_width="34dp"
-            android:layout_height="34dp"
-            android:background="@drawable/kova_widget_ctrl_btn"
-            android:padding="7dp"
-            android:scaleType="fitCenter"
-            android:src="@drawable/kova_ic_prev"
-            android:contentDescription="Previous track" />
-
-        <ImageButton
-            android:id="@+id/widget_btn_play_pause"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:layout_marginLeft="6dp"
-            android:layout_marginRight="6dp"
-            android:background="@drawable/kova_widget_play_btn"
-            android:padding="10dp"
-            android:scaleType="fitCenter"
-            android:src="@drawable/kova_ic_play"
-            android:contentDescription="Play or pause" />
-
-        <ImageButton
-            android:id="@+id/widget_btn_next"
-            android:layout_width="34dp"
-            android:layout_height="34dp"
-            android:background="@drawable/kova_widget_ctrl_btn"
-            android:padding="7dp"
-            android:scaleType="fitCenter"
-            android:src="@drawable/kova_ic_next"
-            android:contentDescription="Next track" />
+        <TextView
+            android:id="@+id/widget_track_artist"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="1dp"
+            android:text="Tap play or pick a track"
+            android:textColor="#A6FFFFFF"
+            android:textSize="12sp"
+            android:singleLine="true"
+            android:ellipsize="end" />
     </LinearLayout>
+
+    <!-- Full-Width Multi-Ribbon Fluid Bezier Wave -->
+    <ImageView
+        android:id="@+id/widget_wave_img"
+        android:layout_width="match_parent"
+        android:layout_height="30dp"
+        android:layout_marginBottom="4dp"
+        android:scaleType="fitXY"
+        android:src="@drawable/kova_ic_wave_idle"
+        android:contentDescription="Fluid Audio Wave" />
 
     <!-- Timeline Progress Bar + Timestamps -->
     <LinearLayout
@@ -867,22 +864,22 @@ fs.writeFileSync(
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:paddingBottom="8dp">
+        android:paddingBottom="6dp">
 
         <TextView
             android:id="@+id/widget_time_elapsed"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="0:00"
-            android:textColor="#88FFFFFF"
-            android:textSize="9sp"
+            android:textColor="#80FFFFFF"
+            android:textSize="9.5sp"
             android:fontFamily="monospace" />
 
         <ProgressBar
             android:id="@+id/widget_progress_bar"
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="0dp"
-            android:layout_height="4dp"
+            android:layout_height="3dp"
             android:layout_weight="1"
             android:layout_marginLeft="8dp"
             android:layout_marginRight="8dp"
@@ -895,16 +892,57 @@ fs.writeFileSync(
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="0:00"
-            android:textColor="#88FFFFFF"
-            android:textSize="9sp"
+            android:textColor="#80FFFFFF"
+            android:textSize="9.5sp"
             android:fontFamily="monospace" />
+    </LinearLayout>
+
+    <!-- Centered Generous Playback Controls -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:paddingBottom="10dp">
+
+        <ImageButton
+            android:id="@+id/widget_btn_prev"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:background="@drawable/kova_widget_ctrl_btn"
+            android:padding="9dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/kova_ic_prev"
+            android:contentDescription="Previous track" />
+
+        <ImageButton
+            android:id="@+id/widget_btn_play_pause"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginLeft="20dp"
+            android:layout_marginRight="20dp"
+            android:background="@drawable/kova_widget_play_btn"
+            android:padding="12dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/kova_ic_play"
+            android:contentDescription="Play or pause" />
+
+        <ImageButton
+            android:id="@+id/widget_btn_next"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:background="@drawable/kova_widget_ctrl_btn"
+            android:padding="9dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/kova_ic_next"
+            android:contentDescription="Next track" />
     </LinearLayout>
 
     <!-- Subtle 1dp Divider -->
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:background="#1FFFFFFF"
+        android:background="#1AFFFFFF"
         android:layout_marginBottom="4dp" />
 
     <!-- Scrollable Inline Playlist Queue -->
@@ -913,7 +951,7 @@ fs.writeFileSync(
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:divider="#14FFFFFF"
+        android:divider="#12FFFFFF"
         android:dividerHeight="1dp" />
 </LinearLayout>
 `,
@@ -944,13 +982,13 @@ fs.writeFileSync(
   `<?xml version="1.0" encoding="utf-8"?>
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:minWidth="240dp"
-    android:minHeight="104dp"
+    android:minHeight="120dp"
     android:minResizeWidth="200dp"
-    android:minResizeHeight="92dp"
+    android:minResizeHeight="108dp"
     android:targetCellWidth="4"
     android:targetCellHeight="2"
     android:maxResizeWidth="500dp"
-    android:maxResizeHeight="160dp"
+    android:maxResizeHeight="176dp"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen"
     android:updatePeriodMillis="0"

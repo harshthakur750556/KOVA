@@ -29,6 +29,7 @@ export async function GET(req: NextRequest) {
 
   const preferredRaw = (req.nextUrl.searchParams.get('preferredSource') || '').trim() as AudioSourceId;
   const preferredSource = ALLOWED_SOURCE_IDS.has(preferredRaw) ? preferredRaw : undefined;
+  const strictSource = req.nextUrl.searchParams.get('strictSource') === '1';
   const bypassCache = req.nextUrl.searchParams.get('bypassCache') === '1';
 
   const addonsRaw = (req.nextUrl.searchParams.get('addons') || '').trim();
@@ -53,6 +54,7 @@ export async function GET(req: NextRequest) {
       addonUrls,
       broad,
       preferredSource,
+      strictSource,
       bypassCache,
       quality,
     });

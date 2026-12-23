@@ -3,6 +3,7 @@ import { buildYearArtistRankings } from './discover-rankings';
 import { isFullLengthByteSize, isFullLengthDuration } from './sources-config';
 import {
   extractStructuredYouTubeVideos,
+  normalizeTrackMatchText,
   scoreTrackMatch,
   selectVerifiedYouTubeCandidates,
 } from './track-matcher';
@@ -716,6 +717,9 @@ interface JioSaavnSongRaw {
   name?: string;
   title?: string;
   duration?: number | string;
+  language?: string;
+  label?: string;
+  album?: { name?: string };
   primaryArtists?: string;
   artists?: { primary?: Array<{ name?: string }> };
   downloadUrl?: JioSaavnDownloadEntry[];
@@ -848,16 +852,25 @@ function pickSaavnDownloadByQuality<T extends { quality?: string; link?: string;
   } else {
     chosen = find(/320/) || find(/160/) || find(/96/) || valid[valid.length - 1];
   }
-  const qualStr = `${chosen?.quality || ''} ${chosen?.url || chosen?.link || ''}`;
-  const bitrateTag = /96/.test(qualStr)
-    ? '96K'
-    : /128/.test(qualStr)
-      ? '128K'
-      : /160/.test(qualStr)
-        ? '160K'
-        : /320/.test(qualStr)
-          ? '320K'
-          : 'HD';
+  const urlPath = (chosen?.url || chosen?.link || '').toLowerCase();
+  const qualMeta = (chosen?.quality || '').toLowerCase();
+  const bitrateTag = /_320\b/.test(urlPath)
+    ? '320K'
+    : /_160\b/.test(urlPath)
+      ? '160K'
+      : /_128\b/.test(urlPath)
+        ? '128K'
+        : /_96\b/.test(urlPath)
+          ? '96K'
+          : /320/.test(qualMeta)
+            ? '320K'
+            : /160/.test(qualMeta)
+              ? '160K'
+              : /128/.test(qualMeta)
+                ? '128K'
+                : /96/.test(qualMeta)
+                  ? '96K'
+                  : 'HD';
   return { chosen, bitrateTag };
 }
 
@@ -894,8 +907,7 @@ export async function resolveDirectFullAudioStream(
   if (!query) return { directAudioUrl: null, durationSec: null };
 
   const endpoints = [
-    `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(query)}&limit=10`,
-    `https://saavn.dev/api/search/songs?query=${encodeURIComponent(query)}&limit=10`,
+    `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(query)}&limit=12`,
   ];
   if (broad && cleanTitle.length >= 3 && cleanTitle.toLowerCase() !== query.toLowerCase()) {
     endpoints.push(
@@ -933,7 +945,14 @@ export async function resolveDirectFullAudioStream(
 
     const match = scoreTrackMatch(
       { title: cleanTitle, artist: primaryArtist, durationSec: expectedDurationSec },
-      { title: rawName, channelOrArtist: rawArtists, durationSec: durationSec!, isLive: false },
+      {
+        title: rawName,
+        channelOrArtist: rawArtists,
+        durationSec: durationSec!,
+        isLive: false,
+        language: item.language,
+        albumOrLabel: `${item.album?.name || ''} ${item.label || ''}`.trim(),
+      },
     );
     if (!match.accepted || match.score < minScore) continue;
 
@@ -970,9 +989,11 @@ export async function resolveDirectFullAudioStream(
 interface AudiusTrackRaw {
   id?: string;
   title?: string;
+  orig_filename?: string;
   duration?: number;
   is_streamable?: boolean;
-  user?: { name?: string; handle?: string };
+  play_count?: number;
+  user?: { name?: string; handle?: string; is_verified?: boolean };
 }
 
 async function resolveAudiusFullAudio(
@@ -985,30 +1006,50 @@ async function resolveAudiusFullAudio(
   if (!query) return null;
   const data = await fetchJsonWithTimeout<{ data?: AudiusTrackRaw[] }>(
     `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=KOVA`,
-    3600,
+    3200,
   );
   const items = Array.isArray(data?.data) ? data.data : [];
   if (items.length === 0) return null;
 
   const ranked: Array<{ score: number; id: string; durationSec: number }> = [];
-  const minScore = broad ? 62 : 68;
-  const primaryArtistLower = primaryArtist.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  const artistWords = primaryArtistLower.split(' ').filter((w) => w.length >= 2);
+  const minScore = broad ? 70 : 75;
+  const meaningfulArtistTokens = normalizeTrackMatchText(primaryArtist)
+    .split(' ')
+    .filter((w) => w.length >= 2 && w !== 'the' && w !== 'and' && w !== 'feat' && w !== 'ft');
   for (const item of items.slice(0, 12)) {
     if (!item.id || !item.title || item.is_streamable === false) continue;
+    // Reject obvious YouTube video rips embedded in original filename or title (e.g. "[34Na4j8AVgA].wav")
+    if (/\[[a-zA-Z0-9_-]{11}\]/.test(item.orig_filename || '') || /\[[a-zA-Z0-9_-]{11}\]/.test(item.title)) {
+      continue;
+    }
     const dur = Number(item.duration);
     if (!isFullLengthDuration(dur, expectedDurationSec)) continue;
-    const uploaderRaw = `${item.user?.name || ''} ${item.user?.handle || ''}`.toLowerCase();
-    const matchedWords = artistWords.filter((w) => uploaderRaw.includes(w)).length;
-    const uploaderMatchesArtist =
-      artistWords.length > 0 && matchedWords >= Math.max(1, Math.ceil(artistWords.length * 0.5));
+    const uploaderNorm = normalizeTrackMatchText(`${item.user?.name || ''} ${item.user?.handle || ''}`);
+    const matchedArtistTokens = meaningfulArtistTokens.filter((tok) => uploaderNorm.includes(tok)).length;
+    const exactUploaderMatch =
+      meaningfulArtistTokens.length > 0 &&
+      matchedArtistTokens === meaningfulArtistTokens.length;
+    // Audius hosts many fan covers, DJ mixes, and unofficial re-uploads:
+    // require BOTH meaningful artist uploader match (never just "the"!) AND either verified account or strong official match.
+    if (!exactUploaderMatch) continue;
+    if (!item.user?.is_verified && (item.play_count || 0) < 500) continue;
+
     const match = scoreTrackMatch(
       { title: cleanTitle, artist: primaryArtist, durationSec: expectedDurationSec },
-      { title: item.title, channelOrArtist: item.user?.name || item.user?.handle || '', durationSec: dur, isLive: false },
+      {
+        title: item.title,
+        channelOrArtist: item.user?.name || item.user?.handle || '',
+        durationSec: dur,
+        isLive: false,
+        origFilename: item.orig_filename || null,
+      },
     );
     if (!match.accepted || match.score < minScore) continue;
-    if (!uploaderMatchesArtist && match.score < 80) continue;
-    ranked.push({ score: match.score, id: item.id, durationSec: Math.round(dur) });
+    ranked.push({
+      score: match.score + (item.user?.is_verified ? 12 : 0),
+      id: item.id,
+      durationSec: Math.round(dur),
+    });
   }
 
   ranked.sort((a, b) => b.score - a.score);
@@ -1158,9 +1199,8 @@ async function resolveSaavnMirrorFullAudio(
   const query = cleanSpaces(`${cleanTitle} ${primaryArtist}`);
   if (!query) return null;
   const endpoints = [
-    `https://saavn.dev/api/search/songs?query=${encodeURIComponent(`${cleanTitle} ${primaryArtist}`)}&limit=8`,
-    `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(`${cleanTitle} ${primaryArtist} original`)}&limit=8`,
-    `https://saavn.dev/api/search/songs?query=${encodeURIComponent(cleanTitle)}&limit=10`,
+    `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(`${cleanTitle} ${primaryArtist} original`)}&limit=10`,
+    `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(`${primaryArtist} ${cleanTitle}`)}&limit=10`,
   ];
 
   for (const endpoint of endpoints) {
@@ -1180,9 +1220,16 @@ async function resolveSaavnMirrorFullAudio(
       if (!rawTitle || !isFullLengthDuration(dur, expectedDurationSec)) continue;
       const match = scoreTrackMatch(
         { title: cleanTitle, artist: primaryArtist, durationSec: expectedDurationSec },
-        { title: rawTitle, channelOrArtist: rawArtist, durationSec: dur, isLive: false },
+        {
+          title: rawTitle,
+          channelOrArtist: rawArtist,
+          durationSec: dur,
+          isLive: false,
+          language: s.language,
+          albumOrLabel: `${s.album?.name || ''} ${s.label || ''}`.trim(),
+        },
       );
-      if (!match.accepted || match.score < (broad ? 50 : 58)) continue;
+      if (!match.accepted || match.score < (broad ? 56 : 62)) continue;
       const dl = (s.downloadUrl || []).filter((d) => Boolean(d.url || d.link));
       const { chosen: best, bitrateTag } = pickSaavnDownloadByQuality(dl, quality);
       const streamUrl = (best?.url || best?.link || '').trim().replace(/^http:\/\//i, 'https://');
@@ -1353,6 +1400,7 @@ export async function resolveFullAudioCandidates(
     addonUrls?: string[];
     broad?: boolean;
     preferredSource?: AudioSourceId;
+    strictSource?: boolean;
     bypassCache?: boolean;
     quality?: string;
   },
@@ -1366,6 +1414,7 @@ export async function resolveFullAudioCandidates(
   const primaryArtist = cleanSpaces(artist.split(',')[0] || artist);
   const broad = Boolean(options?.broad);
   const preferredSource = options?.preferredSource;
+  const strictSource = Boolean(options?.strictSource && preferredSource);
   const quality = (options?.quality || 'original').toLowerCase();
 
   const baseOrder: AudioSourceId[] =
@@ -1373,12 +1422,14 @@ export async function resolveFullAudioCandidates(
       ? options.sourceOrder
       : ['jiosaavn', 'saavn_mirror', 'invidious', 'piped', 'audius', 'jamendo', 'youtube_music'];
 
-  const sourceOrder: AudioSourceId[] = preferredSource
-    ? [preferredSource, ...baseOrder.filter((id) => id !== preferredSource)]
-    : baseOrder;
+  const sourceOrder: AudioSourceId[] = strictSource && preferredSource
+    ? [preferredSource]
+    : preferredSource
+      ? [preferredSource, ...baseOrder.filter((id) => id !== preferredSource)]
+      : baseOrder;
 
-  const addonUrls = (options?.addonUrls || []).slice(0, 4);
-  const orderKey = `${sourceOrder.join(',')}::${addonUrls.join(',')}::${broad ? 'broad' : 'strict'}::${preferredSource || 'auto'}::${quality}`;
+  const addonUrls = strictSource ? [] : (options?.addonUrls || []).slice(0, 4);
+  const orderKey = `${sourceOrder.join(',')}::${addonUrls.join(',')}::${broad ? 'broad' : 'strict'}::${preferredSource || 'auto'}::${strictSource ? 'only' : 'mix'}::${quality}`;
   const cacheKey = `${primaryArtist.toLowerCase()}::${cleanTitle.toLowerCase()}::${expectedDurationSec || 0}::${orderKey}`;
   if (!options?.bypassCache) {
     const cached = fullAudioCache.get(cacheKey);
@@ -1396,13 +1447,14 @@ export async function resolveFullAudioCandidates(
 
   // Fast-first parallel resolution: launch all enabled sources simultaneously,
   // resolve immediately when the top direct source (or any hit in data_saver mode) lands,
-  // or within a 260ms grace window after a direct hit (hard cap 3800ms) so slower networks still match cleanly.
+  // or within a 260ms grace window after a direct hit (hard cap 4800ms) so slower networks still match cleanly.
   const wantJio = sourceOrder.includes('jiosaavn');
   const wantSaavnMirror = sourceOrder.includes('saavn_mirror');
   const wantAudius = sourceOrder.includes('audius');
   const wantInvidious = sourceOrder.includes('invidious');
   const wantPiped = sourceOrder.includes('piped');
   const wantJamendo = sourceOrder.includes('jamendo');
+  const wantYouTube = !strictSource || preferredSource === 'youtube_music';
   const youtubeForcedFirst = preferredSource === 'youtube_music';
   const topPriorityDirectSource = sourceOrder.find((id) => id !== 'youtube_music') ?? null;
 
@@ -1549,25 +1601,27 @@ export async function resolveFullAudioCandidates(
       );
     }
 
-    trackTask(
-      fetchTextWithTimeout(
-        `https://www.youtube.com/results?search_query=${encodeURIComponent(ytQueryA)}&hl=en&gl=US`,
-        2600,
-      ),
-      (html) => {
-        audioHtml = html;
-        if (youtubeForcedFirst && html) finish();
-      },
-    );
-    trackTask(
-      fetchTextWithTimeout(
-        `https://www.youtube.com/results?search_query=${encodeURIComponent(ytQueryB)}&hl=en&gl=US`,
-        2500,
-      ),
-      (html) => {
-        lyricsHtml = html;
-      },
-    );
+    if (wantYouTube) {
+      trackTask(
+        fetchTextWithTimeout(
+          `https://www.youtube.com/results?search_query=${encodeURIComponent(ytQueryA)}&hl=en&gl=US`,
+          2600,
+        ),
+        (html) => {
+          audioHtml = html;
+          if (youtubeForcedFirst && html) finish();
+        },
+      );
+      trackTask(
+        fetchTextWithTimeout(
+          `https://www.youtube.com/results?search_query=${encodeURIComponent(ytQueryB)}&hl=en&gl=US`,
+          2500,
+        ),
+        (html) => {
+          lyricsHtml = html;
+        },
+      );
+    }
 
     if (remaining === 0) finish();
   });
@@ -1674,6 +1728,8 @@ interface JioSaavnSearchSong {
   title?: string;
   duration?: number | string;
   year?: number | string;
+  language?: string;
+  label?: string;
   album?: { name?: string };
   artists?: { primary?: Array<{ name?: string }> };
   primaryArtists?: string;

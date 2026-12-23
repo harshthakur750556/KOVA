@@ -81,6 +81,27 @@ const NOISE_VERSION_WORDS = [
   'reprod',
   'karaoke version',
   'instrumental version',
+  'melody karaoke',
+  'instrumental karaoke',
+  'originally performed by',
+  'originally perfomed by',
+  'in the style of',
+  'piano version',
+  'guitar version',
+  'violin version',
+  'cello version',
+  'flute version',
+  'harp version',
+  'ambient version',
+  'techno version',
+  'ai cover',
+  'japanese version',
+  'velocity mix',
+  'dj mix',
+  'club mix',
+  'extended mix',
+  'vip mix',
+  'super slowed',
   'stems',
 ];
 
@@ -111,8 +132,23 @@ const NOISE_REGEX_RULES: Array<{ label: string; regex: RegExp; targetBypass: Reg
     targetBypass: /\bcover\b/i,
   },
   {
+    label: 'unofficial DJ/velocity mix',
+    regex: /\b(?:velocity|bootleg|rework|refix|dj\s+\w+\s+mix)\b/i,
+    targetBypass: /\b(?:velocity|bootleg|rework|refix|dj)\b/i,
+  },
+  {
+    label: 'electronic/ambient flip',
+    regex: /(?:\(|\[|\b)(?:techno|ambient|hardstyle|phonk|dubstep|synthwave|trance)(?:\)|\]|\s+version|\s+mix|\s+flip|\s+edit)\b/i,
+    targetBypass: /\b(?:techno|ambient|hardstyle|phonk|dubstep|synthwave|trance)\b/i,
+  },
+  {
+    label: 'instrumental soloist flip',
+    regex: /(?:\(|\[|\b)(?:flute|cello|saxophone|sax|harp|kalimba|violin|piano|guitar)\s+(?:version|solo|cover|instrumental|remix|lofi|medley)\b/i,
+    targetBypass: /\b(?:flute|cello|saxophone|sax|harp|kalimba|violin|piano|guitar)\b/i,
+  },
+  {
     label: 'beatmaker channel',
-    regex: /\b(?:beats?\s+by|prod\.?\s*by|karaoke\s+studio|backing\s+tracks?)\b/i,
+    regex: /\b(?:beats?\s+by|prod\.?\s*by|karaoke\s+studio|backing\s+tracks?|zzang\s+karaoke|sing\s+king)\b/i,
     targetBypass: /\b(?:beats?|karaoke|backing)\b/i,
   },
 ];
@@ -334,7 +370,15 @@ export function extractStructuredYouTubeVideos(html: string, limit = 16): YouTub
  */
 export function scoreTrackMatch(
   target: { title: string; artist: string; durationSec?: number },
-  candidate: { title: string; channelOrArtist: string; durationSec?: number | null; isLive?: boolean },
+  candidate: {
+    title: string;
+    channelOrArtist: string;
+    durationSec?: number | null;
+    isLive?: boolean;
+    language?: string | null;
+    albumOrLabel?: string | null;
+    origFilename?: string | null;
+  },
 ): TrackMatchResult {
   if (candidate.isLive) {
     return { score: -100, accepted: false, reason: 'live stream' };
@@ -359,8 +403,18 @@ export function scoreTrackMatch(
   }
 
   // Reject mismatching derivative/unofficial/beat-only versions unless the target title itself asks for them
-  const rawCandLower = `${candidate.title} ${candidate.channelOrArtist}`.toLowerCase();
+  const rawCandLower = `${candidate.title} ${candidate.channelOrArtist} ${candidate.albumOrLabel || ''} ${candidate.origFilename || ''}`.toLowerCase();
   const rawTargetLower = `${target.title} ${target.artist}`.toLowerCase();
+  const candLang = (candidate.language || '').trim().toLowerCase();
+  if (
+    candLang === 'instrumental' &&
+    !/\b(instrumental|karaoke|bgm|ost|score|theme)\b/i.test(rawTargetLower)
+  ) {
+    return { score: -90, accepted: false, reason: 'rejected instrumental language' };
+  }
+  if (candidate.origFilename && /\[[a-zA-Z0-9_-]{11}\]/.test(candidate.origFilename)) {
+    return { score: -65, accepted: false, reason: 'rejected youtube rip filename' };
+  }
   for (const noise of NOISE_VERSION_WORDS) {
     if (rawCandLower.includes(noise) && !rawTargetLower.includes(noise)) {
       return { score: -50, accepted: false, reason: `rejected ${noise}` };
@@ -374,7 +428,8 @@ export function scoreTrackMatch(
   if (
     (rawCandLower.includes('remix') && !rawTargetLower.includes('remix')) ||
     (rawCandLower.includes('acoustic') && !rawTargetLower.includes('acoustic')) ||
-    (rawCandLower.includes('live') && !rawTargetLower.includes('live'))
+    (rawCandLower.includes('live') && !rawTargetLower.includes('live')) ||
+    (/\b(?:mix|flip)\b/i.test(rawCandLower) && !/\b(?:mix|flip|remix)\b/i.test(rawTargetLower))
   ) {
     return { score: -25, accepted: false, reason: 'variant mismatch' };
   }
@@ -420,8 +475,10 @@ export function scoreTrackMatch(
     if (candidate.durationSec > 900 || diff > 95) {
       return { score: -30, accepted: false, reason: 'duration mismatch' };
     }
-    if (diff <= 10) durationDeltaPenalty = -15;
-    else if (diff > 45) durationDeltaPenalty = 22;
+    if (diff <= 8) durationDeltaPenalty = -15;
+    else if (diff <= 15) durationDeltaPenalty = -6;
+    else if (diff > 45) durationDeltaPenalty = 30;
+    else if (diff > 25) durationDeltaPenalty = 16;
   }
 
   let score = titleCoverage * 65 + artistCoverage * 30 - durationDeltaPenalty;
