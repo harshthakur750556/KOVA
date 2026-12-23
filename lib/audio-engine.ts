@@ -19,7 +19,10 @@ import {
   shouldTriggerMidStreamRecovery,
 } from './playback-sync';
 import { shouldAutoRecoverBackgroundPause } from './background-daemon';
-import { isAndroidYtDlpAvailable, resolveAndroidYtDlpAudioUrl } from './android-ytdlp-bridge';
+import {
+  isAndroidYtDlpAvailable,
+  resolveAndroidYtDlpAudioUrl,
+} from './android-ytdlp-bridge';
 import {
   isConstrainedNetwork,
   readNetworkSignals,
@@ -283,8 +286,114 @@ export class KovaAudioEngine {
     if (videoId) params.set('videoId', videoId);
     params.set('title', track.title);
     params.set('artist', track.artist);
+    if (track.durationSec && track.durationSec > 0) {
+      params.set('duration', String(Math.round(track.durationSec)));
+    }
     params.set('quality', resolveEffectiveApiQuality(this.qualityMode, readNetworkSignals()));
     return resolveApiUrl(`/api/ytdlp-audio?${params.toString()}`);
+  }
+
+  private applyAudioRateAndPitch(el: HTMLAudioElement): void {
+    const safeRate = Number.isFinite(this.playbackRate)
+      ? Math.max(0.5, Math.min(2, this.playbackRate))
+      : 1.0;
+    try {
+      el.defaultPlaybackRate = safeRate;
+      el.playbackRate = safeRate;
+      const pitched = el as HTMLAudioElement & {
+        preservesPitch?: boolean;
+        mozPreservesPitch?: boolean;
+        webkitPreservesPitch?: boolean;
+      };
+      if ('preservesPitch' in pitched) pitched.preservesPitch = true;
+      if ('webkitPreservesPitch' in pitched) pitched.webkitPreservesPitch = true;
+      if ('mozPreservesPitch' in pitched) pitched.mozPreservesPitch = true;
+    } catch {
+      /* ignore */
+    }
+  }
+
+  private async resolveClientDirectFallback(
+    track: Track,
+    preferred?: AudioSourceId,
+  ): Promise<DirectAudioCandidate[]> {
+    if (typeof window === 'undefined') return [];
+    const results: DirectAudioCandidate[] = [];
+    const cleanTitle = track.title
+      .replace(/\((?:feat\.?|ft\.?|with|from|official|remastered|deluxe)[^)]*\)/gi, '')
+      .replace(/\[[^\]]*\]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim() || track.title.trim();
+    const primaryArtist = (track.artist.split(',')[0] || track.artist || '').trim();
+    const q = encodeURIComponent(`${cleanTitle} ${primaryArtist}`.trim());
+    const quality = resolveEffectiveApiQuality(this.qualityMode, readNetworkSignals());
+
+    const hosts =
+      preferred === 'saavn_mirror'
+        ? ['https://saavn.dev', 'https://saavn.sumit.co']
+        : ['https://saavn.sumit.co', 'https://saavn.dev'];
+
+    if (!preferred || preferred === 'jiosaavn' || preferred === 'saavn_mirror') {
+      const titleTokens = cleanTitle
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length >= 2);
+      for (const host of hosts) {
+        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = setTimeout(() => ctrl?.abort(), 3500);
+        try {
+          const resp = await fetch(`${host}/api/search/songs?query=${q}&limit=8`, {
+            signal: ctrl?.signal,
+          });
+          if (!resp.ok) continue;
+          const json = (await resp.json()) as {
+            data?: {
+              results?: Array<{
+                name?: string;
+                title?: string;
+                duration?: number | string;
+                downloadUrl?: Array<{ quality?: string; url?: string; link?: string }>;
+              }>;
+            };
+          };
+          const list = json?.data?.results || [];
+          const hit = list.find((item) => {
+            const dur = Number(item?.duration || 0);
+            if (dur > 0 && !isFullLengthDuration(dur, track.durationSec)) return false;
+            const itemTitle = (item.name || item.title || '').toLowerCase();
+            if (titleTokens.length === 0) return true;
+            const matched = titleTokens.filter((t) => itemTitle.includes(t)).length;
+            return matched >= Math.max(1, Math.ceil(titleTokens.length * 0.5));
+          });
+          const dl = hit?.downloadUrl || [];
+          const findBitrate = (re: RegExp) => dl.find((d) => re.test(String(d?.quality || '')));
+          const best =
+            quality === 'data_saver'
+              ? findBitrate(/96/) || findBitrate(/128/) || dl[0]
+              : findBitrate(/320/) || findBitrate(/160/) || dl[dl.length - 1];
+          const link = (best?.url || best?.link || '').trim().replace(/^http:\/\//i, 'https://');
+          if (link.startsWith('https://')) {
+            const srcId = host.includes('saavn.dev') ? 'saavn_mirror' : 'jiosaavn';
+            const srcLabel =
+              srcId === 'saavn_mirror' ? 'Saavn Edge Mirror · Direct' : 'JioSaavn HD · Direct';
+            results.push({
+              url: link,
+              durationSec: Number(hit?.duration || track.durationSec || 0) || null,
+              sourceId: preferred || srcId,
+              sourceLabel: srcLabel,
+            });
+            break;
+          }
+        } catch {
+          /* try next host */
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+    }
+
+    return results;
   }
 
   private shouldPreferNativeHtmlOutput(): boolean {
@@ -946,6 +1055,7 @@ export class KovaAudioEngine {
         }
       };
       this.htmlAudio = el;
+      this.applyAudioRateAndPitch(el);
     }
     // On mobile browsers & Capacitor Android, DO NOT hijack <audio> through AudioContext.createMediaElementSource:
     // mobile OSes suspend AudioContext when the screen turns off, which silences createMediaElementSource audio!
@@ -1436,6 +1546,18 @@ export class KovaAudioEngine {
             resolvedDur = audioRes?.durationSec || null;
           }
 
+          // Client direct fallback if edge API returned zero direct candidates
+          if (directList.length === 0) {
+            const clientDirect = await this.resolveClientDirectFallback(track);
+            if (seq !== this.loadSeq || this.disposed) return;
+            if (clientDirect.length > 0) {
+              directList = clientDirect;
+              if (!resolvedDur && clientDirect[0]?.durationSec) {
+                resolvedDur = clientDirect[0].durationSec;
+              }
+            }
+          }
+
           if (directList.length > 0 || candidates.length > 0) {
             this.prefetchedAudio.set(prefetchKey, {
               directAudioCandidates: directList,
@@ -1474,13 +1596,16 @@ export class KovaAudioEngine {
           return;
         }
 
-        // Priority B: On-device Android yt-dlp (+ aria2c) or server yt-dlp native <audio> stream so YouTube-only songs survive backgrounding
-        if (this.ytCandidates.length > 0 && this.ytdlpTriedForSeq !== seq) {
+        // Priority B: On-device Android yt-dlp (+ aria2c) or server yt-dlp native <audio> stream (even if YT HTML scrape missed)
+        if (this.ytdlpTriedForSeq !== seq) {
           if (isAndroidYtDlpAvailable()) {
             this.ytdlpTriedForSeq = seq;
             const androidDirectUrl = await resolveAndroidYtDlpAudioUrl({
               videoId: this.ytCandidates[0],
               query: `${track.artist} ${track.title}`.trim(),
+              title: track.title,
+              artist: track.artist,
+              durationSec: track.durationSec,
             });
             if (seq !== this.loadSeq || this.disposed) return;
             if (androidDirectUrl) {
@@ -1624,27 +1749,79 @@ export class KovaAudioEngine {
       }
     }
 
-    // 3. Fall over to verified full-length YouTube Music candidates
-    if (this.ytCandidates.length > 0) {
-      this.activeSourceLabel = 'YouTube Music Full';
-      this.onSourceResolvedCallback?.(this.activeSourceLabel, this.currentTrack.id);
-      await this.startYouTubeCandidatesPlayback(this.currentTrack, this.ytCandidates, autoPlay, seq);
-      return;
-    }
+      // 3. Try yt-dlp fallback before dropping to YouTube IFrame if not yet attempted for this track load
+      if (this.ytdlpTriedForSeq !== seq) {
+        if (isAndroidYtDlpAvailable()) {
+          this.ytdlpTriedForSeq = seq;
+          const androidDirectUrl = await resolveAndroidYtDlpAudioUrl({
+            videoId: this.ytCandidates[0],
+            query: `${this.currentTrack.artist} ${this.currentTrack.title}`.trim(),
+            title: this.currentTrack.title,
+            artist: this.currentTrack.artist,
+            durationSec: this.currentTrack.durationSec,
+          });
+          if (seq !== this.loadSeq || this.disposed || !this.currentTrack) return;
+          if (androidDirectUrl) {
+            this.directCandidates = [
+              {
+                url: androidDirectUrl,
+                sourceId: 'android_ytdlp',
+                sourceLabel: 'Android yt-dlp',
+                durationSec: this.currentTrack.durationSec || null,
+              },
+            ];
+            this.directCandidateIdx = 0;
+            this.activeSourceLabel = 'Android yt-dlp';
+            this.onSourceResolvedCallback?.(this.activeSourceLabel, this.currentTrack.id);
+            this.onDirectStreamResolvedCallback?.(this.currentTrack, androidDirectUrl, androidDirectUrl);
+            await this.loadHtmlAudioUrl(androidDirectUrl, autoPlay, seq, true);
+            return;
+          }
+        }
 
-    // 4. Final safety net: play from IndexedDB Offline Cache if this song was previously cached!
-    const cachedFallback = await getOfflineAudioBlob(this.currentTrack.id);
-    if (seq === this.loadSeq && !this.disposed && cachedFallback && cachedFallback.size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {
-      this.activeObjectUrl = URL.createObjectURL(cachedFallback);
-      this.activeSourceLabel = 'Offline Cache';
-      this.onSourceResolvedCallback?.(this.activeSourceLabel, this.currentTrack.id);
-      await this.loadHtmlAudioUrl(this.activeObjectUrl, autoPlay, seq, false);
-      return;
-    }
+        const ytdlpInfo = await this.checkYtDlpAvailable();
+        if (seq !== this.loadSeq || this.disposed || !this.currentTrack) return;
+        if (ytdlpInfo.available) {
+          this.ytdlpTriedForSeq = seq;
+          const ytdlpUrl = this.buildYtDlpStreamUrl(this.currentTrack, this.ytCandidates[0]);
+          const label = ytdlpInfo.downloader === 'yt-dlp+aria2c' ? 'yt-dlp + aria2c' : 'yt-dlp Stream';
+          this.directCandidates = [
+            {
+              url: ytdlpUrl,
+              sourceId: 'ytdlp',
+              sourceLabel: label,
+              durationSec: this.currentTrack.durationSec || null,
+            },
+          ];
+          this.directCandidateIdx = 0;
+          this.activeSourceLabel = label;
+          this.onSourceResolvedCallback?.(this.activeSourceLabel, this.currentTrack.id);
+          await this.loadHtmlAudioUrl(ytdlpUrl, autoPlay, seq, true);
+          return;
+        }
+      }
 
-    // 5. No verified full-length sources remain -> cleanly notify instead of playing 30s clips
-    this.handleFullSongUnavailable(seq);
-  }
+      // 4. Fall over to verified full-length YouTube Music candidates
+      if (this.ytCandidates.length > 0) {
+        this.activeSourceLabel = 'YouTube Music Full';
+        this.onSourceResolvedCallback?.(this.activeSourceLabel, this.currentTrack.id);
+        await this.startYouTubeCandidatesPlayback(this.currentTrack, this.ytCandidates, autoPlay, seq);
+        return;
+      }
+
+      // 5. Final safety net: play from IndexedDB Offline Cache if this song was previously cached!
+      const cachedFallback = await getOfflineAudioBlob(this.currentTrack.id);
+      if (seq === this.loadSeq && !this.disposed && cachedFallback && cachedFallback.size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {
+        this.activeObjectUrl = URL.createObjectURL(cachedFallback);
+        this.activeSourceLabel = 'Offline Cache';
+        this.onSourceResolvedCallback?.(this.activeSourceLabel, this.currentTrack.id);
+        await this.loadHtmlAudioUrl(this.activeObjectUrl, autoPlay, seq, false);
+        return;
+      }
+
+      // 6. No verified full-length sources remain -> cleanly notify instead of playing 30s clips
+      this.handleFullSongUnavailable(seq);
+    }
 
   private async attemptInPlaceHtmlReconnect(resumeAtSec: number, seq: number): Promise<void> {
     if (seq !== this.loadSeq || this.disposed || !this.currentHtmlUrl) return;
@@ -1750,55 +1927,58 @@ export class KovaAudioEngine {
           await this.startYouTubeCandidatesPlayback(track, ytList, shouldPlay, seq);
           return { ok: true, sourceLabel: this.activeSourceLabel };
         }
+        // Fallback to yt-dlp YouTube audio stream if IFrame candidates weren't parsed
+        if (isAndroidYtDlpAvailable()) {
+          const androidDirectUrl = await resolveAndroidYtDlpAudioUrl({
+            query: `${track.artist} ${track.title}`.trim(),
+            title: track.title,
+            artist: track.artist,
+            durationSec: track.durationSec,
+          });
+          if (seq !== this.loadSeq || this.disposed) return { ok: false, sourceLabel: prevSourceLabel };
+          if (androidDirectUrl) {
+            this.stopAllOutputs(true);
+            this.pendingSeekSec = resumeAt > 5 ? resumeAt : 0;
+            this.directCandidates = [
+              {
+                url: androidDirectUrl,
+                sourceId: 'android_ytdlp',
+                sourceLabel: 'Android yt-dlp',
+                durationSec: track.durationSec || null,
+              },
+            ];
+            this.directCandidateIdx = 0;
+            this.activeSourceLabel = 'Android yt-dlp';
+            this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
+            this.onDirectStreamResolvedCallback?.(track, androidDirectUrl, androidDirectUrl);
+            await this.loadHtmlAudioUrl(androidDirectUrl, shouldPlay, seq, true);
+            return { ok: true, sourceLabel: this.activeSourceLabel };
+          }
+        }
+        const ytdlpInfo = await this.checkYtDlpAvailable();
+        if (seq !== this.loadSeq || this.disposed) return { ok: false, sourceLabel: prevSourceLabel };
+        if (ytdlpInfo.available) {
+          this.stopAllOutputs(true);
+          this.pendingSeekSec = resumeAt > 5 ? resumeAt : 0;
+          const ytdlpUrl = this.buildYtDlpStreamUrl(track, null);
+          const label = ytdlpInfo.downloader === 'yt-dlp+aria2c' ? 'yt-dlp + aria2c' : 'yt-dlp Stream';
+          this.directCandidates = [
+            { url: ytdlpUrl, sourceId: 'ytdlp', sourceLabel: label, durationSec: track.durationSec || null },
+          ];
+          this.directCandidateIdx = 0;
+          this.activeSourceLabel = label;
+          this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
+          await this.loadHtmlAudioUrl(ytdlpUrl, shouldPlay, seq, true);
+          return { ok: true, sourceLabel: this.activeSourceLabel };
+        }
         return { ok: false, sourceLabel: prevSourceLabel };
       }
 
       if (preferred) {
         let exactMatch = directList.find((c) => c.sourceId === preferred);
         if (!exactMatch && (preferred === 'jiosaavn' || preferred === 'saavn_mirror')) {
-          const mirrors =
-            preferred === 'saavn_mirror'
-              ? ['https://saavn.dev', 'https://saavn.sumit.co']
-              : ['https://saavn.sumit.co', 'https://saavn.dev'];
-          const q = encodeURIComponent(`${track.title} ${track.artist}`.trim());
-          for (const host of mirrors) {
-            try {
-              const resp = await fetch(`${host}/api/search/songs?query=${q}&limit=6`);
-              if (!resp.ok) continue;
-              const json = (await resp.json()) as {
-                data?: {
-                  results?: Array<{
-                    duration?: number;
-                    downloadUrl?: Array<{ quality?: string; url?: string; link?: string }>;
-                  }>;
-                };
-              };
-              const list = json?.data?.results || [];
-              const hit = list.find((item) => {
-                const dur = Number(item?.duration || 0);
-                return dur === 0 || dur >= 45;
-              });
-              const dl = hit?.downloadUrl || [];
-              const best =
-                dl.find((d) => String(d?.quality || '').includes('320')) ||
-                dl[dl.length - 1];
-              const link = best?.url || best?.link || '';
-              if (link.startsWith('https://')) {
-                exactMatch = {
-                  url: link,
-                  durationSec: Number(hit?.duration || track.durationSec || 0),
-                  sourceId: preferred,
-                  sourceLabel:
-                    preferred === 'saavn_mirror'
-                      ? 'Saavn Edge Mirror · 320 kbps'
-                      : 'JioSaavn HD · 320 kbps',
-                };
-                break;
-              }
-            } catch {
-              /* try next mirror */
-            }
-          }
+          const fallbackHits = await this.resolveClientDirectFallback(track, preferred);
+          exactMatch = fallbackHits[0];
         }
         if (exactMatch) {
           this.stopAllOutputs(true);
@@ -1814,7 +1994,22 @@ export class KovaAudioEngine {
           await this.loadHtmlAudioUrl(streamUrl, shouldPlay, seq, true);
           return { ok: true, sourceLabel: this.activeSourceLabel };
         }
-        // Requested source has no verified stream for this track — keep current playback running cleanly
+        // Fallback to next available verified direct candidate if requested mirror returned nothing
+        const altDirect = directList.find((c) => c.url !== prevDirectUrl);
+        if (altDirect) {
+          this.stopAllOutputs(true);
+          this.pendingSeekSec = resumeAt > 5 ? resumeAt : 0;
+          this.directCandidates = [altDirect, ...directList.filter((c) => c.url !== altDirect.url)];
+          this.directCandidateIdx = 0;
+          this.ytCandidates = ytList;
+          this.ytCandidateIdx = 0;
+          this.activeSourceLabel = altDirect.sourceLabel;
+          this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
+          const streamUrl = this.getPreferredStreamUrl(altDirect.url);
+          this.onDirectStreamResolvedCallback?.(track, streamUrl, altDirect.url);
+          await this.loadHtmlAudioUrl(streamUrl, shouldPlay, seq, true);
+          return { ok: true, sourceLabel: this.activeSourceLabel };
+        }
         return { ok: false, sourceLabel: prevSourceLabel };
       }
 
@@ -1949,6 +2144,7 @@ export class KovaAudioEngine {
         return;
       }
 
+      this.applyAudioRateAndPitch(audio);
       if (Number.isFinite(actualDur) && actualDur > 1) {
         this.onDurationCallback?.(Math.round(actualDur));
         if (this.pendingSeekSec !== null && this.pendingSeekSec > 0) {
@@ -2082,7 +2278,7 @@ export class KovaAudioEngine {
         ? 'metadata'
         : 'auto';
     audio.src = url;
-    audio.playbackRate = this.playbackRate;
+    this.applyAudioRateAndPitch(audio);
     if (this.pendingSeekSec !== null && this.pendingSeekSec > 0) {
       try {
         audio.currentTime = this.pendingSeekSec;
@@ -2122,7 +2318,7 @@ export class KovaAudioEngine {
         if (!this.mediaSource) {
           this.htmlAudio.volume = Math.max(0, Math.min(1, this.effectiveGain()));
         }
-        this.htmlAudio.playbackRate = this.playbackRate;
+        this.applyAudioRateAndPitch(this.htmlAudio);
         await this.htmlAudio.play();
         if (seq !== this.loadSeq || attemptId !== this.activeAttemptId || this.disposed) return;
         this.isPlaying = true;
@@ -2332,7 +2528,7 @@ export class KovaAudioEngine {
         /* ignore */
       }
     }
-    if (this.htmlAudio) this.htmlAudio.playbackRate = this.playbackRate;
+    if (this.htmlAudio) this.applyAudioRateAndPitch(this.htmlAudio);
   }
 
   public setLoudnessNorm(enabled: boolean): void {

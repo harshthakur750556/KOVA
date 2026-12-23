@@ -1,4 +1,10 @@
-import type { GitHubReleaseTarget, ReleaseTargetId } from './types';
+import type {
+  AndroidReleaseVersionInfo,
+  GitHubReleaseInfo,
+  GitHubReleaseTarget,
+  ReleaseTargetId,
+} from './types';
+import { resolveApiUrl } from './api-url';
 
 export interface ReleaseTargetSpec {
   id: ReleaseTargetId;
@@ -412,7 +418,7 @@ export function resolveReleaseTargets(params: {
       platform: spec.platform,
       format: spec.format,
       fileName: spec.defaultFileName,
-      downloadUrl: directEndpoint,
+      downloadUrl: canonicalUrl,
       upstreamUrl: canonicalUrl,
       sizeBytes: null,
       downloadCount: 0,
@@ -423,4 +429,156 @@ export function resolveReleaseTargets(params: {
       notes: spec.notes,
     };
   });
+}
+
+let cachedClientRelease: { atMs: number; release: GitHubReleaseInfo } | null = null;
+let inFlightClientRelease: Promise<GitHubReleaseInfo | null> | null = null;
+
+async function fetchDirectGitHubReleaseFallback(repo = 'harshthakur750556/KOVA'): Promise<GitHubReleaseInfo | null> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const res = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=10`, {
+      signal: controller.signal,
+      headers: { Accept: 'application/vnd.github+json' },
+      cache: 'no-store',
+    }).catch(() => null);
+    clearTimeout(timer);
+    if (!res?.ok) return null;
+    const rawList = (await res.json().catch(() => null)) as RawGitHubRelease[] | null;
+    if (!Array.isArray(rawList) || rawList.length === 0) return null;
+
+    const { primaryRelease, freshestAssets, assetReleaseUrls } = selectFreshestReleaseAndAssets(rawList);
+    if (!primaryRelease) return null;
+
+    const resolvedTargets = resolveReleaseTargets({
+      repo,
+      assets: freshestAssets,
+      assetReleaseUrls,
+    });
+
+    const androidTarget = resolvedTargets.find((t) => t.id === 'android_apk');
+    let androidVersion: AndroidReleaseVersionInfo | null = null;
+    if (androidTarget?.available) {
+      const manifestAsset = rawList
+        .flatMap((rel) => rel.assets || [])
+        .find((a) => a.name.toLowerCase() === 'android-version.json' && a.browser_download_url);
+      if (manifestAsset?.browser_download_url) {
+        try {
+          const mCtrl = new AbortController();
+          const mTimer = setTimeout(() => mCtrl.abort(), 3000);
+          const mRes = await fetch(manifestAsset.browser_download_url, {
+            signal: mCtrl.signal,
+            cache: 'no-store',
+          }).catch(() => null);
+          clearTimeout(mTimer);
+          if (mRes?.ok) {
+            const mJson = (await mRes.json().catch(() => null)) as {
+              versionName?: string;
+              versionCode?: number;
+              buildDate?: string;
+              fileName?: string;
+              persistentKeystore?: boolean;
+            } | null;
+            if (mJson?.versionName) {
+              androidVersion = {
+                versionName: String(mJson.versionName),
+                versionCode:
+                  typeof mJson.versionCode === 'number' && Number.isFinite(mJson.versionCode)
+                    ? mJson.versionCode
+                    : null,
+                buildDate: typeof mJson.buildDate === 'string' ? mJson.buildDate : null,
+                fileName:
+                  typeof mJson.fileName === 'string' && mJson.fileName
+                    ? mJson.fileName
+                    : androidTarget.fileName,
+                downloadUrl: androidTarget.upstreamUrl || androidTarget.downloadUrl,
+                persistentKeystore: Boolean(mJson.persistentKeystore),
+              };
+            }
+          }
+        } catch {
+          /* ignore manifest parse error */
+        }
+      }
+      if (!androidVersion) {
+        const parsed = parseAndroidVersionFromAssetName(androidTarget.fileName);
+        if (parsed) {
+          androidVersion = {
+            versionName: parsed.versionName,
+            versionCode: parsed.versionCode,
+            buildDate: parsed.buildDate,
+            fileName: androidTarget.fileName,
+            downloadUrl: androidTarget.upstreamUrl || androidTarget.downloadUrl,
+          };
+        }
+      }
+      if (androidVersion && !androidTarget.versionLabel) {
+        androidTarget.versionLabel = `v${androidVersion.versionName}`;
+      }
+    }
+
+    return {
+      tagName: primaryRelease.tag_name || 'latest',
+      releaseName: primaryRelease.name || 'KOVA Official Installers',
+      publishedAt: primaryRelease.published_at || primaryRelease.created_at || null,
+      liveFromGitHub: true,
+      repoUrl: `https://github.com/${repo}`,
+      actionsUrl: primaryRelease.html_url || buildGitHubReleasesPageUrl(repo),
+      androidVersion,
+      targets: resolvedTargets,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchClientLatestReleaseInfo(options?: {
+  bypassCache?: boolean;
+}): Promise<GitHubReleaseInfo | null> {
+  const bypass = Boolean(options?.bypassCache);
+  const now = Date.now();
+  if (!bypass && cachedClientRelease && now - cachedClientRelease.atMs < 90_000) {
+    return cachedClientRelease.release;
+  }
+  if (!bypass && inFlightClientRelease) return inFlightClientRelease;
+
+  const task = (async (): Promise<GitHubReleaseInfo | null> => {
+    try {
+      const apiUrl = resolveApiUrl(`/api/github-release${bypass ? `?t=${now}` : ''}`);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      const res = await fetch(apiUrl, {
+        signal: controller.signal,
+        cache: 'no-store',
+      }).catch(() => null);
+      clearTimeout(timer);
+      if (res?.ok) {
+        const json = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          release?: GitHubReleaseInfo;
+        } | null;
+        if (json?.ok && json.release && (json.release.liveFromGitHub || json.release.androidVersion)) {
+          cachedClientRelease = { atMs: Date.now(), release: json.release };
+          return json.release;
+        }
+      }
+    } catch {
+      /* fall through to direct GitHub fallback */
+    }
+
+    const fallback = await fetchDirectGitHubReleaseFallback();
+    if (fallback) {
+      cachedClientRelease = { atMs: Date.now(), release: fallback };
+      return fallback;
+    }
+    return cachedClientRelease?.release || null;
+  })();
+
+  inFlightClientRelease = task;
+  try {
+    return await task;
+  } finally {
+    inFlightClientRelease = null;
+  }
 }

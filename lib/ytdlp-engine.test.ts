@@ -5,6 +5,7 @@ import {
   inferAudioMimeFromPath,
   sanitizeMediaQuery,
   sanitizeYouTubeVideoId,
+  selectVerifiedYtDlpCandidate,
 } from './ytdlp-engine';
 
 test('validates YouTube video IDs strictly', () => {
@@ -53,4 +54,58 @@ test('infers audio MIME types accurately', () => {
   assert.equal(inferAudioMimeFromPath('/tmp/song.m4a'), 'audio/mp4');
   assert.equal(inferAudioMimeFromPath('/tmp/song.webm'), 'audio/webm');
   assert.equal(inferAudioMimeFromPath('/tmp/song.mp3'), 'audio/mpeg');
+});
+
+test('selectVerifiedYtDlpCandidate rejects wrong artist, nightcore, and picks studio match', () => {
+  const picked = selectVerifiedYtDlpCandidate(
+    [
+      {
+        id: 'wrongArtist1',
+        title: 'Starboy',
+        uploader: 'Random Cover Channel',
+        duration: 230,
+      },
+      {
+        id: 'nightcore11',
+        title: 'The Weeknd - Starboy (Nightcore)',
+        uploader: 'Nightcore Mixes',
+        duration: 185,
+      },
+      {
+        id: 'wrongDur123',
+        title: 'The Weeknd - Starboy (Official Audio)',
+        uploader: 'The Weeknd - Topic',
+        duration: 420,
+      },
+      {
+        id: 'exactStd001',
+        title: 'Starboy (Official Audio)',
+        uploader: 'The Weeknd - Topic',
+        duration: 230,
+      },
+    ],
+    {
+      title: 'Starboy',
+      artist: 'The Weeknd',
+      expectedDurationSec: 230,
+    },
+  );
+  assert.equal(picked?.id, 'exactStd001');
+
+  const noArtistMatch = selectVerifiedYtDlpCandidate(
+    [
+      {
+        id: 'random12345',
+        title: 'Starboy',
+        uploader: 'Unrelated Band',
+        duration: 230,
+      },
+    ],
+    {
+      title: 'Starboy',
+      artist: 'The Weeknd',
+      expectedDurationSec: 230,
+    },
+  );
+  assert.equal(noArtistMatch, null);
 });

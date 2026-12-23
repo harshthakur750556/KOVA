@@ -12,11 +12,44 @@ export const YTDLP_MIN_VALID_BYTES = 32_000;
 export const YTDLP_MAX_CACHE_BYTES = 250 * 1024 * 1024; // 250 MB bounded server cache
 const YOUTUBE_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
 
+const DISQUALIFY_TERMS = [
+  'nightcore',
+  'sped up',
+  'speed up',
+  'slowed',
+  'reverb',
+  '8d audio',
+  'karaoke',
+  'instrumental',
+  'tutorial',
+  'reaction',
+  'live cover',
+  'cover',
+  'remix',
+  'bass boosted',
+  'ringtone',
+  'teaser',
+  'trailer',
+];
+
 export interface MediaToolAvailability {
   ytdlpPath: string | null;
   aria2cPath: string | null;
   cookiesPath: string | null;
   downloader: 'yt-dlp+aria2c' | 'yt-dlp' | 'none';
+}
+
+export interface YtDlpSearchEntry {
+  id?: string | null;
+  url?: string | null;
+  webpage_url?: string | null;
+  title?: string | null;
+  uploader?: string | null;
+  channel?: string | null;
+  artist?: string | null;
+  creator?: string | null;
+  duration?: number | null;
+  is_live?: boolean | null;
 }
 
 export interface YtDlpDownloadResult {
@@ -41,6 +74,158 @@ export function sanitizeMediaQuery(raw: string | null | undefined, maxLen = 160)
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, maxLen);
+}
+
+function normalizeSearchText(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/['’`]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function stripTrackTitleNoise(raw: string): string {
+  return normalizeSearchText(
+    raw
+      .replace(/\[[^\]]*\]/g, ' ')
+      .replace(/\((?:feat|ft|with|prod|official|audio|video|lyrics|visualizer|hd|4k|hq|mv)[^)]*\)/gi, ' ')
+      .replace(/\b(?:feat|ft)\.?\s+[^-|•]+/gi, ' '),
+  );
+}
+
+function extractSignificantWords(raw: string): string[] {
+  const stop = new Set([
+    'the',
+    'and',
+    'for',
+    'from',
+    'with',
+    'feat',
+    'official',
+    'audio',
+    'video',
+    'song',
+    'track',
+    'music',
+    'topic',
+    'vevo',
+    'records',
+  ]);
+  return normalizeSearchText(raw)
+    .split(' ')
+    .filter((w) => w.length >= 2 && !stop.has(w));
+}
+
+function splitArtistCandidates(artistRaw: string): string[] {
+  return artistRaw
+    .split(/,|&|\bfeat\.?\b|\bft\.?\b|\bx\b|\band\b/i)
+    .map((s) => normalizeSearchText(s))
+    .filter((s) => s.length >= 2);
+}
+
+/**
+ * Strictly scores and verifies search candidates so yt-dlp downloads the requested
+ * playlist track + artist instead of random remixes, covers, or unrelated songs.
+ */
+export function selectVerifiedYtDlpCandidate(
+  entries: YtDlpSearchEntry[],
+  params: {
+    title?: string;
+    artist?: string;
+    expectedDurationSec?: number;
+  },
+): YtDlpSearchEntry | null {
+  const cleanTitle = stripTrackTitleNoise(params.title || '');
+  const titleWords = extractSignificantWords(cleanTitle || params.title || '');
+  const rawLowerTitle = normalizeSearchText(params.title || '');
+  const cleanArtistRaw = (params.artist || '').trim();
+  const artistSegments = splitArtistCandidates(cleanArtistRaw);
+  const primaryArtist = artistSegments[0] || normalizeSearchText(cleanArtistRaw);
+  const primaryArtistWords = extractSignificantWords(primaryArtist);
+  const expectedDur =
+    typeof params.expectedDurationSec === 'number' &&
+    Number.isFinite(params.expectedDurationSec) &&
+    params.expectedDurationSec >= 45
+      ? params.expectedDurationSec
+      : 0;
+
+  let best: { entry: YtDlpSearchEntry; score: number } | null = null;
+
+  for (const entry of entries) {
+    if (!entry || entry.is_live) continue;
+    const rawCandidateTitle = (entry.title || '').trim();
+    if (!rawCandidateTitle) continue;
+
+    const targetUrl = (entry.webpage_url || entry.url || '').trim();
+    const validId = sanitizeYouTubeVideoId(entry.id);
+    if (!validId && !/^https?:\/\//i.test(targetUrl)) continue;
+
+    const dur = typeof entry.duration === 'number' && Number.isFinite(entry.duration) ? entry.duration : 0;
+    if (dur > 0 && dur < 45) continue;
+    if (dur > 780 && expectedDur < 600) continue;
+    if (expectedDur >= 45 && dur > 0 && Math.abs(dur - expectedDur) > 105) continue;
+
+    const candTitleNorm = normalizeSearchText(rawCandidateTitle);
+    const candTitleStripped = stripTrackTitleNoise(rawCandidateTitle);
+    const candChannel = normalizeSearchText(
+      [entry.artist, entry.creator, entry.uploader, entry.channel].filter(Boolean).join(' '),
+    );
+    const combinedNorm = `${candTitleNorm} ${candChannel}`.trim();
+
+    let disqualified = false;
+    for (const term of DISQUALIFY_TERMS) {
+      if (candTitleNorm.includes(term) && !rawLowerTitle.includes(term)) {
+        disqualified = true;
+        break;
+      }
+    }
+    if (disqualified) continue;
+
+    let titleMatchRatio = 0;
+    if (titleWords.length > 0) {
+      const matchedWords = titleWords.filter((w) => candTitleStripped.includes(w) || candTitleNorm.includes(w));
+      titleMatchRatio = matchedWords.length / titleWords.length;
+      if (titleMatchRatio < 0.6) continue;
+    } else if (cleanTitle) {
+      if (!candTitleStripped.includes(cleanTitle)) continue;
+      titleMatchRatio = 1;
+    }
+
+    let artistScore = 0;
+    if (primaryArtist) {
+      const segmentMatch = artistSegments.some(
+        (seg) => combinedNorm.includes(seg) || candChannel.replace(/\s+/g, '').includes(seg.replace(/\s+/g, '')),
+      );
+      const matchedArtistWords = primaryArtistWords.filter((w) => combinedNorm.includes(w));
+      const wordRatio = primaryArtistWords.length > 0 ? matchedArtistWords.length / primaryArtistWords.length : 0;
+
+      if (!segmentMatch && wordRatio < 0.75) {
+        continue;
+      }
+      if (candChannel.includes(primaryArtist)) artistScore += 40;
+      else if (candTitleNorm.includes(primaryArtist)) artistScore += 32;
+      else artistScore += Math.round(wordRatio * 28);
+    }
+
+    let score = Math.round(titleMatchRatio * 45) + artistScore;
+    if (candTitleNorm.includes('official audio') || candTitleNorm.includes('provided to youtube by')) score += 12;
+    if (candChannel.endsWith('topic') || candChannel.includes('vevo')) score += 10;
+    if (expectedDur >= 45 && dur > 0) {
+      const diff = Math.abs(dur - expectedDur);
+      if (diff <= 6) score += 14;
+      else if (diff <= 20) score += 8;
+      else if (diff > 60) score -= 10;
+    }
+
+    if (!best || score > best.score) {
+      best = { entry, score };
+    }
+  }
+
+  return best ? best.entry : null;
 }
 
 /**
@@ -200,6 +385,7 @@ function buildCacheKey(params: {
   quality?: string;
 }): string {
   const seed = [
+    'v2',
     params.videoId || '',
     (params.title || '').toLowerCase().trim(),
     (params.artist || '').toLowerCase().trim(),
@@ -298,14 +484,59 @@ async function runSingleYtDlpAttempt(params: {
   }
 }
 
+async function resolveVerifiedSearchTarget(params: {
+  tools: MediaToolAvailability;
+  searchExpr: string;
+  title: string;
+  artist: string;
+  expectedDurationSec?: number;
+}): Promise<{ targetUrl: string | null; botBlocked?: boolean }> {
+  const args = [
+    '--flat-playlist',
+    '--dump-single-json',
+    '--no-warnings',
+    '--ignore-errors',
+    '--no-check-certificates',
+    ...(params.tools.cookiesPath ? ['--cookies', params.tools.cookiesPath] : []),
+    params.searchExpr,
+  ];
+  try {
+    const { stdout } = await execFileAsync(params.tools.ytdlpPath!, args, {
+      timeout: 22_000,
+      maxBuffer: 6 * 1024 * 1024,
+    });
+    const parsed = JSON.parse(stdout || '{}') as { entries?: YtDlpSearchEntry[] };
+    const entries = Array.isArray(parsed?.entries) ? parsed.entries : [];
+    const chosen = selectVerifiedYtDlpCandidate(entries, {
+      title: params.title,
+      artist: params.artist,
+      expectedDurationSec: params.expectedDurationSec,
+    });
+    if (!chosen) return { targetUrl: null };
+    const vid = sanitizeYouTubeVideoId(chosen.id);
+    if (vid && !/^https?:\/\//i.test(chosen.webpage_url || '')) {
+      return { targetUrl: `https://www.youtube.com/watch?v=${vid}` };
+    }
+    const rawUrl = (chosen.webpage_url || chosen.url || '').trim();
+    return { targetUrl: /^https?:\/\//i.test(rawUrl) ? rawUrl : null };
+  } catch (err) {
+    const e = err as { stderr?: string; stdout?: string; message?: string };
+    const msg = `${e?.stderr || ''}\n${e?.stdout || ''}\n${e?.message || ''}`.trim();
+    const botBlocked = /sign in to confirm you.?re not a bot|http error 429|automated queries/i.test(msg);
+    return { targetUrl: null, botBlocked };
+  }
+}
+
 /**
  * Downloads and caches a full-length audio file using yt-dlp (accelerated with aria2c when present).
- * Tries verified YouTube videoId / search first, then non-DRM full-length SoundCloud search.
+ * Always enforces restrictive artist + title + duration verification before downloading so random tracks
+ * or unrelated remixes from search are never returned for a playlist item.
  */
 export async function downloadAudioWithYtDlp(params: {
   videoId?: string | null;
   title?: string;
   artist?: string;
+  expectedDurationSec?: number;
   quality?: string;
 }): Promise<YtDlpDownloadResult> {
   const videoId = sanitizeYouTubeVideoId(params.videoId);
@@ -346,21 +577,33 @@ export async function downloadAudioWithYtDlp(params: {
   const task = (async (): Promise<YtDlpDownloadResult> => {
     let sawBotBlock = false;
     try {
-      const attempts: Array<{ target: string; isSearch?: boolean; source: 'youtube' | 'soundcloud' }> = [];
+      const attempts: Array<{ target: string; source: 'youtube' | 'soundcloud' }> = [];
       if (videoId) {
         attempts.push({ target: `https://www.youtube.com/watch?v=${videoId}`, source: 'youtube' });
       }
       if (title) {
-        attempts.push({
-          target: `ytsearch3:${artist ? `${artist} ${title}` : title} official audio`,
-          isSearch: true,
-          source: 'youtube',
-        });
-        attempts.push({
-          target: `scsearch5:${artist ? `${artist} ${title}` : title}`,
-          isSearch: true,
-          source: 'soundcloud',
-        });
+        const cleanQueryArtist = sanitizeMediaQuery(params.artist || artist);
+        const searchTerms = cleanQueryArtist ? `${cleanQueryArtist} - ${title}` : title;
+        const [ytSearch, scSearch] = await Promise.all([
+          resolveVerifiedSearchTarget({
+            tools,
+            searchExpr: `ytsearch6:${searchTerms} official audio`,
+            title,
+            artist: cleanQueryArtist,
+            expectedDurationSec: params.expectedDurationSec,
+          }),
+          resolveVerifiedSearchTarget({
+            tools,
+            searchExpr: `scsearch6:${searchTerms}`,
+            title,
+            artist: cleanQueryArtist,
+            expectedDurationSec: params.expectedDurationSec,
+          }),
+        ]);
+        if (ytSearch.botBlocked) sawBotBlock = true;
+        if (scSearch.botBlocked) sawBotBlock = true;
+        if (ytSearch.targetUrl) attempts.push({ target: ytSearch.targetUrl, source: 'youtube' });
+        if (scSearch.targetUrl) attempts.push({ target: scSearch.targetUrl, source: 'soundcloud' });
       }
 
       for (const att of attempts) {
@@ -369,7 +612,7 @@ export async function downloadAudioWithYtDlp(params: {
           target: att.target,
           cacheKey,
           quality: params.quality,
-          isSearch: att.isSearch,
+          isSearch: false,
         });
         if (res.ok && res.filePath) {
           const st = fs.statSync(res.filePath);
@@ -392,7 +635,7 @@ export async function downloadAudioWithYtDlp(params: {
         reason: sawBotBlock ? 'bot_blocked' : 'no_stream',
         error: sawBotBlock
           ? 'YouTube requested sign-in verification on this server IP (set YTDLP_COOKIES_PATH or run on desktop/local).'
-          : 'No full-length downloadable stream matched this track.',
+          : 'No verified artist+title stream matched this track.',
       };
     } finally {
       inFlightDownloads.delete(cacheKey);

@@ -1,10 +1,9 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, Loader2, X, AlertTriangle, CheckCircle2 } from 'lucide-react';
-import type { AndroidReleaseVersionInfo, GitHubReleaseInfo } from '@/lib/types';
-import { isNewerAndroidRelease } from '@/lib/release-links';
-import { resolveApiUrl } from '@/lib/api-url';
+import type { AndroidReleaseVersionInfo } from '@/lib/types';
+import { fetchClientLatestReleaseInfo, isNewerAndroidRelease } from '@/lib/release-links';
 
 interface KovaAndroidUpdaterBridge {
   getInstalledAppVersion?: () => string;
@@ -23,6 +22,11 @@ interface UpdateProgressEventDetail {
 }
 
 const DISMISSED_KEY = 'kova_dismissed_apk_version';
+const RECHECK_THROTTLE_MS = 120_000;
+
+function getReleaseDismissKey(info: AndroidReleaseVersionInfo): string {
+  return `${info.versionName}#${info.versionCode ?? 0}`;
+}
 
 export function AndroidUpdateBanner() {
   const [installed, setInstalled] = useState<InstalledAppVersion | null>(null);
@@ -31,6 +35,7 @@ export function AndroidUpdateBanner() {
   const [percent, setPercent] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(false);
+  const lastCheckAtRef = useRef<number>(0);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -50,26 +55,44 @@ export function AndroidUpdateBanner() {
     }
 
     let cancelled = false;
-    fetch(resolveApiUrl(`/api/github-release?ts=${Date.now()}`), {
-      cache: 'no-store',
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { ok?: boolean; release?: GitHubReleaseInfo } | null) => {
-        if (cancelled || !data?.ok || !data.release?.androidVersion) return;
-        const latest = data.release.androidVersion;
+
+    const runCheck = async (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastCheckAtRef.current < RECHECK_THROTTLE_MS) return;
+      lastCheckAtRef.current = now;
+      try {
+        const release = await fetchClientLatestReleaseInfo({ bypassCache: force });
+        if (cancelled || !release?.androidVersion) return;
+        const latest = release.androidVersion;
         if (!latest.downloadUrl) return;
         if (!isNewerAndroidRelease(current, latest)) return;
+
+        const dismissToken = getReleaseDismissKey(latest);
         try {
-          if (window.localStorage.getItem(DISMISSED_KEY) === latest.versionName) {
+          const savedDismissed = window.localStorage.getItem(DISMISSED_KEY);
+          if (savedDismissed === dismissToken || savedDismissed === latest.versionName) {
             return;
           }
         } catch {
           /* ignore storage restrictions */
         }
+
         setInstalled(current);
         setAvailableUpdate(latest);
-      })
-      .catch(() => {});
+        setDismissed(false);
+      } catch {
+        /* non-fatal update check error */
+      }
+    };
+
+    const initialTimer = window.setTimeout(() => {
+      void runCheck(true);
+    }, 0);
+
+    const onVisibilityOrForeground = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void runCheck(false);
+    };
 
     const onProgress = (ev: Event) => {
       const detail = (ev as CustomEvent<UpdateProgressEventDetail>).detail || {};
@@ -83,17 +106,24 @@ export function AndroidUpdateBanner() {
         setMessage(detail.message || 'Opening Android installer...');
       } else if (detail.status === 'permission') {
         setPhase('permission');
+        setDismissed(false);
         setMessage(detail.message || 'Allow KOVA to install updates, then tap Upgrade Now again.');
       } else if (detail.status === 'error') {
         setPhase('error');
+        setDismissed(false);
         setMessage(detail.message || 'Update failed. Check your connection or signing key.');
       }
     };
 
     window.addEventListener('kova-apk-update-progress', onProgress);
+    window.addEventListener('kova-bg-foreground', onVisibilityOrForeground);
+    document.addEventListener('visibilitychange', onVisibilityOrForeground);
     return () => {
       cancelled = true;
+      window.clearTimeout(initialTimer);
       window.removeEventListener('kova-apk-update-progress', onProgress);
+      window.removeEventListener('kova-bg-foreground', onVisibilityOrForeground);
+      document.removeEventListener('visibilitychange', onVisibilityOrForeground);
     };
   }, []);
 
@@ -111,7 +141,7 @@ export function AndroidUpdateBanner() {
   const handleDismiss = useCallback(() => {
     if (availableUpdate && typeof window !== 'undefined') {
       try {
-        window.localStorage.setItem(DISMISSED_KEY, availableUpdate.versionName);
+        window.localStorage.setItem(DISMISSED_KEY, getReleaseDismissKey(availableUpdate));
       } catch {
         /* ignore */
       }
@@ -119,7 +149,9 @@ export function AndroidUpdateBanner() {
     setDismissed(true);
   }, [availableUpdate]);
 
-  if (!availableUpdate || !installed || dismissed) return null;
+  if (!availableUpdate || !installed || (dismissed && phase !== 'permission' && phase !== 'error')) {
+    return null;
+  }
 
   const isBusy = phase === 'downloading' || phase === 'installing';
 

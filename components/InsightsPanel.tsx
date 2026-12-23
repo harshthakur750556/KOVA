@@ -9,12 +9,17 @@ import {
   Cloud,
   CloudOff,
   Play,
+  Pause,
+  SkipBack,
+  SkipForward,
+  PictureInPicture2,
+  ArrowRightLeft,
   Trash2,
   Loader2,
   Music2,
   Headphones,
 } from 'lucide-react';
-import type { HeadphoneProfile, ListeningEvent, QualityMode, Track } from '@/lib/types';
+import type { HeadphoneProfile, ListeningEvent, Playlist, QualityMode, Track } from '@/lib/types';
 import { computeListeningInsights } from '@/lib/platinum-analytics';
 import { formatTime } from '@/lib/audio-utils';
 import { AlbumArt } from './AlbumArt';
@@ -31,6 +36,21 @@ interface InsightsPanelProps {
   onSignInCloud: () => void;
   onPlayTrackById: (trackId: string) => void;
   onClearHistory: () => Promise<void> | void;
+  currentTrack?: Track | null;
+  isPlaying?: boolean;
+  isBuffering?: boolean;
+  currentTime?: number;
+  durationSec?: number;
+  playlists?: Playlist[];
+  activePlaylistId?: string | null;
+  activePlaylistName?: string;
+  widgetOpen?: boolean;
+  onTogglePlay?: () => void;
+  onPrev?: () => void;
+  onNext?: () => void;
+  onSeek?: (sec: number) => void;
+  onCyclePlaylist?: () => void;
+  onToggleWidget?: () => void;
 }
 
 export function InsightsPanel({
@@ -44,10 +64,37 @@ export function InsightsPanel({
   onSignInCloud,
   onPlayTrackById,
   onClearHistory,
+  currentTrack = null,
+  isPlaying = false,
+  isBuffering = false,
+  currentTime = 0,
+  durationSec = 0,
+  playlists = [],
+  activePlaylistId = null,
+  activePlaylistName = 'Library',
+  widgetOpen = false,
+  onTogglePlay,
+  onPrev,
+  onNext,
+  onSeek,
+  onCyclePlaylist,
+  onToggleWidget,
 }: InsightsPanelProps) {
   const [clearing, setClearing] = React.useState(false);
   const insights = useMemo(() => computeListeningInsights(events), [events]);
   const offlineTracks = useMemo(() => tracks.filter((t) => t.offlineCached).length, [tracks]);
+
+  const effectiveDuration = Math.max(1, durationSec || currentTrack?.durationSec || 1);
+  const deckProgressPct = currentTrack
+    ? Math.max(0, Math.min(100, (currentTime / effectiveDuration) * 100))
+    : 0;
+  const resolvedPlaylistName = useMemo(() => {
+    if (activePlaylistId) {
+      const found = playlists.find((p) => p.id === activePlaylistId);
+      if (found) return `${found.name} (${found.trackIds.length})`;
+    }
+    return activePlaylistName || 'Library';
+  }, [activePlaylistId, activePlaylistName, playlists]);
 
   const handleReset = async () => {
     if (clearing) return;
@@ -116,6 +163,139 @@ export function InsightsPanel({
           )}
         </div>
       </ScrollReveal>
+
+      {/* Synced Widget & Background Playback Control Deck */}
+      <section
+        data-testid="insights-widget-deck"
+        className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-4 sm:p-5 space-y-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5 min-w-0">
+            <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--kova-signal-text)] flex items-center gap-1.5">
+              <PictureInPicture2 className="w-3.5 h-3.5" />
+              <span>Widget &amp; Background Deck</span>
+            </div>
+            <div className="text-xs text-[var(--kova-muted)] truncate">
+              Playlist: <span className="text-[var(--kova-text)] font-medium">{resolvedPlaylistName}</span> ·{' '}
+              {isBuffering ? 'Buffering stream' : isPlaying ? 'Synced & Playing' : 'Paused / Ready'}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {onCyclePlaylist && playlists.length > 1 && (
+              <button
+                type="button"
+                onClick={onCyclePlaylist}
+                className="h-8 px-3 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)]/60 text-xs font-medium text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <ArrowRightLeft className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
+                Switch Playlist
+              </button>
+            )}
+            {onToggleWidget && (
+              <button
+                type="button"
+                data-testid="insights-toggle-widget-btn"
+                onClick={onToggleWidget}
+                className={`h-8 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                  widgetOpen
+                    ? 'border-[var(--kova-signal)] bg-[var(--kova-signal)] text-[var(--kova-on-signal)]'
+                    : 'border-[var(--kova-line)] bg-[var(--kova-surface-alt)] text-[var(--kova-text)] hover:border-[var(--kova-signal)]/60'
+                }`}
+              >
+                <PictureInPicture2 className="w-3.5 h-3.5" />
+                {widgetOpen ? 'Hide Widget' : 'Open Widget'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+          <div className="flex items-center gap-3.5 min-w-0 flex-1">
+            <div className="relative w-12 h-12 rounded-xl overflow-hidden border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] shrink-0">
+              {currentTrack ? (
+                <AlbumArt
+                  src={currentTrack.coverUrl || '/covers/solstice-drift.jpg'}
+                  alt={currentTrack.title}
+                  sizes="48px"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-[var(--kova-muted)]">
+                  <Disc3 className="w-5 h-5" />
+                </div>
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-semibold text-[var(--kova-text)] truncate">
+                {currentTrack ? currentTrack.title : 'No active widget track'}
+              </div>
+              <div className="text-xs text-[var(--kova-muted)] truncate">
+                {currentTrack ? currentTrack.artist : 'Start playback from the app or widget to sync controls'}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onPrev}
+              disabled={!onPrev || !currentTrack}
+              aria-label="Previous widget track"
+              className="w-9 h-9 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)]/60 text-[var(--kova-text)] disabled:opacity-40 flex items-center justify-center transition cursor-pointer"
+            >
+              <SkipBack className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onTogglePlay}
+              disabled={!onTogglePlay}
+              aria-label={isPlaying ? 'Pause widget playback' : 'Play widget playback'}
+              className="h-9 px-4 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-1.5 hover:brightness-105 active:scale-95 disabled:opacity-50 transition cursor-pointer"
+            >
+              {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
+              {isPlaying ? 'Pause' : 'Play'}
+            </button>
+            <button
+              type="button"
+              onClick={onNext}
+              disabled={!onNext || !currentTrack}
+              aria-label="Next widget track"
+              className="w-9 h-9 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)]/60 text-[var(--kova-text)] disabled:opacity-40 flex items-center justify-center transition cursor-pointer"
+            >
+              <SkipForward className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="relative h-4 flex items-center">
+            <div className="w-full h-1.5 rounded-full bg-[var(--kova-surface-alt)] overflow-hidden">
+              <div
+                className="h-full rounded-full bg-[var(--kova-signal)] transition-[width] duration-150"
+                style={{ width: `${deckProgressPct}%` }}
+              />
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={effectiveDuration}
+              step={1}
+              value={Math.min(currentTime, effectiveDuration)}
+              disabled={!onSeek || !currentTrack}
+              onChange={(e) => onSeek?.(Number(e.target.value))}
+              aria-label="Seek synchronized playback timeline"
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-default"
+            />
+          </div>
+          <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-[var(--kova-muted)]">
+            <span>{formatTime(currentTrack ? currentTime : 0)}</span>
+            <span className="font-sans text-[11px] text-[var(--kova-muted)]">
+              App, tray &amp; home widgets stay synchronized automatically
+            </span>
+            <span>{formatTime(currentTrack ? effectiveDuration : 0)}</span>
+          </div>
+        </div>
+      </section>
 
       {/* Top 4 Real KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">

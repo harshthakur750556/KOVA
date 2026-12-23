@@ -27,6 +27,7 @@ function getShortSourceName(label: string | null): string {
   if (/invidious/i.test(label)) return 'Invidious';
   if (/piped/i.test(label)) return 'Piped';
   if (/jamendo/i.test(label)) return 'Jamendo';
+  if (/yt[\s-]?dlp/i.test(label)) return 'yt-dlp';
   if (/youtube/i.test(label)) return 'YouTube';
   if (/offline/i.test(label)) return 'Offline';
   if (/local/i.test(label)) return 'Local';
@@ -42,7 +43,7 @@ function isSourceActive(src: AudioSourceConfig, activeLabel: string | null): boo
   if (src.id === 'invidious') return low.includes('invidious');
   if (src.id === 'piped') return low.includes('piped');
   if (src.id === 'jamendo') return low.includes('jamendo');
-  if (src.id === 'youtube_music') return low.includes('youtube');
+  if (src.id === 'youtube_music') return low.includes('youtube') || low.includes('yt-dlp');
   return false;
 }
 

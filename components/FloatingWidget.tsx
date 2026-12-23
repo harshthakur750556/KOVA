@@ -15,14 +15,18 @@ import {
   ChevronDown,
   ChevronUp,
   Shuffle,
+  Repeat,
+  Repeat1,
+  Radio,
   Search,
   HardDrive,
   Disc3,
   Minimize2,
   Maximize2,
+  ArrowRightLeft,
 } from 'lucide-react';
 import type { AudioWaveFrame } from '@/lib/audio-wave';
-import type { Playlist, QualityMode, ThemeMode, Track } from '@/lib/types';
+import type { AudioSourceId, Playlist, QualityMode, ThemeMode, Track } from '@/lib/types';
 import { formatTime } from '@/lib/audio-utils';
 import { NekoHeroCat } from './NekoHeroCat';
 
@@ -58,6 +62,9 @@ export interface KovaWidgetCardProps {
   allTracks: WidgetTrackItem[];
   activePlaylistId: string | null;
   activePlaylistName: string;
+  repeatMode?: 'off' | 'all' | 'one';
+  shuffle?: boolean;
+  activeSourceLabel?: string | null;
   expandedPlaylist: boolean;
   onToggleExpandedPlaylist: (next: boolean) => void;
   compact: boolean;
@@ -73,6 +80,10 @@ export interface KovaWidgetCardProps {
   onSeek?: (sec: number) => void;
   onSelectTrack: (trackId: string, playlistId?: string | null) => void;
   onPlayPlaylist?: (playlistId: string, shuffle?: boolean) => void;
+  onCyclePlaylist?: () => void;
+  onToggleShuffle?: () => void;
+  onCycleRepeat?: () => void;
+  onSwitchSource?: (target: AudioSourceId | 'next_match') => void;
   onOpenLyrics?: () => void;
   onPopOut?: () => void;
   onOpenMainApp?: () => void;
@@ -143,30 +154,97 @@ const KovaWidgetWaveCanvas = React.memo(function KovaWidgetWaveCanvas({
         const rootStyle = getComputedStyle(document.documentElement);
         const signal = rootStyle.getPropertyValue('--kova-signal').trim() || '#ff6200';
 
-        const gap = 3;
-        const barW = Math.max(2, (w - gap * (barsCount - 1)) / barsCount);
+        const sampleCount = 24;
+        const ptsX: number[] = [];
+        const ptsY1: number[] = [];
+        const ptsY2: number[] = [];
 
-        for (let i = 0; i < barsCount; i++) {
-          const srcIdx = liveBars.length > 0 ? Math.min(liveBars.length - 1, Math.floor((i / barsCount) * liveBars.length)) : 0;
+        for (let i = 0; i < sampleCount; i++) {
+          const t = i / (sampleCount - 1);
+          const x = t * w;
+          const srcIdx =
+            liveBars.length > 0
+              ? Math.min(liveBars.length - 1, Math.floor(t * liveBars.length))
+              : 0;
           const raw = liveBars.length > 0 ? liveBars[srcIdx] || 0 : 0;
-          const synth = active ? 0.22 + 0.16 * Math.sin(phase + i * 0.45) : 0.08 + 0.04 * Math.sin(phase * 0.5 + i * 0.35);
-          const target = Math.max(0.08, Math.min(1, active ? Math.max(raw, synth) : 0.1 + raw * 0.18));
-          smoothed[i] += (target - smoothed[i]) * (target > smoothed[i] ? 0.34 : 0.16);
+          const envelope = Math.sin(t * Math.PI);
+          const synth = active
+            ? 0.25 + 0.2 * Math.sin(phase * 1.15 + t * 8.5)
+            : 0.08 + 0.04 * Math.sin(phase * 0.45 + t * 5.0);
+          const target = Math.max(
+            0.06,
+            Math.min(1, active ? Math.max(raw * 0.95, synth) : 0.08 + raw * 0.16),
+          );
+          smoothed[i] += (target - smoothed[i]) * (target > smoothed[i] ? 0.28 : 0.14);
 
-          const barH = Math.max(3, Math.round(smoothed[i] * (h - 6)));
-          const x = Math.round(i * (barW + gap));
-          const y = h - barH;
+          const amp1 = smoothed[i] * (0.35 + 0.65 * envelope) * (h * 0.72);
+          const amp2 =
+            (smoothed[i] * 0.75 +
+              0.12 * Math.cos(phase * 0.9 + t * 6.5)) *
+            (0.4 + 0.6 * envelope) *
+            (h * 0.56);
 
-          ctx.globalAlpha = active ? 0.28 + smoothed[i] * 0.62 : isLight ? 0.18 : 0.22;
-          ctx.fillStyle = signal;
-          ctx.beginPath();
-          if (typeof ctx.roundRect === 'function') {
-            ctx.roundRect(x, y, barW, barH, 3);
-          } else {
-            ctx.rect(x, y, barW, barH);
-          }
-          ctx.fill();
+          ptsX.push(x);
+          ptsY1.push(Math.max(4, h - 3 - amp1));
+          ptsY2.push(Math.max(6, h - 2 - Math.max(2, amp2)));
         }
+
+        const drawFluidCurve = (
+          xs: number[],
+          ys: number[],
+          fillAlpha: number,
+          strokeAlpha: number,
+          lineWidth: number,
+        ) => {
+          ctx.beginPath();
+          ctx.moveTo(0, h);
+          ctx.lineTo(xs[0], ys[0]);
+          for (let i = 0; i < xs.length - 1; i++) {
+            const xc = (xs[i] + xs[i + 1]) * 0.5;
+            const yc = (ys[i] + ys[i + 1]) * 0.5;
+            ctx.quadraticCurveTo(xs[i], ys[i], xc, yc);
+          }
+          ctx.lineTo(xs[xs.length - 1], ys[ys.length - 1]);
+          ctx.lineTo(w, h);
+          ctx.closePath();
+
+          const grad = ctx.createLinearGradient(0, 0, 0, h);
+          grad.addColorStop(0, signal);
+          grad.addColorStop(1, 'transparent');
+          ctx.globalAlpha = fillAlpha;
+          ctx.fillStyle = grad;
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.moveTo(xs[0], ys[0]);
+          for (let i = 0; i < xs.length - 1; i++) {
+            const xc = (xs[i] + xs[i + 1]) * 0.5;
+            const yc = (ys[i] + ys[i + 1]) * 0.5;
+            ctx.quadraticCurveTo(xs[i], ys[i], xc, yc);
+          }
+          ctx.lineTo(xs[xs.length - 1], ys[ys.length - 1]);
+          ctx.globalAlpha = strokeAlpha;
+          ctx.strokeStyle = signal;
+          ctx.lineWidth = lineWidth;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.stroke();
+        };
+
+        drawFluidCurve(
+          ptsX,
+          ptsY2,
+          active ? (isLight ? 0.14 : 0.2) : 0.08,
+          active ? 0.35 : 0.18,
+          1.4,
+        );
+        drawFluidCurve(
+          ptsX,
+          ptsY1,
+          active ? (isLight ? 0.24 : 0.32) : 0.12,
+          active ? 0.88 : 0.34,
+          2,
+        );
         ctx.globalAlpha = 1;
       }
       rafId = window.requestAnimationFrame(draw);
@@ -211,6 +289,9 @@ export function KovaWidgetCard({
   allTracks,
   activePlaylistId,
   activePlaylistName,
+  repeatMode = 'off',
+  shuffle = false,
+  activeSourceLabel = null,
   expandedPlaylist,
   onToggleExpandedPlaylist,
   compact,
@@ -226,6 +307,10 @@ export function KovaWidgetCard({
   onSeek,
   onSelectTrack,
   onPlayPlaylist,
+  onCyclePlaylist,
+  onToggleShuffle,
+  onCycleRepeat,
+  onSwitchSource,
   onOpenLyrics,
   onPopOut,
   onOpenMainApp,
@@ -289,21 +374,37 @@ export function KovaWidgetCard({
           showDragHandle ? 'cursor-grab active:cursor-grabbing' : ''
         }`}
       >
-        <button
-          type="button"
-          style={noDragStyle}
-          onClick={() => onToggleExpandedPlaylist(!expandedPlaylist)}
-          className="flex items-center gap-1.5 min-w-0 text-left hover:opacity-85 transition cursor-pointer whitespace-nowrap"
-          title="Toggle full playlist view"
-        >
-          {showDragHandle && <GripHorizontal className="w-3.5 h-3.5 text-[var(--kova-muted)] shrink-0" />}
-          <span className="text-[12px] font-semibold tracking-tight text-[var(--kova-text)] truncate max-w-[140px]">
-            {activePlaylistName || 'KOVA'}
-          </span>
-          <span className="text-[11px] text-[var(--kova-muted)] shrink-0">
-            · {activePlObj ? activePlObj.trackCount : allTracks.length}
-          </span>
-        </button>
+        <div className="flex items-center gap-1.5 min-w-0">
+          <button
+            type="button"
+            style={noDragStyle}
+            onClick={() => onToggleExpandedPlaylist(!expandedPlaylist)}
+            className="flex items-center gap-1.5 min-w-0 text-left hover:opacity-85 transition cursor-pointer whitespace-nowrap"
+            title="Toggle full playlist view"
+          >
+            {showDragHandle && <GripHorizontal className="w-3.5 h-3.5 text-[var(--kova-muted)] shrink-0" />}
+            <span className="text-[12px] font-semibold tracking-tight text-[var(--kova-text)] truncate max-w-[132px]">
+              {activePlaylistName || 'KOVA'}
+            </span>
+            <span className="text-[11px] text-[var(--kova-muted)] shrink-0">
+              · {activePlObj ? activePlObj.trackCount : allTracks.length}
+            </span>
+          </button>
+
+          {onCyclePlaylist && playlists.length > 1 && (
+            <button
+              type="button"
+              style={noDragStyle}
+              onClick={onCyclePlaylist}
+              data-testid="widget-cycle-playlist-btn"
+              title="Switch playlist"
+              aria-label="Switch active playlist"
+              className="w-6 h-6 rounded-full flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-signal)] hover:bg-[var(--kova-surface-alt)] transition cursor-pointer shrink-0"
+            >
+              <ArrowRightLeft className="w-3 h-3" />
+            </button>
+          )}
+        </div>
 
         <div style={noDragStyle} className="flex items-center gap-1 shrink-0">
           {showPopOutButton && onPopOut && (
@@ -447,35 +548,51 @@ export function KovaWidgetCard({
           </div>
         </div>
 
-        {/* Thin Interactive Progress Scrubber */}
-        <div
-          role="progressbar"
-          aria-valuenow={Math.round(progressPct)}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          onClick={(e) => {
-            if (!onSeek || !track) return;
-            const rect = e.currentTarget.getBoundingClientRect();
-            const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(rect.width, 1)));
-            onSeek(ratio * effectiveDuration);
-          }}
-          className={`h-1.5 w-full rounded-full bg-[var(--kova-surface-alt)] overflow-hidden ${
-            onSeek && track ? 'cursor-pointer' : ''
-          }`}
-        >
-          <div
-            className="h-full rounded-full bg-[var(--kova-signal)] transition-[width] duration-150"
-            style={{ width: `${progressPct}%` }}
-          />
+        {/* Interactive Timeline Scrubber + Timestamps */}
+        <div className="space-y-1">
+          <div className="relative h-4 flex items-center group">
+            <div className="w-full h-1.5 rounded-full bg-[var(--kova-surface-alt)] overflow-hidden">
+              <div
+                className="h-full rounded-full bg-[var(--kova-signal)] transition-[width] duration-150"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-[var(--kova-signal)] ring-2 ring-[var(--kova-surface)] shadow-sm opacity-85 group-hover:opacity-100 transition-opacity"
+              style={{ left: `${progressPct}%` }}
+            />
+            <input
+              type="range"
+              min={0}
+              max={effectiveDuration}
+              step={1}
+              value={Math.min(currentTime, effectiveDuration)}
+              disabled={!onSeek || !track}
+              onChange={(e) => onSeek?.(Number(e.target.value))}
+              aria-label="Seek track timeline"
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-default"
+            />
+          </div>
+
+          <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-[var(--kova-muted)]">
+            <span>{formatTime(currentTime)}</span>
+            {activeSourceLabel && (
+              <span className="truncate max-w-[140px] text-[var(--kova-signal-text)] font-sans font-medium">
+                {activeSourceLabel}
+              </span>
+            )}
+            <span>-{formatTime(Math.max(0, effectiveDuration - currentTime))}</span>
+          </div>
         </div>
 
-        {/* Expand Full Playlist Toggle Button */}
-        <div className="flex items-center gap-2 pt-0.5">
+        {/* Full Playback & Playlist Control Strip */}
+        <div className="flex items-center gap-1.5 pt-0.5">
           <button
             type="button"
             onClick={() => onToggleExpandedPlaylist(!expandedPlaylist)}
             data-testid="widget-expand-playlist-btn"
-            className="flex-1 h-9 px-3 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)]/75 hover:border-[var(--kova-signal)]/50 transition flex items-center justify-between gap-2 text-[12px] font-medium text-[var(--kova-text)] cursor-pointer whitespace-nowrap"
+            className="flex-1 h-9 px-3 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)]/75 hover:border-[var(--kova-signal)]/50 transition flex items-center justify-between gap-2 text-[12px] font-medium text-[var(--kova-text)] cursor-pointer whitespace-nowrap min-w-0"
           >
             <span className="flex items-center gap-2 min-w-0">
               <ListMusic className="w-3.5 h-3.5 text-[var(--kova-signal)] shrink-0" />
@@ -490,15 +607,52 @@ export function KovaWidgetCard({
             )}
           </button>
 
-          {onPlayPlaylist && effectivePlaylistId && (
+          {onToggleShuffle && (
             <button
               type="button"
-              onClick={() => onPlayPlaylist(effectivePlaylistId, true)}
-              title="Shuffle playlist"
-              aria-label="Shuffle active playlist"
-              className="h-9 w-9 shrink-0 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)]/75 hover:border-[var(--kova-signal)]/50 hover:text-[var(--kova-signal)] text-[var(--kova-muted)] flex items-center justify-center transition cursor-pointer"
+              onClick={onToggleShuffle}
+              aria-label="Toggle shuffle"
+              aria-pressed={shuffle}
+              title={shuffle ? 'Shuffle on' : 'Shuffle off'}
+              className={`h-9 w-9 shrink-0 rounded-xl border transition flex items-center justify-center cursor-pointer ${
+                shuffle
+                  ? 'border-[var(--kova-signal)]/60 bg-[var(--kova-signal)]/15 text-[var(--kova-signal)]'
+                  : 'border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)]/75 text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
+              }`}
             >
               <Shuffle className="w-3.5 h-3.5" />
+            </button>
+          )}
+
+          {onCycleRepeat && (
+            <button
+              type="button"
+              onClick={onCycleRepeat}
+              aria-label="Cycle repeat mode"
+              title={`Repeat: ${repeatMode}`}
+              className={`h-9 w-9 shrink-0 rounded-xl border transition flex items-center justify-center cursor-pointer ${
+                repeatMode !== 'off'
+                  ? 'border-[var(--kova-signal)]/60 bg-[var(--kova-signal)]/15 text-[var(--kova-signal)]'
+                  : 'border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)]/75 text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
+              }`}
+            >
+              {repeatMode === 'one' ? (
+                <Repeat1 className="w-3.5 h-3.5" />
+              ) : (
+                <Repeat className="w-3.5 h-3.5" />
+              )}
+            </button>
+          )}
+
+          {onSwitchSource && track && (
+            <button
+              type="button"
+              onClick={() => onSwitchSource('next_match')}
+              aria-label="Switch audio source"
+              title="Switch audio source / next match"
+              className="h-9 w-9 shrink-0 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)]/75 hover:border-[var(--kova-signal)]/50 hover:text-[var(--kova-signal)] text-[var(--kova-muted)] flex items-center justify-center transition cursor-pointer"
+            >
+              <Radio className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
@@ -535,6 +689,27 @@ export function KovaWidgetCard({
                       </button>
                     );
                   })}
+                </div>
+              )}
+
+              {onPlayPlaylist && effectivePlaylistId && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onPlayPlaylist(effectivePlaylistId, false)}
+                    className="flex-1 h-8 rounded-lg bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 hover:brightness-105 transition cursor-pointer"
+                  >
+                    <Play className="w-3 h-3 fill-current" />
+                    Play playlist
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onPlayPlaylist(effectivePlaylistId, true)}
+                    className="h-8 px-3 rounded-lg border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-[11px] font-semibold text-[var(--kova-text)] hover:border-[var(--kova-signal)]/50 inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  >
+                    <Shuffle className="w-3 h-3 text-[var(--kova-signal)]" />
+                    Shuffle all
+                  </button>
                 </div>
               )}
 
@@ -629,6 +804,9 @@ interface FloatingWidgetProps {
   allTracks?: Track[];
   activePlaylistId?: string | null;
   activePlaylistName?: string;
+  repeatMode?: 'off' | 'all' | 'one';
+  shuffle?: boolean;
+  activeSourceLabel?: string | null;
   expandedPlaylist?: boolean;
   onExpandedPlaylistChange?: (next: boolean) => void;
   onClose: () => void;
@@ -638,6 +816,10 @@ interface FloatingWidgetProps {
   onSeek?: (sec: number) => void;
   onSelectTrack?: (track: Track, playlistId?: string | null) => void;
   onPlayPlaylist?: (playlistId: string, shuffle?: boolean) => void;
+  onCyclePlaylist?: () => void;
+  onToggleShuffle?: () => void;
+  onCycleRepeat?: () => void;
+  onSwitchSource?: (target: AudioSourceId | 'next_match') => void;
   onOpenLyrics: () => void;
   onPopOutDocumentPip: () => void;
 }
@@ -658,6 +840,9 @@ export function FloatingWidget({
   allTracks = [],
   activePlaylistId = null,
   activePlaylistName = 'Library',
+  repeatMode = 'off',
+  shuffle = false,
+  activeSourceLabel = null,
   expandedPlaylist,
   onExpandedPlaylistChange,
   onClose,
@@ -667,6 +852,10 @@ export function FloatingWidget({
   onSeek,
   onSelectTrack,
   onPlayPlaylist,
+  onCyclePlaylist,
+  onToggleShuffle,
+  onCycleRepeat,
+  onSwitchSource,
   onOpenLyrics,
   onPopOutDocumentPip,
 }: FloatingWidgetProps) {
@@ -744,6 +933,9 @@ export function FloatingWidget({
             allTracks={widgetTracks}
             activePlaylistId={activePlaylistId}
             activePlaylistName={activePlaylistName}
+            repeatMode={repeatMode}
+            shuffle={shuffle}
+            activeSourceLabel={activeSourceLabel}
             expandedPlaylist={isExpanded}
             onToggleExpandedPlaylist={setExpanded}
             compact={compact}
@@ -758,6 +950,10 @@ export function FloatingWidget({
               if (found) onSelectTrack?.(found, playlistId);
             }}
             onPlayPlaylist={onPlayPlaylist}
+            onCyclePlaylist={onCyclePlaylist}
+            onToggleShuffle={onToggleShuffle}
+            onCycleRepeat={onCycleRepeat}
+            onSwitchSource={onSwitchSource}
             onOpenLyrics={onOpenLyrics}
             onPopOut={onPopOutDocumentPip}
           />

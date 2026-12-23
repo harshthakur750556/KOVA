@@ -77,18 +77,24 @@ test('buildWidgetStateSnapshot builds bounded playlist & track snapshots with di
     playlists: samplePlaylists,
     allTracks: sampleTracks,
     activePlaylistId: 'pl-1',
+    repeatMode: 'one',
+    shuffle: true,
+    activeSourceLabel: 'JioSaavn HD',
     directUrlMap: map,
     spectrum: [0.2, 0.8, 1.5, -0.3],
   });
 
   assert.equal(snap.activePlaylistName, 'XenoSong');
+  assert.equal(snap.repeatMode, 'one');
+  assert.equal(snap.shuffle, true);
+  assert.equal(snap.activeSourceLabel, 'JioSaavn HD');
   assert.equal(snap.tracks.length, 2);
   assert.equal(snap.tracks[0].directUrl, 'https://aac.saavncdn.com/123_320.mp4');
   assert.equal(snap.tracks[1].directUrl, 'https://aac.saavncdn.com/override.mp4');
   assert.deepEqual(snap.spectrum, [0.2, 0.8, 1, 0]);
 });
 
-test('buildAndroidWidgetPayloadJson emits compact Android-safe queue JSON', () => {
+test('buildAndroidWidgetPayloadJson emits compact Android-safe queue & playlists JSON', () => {
   const snap = buildWidgetStateSnapshot({
     theme: 'dark',
     isPlaying: true,
@@ -108,11 +114,15 @@ test('buildAndroidWidgetPayloadJson emits compact Android-safe queue JSON', () =
     title: string;
     playlistName: string;
     tracks: Array<{ id: string; title: string }>;
+    playlists: Array<{ id: string; name: string; tracks: Array<{ id: string }> }>;
   };
   assert.equal(parsed.currentIndex, 1);
   assert.equal(parsed.title, 'Dawn Pulse');
   assert.equal(parsed.playlistName, 'XenoSong');
   assert.equal(parsed.tracks.length, 2);
+  assert.equal(parsed.playlists.length, 1);
+  assert.equal(parsed.playlists[0].id, 'pl-1');
+  assert.equal(parsed.playlists[0].tracks.length, 2);
 });
 
 test('parseWidgetDeepLinkExpand detects Android widget deep links and web query params', () => {

@@ -200,11 +200,88 @@ function readAllMetaRows(db: IDBDatabase): Promise<StoredAudioMetaRow[] | null> 
   });
 }
 
+export function detectAudioMimeFromHeader(bytes: Uint8Array, fallbackMime?: string): string | null {
+  if (!bytes || bytes.length < 4) {
+    const clean = (fallbackMime || '').trim().toLowerCase().split(';')[0];
+    return clean.startsWith('audio/') ? clean : null;
+  }
+  if (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) {
+    return 'audio/mpeg';
+  }
+  if (bytes[0] === 0xff && (bytes[1] & 0xf6) === 0xf0) {
+    return 'audio/aac';
+  }
+  if (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0) {
+    return 'audio/mpeg';
+  }
+  if (bytes.length >= 8 && bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) {
+    return 'audio/mp4';
+  }
+  if (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) {
+    return 'audio/webm';
+  }
+  if (bytes[0] === 0x4f && bytes[1] === 0x67 && bytes[2] === 0x67 && bytes[3] === 0x53) {
+    return 'audio/ogg';
+  }
+  if (bytes[0] === 0x66 && bytes[1] === 0x4c && bytes[2] === 0x61 && bytes[3] === 0x43) {
+    return 'audio/flac';
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x41 &&
+    bytes[10] === 0x56 &&
+    bytes[11] === 0x45
+  ) {
+    return 'audio/wav';
+  }
+
+  const cleanFallback = (fallbackMime || '').trim().toLowerCase().split(';')[0];
+  return cleanFallback.startsWith('audio/') ? cleanFallback : null;
+}
+
+export async function normalizeAudioBlobMime(blob: Blob, hintUrl?: string): Promise<Blob> {
+  try {
+    const headBuf = await blob.slice(0, 16).arrayBuffer();
+    const detected = detectAudioMimeFromHeader(new Uint8Array(headBuf), blob.type);
+    const u = (hintUrl || '').toLowerCase();
+    const urlHint =
+      u.includes('.mp3')
+        ? 'audio/mpeg'
+        : u.includes('.webm') || u.includes('.opus')
+          ? 'audio/webm'
+          : u.includes('.ogg')
+            ? 'audio/ogg'
+            : u.includes('.flac')
+              ? 'audio/flac'
+              : u.includes('.wav')
+                ? 'audio/wav'
+                : u.includes('.m4a') || u.includes('.mp4')
+                  ? 'audio/mp4'
+                  : '';
+
+    const targetMime =
+      detected ||
+      urlHint ||
+      (blob.type && blob.type.startsWith('audio/') ? blob.type.split(';')[0].trim() : 'audio/mp4');
+
+    if (blob.type === targetMime) return blob;
+    return new Blob([blob], { type: targetMime });
+  } catch {
+    return blob;
+  }
+}
+
 export async function saveOfflineAudioBlob(
   trackId: string,
-  blob: Blob,
+  rawBlob: Blob,
   meta?: StoredAudioMeta,
 ): Promise<boolean> {
+  const blob = await normalizeAudioBlobMime(rawBlob);
   const db = await openVaultDb();
   if (!db) return false;
   return new Promise((resolve) => {
@@ -264,15 +341,17 @@ export async function saveOfflineAudioBlob(
 export async function getOfflineAudioBlob(trackId: string): Promise<Blob | null> {
   const db = await openVaultDb();
   if (!db) return null;
-  return new Promise((resolve) => {
+  const record = await new Promise<StoredAudioRecord | null>((resolve) => {
     try {
       const req = db.transaction(AUDIO_STORE, 'readonly').objectStore(AUDIO_STORE).get(trackId);
-      req.onsuccess = () => resolve((req.result as StoredAudioRecord | undefined)?.blob || null);
+      req.onsuccess = () => resolve((req.result as StoredAudioRecord | undefined) || null);
       req.onerror = () => resolve(null);
     } catch {
       resolve(null);
     }
   });
+  if (!record?.blob) return null;
+  return normalizeAudioBlobMime(record.blob, record.mimeType);
 }
 
 export async function touchOfflineAudioRecord(
@@ -522,21 +601,7 @@ export async function cacheDirectStreamForOffline(params: {
           const rawBlob = await res.blob();
           if (!rawBlob || rawBlob.size < MIN_VALID_OFFLINE_AUDIO_BYTES) continue;
 
-          // Normalize generic/empty MIME types so iOS Safari & Android WebView always decode offline blobs
-          const normalizedMime =
-            rawBlob.type && rawBlob.type.startsWith('audio/')
-              ? rawBlob.type
-              : targetUrl.includes('.mp3')
-                ? 'audio/mpeg'
-                : targetUrl.includes('.webm') || targetUrl.includes('.opus')
-                  ? 'audio/webm'
-                  : targetUrl.includes('.ogg')
-                    ? 'audio/ogg'
-                    : 'audio/mp4';
-          const blob =
-            rawBlob.type === normalizedMime
-              ? rawBlob
-              : new Blob([rawBlob], { type: normalizedMime });
+          const blob = await normalizeAudioBlobMime(rawBlob, targetUrl);
 
           await evictIfOverBudget(blob.size);
           let saved = await saveOfflineAudioBlob(trackId, blob, {

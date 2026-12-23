@@ -28,6 +28,8 @@ export async function GET(req: NextRequest) {
   const videoId = sanitizeYouTubeVideoId(req.nextUrl.searchParams.get('videoId'));
   const title = sanitizeMediaQuery(req.nextUrl.searchParams.get('title'));
   const artist = sanitizeMediaQuery(req.nextUrl.searchParams.get('artist'));
+  const rawDuration = Number(req.nextUrl.searchParams.get('duration') || 0);
+  const expectedDurationSec = Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : undefined;
   const quality = (req.nextUrl.searchParams.get('quality') || 'original').trim().toLowerCase();
 
   if (!videoId && !title) {
@@ -37,7 +39,13 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const result = await downloadAudioWithYtDlp({ videoId, title, artist, quality });
+  const result = await downloadAudioWithYtDlp({
+    videoId,
+    title,
+    artist,
+    expectedDurationSec,
+    quality,
+  });
   if (!result.ok || !result.filePath) {
     const status = result.reason === 'ytdlp_unavailable' || result.reason === 'bot_blocked' ? 503 : 404;
     return NextResponse.json(

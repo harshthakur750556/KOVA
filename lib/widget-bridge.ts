@@ -1,4 +1,4 @@
-import type { Playlist, QualityMode, ThemeMode, Track } from './types';
+import type { AudioSourceId, Playlist, QualityMode, ThemeMode, Track } from './types';
 
 export const WIDGET_SYNC_CHANNEL = 'kova-widget-sync';
 export const WIDGET_STORAGE_KEY = 'kova_widget_snapshot_v1';
@@ -34,6 +34,9 @@ export interface WidgetStateSnapshot {
   activeLyric: string;
   activePlaylistId: string | null;
   activePlaylistName: string;
+  repeatMode?: 'off' | 'all' | 'one';
+  shuffle?: boolean;
+  activeSourceLabel?: string | null;
   currentTrack: WidgetTrackSnapshot | null;
   playlists: WidgetPlaylistSnapshot[];
   tracks: WidgetTrackSnapshot[];
@@ -48,8 +51,27 @@ export type WidgetCommandAction =
   | { type: 'select-track'; trackId: string; playlistId?: string | null }
   | { type: 'select-playlist'; playlistId: string }
   | { type: 'play-playlist'; playlistId: string; shuffle?: boolean }
+  | { type: 'cycle-playlist' }
+  | { type: 'toggle-repeat' }
+  | { type: 'toggle-shuffle' }
+  | { type: 'switch-source'; sourceId?: AudioSourceId | 'next_match' }
   | { type: 'toggle-lyrics' }
   | { type: 'open-app'; expandPlaylist?: boolean };
+
+export interface AndroidWidgetPlaybackSnapshot {
+  playlistId: string;
+  playlistName: string;
+  currentIndex: number;
+  currentTrackId: string;
+  title: string;
+  artist: string;
+  album: string;
+  isPlaying: boolean;
+  headlessActive: boolean;
+  positionSec: number;
+  durationSec: number;
+  updatedAt: number;
+}
 
 interface WidgetElectronBridge {
   syncWidgetState?: (snapshot: WidgetStateSnapshot) => Promise<boolean>;
@@ -64,6 +86,7 @@ interface WidgetElectronBridge {
 interface WidgetAndroidBridge {
   syncWidgetState?: (jsonPayload: string) => void;
   consumePendingWidgetIntent?: () => string;
+  getWidgetPlaybackSnapshot?: () => string;
 }
 
 export function sanitizeDirectHttpsUrl(raw?: string | null): string | undefined {
@@ -100,6 +123,9 @@ export function buildWidgetStateSnapshot(params: {
   playlists: Playlist[];
   allTracks: Track[];
   activePlaylistId: string | null;
+  repeatMode?: 'off' | 'all' | 'one';
+  shuffle?: boolean;
+  activeSourceLabel?: string | null;
   directUrlMap?: Map<string, string>;
   spectrum: number[];
 }): WidgetStateSnapshot {
@@ -169,6 +195,9 @@ export function buildWidgetStateSnapshot(params: {
     activeLyric: (params.activeLyric || '').slice(0, 180),
     activePlaylistId: activePl?.id || null,
     activePlaylistName: (activePl?.name || 'Library').slice(0, 60),
+    repeatMode: params.repeatMode ?? 'off',
+    shuffle: Boolean(params.shuffle),
+    activeSourceLabel: params.activeSourceLabel ?? null,
     currentTrack,
     playlists,
     tracks,
@@ -180,6 +209,23 @@ export function buildAndroidWidgetPayloadJson(snapshot: WidgetStateSnapshot): st
   const activeTrackIdx = snapshot.currentTrack
     ? snapshot.tracks.findIndex((t) => t.id === snapshot.currentTrack!.id)
     : -1;
+  const trackMap = new Map(snapshot.tracks.map((t) => [t.id, t]));
+  const playlists = snapshot.playlists.slice(0, MAX_WIDGET_PLAYLISTS).map((pl) => ({
+    id: pl.id,
+    name: pl.name,
+    tracks: pl.trackIds
+      .map((id) => trackMap.get(id))
+      .filter((t): t is WidgetTrackSnapshot => Boolean(t))
+      .slice(0, 25)
+      .map((t) => ({
+        id: t.id,
+        title: t.title,
+        artist: t.artist,
+        durationSec: t.durationSec,
+        directUrl: t.directUrl || '',
+      })),
+  }));
+
   return JSON.stringify({
     updatedAt: snapshot.updatedAt,
     isPlaying: snapshot.isPlaying,
@@ -198,6 +244,7 @@ export function buildAndroidWidgetPayloadJson(snapshot: WidgetStateSnapshot): st
       durationSec: t.durationSec,
       directUrl: t.directUrl || '',
     })),
+    playlists,
   });
 }
 
@@ -209,6 +256,33 @@ export function getWidgetElectronBridge(): WidgetElectronBridge | null {
 export function getWidgetAndroidBridge(): WidgetAndroidBridge | null {
   if (typeof window === 'undefined') return null;
   return (window as unknown as { KovaAndroidBackground?: WidgetAndroidBridge }).KovaAndroidBackground || null;
+}
+
+export function getAndroidWidgetPlaybackSnapshot(): AndroidWidgetPlaybackSnapshot | null {
+  const android = getWidgetAndroidBridge();
+  if (!android?.getWidgetPlaybackSnapshot) return null;
+  try {
+    const raw = android.getWidgetPlaybackSnapshot();
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AndroidWidgetPlaybackSnapshot>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      playlistId: String(parsed.playlistId || ''),
+      playlistName: String(parsed.playlistName || 'Library'),
+      currentIndex: Number(parsed.currentIndex || 0),
+      currentTrackId: String(parsed.currentTrackId || ''),
+      title: String(parsed.title || ''),
+      artist: String(parsed.artist || ''),
+      album: String(parsed.album || ''),
+      isPlaying: Boolean(parsed.isPlaying),
+      headlessActive: Boolean(parsed.headlessActive),
+      positionSec: Number(parsed.positionSec || 0),
+      durationSec: Number(parsed.durationSec || 0),
+      updatedAt: Number(parsed.updatedAt || 0),
+    };
+  } catch {
+    return null;
+  }
 }
 
 export function hasNativeDesktopWidgetWindow(): boolean {
@@ -241,6 +315,8 @@ function buildAndroidWidgetStateSignature(snapshot: WidgetStateSnapshot): string
     snapshot.currentTrack?.id || '',
     snapshot.currentTrack?.title || '',
     snapshot.currentTrack?.artist || '',
+    Math.round(snapshot.durationSec || 0),
+    snapshot.playlists.length,
     snapshot.tracks.length,
     firstId,
     lastId,

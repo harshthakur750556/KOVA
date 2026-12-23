@@ -227,9 +227,13 @@ export async function GET(req: NextRequest) {
   const androidTarget = resolvedTargets.find((t) => t.id === 'android_apk');
   let androidVersion: AndroidReleaseVersionInfo | null = null;
   if (androidTarget?.available) {
-    const manifestAsset = (primaryRelease?.assets || []).find(
-      (a) => a.name.toLowerCase() === 'android-version.json' && a.browser_download_url,
-    );
+    const manifestAsset =
+      (primaryRelease?.assets || []).find(
+        (a) => a.name.toLowerCase() === 'android-version.json' && a.browser_download_url,
+      ) ||
+      allReleases
+        .flatMap((rel) => rel.assets || [])
+        .find((a) => a.name.toLowerCase() === 'android-version.json' && a.browser_download_url);
     if (manifestAsset?.browser_download_url) {
       try {
         const parsedManifestUrl = new URL(manifestAsset.browser_download_url);

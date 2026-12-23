@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Download,
   Heart,
@@ -119,39 +119,7 @@ export function OledTransportDeck({
   downloadingTrackFile = false,
 }: OledTransportDeckProps) {
   const [hoverInfo, setHoverInfo] = useState<{ sec: number; pct: number } | null>(null);
-  const [waveBars, setWaveBars] = useState<number[]>(IDLE_WAVE_BARS);
-  const getAudioBandsRef = useRef(getAudioBands);
-  const getWaveFrameRef = useRef(getWaveFrame);
-
-  useEffect(() => {
-    getAudioBandsRef.current = getAudioBands;
-  }, [getAudioBands]);
-
-  useEffect(() => {
-    getWaveFrameRef.current = getWaveFrame;
-  }, [getWaveFrame]);
-
-  useEffect(() => {
-    if (!isPlaying) return;
-    let raf = 0;
-    let lastTs = 0;
-    const loop = (ts: number) => {
-      if (ts - lastTs >= 65) {
-        lastTs = ts;
-        const frame = getWaveFrameRef.current?.(WAVE_BAR_COUNT);
-        const sampled = frame ? frame.bands : getAudioBandsRef.current?.(WAVE_BAR_COUNT);
-        if (sampled && sampled.length === WAVE_BAR_COUNT) {
-          const boost = frame ? 0.78 + frame.amplitude * 0.42 : 1;
-          setWaveBars(sampled.map((v) => Math.max(0.16, Math.min(1, v * boost))));
-        }
-      }
-      raf = window.requestAnimationFrame(loop);
-    };
-    raf = window.requestAnimationFrame(loop);
-    return () => window.cancelAnimationFrame(raf);
-  }, [isPlaying]);
-
-  const displayedWaveBars = isPlaying ? waveBars : IDLE_WAVE_BARS;
+  const displayedWaveBars = IDLE_WAVE_BARS;
 
   const activeLyric = useMemo(() => {
     if (!lyrics.length) return '';

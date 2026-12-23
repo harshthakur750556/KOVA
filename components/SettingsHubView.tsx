@@ -1,11 +1,13 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowUpRight,
+  Check,
   ChevronRight,
   Cloud,
+  Download,
   ExternalLink,
   HardDrive,
   Headphones,
@@ -14,6 +16,7 @@ import {
   MonitorSmartphone,
   Moon,
   Palette,
+  PictureInPicture2,
   Radio,
   RefreshCw,
   Search,
@@ -25,8 +28,10 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  AndroidReleaseVersionInfo,
   AudioSourceId,
   AudioSourcesState,
+  GitHubReleaseInfo,
   InterfaceSkinId,
   NavSection,
   ThemeMode,
@@ -35,6 +40,11 @@ import { formatBytes } from '@/lib/audio-utils';
 import type { FeedbackCategory } from '@/lib/feedback';
 import type { AppRuntimeKind } from '@/lib/platform-env';
 import { INTERFACE_SKINS } from '@/lib/interface-skins';
+import {
+  buildGitHubReleasesPageUrl,
+  fetchClientLatestReleaseInfo,
+  isNewerAndroidRelease,
+} from '@/lib/release-links';
 import { canAccessAdmin, canAccessChosenSpace, type UserRole } from '@/lib/rbac';
 import { useHostingStatus } from '@/hooks/use-hosting-status';
 import { CreatorProfileCard } from './CreatorProfileCard';
@@ -50,9 +60,19 @@ interface SettingsSectionMeta {
   id: SettingsTabId;
   label: string;
   subtitle: string;
-  group: 'Workspace' | 'Library & Data' | 'Community';
+  group: 'Studio' | 'Library & Data' | 'Community';
   icon: React.ComponentType<{ className?: string }>;
   keywords: string[];
+}
+
+interface InstalledAndroidAppInfo {
+  versionName: string;
+  versionCode: number;
+}
+
+interface KovaAndroidUpdaterWindowBridge {
+  getInstalledAppVersion?: () => string;
+  downloadAndInstallApk?: (url: string, versionName: string) => boolean;
 }
 
 interface SettingsHubViewProps {
@@ -69,6 +89,8 @@ interface SettingsHubViewProps {
   onRemoveAddon: (id: string) => void;
   backgroundRunning: boolean;
   onToggleBackgroundRunning: () => void;
+  widgetOpen?: boolean;
+  onToggleWidget?: () => void;
   cloudUserUid?: string | null;
   cloudUserName: string | null;
   cloudUserEmail?: string | null;
@@ -170,6 +192,8 @@ export function SettingsHubView({
   onRemoveAddon,
   backgroundRunning,
   onToggleBackgroundRunning,
+  widgetOpen = false,
+  onToggleWidget,
   cloudUserUid = null,
   cloudUserName,
   cloudUserEmail = null,
@@ -194,6 +218,10 @@ export function SettingsHubView({
 
   const [activeTab, setActiveTab] = useState<SettingsTabId>('general');
   const [query, setQuery] = useState('');
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [latestRelease, setLatestRelease] = useState<GitHubReleaseInfo | null>(null);
+  const [installedApk, setInstalledApk] = useState<InstalledAndroidAppInfo | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
 
   const {
     services: hostingServices,
@@ -202,32 +230,88 @@ export function SettingsHubView({
     refresh: refreshHosts,
   } = useHostingStatus();
 
+  const readInstalledAndroidVersion = useCallback((): InstalledAndroidAppInfo | null => {
+    if (typeof window === 'undefined') return null;
+    const bridge = (window as unknown as { KovaAndroidUpdater?: KovaAndroidUpdaterWindowBridge })
+      .KovaAndroidUpdater;
+    if (!bridge?.getInstalledAppVersion) return null;
+    try {
+      const parsed = JSON.parse(bridge.getInstalledAppVersion()) as Partial<InstalledAndroidAppInfo>;
+      return {
+        versionName: String(parsed.versionName || '0.0.0'),
+        versionCode: Number(parsed.versionCode || 0),
+      };
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const checkAppUpdates = useCallback(
+    async (manual: boolean) => {
+      setCheckingUpdate(true);
+      if (manual) setUpdateError(null);
+      try {
+        const currentApk = readInstalledAndroidVersion();
+        setInstalledApk(currentApk);
+        const release = await fetchClientLatestReleaseInfo({ bypassCache: manual });
+        if (release) {
+          setLatestRelease(release);
+          setUpdateError(null);
+        } else if (manual) {
+          setUpdateError('Could not reach release feed right now.');
+        }
+      } catch {
+        if (manual) setUpdateError('Failed to check release status.');
+      } finally {
+        setCheckingUpdate(false);
+      }
+    },
+    [readInstalledAndroidVersion],
+  );
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void checkAppUpdates(false);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [checkAppUpdates]);
+
   const activeSkinDef = INTERFACE_SKINS.find((s) => s.id === uiSkin) || INTERFACE_SKINS[0];
   const enabledSourcesCount = sourcesState.sources.filter((s) => s.enabled || s.alwaysOn).length;
   const offlinePct =
     totalTracks > 0 ? Math.min(100, Math.round((offlineCount / totalTracks) * 100)) : 0;
 
+  const androidVersionInfo: AndroidReleaseVersionInfo | null =
+    latestRelease?.androidVersion || null;
+  const hasNewerAndroidApk = Boolean(
+    installedApk &&
+      androidVersionInfo?.downloadUrl &&
+      isNewerAndroidRelease(installedApk, androidVersionInfo),
+  );
+  const releasesPageUrl =
+    latestRelease?.repoUrl || buildGitHubReleasesPageUrl('harshthakur750556/KOVA');
+
   const backgroundDesc = isDesktopApp
-    ? 'Keep playing in the system tray & resume last song on relaunch'
+    ? 'Keep playing in the system tray & control music via floating widget'
     : isMobileApp
-      ? 'Keep playing with screen off or closed & control from home widgets'
-      : 'Keep playing in background tabs & resume last song on reload';
+      ? 'Use KOVA Widgets cleanly for screen-off playback if Android suspends background tabs'
+      : 'Keep playing in background tabs or launch the floating KOVA widget';
 
   const sections = useMemo<SettingsSectionMeta[]>(() => {
     const list: SettingsSectionMeta[] = [
       {
         id: 'general',
         label: 'General',
-        subtitle: backgroundRunning ? 'Background On' : 'Standard playback',
-        group: 'Workspace',
+        subtitle: backgroundRunning ? 'Background & Widget Ready' : 'Standard playback',
+        group: 'Studio',
         icon: SlidersHorizontal,
-        keywords: ['playback', 'background', 'hotkeys', 'shortcuts', 'status', 'server', 'account', 'profile'],
+        keywords: ['playback', 'background', 'widget', 'update', 'version', 'hotkeys', 'shortcuts', 'status', 'server', 'account', 'profile'],
       },
       {
         id: 'appearance',
-        label: 'Themes & Style',
+        label: 'Themes & Profiles',
         subtitle: `${activeSkinDef.name} · ${theme === 'dark' ? 'Dark' : 'Light'}`,
-        group: 'Workspace',
+        group: 'Studio',
         icon: Palette,
         keywords: ['theme', 'dark', 'light', 'skin', 'appearance', 'style', 'colors', 'corners', 'glass', 'profile'],
       },
@@ -235,9 +319,9 @@ export function SettingsHubView({
         id: 'sources',
         label: 'Audio Sources',
         subtitle: `${enabledSourcesCount} active in priority`,
-        group: 'Workspace',
+        group: 'Studio',
         icon: Radio,
-        keywords: ['source', 'jiosaavn', 'youtube', 'saavn', 'audius', 'invidious', 'piped', 'jamendo', 'addon', 'priority', 'stream'],
+        keywords: ['source', 'jiosaavn', 'youtube', 'ytdlp', 'saavn', 'audius', 'invidious', 'piped', 'jamendo', 'addon', 'priority', 'stream'],
       },
       {
         id: 'sync',
@@ -300,7 +384,7 @@ export function SettingsHubView({
 
   const groupedDesktopSections = useMemo(() => {
     const groups: Array<{ title: SettingsSectionMeta['group']; items: SettingsSectionMeta[] }> = [
-      { title: 'Workspace', items: [] },
+      { title: 'Studio', items: [] },
       { title: 'Library & Data', items: [] },
       { title: 'Community', items: [] },
     ];
@@ -322,50 +406,133 @@ export function SettingsHubView({
 
   return (
     <div className="max-w-6xl space-y-6 pb-8" data-testid="settings-hub-view">
-      {/* Compact Header */}
-      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[var(--kova-line)] pb-5">
-        <div className="space-y-1">
-          <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--kova-signal-text)]">
-            Studio Preferences
+      {/* Studio Header + Profile & Theme Quick Switcher */}
+      <header className="space-y-5 border-b border-[var(--kova-line)] pb-6">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="space-y-1">
+            <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--kova-signal-text)]">
+              Studio Workspace
+            </div>
+            <h1 className="font-shoulders text-4xl sm:text-5xl uppercase tracking-tight text-[var(--kova-text)] leading-none">
+              Settings &amp; Profiles
+            </h1>
           </div>
-          <h1 className="font-shoulders text-4xl sm:text-5xl uppercase tracking-tight text-[var(--kova-text)] leading-none">
-            Settings
-          </h1>
+
+          <div className="relative w-full sm:w-64">
+            <Search className="w-4 h-4 text-[var(--kova-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => {
+                const next = e.target.value;
+                setQuery(next);
+                const q = next.trim().toLowerCase();
+                if (q) {
+                  const match = sections.find(
+                    (s) =>
+                      s.label.toLowerCase().includes(q) ||
+                      s.keywords.some((k) => k.includes(q)),
+                  );
+                  if (match) setActiveTab(match.id);
+                }
+              }}
+              placeholder="Find a setting..."
+              aria-label="Search settings sections"
+              className="w-full h-10 pl-10 pr-9 rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] text-xs text-[var(--kova-text)] placeholder:text-[var(--kova-muted)] focus:outline-none focus:border-[var(--kova-signal)] transition"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                aria-label="Clear settings search"
+                className="w-6 h-6 rounded-full flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
 
-        {/* Quick Jump Search */}
-        <div className="relative w-full sm:w-64">
-          <Search className="w-4 h-4 text-[var(--kova-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => {
-              const next = e.target.value;
-              setQuery(next);
-              const q = next.trim().toLowerCase();
-              if (q) {
-                const match = sections.find(
-                  (s) =>
-                    s.label.toLowerCase().includes(q) ||
-                    s.keywords.some((k) => k.includes(q)),
-                );
-                if (match) setActiveTab(match.id);
-              }
-            }}
-            placeholder="Find a setting..."
-            aria-label="Search settings sections"
-            className="w-full h-10 pl-10 pr-9 rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] text-xs text-[var(--kova-text)] placeholder:text-[var(--kova-muted)] focus:outline-none focus:border-[var(--kova-signal)] transition"
-          />
-          {query && (
+        {/* Studio Profile & Quick Theme Profiles Strip */}
+        <div
+          data-testid="settings-profile-theme-strip"
+          className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+        >
+          <button
+            type="button"
+            onClick={() => onNavigate('sync')}
+            className="flex items-center gap-3.5 text-left min-w-0 group cursor-pointer"
+          >
+            {cloudUserAvatar ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={cloudUserAvatar}
+                alt={cloudUserName || 'Profile'}
+                referrerPolicy="no-referrer"
+                className="w-12 h-12 rounded-2xl object-cover border border-[var(--kova-line)] shrink-0"
+              />
+            ) : (
+              <div className="w-12 h-12 rounded-2xl bg-[var(--kova-signal)]/14 border border-[var(--kova-signal)]/30 flex items-center justify-center shrink-0 text-[var(--kova-signal)]">
+                <UserCircle2 className="w-6 h-6" />
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-bold text-[var(--kova-text)] truncate group-hover:text-[var(--kova-signal)] transition">
+                  {cloudUserName || 'Local Profile'}
+                </span>
+                <span className="font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-md border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] text-[var(--kova-muted)] shrink-0">
+                  {roleLabel}
+                </span>
+              </div>
+              <div className="text-xs text-[var(--kova-muted)] truncate mt-0.5">
+                {cloudUserEmail || 'Tap to connect Cloud Sync & cross-device playlists'}
+              </div>
+            </div>
+          </button>
+
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setQuery('')}
-              aria-label="Clear settings search"
-              className="w-6 h-6 rounded-full flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer"
+              onClick={onToggleTheme}
+              title={`Switch to ${theme === 'dark' ? 'Light' : 'Dark'} mode`}
+              className="h-9 px-3 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)]/60 text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer shrink-0"
             >
-              <X className="w-3.5 h-3.5" />
+              {theme === 'dark' ? (
+                <Sun className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
+              ) : (
+                <Moon className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
+              )}
+              {theme === 'dark' ? 'Dark' : 'Light'}
             </button>
-          )}
+
+            <div className="flex items-center gap-1.5 overflow-x-auto py-0.5">
+              {INTERFACE_SKINS.map((skin) => {
+                const selected = skin.id === uiSkin;
+                const p = theme === 'dark' ? skin.dark : skin.light;
+                return (
+                  <button
+                    key={skin.id}
+                    type="button"
+                    onClick={() => onSelectUiSkin(skin.id)}
+                    title={`${skin.name} theme profile`}
+                    className={`h-9 px-2.5 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 shrink-0 transition cursor-pointer ${
+                      selected
+                        ? 'border-[var(--kova-signal)] bg-[var(--kova-signal)]/12 text-[var(--kova-text)]'
+                        : 'border-[var(--kova-line)] bg-[var(--kova-surface-alt)]/55 text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
+                    }`}
+                  >
+                    <span
+                      className="w-3 h-3 rounded-full border border-black/20 shrink-0"
+                      style={{ backgroundColor: p.signal }}
+                    />
+                    <span className="truncate max-w-[92px]">{skin.name.split(' ')[0]}</span>
+                    {selected && <Check className="w-3 h-3 text-[var(--kova-signal)] shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
       </header>
 
@@ -397,87 +564,55 @@ export function SettingsHubView({
         })}
       </nav>
 
-      {/* Master-Detail Split Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-[248px_minmax(0,1fr)] gap-6 items-start">
-        {/* Desktop Sticky Left Rail */}
-        <aside className="hidden lg:block sticky top-6 space-y-5">
-          {/* Compact Account Identity Tile */}
-          <button
-            type="button"
-            onClick={() => onNavigate('sync')}
-            className="w-full rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/50 p-3.5 flex items-center gap-3 text-left transition cursor-pointer"
-          >
-            {cloudUserAvatar ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={cloudUserAvatar}
-                alt={cloudUserName || 'Profile'}
-                referrerPolicy="no-referrer"
-                className="w-10 h-10 rounded-2xl object-cover border border-[var(--kova-line)] shrink-0"
-              />
-            ) : (
-              <div className="w-10 h-10 rounded-2xl bg-[var(--kova-signal)]/15 border border-[var(--kova-signal)]/30 flex items-center justify-center shrink-0 text-[var(--kova-signal)]">
-                <UserCircle2 className="w-5 h-5" />
+      {/* Master-Detail Layout with Hairline Index Rail */}
+      <div className="grid grid-cols-1 lg:grid-cols-[232px_minmax(0,1fr)] gap-7 items-start">
+        {/* Desktop Hairline Index Rail */}
+        <aside className="hidden lg:block sticky top-6 border-r border-[var(--kova-line)] pr-4 space-y-5">
+          {groupedDesktopSections.map((group) => (
+            <div key={group.title} className="space-y-1">
+              <div className="px-2.5 pb-1 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--kova-muted)]">
+                {group.title}
               </div>
-            )}
-            <div className="min-w-0 flex-1">
-              <div className="text-xs font-bold text-[var(--kova-text)] truncate">
-                {cloudUserName || 'Local Profile'}
-              </div>
-              <div className="text-[11px] text-[var(--kova-muted)] truncate">
-                {roleLabel} · {cloudUserEmail || 'Sync ready'}
-              </div>
-            </div>
-          </button>
-
-          {/* Grouped Navigation */}
-          <div className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)]/80 p-2 space-y-4">
-            {groupedDesktopSections.map((group) => (
-              <div key={group.title} className="space-y-1">
-                <div className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.15em] text-[var(--kova-muted)]">
-                  {group.title}
-                </div>
-                {group.items.map((sec) => {
-                  const Icon = sec.icon;
-                  const active = effectiveTab === sec.id;
-                  return (
-                    <button
-                      key={sec.id}
-                      type="button"
-                      data-testid={`settings-rail-${sec.id}`}
-                      aria-current={active ? 'page' : undefined}
-                      onClick={() => setActiveTab(sec.id)}
-                      className={`w-full rounded-2xl px-3 py-2.5 flex items-center gap-3 text-left transition cursor-pointer ${
-                        active
-                          ? 'bg-[var(--kova-signal)]/14 text-[var(--kova-text)] border border-[var(--kova-signal)]/35'
-                          : 'border border-transparent text-[var(--kova-muted)] hover:bg-[var(--kova-surface-alt)] hover:text-[var(--kova-text)]'
+              {group.items.map((sec) => {
+                const Icon = sec.icon;
+                const active = effectiveTab === sec.id;
+                return (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    data-testid={`settings-rail-${sec.id}`}
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => setActiveTab(sec.id)}
+                    className={`w-full relative rounded-xl px-2.5 py-2 flex items-center gap-3 text-left transition cursor-pointer ${
+                      active
+                        ? 'bg-[var(--kova-surface)] text-[var(--kova-text)] border-l-2 border-[var(--kova-signal)]'
+                        : 'border-l-2 border-transparent text-[var(--kova-muted)] hover:bg-[var(--kova-surface)]/50 hover:text-[var(--kova-text)]'
+                    }`}
+                  >
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        active ? 'text-[var(--kova-signal)]' : 'text-[var(--kova-muted)]'
                       }`}
-                    >
-                      <Icon
-                        className={`w-4 h-4 shrink-0 ${
-                          active ? 'text-[var(--kova-signal)]' : 'text-[var(--kova-muted)]'
-                        }`}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-semibold truncate">{sec.label}</div>
-                        <div className="text-[10px] text-[var(--kova-muted)] truncate">
-                          {sec.subtitle}
-                        </div>
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-semibold truncate">{sec.label}</div>
+                      <div className="text-[10px] text-[var(--kova-muted)] truncate">
+                        {sec.subtitle}
                       </div>
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
-          </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </aside>
 
         {/* Active Settings Pane */}
         <div className="min-w-0 space-y-6">
-          {/* Active Section Title (Subtle Context Bar) */}
+          {/* Active Section Header */}
           <div className="flex items-center justify-between gap-3 px-1">
             <div>
-              <h2 className="text-lg font-bold tracking-tight text-[var(--kova-text)]">
+              <h2 className="text-xl font-bold tracking-tight text-[var(--kova-text)]">
                 {currentMeta.label}
               </h2>
               <p className="text-xs text-[var(--kova-muted)]">{currentMeta.subtitle}</p>
@@ -497,37 +632,7 @@ export function SettingsHubView({
           {/* SECTION 1: GENERAL */}
           {effectiveTab === 'general' && (
             <div className="space-y-5">
-              {/* Mobile Profile Banner */}
-              <button
-                type="button"
-                onClick={() => onNavigate('sync')}
-                className="lg:hidden w-full rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-4 flex items-center gap-3.5 text-left transition cursor-pointer"
-              >
-                {cloudUserAvatar ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={cloudUserAvatar}
-                    alt={cloudUserName || 'Profile'}
-                    referrerPolicy="no-referrer"
-                    className="w-11 h-11 rounded-2xl object-cover border border-[var(--kova-line)] shrink-0"
-                  />
-                ) : (
-                  <div className="w-11 h-11 rounded-2xl bg-[var(--kova-signal)]/15 border border-[var(--kova-signal)]/30 flex items-center justify-center shrink-0 text-[var(--kova-signal)]">
-                    <UserCircle2 className="w-5.5 h-5.5" />
-                  </div>
-                )}
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-bold text-[var(--kova-text)] truncate">
-                    {cloudUserName || 'Local Profile'}
-                  </div>
-                  <div className="text-xs text-[var(--kova-muted)] truncate">
-                    {roleLabel} · {cloudUserEmail || 'Tap to connect Cloud Sync'}
-                  </div>
-                </div>
-                <ChevronRight className="w-4 h-4 text-[var(--kova-muted)] shrink-0" />
-              </button>
-
-              {/* Grouped Playback & Preferences List */}
+              {/* Background Playback & Explicit Widget Guidance Box */}
               <section className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] overflow-hidden divide-y divide-[var(--kova-line)]">
                 <SettingsRow
                   icon={Headphones}
@@ -562,6 +667,47 @@ export function SettingsHubView({
                   }
                 />
 
+                {/* Widget Background Playback Box */}
+                <div
+                  data-testid="settings-bg-widget-box"
+                  className="px-4 sm:px-5 py-4 bg-[var(--kova-surface-alt)]/45 space-y-3"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2 text-xs font-bold text-[var(--kova-text)]">
+                        <PictureInPicture2 className="w-4 h-4 text-[var(--kova-signal)] shrink-0" />
+                        <span>Run Music in Background via KOVA Widget</span>
+                      </div>
+                      <p className="text-xs text-[var(--kova-muted)] leading-relaxed">
+                        If the system background daemon sleeps or stalls when minimizing, start playback directly from the KOVA Widget — it streams audio natively in the foreground service and syncs live state back into the app &amp; Insights Deck.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {onToggleWidget && (
+                      <button
+                        type="button"
+                        data-testid="settings-open-widget-btn"
+                        onClick={onToggleWidget}
+                        className="h-9 px-3.5 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-1.5 hover:brightness-105 transition cursor-pointer"
+                      >
+                        <PictureInPicture2 className="w-3.5 h-3.5" />
+                        {widgetOpen ? 'Hide Floating Widget' : 'Open Floating Widget'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      data-testid="settings-widget-insights-btn"
+                      onClick={() => onNavigate('insights')}
+                      className="h-9 px-3.5 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/60 text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer"
+                    >
+                      Widget Deck in Insights
+                      <ArrowUpRight className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
+                    </button>
+                  </div>
+                </div>
+
                 <SettingsRow
                   icon={theme === 'dark' ? Moon : Sun}
                   title="Appearance & Theme"
@@ -586,7 +732,7 @@ export function SettingsHubView({
                         onClick={() => setActiveTab('appearance')}
                         className="h-9 px-3 rounded-xl border border-[var(--kova-line)] bg-transparent hover:bg-[var(--kova-surface-alt)] text-xs font-semibold text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition cursor-pointer"
                       >
-                        Skins
+                        Profiles
                       </button>
                     </div>
                   }
@@ -622,6 +768,76 @@ export function SettingsHubView({
                     onClick={onOpenShortcuts}
                   />
                 )}
+              </section>
+
+              {/* App Updates & Version Card */}
+              <section
+                data-testid="settings-updates-box"
+                className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-4 sm:p-5 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--kova-signal-text)]">
+                      App Updates &amp; Version
+                    </div>
+                    <div className="text-sm font-semibold text-[var(--kova-text)] truncate">
+                      {hasNewerAndroidApk && androidVersionInfo
+                        ? `Update Ready: v${androidVersionInfo.versionName}`
+                        : latestRelease
+                          ? `Latest Release: ${latestRelease.tagName || latestRelease.releaseName}`
+                          : 'Release Feed Ready'}
+                    </div>
+                    <div className="text-xs text-[var(--kova-muted)] truncate">
+                      {installedApk
+                        ? `Installed APK v${installedApk.versionName} (build ${installedApk.versionCode})`
+                        : 'Web / Desktop runtime'}
+                      {updateError ? ` · ${updateError}` : ''}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void checkAppUpdates(true)}
+                      disabled={checkingUpdate}
+                      className="h-9 px-3 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)]/60 text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
+                      {checkingUpdate ? 'Checking...' : 'Check Updates'}
+                    </button>
+
+                    {hasNewerAndroidApk && androidVersionInfo ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const bridge = (
+                            window as unknown as {
+                              KovaAndroidUpdater?: KovaAndroidUpdaterWindowBridge;
+                            }
+                          ).KovaAndroidUpdater;
+                          bridge?.downloadAndInstallApk?.(
+                            androidVersionInfo.downloadUrl,
+                            androidVersionInfo.versionName,
+                          );
+                        }}
+                        className="h-9 px-3.5 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-1.5 hover:brightness-105 transition cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        Install v{androidVersionInfo.versionName}
+                      </button>
+                    ) : (
+                      <a
+                        href={releasesPageUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="h-9 px-3 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)]/60 text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-1.5 transition"
+                      >
+                        Releases
+                        <ExternalLink className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
+                      </a>
+                    )}
+                  </div>
+                </div>
               </section>
 
               {/* Quick Jump Tiles */}
@@ -685,8 +901,8 @@ export function SettingsHubView({
                         hostingSummary.allFunctional
                           ? 'bg-emerald-500'
                           : hostingSummary.functionalServices.length > 0
-                            ? 'bg-emerald-500 animate-pulse'
-                            : 'bg-amber-500 animate-pulse'
+                            ? 'bg-emerald-500'
+                            : 'bg-amber-500'
                       }`}
                     />
                     <div className="min-w-0">

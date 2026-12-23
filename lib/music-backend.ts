@@ -749,14 +749,16 @@ export function isKnownPreviewClipUrl(url: string | null | undefined): boolean {
   return PREVIEW_ONLY_URL_PATTERNS.some((pat) => lower.includes(pat));
 }
 
+type ProbeResult = 'verified' | 'unprobed' | 'rejected';
+
 /**
  * Probes a direct audio stream URL with a tiny byte-range GET (with HEAD fallback) to verify:
  * 1) Never a known 30s preview host (Spotify/Deezer/iTunes preview clips)
- * 2) The stream responds 200/206 with an audio/mp4/mpeg/webm/ogg/octet-stream content-type
- * 3) Total byte length is large enough to be a FULL song (>= 650 KB), rejecting 30s preview clips.
+ * 2) Rejects explicit error pages (HTML/JSON) or small byte sizes (< 650 KB)
+ * 3) Distinguishes confirmed 200/206 audio payloads ('verified') from edge probe blocks/timeouts ('unprobed')
  */
-async function verifyFullAudioStreamUrl(url: string): Promise<boolean> {
-  if (!url || !url.startsWith('https://') || isKnownPreviewClipUrl(url)) return false;
+async function probeFullAudioStreamUrl(url: string): Promise<ProbeResult> {
+  if (!url || !url.startsWith('https://') || isKnownPreviewClipUrl(url)) return 'rejected';
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 2200);
   try {
@@ -780,8 +782,9 @@ async function verifyFullAudioStreamUrl(url: string): Promise<boolean> {
       });
     }
     clearTimeout(timer);
-    if (!res.ok && res.status !== 206) return false;
-    if (isKnownPreviewClipUrl(res.url)) return false;
+    if (res.status === 404 || res.status === 410 || res.status === 451) return 'rejected';
+    if (!res.ok && res.status !== 206) return 'unprobed';
+    if (isKnownPreviewClipUrl(res.url)) return 'rejected';
     try {
       await res.body?.cancel();
     } catch {
@@ -790,12 +793,18 @@ async function verifyFullAudioStreamUrl(url: string): Promise<boolean> {
     const ct = (res.headers.get('content-type') || '').toLowerCase();
     if (
       ct &&
+      (ct.includes('text/html') || ct.includes('application/json') || ct.includes('application/xml'))
+    ) {
+      return 'rejected';
+    }
+    if (
+      ct &&
       !ct.includes('audio/') &&
       !ct.includes('video/mp4') &&
       !ct.includes('video/webm') &&
       !ct.includes('application/octet-stream')
     ) {
-      return false;
+      return 'unprobed';
     }
 
     // Parse total size from Content-Range ("bytes 0-1023/4812904") or Content-Length
@@ -809,14 +818,19 @@ async function verifyFullAudioStreamUrl(url: string): Promise<boolean> {
       const cl = res.headers.get('content-length');
       if (cl && res.status === 200) totalBytes = Number(cl);
     }
-    if (!isFullLengthByteSize(totalBytes)) {
-      return false;
+    if (totalBytes !== null && !isFullLengthByteSize(totalBytes)) {
+      return 'rejected';
     }
-    return true;
+    if (totalBytes === null) return 'unprobed';
+    return 'verified';
   } catch {
     clearTimeout(timer);
-    return false;
+    return 'unprobed';
   }
+}
+
+async function verifyFullAudioStreamUrl(url: string): Promise<boolean> {
+  return (await probeFullAudioStreamUrl(url)) === 'verified';
 }
 
 function pickSaavnDownloadByQuality<T extends { quality?: string; link?: string; url?: string }>(
@@ -881,6 +895,7 @@ export async function resolveDirectFullAudioStream(
 
   const endpoints = [
     `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(query)}&limit=10`,
+    `https://saavn.dev/api/search/songs?query=${encodeURIComponent(query)}&limit=10`,
   ];
   if (broad && cleanTitle.length >= 3 && cleanTitle.toLowerCase() !== query.toLowerCase()) {
     endpoints.push(
@@ -931,13 +946,24 @@ export async function resolveDirectFullAudioStream(
   }
 
   ranked.sort((a, b) => b.score - a.score);
+  let unprobedFallback: { directAudioUrl: string; durationSec: number; bitrateTag: string } | null = null;
   for (const cand of ranked.slice(0, 3)) {
-    const verified = await verifyFullAudioStreamUrl(cand.url);
-    if (verified) {
+    const probe = await probeFullAudioStreamUrl(cand.url);
+    if (probe === 'verified') {
       return { directAudioUrl: cand.url, durationSec: cand.durationSec, bitrateTag: cand.bitrateTag };
+    }
+    if (probe === 'unprobed' && !unprobedFallback) {
+      unprobedFallback = {
+        directAudioUrl: cand.url,
+        durationSec: cand.durationSec,
+        bitrateTag: cand.bitrateTag,
+      };
     }
   }
 
+  if (unprobedFallback) {
+    return unprobedFallback;
+  }
   return { directAudioUrl: null, durationSec: null };
 }
 
@@ -965,7 +991,7 @@ async function resolveAudiusFullAudio(
   if (items.length === 0) return null;
 
   const ranked: Array<{ score: number; id: string; durationSec: number }> = [];
-  const minScore = broad ? 68 : 74;
+  const minScore = broad ? 62 : 68;
   const primaryArtistLower = primaryArtist.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const artistWords = primaryArtistLower.split(' ').filter((w) => w.length >= 2);
   for (const item of items.slice(0, 12)) {
@@ -973,23 +999,24 @@ async function resolveAudiusFullAudio(
     const dur = Number(item.duration);
     if (!isFullLengthDuration(dur, expectedDurationSec)) continue;
     const uploaderRaw = `${item.user?.name || ''} ${item.user?.handle || ''}`.toLowerCase();
-    // Strictly require Audius uploader to match the official artist so random beatmakers never hijack mainstream songs!
+    const matchedWords = artistWords.filter((w) => uploaderRaw.includes(w)).length;
     const uploaderMatchesArtist =
-      artistWords.length > 0 && artistWords.every((w) => uploaderRaw.includes(w));
-    if (!uploaderMatchesArtist) continue;
+      artistWords.length > 0 && matchedWords >= Math.max(1, Math.ceil(artistWords.length * 0.5));
     const match = scoreTrackMatch(
       { title: cleanTitle, artist: primaryArtist, durationSec: expectedDurationSec },
       { title: item.title, channelOrArtist: item.user?.name || item.user?.handle || '', durationSec: dur, isLive: false },
     );
     if (!match.accepted || match.score < minScore) continue;
+    if (!uploaderMatchesArtist && match.score < 80) continue;
     ranked.push({ score: match.score, id: item.id, durationSec: Math.round(dur) });
   }
 
   ranked.sort((a, b) => b.score - a.score);
+  let unprobedFallback: VerifiedDirectCandidate | null = null;
   for (const cand of ranked.slice(0, 2)) {
     const streamUrl = `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(cand.id)}/stream?app_name=KOVA`;
-    const verified = await verifyFullAudioStreamUrl(streamUrl);
-    if (verified) {
+    const probe = await probeFullAudioStreamUrl(streamUrl);
+    if (probe === 'verified') {
       return {
         url: streamUrl,
         sourceId: 'audius',
@@ -997,8 +1024,16 @@ async function resolveAudiusFullAudio(
         durationSec: cand.durationSec,
       };
     }
+    if (probe === 'unprobed' && !unprobedFallback) {
+      unprobedFallback = {
+        url: streamUrl,
+        sourceId: 'audius',
+        sourceLabel: 'Audius 320K Full',
+        durationSec: cand.durationSec,
+      };
+    }
   }
-  return null;
+  return unprobedFallback;
 }
 
 interface PipedSearchItemRaw {
@@ -1123,8 +1158,9 @@ async function resolveSaavnMirrorFullAudio(
   const query = cleanSpaces(`${cleanTitle} ${primaryArtist}`);
   if (!query) return null;
   const endpoints = [
+    `https://saavn.dev/api/search/songs?query=${encodeURIComponent(`${cleanTitle} ${primaryArtist}`)}&limit=8`,
     `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(`${cleanTitle} ${primaryArtist} original`)}&limit=8`,
-    `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(cleanTitle)}&limit=10`,
+    `https://saavn.dev/api/search/songs?query=${encodeURIComponent(cleanTitle)}&limit=10`,
   ];
 
   for (const endpoint of endpoints) {
@@ -1155,10 +1191,11 @@ async function resolveSaavnMirrorFullAudio(
     }
 
     ranked.sort((a, b) => b.score - a.score);
-    // Always verify highest-scoring official studio vocal copy first (never blindly pick 2nd-rank instrumental/remix!)
+    let unprobedFallback: VerifiedDirectCandidate | null = null;
+    // Always verify highest-scoring official studio vocal copy first
     for (const pick of ranked.slice(0, 2)) {
-      const ok = await verifyFullAudioStreamUrl(pick.url);
-      if (ok) {
+      const probe = await probeFullAudioStreamUrl(pick.url);
+      if (probe === 'verified') {
         return {
           url: pick.url,
           sourceId: 'saavn_mirror',
@@ -1169,7 +1206,19 @@ async function resolveSaavnMirrorFullAudio(
           durationSec: pick.durationSec,
         };
       }
+      if (probe === 'unprobed' && !unprobedFallback) {
+        unprobedFallback = {
+          url: pick.url,
+          sourceId: 'saavn_mirror',
+          sourceLabel:
+            pick.bitrateTag === '96K'
+              ? 'Saavn Mirror 96K Saver'
+              : `Saavn Edge Mirror ${pick.bitrateTag}`,
+          durationSec: pick.durationSec,
+        };
+      }
     }
+    if (unprobedFallback) return unprobedFallback;
   }
   return null;
 }

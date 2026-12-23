@@ -20,9 +20,29 @@ export function isAndroidYtDlpAvailable(): boolean {
   }
 }
 
+export function encodeAndroidYtDlpQuery(params: {
+  query: string;
+  title?: string;
+  artist?: string;
+  durationSec?: number;
+}): string {
+  const cleanTitle = (params.title || '').trim();
+  const cleanArtist = (params.artist || '').trim();
+  if (!cleanTitle && !cleanArtist) return params.query.trim();
+  return `kova_q::${JSON.stringify({
+    q: params.query.trim(),
+    t: cleanTitle,
+    a: cleanArtist,
+    d: typeof params.durationSec === 'number' && Number.isFinite(params.durationSec) ? Math.round(params.durationSec) : 0,
+  })}`;
+}
+
 export function resolveAndroidYtDlpAudioUrl(params: {
   videoId?: string | null;
   query: string;
+  title?: string;
+  artist?: string;
+  durationSec?: number;
   timeoutMs?: number;
 }): Promise<string | null> {
   const bridge = getAndroidYtDlpBridge();
@@ -51,7 +71,11 @@ export function resolveAndroidYtDlpAudioUrl(params: {
     const timer = window.setTimeout(() => finish(null), timeoutMs);
     window.addEventListener('kova-android-ytdlp-result', handler as EventListener);
     try {
-      bridge.resolveAudioUrl?.((params.videoId || '').trim(), params.query.trim(), requestId);
+      bridge.resolveAudioUrl?.(
+        (params.videoId || '').trim(),
+        encodeAndroidYtDlpQuery(params),
+        requestId,
+      );
     } catch {
       finish(null);
     }
@@ -61,6 +85,9 @@ export function resolveAndroidYtDlpAudioUrl(params: {
 export function downloadAndroidYtDlpAudioBlob(params: {
   videoId?: string | null;
   query: string;
+  title?: string;
+  artist?: string;
+  durationSec?: number;
   trackId: string;
   timeoutMs?: number;
 }): Promise<Blob | null> {
@@ -110,7 +137,7 @@ export function downloadAndroidYtDlpAudioBlob(params: {
     try {
       bridge.downloadAudioToCache?.(
         (params.videoId || '').trim(),
-        params.query.trim(),
+        encodeAndroidYtDlpQuery(params),
         params.trackId.trim(),
         requestId,
       );

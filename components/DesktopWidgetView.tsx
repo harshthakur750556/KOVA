@@ -81,6 +81,9 @@ export function DesktopWidgetView({ initialExpanded = false }: { initialExpanded
           allTracks={snapshot.tracks}
           activePlaylistId={snapshot.activePlaylistId}
           activePlaylistName={snapshot.activePlaylistName}
+          repeatMode={snapshot.repeatMode || 'off'}
+          shuffle={Boolean(snapshot.shuffle)}
+          activeSourceLabel={snapshot.activeSourceLabel || null}
           expandedPlaylist={expanded}
           onToggleExpandedPlaylist={setExpanded}
           compact={compact}
@@ -106,6 +109,10 @@ export function DesktopWidgetView({ initialExpanded = false }: { initialExpanded
           onPlayPlaylist={(playlistId, shuffle) =>
             sendWidgetCommand({ type: 'play-playlist', playlistId, shuffle })
           }
+          onCyclePlaylist={() => sendWidgetCommand({ type: 'cycle-playlist' })}
+          onToggleShuffle={() => sendWidgetCommand({ type: 'toggle-shuffle' })}
+          onCycleRepeat={() => sendWidgetCommand({ type: 'toggle-repeat' })}
+          onSwitchSource={(sourceId) => sendWidgetCommand({ type: 'switch-source', sourceId })}
           onOpenMainApp={() => sendWidgetCommand({ type: 'open-app', expandPlaylist: expanded })}
         />
       </div>
