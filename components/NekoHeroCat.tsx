@@ -1304,19 +1304,20 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
       } else if (s.play > 0.25 && target.energy > 0.04 && !manualActive) {
         drawMusicNotes(t, s.play, target.energy, s.beatPulse);
       }
+      return s.sleep > 0.45 && !manualActive;
     };
 
     const isCoarseMobile =
       window.matchMedia?.('(pointer: coarse)').matches ||
       /Android|iPhone|iPad|iPod|Mobile|wv|Capacitor/i.test(navigator.userAgent || '');
+    let lastIsSleepingOrIdle = false;
 
     const animate = (now: number) => {
       if (document.hidden) {
         rafId = 0;
         return;
       }
-      const isSleepingOrIdle = s.sleep > 0.45 && !manualActive;
-      const minFrameMs = isSleepingOrIdle
+      const minFrameMs = lastIsSleepingOrIdle
         ? 1000 / 16
         : isCoarseMobile
           ? 1000 / 24
@@ -1326,7 +1327,7 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
       if (now - lastDraw >= minFrameMs) {
         lastDraw = now;
         const t0 = performance.now();
-        renderFrame(now);
+        lastIsSleepingOrIdle = renderFrame(now);
         stepGuard.recordFrameDuration(performance.now() - t0);
       }
       rafId = window.requestAnimationFrame(animate);

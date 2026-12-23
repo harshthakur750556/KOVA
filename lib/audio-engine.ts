@@ -21,6 +21,7 @@ import {
 import { shouldAutoRecoverBackgroundPause } from './background-daemon';
 import { isAndroidYtDlpAvailable, resolveAndroidYtDlpAudioUrl } from './android-ytdlp-bridge';
 import {
+  isConstrainedNetwork,
   readNetworkSignals,
   resolveEffectiveApiQuality,
   shouldPrefetchUpcomingTrack,
