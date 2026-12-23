@@ -215,6 +215,39 @@ export function hasNativeDesktopWidgetWindow(): boolean {
   return Boolean(getWidgetElectronBridge()?.openWidgetWindow);
 }
 
+let lastAndroidWidgetSig = '';
+let cachedWidgetBroadcastChannel: BroadcastChannel | null = null;
+
+function getWidgetBroadcastChannel(): BroadcastChannel | null {
+  if (typeof BroadcastChannel === 'undefined') return null;
+  if (!cachedWidgetBroadcastChannel) {
+    try {
+      cachedWidgetBroadcastChannel = new BroadcastChannel(WIDGET_SYNC_CHANNEL);
+    } catch {
+      return null;
+    }
+  }
+  return cachedWidgetBroadcastChannel;
+}
+
+function buildAndroidWidgetStateSignature(snapshot: WidgetStateSnapshot): string {
+  const firstId = snapshot.tracks[0]?.id || '';
+  const lastId = snapshot.tracks[Math.min(snapshot.tracks.length, 40) - 1]?.id || '';
+  const activeUrl = snapshot.currentTrack?.directUrl || '';
+  return [
+    snapshot.isPlaying ? '1' : '0',
+    snapshot.activePlaylistId || '',
+    snapshot.activePlaylistName || '',
+    snapshot.currentTrack?.id || '',
+    snapshot.currentTrack?.title || '',
+    snapshot.currentTrack?.artist || '',
+    snapshot.tracks.length,
+    firstId,
+    lastId,
+    activeUrl,
+  ].join('|');
+}
+
 export function publishWidgetState(snapshot: WidgetStateSnapshot): void {
   if (typeof window === 'undefined') return;
   try {
@@ -224,11 +257,8 @@ export function publishWidgetState(snapshot: WidgetStateSnapshot): void {
   }
 
   try {
-    if (typeof BroadcastChannel !== 'undefined') {
-      const ch = new BroadcastChannel(WIDGET_SYNC_CHANNEL);
-      ch.postMessage({ kind: 'state', payload: snapshot });
-      ch.close();
-    }
+    const ch = getWidgetBroadcastChannel();
+    ch?.postMessage({ kind: 'state', payload: snapshot });
   } catch {
     /* ignore */
   }
@@ -240,10 +270,14 @@ export function publishWidgetState(snapshot: WidgetStateSnapshot): void {
 
   const android = getWidgetAndroidBridge();
   if (android?.syncWidgetState) {
-    try {
-      android.syncWidgetState(buildAndroidWidgetPayloadJson(snapshot));
-    } catch {
-      /* ignore */
+    const sig = buildAndroidWidgetStateSignature(snapshot);
+    if (sig !== lastAndroidWidgetSig) {
+      lastAndroidWidgetSig = sig;
+      try {
+        android.syncWidgetState(buildAndroidWidgetPayloadJson(snapshot));
+      } catch {
+        /* ignore */
+      }
     }
   }
 }

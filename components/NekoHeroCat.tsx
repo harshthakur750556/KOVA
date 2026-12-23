@@ -1306,13 +1306,23 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
       }
     };
 
+    const isCoarseMobile =
+      window.matchMedia?.('(pointer: coarse)').matches ||
+      /Android|iPhone|iPad|iPod|Mobile|wv|Capacitor/i.test(navigator.userAgent || '');
+
     const animate = (now: number) => {
       if (document.hidden) {
         rafId = 0;
         return;
       }
-      // Fluid 60 FPS default; step down to 24 FPS only on sustained slow frames or reduced motion
-      const minFrameMs = stepGuard.isLite() ? 1000 / 24 : 1000 / 62;
+      const isSleepingOrIdle = s.sleep > 0.45 && !manualActive;
+      const minFrameMs = isSleepingOrIdle
+        ? 1000 / 16
+        : isCoarseMobile
+          ? 1000 / 24
+          : stepGuard.isLite()
+            ? 1000 / 24
+            : 1000 / 60;
       if (now - lastDraw >= minFrameMs) {
         lastDraw = now;
         const t0 = performance.now();

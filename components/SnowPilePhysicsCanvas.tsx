@@ -34,9 +34,14 @@ export function SnowPilePhysicsCanvas({ theme = 'dark' }: SnowPilePhysicsCanvasP
     if (!ctx) return;
 
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-    const sim = createSnowSimulation(window.innerWidth, window.innerHeight, 64);
+    const isCoarseMobile =
+      (window.matchMedia?.('(pointer: coarse)').matches ?? false) ||
+      /Android|iPhone|iPad|iPod|Mobile|wv|Capacitor/i.test(navigator.userAgent || '');
+    const staticMode = reducedMotion || isCoarseMobile;
+    const sim = createSnowSimulation(window.innerWidth, window.innerHeight, isCoarseMobile ? 24 : 64);
 
     const scanLedges = () => {
+      if (document.hidden) return;
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       sim.width = Math.max(1, vw);
@@ -100,7 +105,7 @@ export function SnowPilePhysicsCanvas({ theme = 'dark' }: SnowPilePhysicsCanvasP
     };
 
     scanLedges();
-    const scanTimer = window.setInterval(scanLedges, 750);
+    const scanTimer = window.setInterval(scanLedges, staticMode ? 4000 : 2000);
 
     const onScrollOrResize = () => {
       scanLedges();
@@ -130,7 +135,7 @@ export function SnowPilePhysicsCanvas({ theme = 'dark' }: SnowPilePhysicsCanvasP
       lastFrame = now;
       const elapsed = now / 1000;
 
-      if (!reducedMotion && !document.hidden) {
+      if (!staticMode && !document.hidden) {
         stepSnowSimulation(sim, dt, elapsed);
       }
 
@@ -210,21 +215,34 @@ export function SnowPilePhysicsCanvas({ theme = 'dark' }: SnowPilePhysicsCanvasP
     };
 
     const loop = (now: number) => {
-      if (now - lastDraw >= 32) {
+      if (document.hidden) {
+        rafId = 0;
+        return;
+      }
+      if (now - lastDraw >= 36) {
         lastDraw = now;
         renderFrame(now);
       }
-      if (!reducedMotion) {
+      if (!staticMode) {
         rafId = window.requestAnimationFrame(loop);
       }
     };
 
+    const onVisibility = () => {
+      if (!document.hidden && !staticMode && !rafId) {
+        lastFrame = performance.now();
+        rafId = window.requestAnimationFrame(loop);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
     renderFrame(performance.now());
-    if (!reducedMotion) {
+    if (!staticMode) {
       rafId = window.requestAnimationFrame(loop);
     }
 
     return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
       window.clearInterval(scanTimer);
       window.removeEventListener('resize', onScrollOrResize);
       window.removeEventListener('scroll', onScrollOrResize, { capture: true });

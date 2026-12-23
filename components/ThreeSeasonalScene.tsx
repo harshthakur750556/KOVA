@@ -39,7 +39,10 @@ function probeLowPowerDevice(): boolean {
     ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory!
     : 8;
   const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-  return reduced || cores <= 4 || mem <= 4;
+  const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  const ua = navigator.userAgent || '';
+  const isMobile = /Android|iPhone|iPad|iPod|Mobile|wv|Capacitor/i.test(ua);
+  return reduced || coarse || isMobile || window.innerWidth < 768 || cores <= 4 || mem <= 4;
 }
 
 function probeSoftwareWebGL(): boolean {

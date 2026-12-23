@@ -1,20 +1,28 @@
 'use client';
 
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
-  Sun,
-  Moon,
-  MonitorSmartphone,
-  Cloud,
-  Radio,
-  Keyboard,
   ArrowUpRight,
+  ChevronRight,
+  Cloud,
+  ExternalLink,
   HardDrive,
   Headphones,
-  ShieldCheck,
+  Info,
+  Keyboard,
+  MonitorSmartphone,
+  Moon,
+  Palette,
+  Radio,
   RefreshCw,
-  ExternalLink,
+  Search,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  Sun,
+  UserCircle2,
+  X,
 } from 'lucide-react';
 import type {
   AudioSourceId,
@@ -26,6 +34,7 @@ import type {
 import { formatBytes } from '@/lib/audio-utils';
 import type { FeedbackCategory } from '@/lib/feedback';
 import type { AppRuntimeKind } from '@/lib/platform-env';
+import { INTERFACE_SKINS } from '@/lib/interface-skins';
 import { canAccessAdmin, canAccessChosenSpace, type UserRole } from '@/lib/rbac';
 import { useHostingStatus } from '@/hooks/use-hosting-status';
 import { CreatorProfileCard } from './CreatorProfileCard';
@@ -34,7 +43,17 @@ import { AudioSourcesPanel } from './AudioSourcesPanel';
 import { InterfaceStyleCard } from './InterfaceStyleCard';
 import { ChosenOnesSpaceCard } from './ChosenOnesSpaceCard';
 import { OnlineMemberFinderCard } from './OnlineMemberFinderCard';
-import { ScrollReveal } from './ScrollReveal';
+
+type SettingsTabId = 'general' | 'appearance' | 'sources' | 'sync' | 'circle' | 'about';
+
+interface SettingsSectionMeta {
+  id: SettingsTabId;
+  label: string;
+  subtitle: string;
+  group: 'Workspace' | 'Library & Data' | 'Community';
+  icon: React.ComponentType<{ className?: string }>;
+  keywords: string[];
+}
 
 interface SettingsHubViewProps {
   theme: ThemeMode;
@@ -86,6 +105,57 @@ interface SettingsHubViewProps {
   }) => Promise<void>;
 }
 
+function SettingsRow({
+  icon: Icon,
+  title,
+  description,
+  right,
+  onClick,
+  testId,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  description: string;
+  right?: React.ReactNode;
+  onClick?: () => void;
+  testId?: string;
+}) {
+  const content = (
+    <>
+      <div className="flex items-center gap-3.5 min-w-0 flex-1">
+        <div className="w-10 h-10 rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] flex items-center justify-center shrink-0 text-[var(--kova-signal)]">
+          <Icon className="w-4.5 h-4.5" />
+        </div>
+        <div className="min-w-0 text-left">
+          <div className="text-sm font-semibold text-[var(--kova-text)] truncate">{title}</div>
+          <div className="text-xs text-[var(--kova-muted)] leading-snug line-clamp-2">{description}</div>
+        </div>
+      </div>
+      <div className="shrink-0 flex items-center gap-2">
+        {right ?? (onClick ? <ChevronRight className="w-4 h-4 text-[var(--kova-muted)]" /> : null)}
+      </div>
+    </>
+  );
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        data-testid={testId}
+        onClick={onClick}
+        className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-[var(--kova-surface-alt)]/55 transition cursor-pointer"
+      >
+        {content}
+      </button>
+    );
+  }
+  return (
+    <div data-testid={testId} className="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-4">
+      {content}
+    </div>
+  );
+}
+
 export function SettingsHubView({
   theme,
   onToggleTheme,
@@ -121,426 +191,744 @@ export function SettingsHubView({
   const showChosenSpace = canAccessChosenSpace(userRole);
   const isMobileApp = appRuntimeKind === 'mobile_app';
   const isDesktopApp = appRuntimeKind === 'desktop_app';
+
+  const [activeTab, setActiveTab] = useState<SettingsTabId>('general');
+  const [query, setQuery] = useState('');
+
   const {
     services: hostingServices,
     summary: hostingSummary,
     checking: checkingHosts,
     refresh: refreshHosts,
   } = useHostingStatus();
+
+  const activeSkinDef = INTERFACE_SKINS.find((s) => s.id === uiSkin) || INTERFACE_SKINS[0];
+  const enabledSourcesCount = sourcesState.sources.filter((s) => s.enabled || s.alwaysOn).length;
+  const offlinePct =
+    totalTracks > 0 ? Math.min(100, Math.round((offlineCount / totalTracks) * 100)) : 0;
+
   const backgroundDesc = isDesktopApp
     ? 'Keep playing in the system tray & resume last song on relaunch'
     : isMobileApp
-      ? 'Keep playing with screen off & resume last song on reopen'
+      ? 'Keep playing with screen off or closed & control from home widgets'
       : 'Keep playing in background tabs & resume last song on reload';
 
+  const sections = useMemo<SettingsSectionMeta[]>(() => {
+    const list: SettingsSectionMeta[] = [
+      {
+        id: 'general',
+        label: 'General',
+        subtitle: backgroundRunning ? 'Background On' : 'Standard playback',
+        group: 'Workspace',
+        icon: SlidersHorizontal,
+        keywords: ['playback', 'background', 'hotkeys', 'shortcuts', 'status', 'server', 'account', 'profile'],
+      },
+      {
+        id: 'appearance',
+        label: 'Themes & Style',
+        subtitle: `${activeSkinDef.name} · ${theme === 'dark' ? 'Dark' : 'Light'}`,
+        group: 'Workspace',
+        icon: Palette,
+        keywords: ['theme', 'dark', 'light', 'skin', 'appearance', 'style', 'colors', 'corners', 'glass', 'profile'],
+      },
+      {
+        id: 'sources',
+        label: 'Audio Sources',
+        subtitle: `${enabledSourcesCount} active in priority`,
+        group: 'Workspace',
+        icon: Radio,
+        keywords: ['source', 'jiosaavn', 'youtube', 'saavn', 'audius', 'invidious', 'piped', 'jamendo', 'addon', 'priority', 'stream'],
+      },
+      {
+        id: 'sync',
+        label: 'Sync & Storage',
+        subtitle: `${offlineCount} offline · ${formatBytes(usedBytes)}`,
+        group: 'Library & Data',
+        icon: Cloud,
+        keywords: ['cloud', 'sync', 'storage', 'offline', 'cache', 'import', 'spotify', 'm3u', 'download', 'apps', 'apk'],
+      },
+    ];
+
+    if (showChosenSpace || showAdminAccess) {
+      list.push({
+        id: 'circle',
+        label: showChosenSpace ? 'Chosen Circle' : 'Creator Admin',
+        subtitle: showAdminAccess ? 'Admin & live presence' : 'Shared space',
+        group: 'Community',
+        icon: Sparkles,
+        keywords: ['chosen', 'circle', 'admin', 'creator', 'online', 'presence', 'members', 'console'],
+      });
+    }
+
+    list.push({
+      id: 'about',
+      label: 'About & Feedback',
+      subtitle: `@${githubHandle}`,
+      group: 'Community',
+      icon: Info,
+      keywords: ['about', 'xeno', 'github', 'feedback', 'rating', 'bug', 'support'],
+    });
+
+    return list;
+  }, [
+    backgroundRunning,
+    activeSkinDef.name,
+    theme,
+    enabledSourcesCount,
+    offlineCount,
+    usedBytes,
+    showChosenSpace,
+    showAdminAccess,
+    githubHandle,
+  ]);
+
+  const filteredSections = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return sections;
+    return sections.filter(
+      (s) =>
+        s.label.toLowerCase().includes(q) ||
+        s.subtitle.toLowerCase().includes(q) ||
+        s.keywords.some((k) => k.includes(q)),
+    );
+  }, [query, sections]);
+
+  const effectiveTab: SettingsTabId = useMemo(() => {
+    if (sections.some((s) => s.id === activeTab)) return activeTab;
+    return 'general';
+  }, [sections, activeTab]);
+
+  const groupedDesktopSections = useMemo(() => {
+    const groups: Array<{ title: SettingsSectionMeta['group']; items: SettingsSectionMeta[] }> = [
+      { title: 'Workspace', items: [] },
+      { title: 'Library & Data', items: [] },
+      { title: 'Community', items: [] },
+    ];
+    for (const item of filteredSections) {
+      groups.find((g) => g.title === item.group)?.items.push(item);
+    }
+    return groups.filter((g) => g.items.length > 0);
+  }, [filteredSections]);
+
+  const currentMeta = sections.find((s) => s.id === effectiveTab) || sections[0];
+  const roleLabel =
+    userRole === 'admin'
+      ? 'Creator'
+      : userRole === 'vip'
+        ? 'Chosen One'
+        : cloudUserName
+          ? 'Member'
+          : 'Local Guest';
+
   return (
-    <div className="space-y-7 max-w-6xl" data-testid="settings-hub-view">
-      {/* Settings Header */}
-      <header className="space-y-1.5 border-b border-[var(--kova-glass-border)] pb-5">
-        <div className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--kova-signal-text)]">
-          Preferences &amp; Sources
-        </div>
-        <h1 className="font-shoulders text-4xl sm:text-5xl uppercase tracking-tight text-[var(--kova-text)] leading-none">
-          Settings
-        </h1>
-        <p className="text-xs sm:text-sm text-[var(--kova-muted)]">
-          {hideAppsSection
-            ? 'Manage full-track audio sources, background playback, appearance, cloud sync, and feedback.'
-            : 'Manage full-track audio sources, background playback, appearance, native apps, and feedback.'}
-        </p>
-      </header>
-
-      {/* Clean Server Status Box */}
-      <div
-        data-testid="settings-hosting-notice-box"
-        className="max-w-2xl rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-2xl p-4 sm:p-5 shadow-[0_8px_28px_rgba(15,23,42,0.06)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.28)] space-y-4"
-      >
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0 space-y-1">
-            <div className="flex items-center gap-2">
-              <span
-                className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                  hostingSummary.allFunctional
-                    ? 'bg-emerald-500'
-                    : hostingSummary.functionalServices.length > 0
-                      ? 'bg-emerald-500 animate-pulse'
-                      : 'bg-amber-500 animate-pulse'
-                }`}
-              />
-              <h2 className="text-sm font-bold tracking-tight text-[var(--kova-text)] truncate">
-                {hostingSummary.headline}
-              </h2>
-            </div>
-            <p className="text-xs text-[var(--kova-muted)] leading-relaxed">
-              {hostingSummary.noticeText}
-            </p>
+    <div className="max-w-6xl space-y-6 pb-8" data-testid="settings-hub-view">
+      {/* Compact Header */}
+      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[var(--kova-line)] pb-5">
+        <div className="space-y-1">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--kova-signal-text)]">
+            Studio Preferences
           </div>
+          <h1 className="font-shoulders text-4xl sm:text-5xl uppercase tracking-tight text-[var(--kova-text)] leading-none">
+            Settings
+          </h1>
+        </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+        {/* Quick Jump Search */}
+        <div className="relative w-full sm:w-64">
+          <Search className="w-4 h-4 text-[var(--kova-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => {
+              const next = e.target.value;
+              setQuery(next);
+              const q = next.trim().toLowerCase();
+              if (q) {
+                const match = sections.find(
+                  (s) =>
+                    s.label.toLowerCase().includes(q) ||
+                    s.keywords.some((k) => k.includes(q)),
+                );
+                if (match) setActiveTab(match.id);
+              }
+            }}
+            placeholder="Find a setting..."
+            aria-label="Search settings sections"
+            className="w-full h-10 pl-10 pr-9 rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] text-xs text-[var(--kova-text)] placeholder:text-[var(--kova-muted)] focus:outline-none focus:border-[var(--kova-signal)] transition"
+          />
+          {query && (
             <button
               type="button"
-              onClick={() => void refreshHosts()}
-              disabled={checkingHosts}
-              aria-label="Refresh server status"
-              title="Refresh server status"
-              className="w-9 h-9 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)]/60 flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition cursor-pointer disabled:opacity-50"
+              onClick={() => setQuery('')}
+              aria-label="Clear settings search"
+              className="w-6 h-6 rounded-full flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer"
             >
-              <RefreshCw className={`w-4 h-4 ${checkingHosts ? 'animate-spin' : ''}`} />
+              <X className="w-3.5 h-3.5" />
             </button>
-            {!hideAppsSection && (
+          )}
+        </div>
+      </header>
+
+      {/* Mobile / Tablet Horizontal Category Strip */}
+      <nav
+        aria-label="Settings categories"
+        className="lg:hidden flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {filteredSections.map((sec) => {
+          const Icon = sec.icon;
+          const active = effectiveTab === sec.id;
+          return (
+            <button
+              key={sec.id}
+              type="button"
+              data-testid={`settings-tab-${sec.id}`}
+              aria-current={active ? 'page' : undefined}
+              onClick={() => setActiveTab(sec.id)}
+              className={`shrink-0 h-10 px-3.5 rounded-2xl border text-xs font-semibold inline-flex items-center gap-2 transition cursor-pointer ${
+                active
+                  ? 'border-[var(--kova-signal)] bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-xs'
+                  : 'border-[var(--kova-line)] bg-[var(--kova-surface)] text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <span>{sec.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Master-Detail Split Layout */}
+      <div className="grid grid-cols-1 lg:grid-cols-[248px_minmax(0,1fr)] gap-6 items-start">
+        {/* Desktop Sticky Left Rail */}
+        <aside className="hidden lg:block sticky top-6 space-y-5">
+          {/* Compact Account Identity Tile */}
+          <button
+            type="button"
+            onClick={() => onNavigate('sync')}
+            className="w-full rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/50 p-3.5 flex items-center gap-3 text-left transition cursor-pointer"
+          >
+            {cloudUserAvatar ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={cloudUserAvatar}
+                alt={cloudUserName || 'Profile'}
+                referrerPolicy="no-referrer"
+                className="w-10 h-10 rounded-2xl object-cover border border-[var(--kova-line)] shrink-0"
+              />
+            ) : (
+              <div className="w-10 h-10 rounded-2xl bg-[var(--kova-signal)]/15 border border-[var(--kova-signal)]/30 flex items-center justify-center shrink-0 text-[var(--kova-signal)]">
+                <UserCircle2 className="w-5 h-5" />
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-bold text-[var(--kova-text)] truncate">
+                {cloudUserName || 'Local Profile'}
+              </div>
+              <div className="text-[11px] text-[var(--kova-muted)] truncate">
+                {roleLabel} · {cloudUserEmail || 'Sync ready'}
+              </div>
+            </div>
+          </button>
+
+          {/* Grouped Navigation */}
+          <div className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)]/80 p-2 space-y-4">
+            {groupedDesktopSections.map((group) => (
+              <div key={group.title} className="space-y-1">
+                <div className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.15em] text-[var(--kova-muted)]">
+                  {group.title}
+                </div>
+                {group.items.map((sec) => {
+                  const Icon = sec.icon;
+                  const active = effectiveTab === sec.id;
+                  return (
+                    <button
+                      key={sec.id}
+                      type="button"
+                      data-testid={`settings-rail-${sec.id}`}
+                      aria-current={active ? 'page' : undefined}
+                      onClick={() => setActiveTab(sec.id)}
+                      className={`w-full rounded-2xl px-3 py-2.5 flex items-center gap-3 text-left transition cursor-pointer ${
+                        active
+                          ? 'bg-[var(--kova-signal)]/14 text-[var(--kova-text)] border border-[var(--kova-signal)]/35'
+                          : 'border border-transparent text-[var(--kova-muted)] hover:bg-[var(--kova-surface-alt)] hover:text-[var(--kova-text)]'
+                      }`}
+                    >
+                      <Icon
+                        className={`w-4 h-4 shrink-0 ${
+                          active ? 'text-[var(--kova-signal)]' : 'text-[var(--kova-muted)]'
+                        }`}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold truncate">{sec.label}</div>
+                        <div className="text-[10px] text-[var(--kova-muted)] truncate">
+                          {sec.subtitle}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </aside>
+
+        {/* Active Settings Pane */}
+        <div className="min-w-0 space-y-6">
+          {/* Active Section Title (Subtle Context Bar) */}
+          <div className="flex items-center justify-between gap-3 px-1">
+            <div>
+              <h2 className="text-lg font-bold tracking-tight text-[var(--kova-text)]">
+                {currentMeta.label}
+              </h2>
+              <p className="text-xs text-[var(--kova-muted)]">{currentMeta.subtitle}</p>
+            </div>
+            {effectiveTab !== 'appearance' && (
               <button
                 type="button"
-                data-testid="settings-hosting-apps-link"
-                onClick={() => onNavigate('platforms')}
-                aria-label="Open apps and downloads"
-                title="Apps & Downloads"
-                className="w-9 h-9 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)]/60 flex items-center justify-center text-[var(--kova-signal-text)] hover:text-[var(--kova-text)] transition cursor-pointer"
+                onClick={() => setActiveTab('appearance')}
+                className="hidden sm:inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface)] text-[11px] font-medium text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:border-[var(--kova-signal)]/50 transition cursor-pointer"
               >
-                <ArrowUpRight className="w-4 h-4" />
+                <Palette className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
+                {activeSkinDef.name}
               </button>
             )}
           </div>
-        </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          {hostingServices.map((service) => {
-            const isFunctional = service.state === 'functional';
-            const isProgress = service.state === 'under_progress';
-            return (
-              <a
-                key={service.id}
-                href={service.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                data-testid={`settings-hosting-chip-${service.id}`}
-                className="group rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)]/80 hover:border-[var(--kova-signal)]/50 px-3.5 py-2.5 flex items-center justify-between gap-2.5 transition"
+          {/* SECTION 1: GENERAL */}
+          {effectiveTab === 'general' && (
+            <div className="space-y-5">
+              {/* Mobile Profile Banner */}
+              <button
+                type="button"
+                onClick={() => onNavigate('sync')}
+                className="lg:hidden w-full rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-4 flex items-center gap-3.5 text-left transition cursor-pointer"
               >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span
-                    className={`w-2 h-2 rounded-full shrink-0 ${
-                      isFunctional
-                        ? 'bg-emerald-500'
-                        : isProgress
-                          ? 'bg-amber-500'
-                          : 'bg-slate-400'
-                    }`}
+                {cloudUserAvatar ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={cloudUserAvatar}
+                    alt={cloudUserName || 'Profile'}
+                    referrerPolicy="no-referrer"
+                    className="w-11 h-11 rounded-2xl object-cover border border-[var(--kova-line)] shrink-0"
                   />
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-[var(--kova-text)] truncate">
-                      {service.shortLabel}
-                    </div>
-                    <div
-                      className={`text-[10px] font-medium ${
-                        isFunctional
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : isProgress
-                            ? 'text-amber-600 dark:text-amber-400'
-                            : 'text-[var(--kova-muted)]'
+                ) : (
+                  <div className="w-11 h-11 rounded-2xl bg-[var(--kova-signal)]/15 border border-[var(--kova-signal)]/30 flex items-center justify-center shrink-0 text-[var(--kova-signal)]">
+                    <UserCircle2 className="w-5.5 h-5.5" />
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-bold text-[var(--kova-text)] truncate">
+                    {cloudUserName || 'Local Profile'}
+                  </div>
+                  <div className="text-xs text-[var(--kova-muted)] truncate">
+                    {roleLabel} · {cloudUserEmail || 'Tap to connect Cloud Sync'}
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-[var(--kova-muted)] shrink-0" />
+              </button>
+
+              {/* Grouped Playback & Preferences List */}
+              <section className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] overflow-hidden divide-y divide-[var(--kova-line)]">
+                <SettingsRow
+                  icon={Headphones}
+                  title="Background Playback"
+                  description={backgroundDesc}
+                  right={
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={backgroundRunning}
+                      data-testid="settings-bg-running-toggle"
+                      onClick={onToggleBackgroundRunning}
+                      aria-label={
+                        isDesktopApp
+                          ? 'Toggle Desktop Background Running'
+                          : isMobileApp
+                            ? 'Toggle Background Audio'
+                            : 'Toggle Web Background Running'
+                      }
+                      className={`relative w-12 h-7 rounded-full transition-colors shrink-0 cursor-pointer border ${
+                        backgroundRunning
+                          ? 'bg-emerald-500 border-emerald-400/50'
+                          : 'bg-[var(--kova-surface-alt)] border-[var(--kova-line)]'
                       }`}
                     >
-                      {isFunctional ? 'Online' : isProgress ? 'Updating' : 'Checking'}
+                      <span
+                        className={`absolute top-0.5 left-0.5 w-5.5 h-5.5 rounded-full bg-white shadow transition-transform ${
+                          backgroundRunning ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  }
+                />
+
+                <SettingsRow
+                  icon={theme === 'dark' ? Moon : Sun}
+                  title="Appearance & Theme"
+                  description={`${activeSkinDef.name} · ${theme === 'dark' ? 'Obsidian Dark' : 'Porcelain Light'}`}
+                  right={
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        data-testid="settings-theme-toggle"
+                        onClick={onToggleTheme}
+                        className="h-9 px-3 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)]/60 text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer"
+                      >
+                        {theme === 'dark' ? (
+                          <Sun className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
+                        ) : (
+                          <Moon className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
+                        )}
+                        {theme === 'dark' ? 'Light' : 'Dark'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('appearance')}
+                        className="h-9 px-3 rounded-xl border border-[var(--kova-line)] bg-transparent hover:bg-[var(--kova-surface-alt)] text-xs font-semibold text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition cursor-pointer"
+                      >
+                        Skins
+                      </button>
+                    </div>
+                  }
+                />
+
+                <SettingsRow
+                  icon={Radio}
+                  title="Full-Track Audio Sources"
+                  description={`${enabledSourcesCount} sources enabled with automatic full-song verification & failover`}
+                  onClick={() => setActiveTab('sources')}
+                />
+
+                <SettingsRow
+                  icon={HardDrive}
+                  title="Offline Library"
+                  description={`${offlineCount} of ${totalTracks} tracks saved locally (${formatBytes(usedBytes)})`}
+                  onClick={() => setActiveTab('sync')}
+                  right={
+                    <div className="flex items-center gap-2.5">
+                      <span className="hidden sm:block text-xs font-mono tabular-nums text-[var(--kova-muted)]">
+                        {offlinePct}%
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-[var(--kova-muted)]" />
+                    </div>
+                  }
+                />
+
+                {!isMobileApp && (
+                  <SettingsRow
+                    icon={Keyboard}
+                    title="Keyboard Shortcuts"
+                    description="Space play/pause, N/P skip, L lyrics, Q queue, W floating widget"
+                    onClick={onOpenShortcuts}
+                  />
+                )}
+              </section>
+
+              {/* Quick Jump Tiles */}
+              <div className={`grid grid-cols-1 ${hideAppsSection ? 'sm:grid-cols-2' : 'sm:grid-cols-3'} gap-3`}>
+                <button
+                  type="button"
+                  data-testid="settings-card-services"
+                  onClick={() => onNavigate('harvest')}
+                  className="group rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/60 p-4 text-left transition cursor-pointer space-y-2"
+                >
+                  <div className="flex items-center justify-between">
+                    <Radio className="w-4.5 h-4.5 text-[var(--kova-signal)]" />
+                    <ArrowUpRight className="w-4 h-4 text-[var(--kova-muted)] group-hover:text-[var(--kova-signal)] transition" />
+                  </div>
+                  <div className="text-sm font-semibold text-[var(--kova-text)]">Services &amp; Import</div>
+                  <div className="text-[11px] text-[var(--kova-muted)]">Spotify · YouTube · M3U</div>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="settings-card-cloud"
+                  onClick={() => onNavigate('sync')}
+                  className="group rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/60 p-4 text-left transition cursor-pointer space-y-2"
+                >
+                  <div className="flex items-center justify-between">
+                    <Cloud className="w-4.5 h-4.5 text-[var(--kova-signal)]" />
+                    <ArrowUpRight className="w-4 h-4 text-[var(--kova-muted)] group-hover:text-[var(--kova-signal)] transition" />
+                  </div>
+                  <div className="text-sm font-semibold text-[var(--kova-text)]">Cloud Sync</div>
+                  <div className="text-[11px] text-[var(--kova-muted)] truncate">
+                    {cloudUserName ? `Connected · ${cloudUserName}` : 'Ready to connect'}
+                  </div>
+                </button>
+
+                {!hideAppsSection && (
+                  <button
+                    type="button"
+                    data-testid="settings-card-apps"
+                    onClick={() => onNavigate('platforms')}
+                    className="group rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/60 p-4 text-left transition cursor-pointer space-y-2"
+                  >
+                    <div className="flex items-center justify-between">
+                      <MonitorSmartphone className="w-4.5 h-4.5 text-[var(--kova-signal)]" />
+                      <ArrowUpRight className="w-4 h-4 text-[var(--kova-muted)] group-hover:text-[var(--kova-signal)] transition" />
+                    </div>
+                    <div className="text-sm font-semibold text-[var(--kova-text)]">Apps &amp; Downloads</div>
+                    <div className="text-[11px] text-[var(--kova-muted)]">Windows · Linux · Android</div>
+                  </button>
+                )}
+              </div>
+
+              {/* Clean Live Server Status Strip */}
+              <div
+                data-testid="settings-hosting-notice-box"
+                className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-4 sm:p-5 space-y-3.5"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                        hostingSummary.allFunctional
+                          ? 'bg-emerald-500'
+                          : hostingSummary.functionalServices.length > 0
+                            ? 'bg-emerald-500 animate-pulse'
+                            : 'bg-amber-500 animate-pulse'
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-[var(--kova-text)] truncate">
+                        {hostingSummary.headline}
+                      </div>
+                      <div className="text-[11px] text-[var(--kova-muted)] truncate">
+                        {hostingSummary.noticeText}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void refreshHosts()}
+                      disabled={checkingHosts}
+                      aria-label="Refresh server status"
+                      title="Refresh server status"
+                      className="w-8 h-8 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)]/60 flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${checkingHosts ? 'animate-spin' : ''}`} />
+                    </button>
+                    {!hideAppsSection && (
+                      <button
+                        type="button"
+                        data-testid="settings-hosting-apps-link"
+                        onClick={() => onNavigate('platforms')}
+                        aria-label="Open apps and downloads"
+                        title="Apps & Downloads"
+                        className="w-8 h-8 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)]/60 flex items-center justify-center text-[var(--kova-signal)] transition cursor-pointer"
+                      >
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {hostingServices.map((service) => {
+                    const isFunctional = service.state === 'functional';
+                    const isProgress = service.state === 'under_progress';
+                    return (
+                      <a
+                        key={service.id}
+                        href={service.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-testid={`settings-hosting-chip-${service.id}`}
+                        className="group rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)]/55 hover:border-[var(--kova-signal)]/50 px-3 py-2 flex items-center justify-between gap-2 transition"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${
+                              isFunctional
+                                ? 'bg-emerald-500'
+                                : isProgress
+                                  ? 'bg-amber-500'
+                                  : 'bg-slate-400'
+                            }`}
+                          />
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[var(--kova-text)] truncate">
+                              {service.shortLabel}
+                            </div>
+                            <div
+                              className={`text-[10px] font-medium ${
+                                isFunctional
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : isProgress
+                                    ? 'text-amber-600 dark:text-amber-400'
+                                    : 'text-[var(--kova-muted)]'
+                              }`}
+                            >
+                              {isFunctional ? 'Online' : isProgress ? 'Updating' : 'Checking'}
+                            </div>
+                          </div>
+                        </div>
+                        <ExternalLink className="w-3 h-3 text-[var(--kova-muted)] group-hover:text-[var(--kova-text)] shrink-0" />
+                      </a>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SECTION 2: THEMES & STYLE */}
+          {effectiveTab === 'appearance' && (
+            <InterfaceStyleCard
+              uiSkin={uiSkin}
+              activeTheme={theme}
+              onSelectSkin={onSelectUiSkin}
+              onResetSkin={onResetUiSkin}
+              onToggleTheme={onToggleTheme}
+            />
+          )}
+
+          {/* SECTION 3: AUDIO SOURCES */}
+          {effectiveTab === 'sources' && (
+            <AudioSourcesPanel
+              state={sourcesState}
+              onToggleSource={onToggleSource}
+              onMoveSource={onMoveSource}
+              onAddAddon={onAddAddon}
+              onToggleAddon={onToggleAddon}
+              onRemoveAddon={onRemoveAddon}
+            />
+          )}
+
+          {/* SECTION 4: SYNC & STORAGE */}
+          {effectiveTab === 'sync' && (
+            <div className="space-y-4">
+              {/* Storage Meter Card */}
+              <section className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-5 sm:p-6 space-y-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3.5">
+                    <div className="w-11 h-11 rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] flex items-center justify-center text-[var(--kova-signal)]">
+                      <HardDrive className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-base font-bold text-[var(--kova-text)]">Offline Library Cache</h3>
+                      <p className="text-xs text-[var(--kova-muted)]">
+                        {offlineCount} of {totalTracks} tracks stored locally for instant offline playback
+                      </p>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="text-sm font-mono font-semibold tabular-nums text-[var(--kova-text)]">
+                      {formatBytes(usedBytes)}
+                    </div>
+                    <div className="text-[11px] font-mono tabular-nums text-[var(--kova-muted)]">
+                      {offlinePct}% cached
                     </div>
                   </div>
                 </div>
-                <ExternalLink className="w-3.5 h-3.5 text-[var(--kova-muted)] group-hover:text-[var(--kova-text)] shrink-0 transition-colors" />
-              </a>
-            );
-          })}
+                <div className="h-2 rounded-full bg-[var(--kova-surface-alt)] border border-[var(--kova-line)] overflow-hidden">
+                  <div
+                    className="h-full bg-[var(--kova-signal)] rounded-full transition-all duration-300"
+                    style={{ width: `${offlinePct}%` }}
+                  />
+                </div>
+              </section>
+
+              {/* Sync & Import Rows */}
+              <section className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] overflow-hidden divide-y divide-[var(--kova-line)]">
+                <SettingsRow
+                  icon={Cloud}
+                  title="Cloud Sync & Account"
+                  description={
+                    cloudUserName
+                      ? `Synced as ${cloudUserName}${cloudUserEmail ? ` (${cloudUserEmail})` : ''}`
+                      : 'Sign in to keep playlists, queues, likes, and history synced across devices'
+                  }
+                  onClick={() => onNavigate('sync')}
+                />
+                <SettingsRow
+                  icon={Radio}
+                  title="Services & Playlist Import"
+                  description="Import Spotify, YouTube Music, or M3U playlists and resolve songs live"
+                  onClick={() => onNavigate('harvest')}
+                />
+                {!hideAppsSection && (
+                  <SettingsRow
+                    icon={MonitorSmartphone}
+                    title="Apps & Downloads"
+                    description="Install KOVA for Windows (.exe), Linux (.deb), or Android (.apk)"
+                    onClick={() => onNavigate('platforms')}
+                  />
+                )}
+              </section>
+            </div>
+          )}
+
+          {/* SECTION 5: CHOSEN CIRCLE & CREATOR ADMIN */}
+          {effectiveTab === 'circle' && (showChosenSpace || showAdminAccess) && (
+            <div className="space-y-5">
+              {showAdminAccess && (
+                <section
+                  data-testid="settings-member-access-section"
+                  className="rounded-3xl border border-[var(--kova-signal)]/30 bg-[var(--kova-surface)] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--kova-signal-text)]">
+                      Creator Operations
+                    </div>
+                    <h3 className="text-base font-bold text-[var(--kova-text)] truncate">
+                      Creator Admin Console &amp; Live Analytics
+                    </h3>
+                    <p className="text-xs text-[var(--kova-muted)] truncate">
+                      Signed in as {cloudUserEmail || cloudUserName || 'Creator'}
+                    </p>
+                  </div>
+                  <Link
+                    href="/admin"
+                    data-testid="settings-btn-admin"
+                    className="h-10 px-4 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-2 hover:brightness-105 active:scale-95 transition whitespace-nowrap shrink-0"
+                  >
+                    <ShieldCheck className="w-4 h-4 shrink-0" />
+                    Admin Console
+                    <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+                  </Link>
+                </section>
+              )}
+
+              {showChosenSpace && (
+                <>
+                  <ChosenOnesSpaceCard
+                    currentUid={cloudUserUid}
+                    currentDisplayName={cloudUserName || 'Chosen One'}
+                    currentAvatarUrl={cloudUserAvatar}
+                    userRole={userRole}
+                    currentSection="Settings"
+                    currentTrackTitle={chosenStats?.currentTrackTitle}
+                    currentTrackArtist={chosenStats?.currentTrackArtist}
+                    currentTrackCover={chosenStats?.currentTrackCover}
+                    currentTrackGenre={chosenStats?.currentTrackGenre}
+                    topTrackTitle={chosenStats?.topTrackTitle}
+                    topTrackArtist={chosenStats?.topTrackArtist}
+                    topGenre={chosenStats?.topGenre}
+                    totalMinutes={chosenStats?.totalMinutes ?? 0}
+                    totalPlays={chosenStats?.totalPlays ?? 0}
+                    onPlaySharedTrack={onPlaySharedTrack}
+                  />
+                  <OnlineMemberFinderCard
+                    userRole={userRole}
+                    onPlayTrack={onPlaySharedTrack}
+                  />
+                </>
+              )}
+            </div>
+          )}
+
+          {/* SECTION 6: ABOUT & FEEDBACK */}
+          {effectiveTab === 'about' && (
+            <div className="space-y-5">
+              <CreatorProfileCard githubHandle={githubHandle} />
+              <FeedbackSectionCard onPersistCloud={onPersistFeedback} />
+            </div>
+          )}
         </div>
       </div>
-
-      {/* Creator Admin Console Shortcut (Creator Only) */}
-      {showAdminAccess && (
-        <ScrollReveal
-          as="section"
-          y={14}
-          data-testid="settings-member-access-section"
-          className="rounded-3xl border border-[var(--kova-signal)]/25 bg-[var(--kova-glass-strong)] backdrop-blur-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_10px_30px_rgba(15,23,42,0.06)] dark:shadow-[0_14px_36px_rgba(0,0,0,0.28)]"
-        >
-          <div className="space-y-1 min-w-0">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--kova-signal-text)]">
-              Creator Operations
-            </div>
-            <h2 className="text-base font-semibold text-[var(--kova-text)] truncate">
-              Creator Admin Console &amp; Live Vercel Analytics
-            </h2>
-            <p className="text-xs text-[var(--kova-muted)] truncate">
-              Signed in as {cloudUserEmail || cloudUserName || 'Creator'}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <Link
-              href="/admin"
-              data-testid="settings-btn-admin"
-              className="h-10 px-4 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_6px_18px_var(--kova-glow-a)] text-xs font-semibold inline-flex items-center gap-2 hover:brightness-105 active:scale-95 transition whitespace-nowrap"
-            >
-              <ShieldCheck className="w-4 h-4 shrink-0" />
-              Admin Console
-              <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
-            </Link>
-          </div>
-        </ScrollReveal>
-      )}
-
-      {/* Exclusive Chosen Ones Shared Space — Strictly Visible to Creator & Chosen Ones Only */}
-      {showChosenSpace && (
-        <ScrollReveal y={14} immediate>
-          <ChosenOnesSpaceCard
-            currentUid={cloudUserUid}
-            currentDisplayName={cloudUserName || 'Chosen One'}
-            currentAvatarUrl={cloudUserAvatar}
-            userRole={userRole}
-            currentSection="Settings"
-            currentTrackTitle={chosenStats?.currentTrackTitle}
-            currentTrackArtist={chosenStats?.currentTrackArtist}
-            currentTrackCover={chosenStats?.currentTrackCover}
-            currentTrackGenre={chosenStats?.currentTrackGenre}
-            topTrackTitle={chosenStats?.topTrackTitle}
-            topTrackArtist={chosenStats?.topTrackArtist}
-            topGenre={chosenStats?.topGenre}
-            totalMinutes={chosenStats?.totalMinutes ?? 0}
-            totalPlays={chosenStats?.totalPlays ?? 0}
-            onPlaySharedTrack={onPlaySharedTrack}
-          />
-        </ScrollReveal>
-      )}
-
-      {/* Exclusive Live Online Member Finder — Creator sees all active sessions (including guests), Chosen Ones see Chosen Circle only */}
-      {showChosenSpace && (
-        <ScrollReveal y={14} immediate>
-          <OnlineMemberFinderCard
-            userRole={userRole}
-            onPlayTrack={onPlaySharedTrack}
-          />
-        </ScrollReveal>
-      )}
-
-      {/* Ordered Full-Track Audio Sources Manager */}
-      <ScrollReveal y={16} immediate>
-        <AudioSourcesPanel
-          state={sourcesState}
-          onToggleSource={onToggleSource}
-          onMoveSource={onMoveSource}
-          onAddAddon={onAddAddon}
-          onToggleAddon={onToggleAddon}
-          onRemoveAddon={onRemoveAddon}
-        />
-      </ScrollReveal>
-
-      {/* Global Interface Style / Skins */}
-      <ScrollReveal y={14} immediate>
-        <InterfaceStyleCard
-          uiSkin={uiSkin}
-          activeTheme={theme}
-          onSelectSkin={onSelectUiSkin}
-          onResetSkin={onResetUiSkin}
-        />
-      </ScrollReveal>
-
-      {/* Frosted Glass Settings Grid */}
-      <ScrollReveal as="section" y={18} immediate className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {/* Card 1: Playback & Background Running */}
-        <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-xl p-5 flex flex-col justify-between gap-4">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-2xl bg-[var(--kova-glass-strong)] border border-[var(--kova-glass-border)] flex items-center justify-center">
-                <Headphones className="w-5 h-5 text-[var(--kova-signal)]" />
-              </div>
-              <span className="text-[11px] font-medium text-[var(--kova-signal-text)]">
-                {backgroundRunning ? 'Background On' : 'Standard'}
-              </span>
-            </div>
-            <h2 className="text-base font-semibold text-[var(--kova-text)]">Playback &amp; Background</h2>
-
-            <div className="rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] px-3 py-2.5 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-[var(--kova-text)]">Background Running</div>
-                <div className="text-[11px] text-[var(--kova-muted)] leading-snug">
-                  {backgroundDesc}
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={backgroundRunning}
-                data-testid="settings-bg-running-toggle"
-                onClick={onToggleBackgroundRunning}
-                aria-label={isDesktopApp ? 'Toggle Desktop Background Running' : isMobileApp ? 'Toggle Background Audio' : 'Toggle Web Background Running'}
-                className={`relative w-12 h-7 rounded-full transition-colors shrink-0 cursor-pointer border ${
-                  backgroundRunning
-                    ? 'bg-emerald-500 border-emerald-400/50'
-                    : 'bg-[var(--kova-surface-alt)] border-[var(--kova-line)]'
-                }`}
-              >
-                <span
-                  className={`absolute top-0.5 left-0.5 w-5.5 h-5.5 rounded-full bg-white shadow transition-transform ${
-                    backgroundRunning ? 'translate-x-5' : 'translate-x-0'
-                  }`}
-                />
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between pt-2 border-t border-[var(--kova-glass-border)]">
-            <span className="text-[11px] text-[var(--kova-muted)]">Media Session Controls</span>
-            {isMobileApp ? (
-              <span className="text-[11px] font-medium text-[var(--kova-signal-text)]">Lock-Screen Active</span>
-            ) : (
-              <button
-                type="button"
-                onClick={onOpenShortcuts}
-                className="inline-flex items-center gap-1 text-xs font-medium text-[var(--kova-text)] hover:text-[var(--kova-signal)] cursor-pointer"
-              >
-                <Keyboard className="w-3.5 h-3.5" />
-                Hotkeys
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Card 2: Appearance & Theme */}
-        <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-xl p-5 flex flex-col justify-between gap-4">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-2xl bg-[var(--kova-glass-strong)] border border-[var(--kova-glass-border)] flex items-center justify-center">
-                {theme === 'dark' ? (
-                  <Moon className="w-5 h-5 text-[var(--kova-signal)]" />
-                ) : (
-                  <Sun className="w-5 h-5 text-[var(--kova-signal)]" />
-                )}
-              </div>
-              <span className="text-[11px] font-medium text-[var(--kova-muted)]">
-                {theme === 'dark' ? 'Obsidian Glass' : 'Porcelain Glass'}
-              </span>
-            </div>
-            <h2 className="text-base font-semibold text-[var(--kova-text)]">Appearance</h2>
-            <p className="text-xs text-[var(--kova-muted)] leading-relaxed">
-              Frosted glass surfaces adapt smoothly between Dark and Light modes with automatic seasonal ambiance.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            data-testid="settings-theme-toggle"
-            onClick={onToggleTheme}
-            className="w-full h-10 rounded-xl bg-[var(--kova-glass-strong)] border border-[var(--kova-glass-border)] hover:border-[var(--kova-signal)] text-xs font-semibold text-[var(--kova-text)] inline-flex items-center justify-center gap-2 transition cursor-pointer"
-          >
-            {theme === 'dark' ? <Sun className="w-3.5 h-3.5 text-[var(--kova-signal)]" /> : <Moon className="w-3.5 h-3.5 text-[var(--kova-signal)]" />}
-            Switch to {theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
-          </button>
-        </div>
-
-        {/* Card 3: Native Apps & Installers (Desktop Web Only — Hidden on Mobile & Installed Apps) */}
-        {!hideAppsSection && (
-          <button
-            type="button"
-            data-testid="settings-card-apps"
-            onClick={() => onNavigate('platforms')}
-            className="group rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)]/60 backdrop-blur-xl p-5 text-left transition cursor-pointer flex flex-col justify-between gap-4"
-          >
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <div className="w-10 h-10 rounded-2xl bg-[var(--kova-signal)]/14 border border-[var(--kova-signal)]/30 flex items-center justify-center">
-                  <MonitorSmartphone className="w-5 h-5 text-[var(--kova-signal)]" />
-                </div>
-                <ArrowUpRight className="w-4 h-4 text-[var(--kova-muted)] group-hover:text-[var(--kova-signal)] transition" />
-              </div>
-              <h2 className="text-base font-semibold text-[var(--kova-text)]">Apps &amp; Downloads</h2>
-              <p className="text-xs text-[var(--kova-muted)] leading-relaxed">
-                Get standalone Windows (.exe), Linux Debian (.deb), and Android (.apk) apps, or install the Web App directly.
-              </p>
-            </div>
-            <div className="text-xs font-semibold text-[var(--kova-signal-text)]">
-              Windows · Linux .deb · Android
-            </div>
-          </button>
-        )}
-
-        {/* Card 4: Services & Import */}
-        <button
-          type="button"
-          data-testid="settings-card-services"
-          onClick={() => onNavigate('harvest')}
-          className="group rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)]/60 backdrop-blur-xl p-5 text-left transition cursor-pointer flex flex-col justify-between gap-4"
-        >
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-2xl bg-[var(--kova-glass-strong)] border border-[var(--kova-glass-border)] flex items-center justify-center">
-                <Radio className="w-5 h-5 text-[var(--kova-signal)]" />
-              </div>
-              <ArrowUpRight className="w-4 h-4 text-[var(--kova-muted)] group-hover:text-[var(--kova-signal)] transition" />
-            </div>
-            <h2 className="text-base font-semibold text-[var(--kova-text)]">Services &amp; Import</h2>
-            <p className="text-xs text-[var(--kova-muted)] leading-relaxed">
-              Connect Spotify &amp; YouTube Music, import public playlists, or resolve any song link live.
-            </p>
-          </div>
-          <div className="text-xs font-semibold text-[var(--kova-signal-text)]">
-            Spotify · YouTube · M3U
-          </div>
-        </button>
-
-        {/* Card 5: Cloud Sync */}
-        <button
-          type="button"
-          data-testid="settings-card-cloud"
-          onClick={() => onNavigate('sync')}
-          className="group rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)]/60 backdrop-blur-xl p-5 text-left transition cursor-pointer flex flex-col justify-between gap-4"
-        >
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-2xl bg-[var(--kova-glass-strong)] border border-[var(--kova-glass-border)] flex items-center justify-center">
-                <Cloud className="w-5 h-5 text-[var(--kova-signal)]" />
-              </div>
-              <ArrowUpRight className="w-4 h-4 text-[var(--kova-muted)] group-hover:text-[var(--kova-signal)] transition" />
-            </div>
-            <h2 className="text-base font-semibold text-[var(--kova-text)]">Cloud Sync</h2>
-            <p className="text-xs text-[var(--kova-muted)] leading-relaxed">
-              Keep playlists, listening history, and preferences synced across devices.
-            </p>
-          </div>
-          <div className="text-xs font-semibold text-[var(--kova-signal-text)]">
-            {cloudUserName ? `Connected · ${cloudUserName}` : 'Ready to Connect'}
-          </div>
-        </button>
-
-        {/* Card 6: Offline Storage */}
-        <div className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-xl p-5 flex flex-col justify-between gap-4">
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-2xl bg-[var(--kova-glass-strong)] border border-[var(--kova-glass-border)] flex items-center justify-center">
-                <HardDrive className="w-5 h-5 text-[var(--kova-signal)]" />
-              </div>
-              <span className="text-xs font-mono tabular-nums text-[var(--kova-muted)]">
-                {formatBytes(usedBytes)}
-              </span>
-            </div>
-            <h2 className="text-base font-semibold text-[var(--kova-text)]">Offline Library</h2>
-            <p className="text-xs text-[var(--kova-muted)] tabular-nums leading-relaxed">
-              {offlineCount} of {totalTracks} songs saved locally for instant offline playback.
-            </p>
-          </div>
-          <div className="h-1.5 rounded-full bg-[var(--kova-glass-border)] overflow-hidden">
-            <div
-              className="h-full bg-[var(--kova-signal)] rounded-full transition-all"
-              style={{
-                width: `${totalTracks > 0 ? Math.min(100, Math.round((offlineCount / totalTracks) * 100)) : 0}%`,
-              }}
-            />
-          </div>
-        </div>
-      </ScrollReveal>
-
-      {/* Creator Card ("About xeno" with live GitHub Profile) */}
-      <ScrollReveal y={18}>
-        <CreatorProfileCard githubHandle={githubHandle} />
-      </ScrollReveal>
-
-      {/* Private Star Rating & Feedback Section */}
-      <ScrollReveal y={18} delay={0.04}>
-        <FeedbackSectionCard onPersistCloud={onPersistFeedback} />
-      </ScrollReveal>
     </div>
   );
 }

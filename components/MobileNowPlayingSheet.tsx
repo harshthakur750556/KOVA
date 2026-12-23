@@ -441,6 +441,7 @@ export function MobileNowPlayingSheet({
                         switching={switchingSource}
                         placement="bottom"
                         compact
+                        usePortal
                         onSwitchSource={onSwitchSource}
                         onOpenSettings={
                           onOpenSourceSettings

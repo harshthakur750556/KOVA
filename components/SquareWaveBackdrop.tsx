@@ -146,29 +146,59 @@ export const SquareWaveBackdrop = React.memo(function SquareWaveBackdrop({
       ctx.globalAlpha = 1;
     };
 
+    const isCoarseMobile =
+      window.matchMedia?.('(pointer: coarse)').matches ||
+      /Android|iPhone|iPad|iPod|Mobile|wv|Capacitor/i.test(navigator.userAgent || '');
+    const activeFrameMs = isCoarseMobile ? 42 : 28;
+
     const scheduleNext = () => {
+      if (document.hidden) return;
       if (isPlayingRef.current) {
         rafId = window.requestAnimationFrame(loop);
       } else {
         standbyTimer = setTimeout(() => {
           if (!document.hidden) drawStep(performance.now());
           scheduleNext();
-        }, 360);
+        }, 900);
       }
     };
 
     const loop = (now: number) => {
-      if (now - lastDraw >= 28) {
+      if (document.hidden) {
+        rafId = 0;
+        return;
+      }
+      if (now - lastDraw >= activeFrameMs) {
         lastDraw = now;
         drawStep(now);
       }
       scheduleNext();
     };
 
-    drawStep(performance.now());
-    scheduleNext();
+    const onVisibility = () => {
+      if (!document.hidden && !rafId && !standbyTimer) {
+        drawStep(performance.now());
+        scheduleNext();
+      } else if (document.hidden) {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        if (standbyTimer) {
+          clearTimeout(standbyTimer);
+          standbyTimer = null;
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    if (!document.hidden) {
+      drawStep(performance.now());
+      scheduleNext();
+    }
 
     return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
       if (rafId) window.cancelAnimationFrame(rafId);
       if (standbyTimer) clearTimeout(standbyTimer);
     };

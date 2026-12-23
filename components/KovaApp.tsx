@@ -249,7 +249,7 @@ const STORAGE_LAST_PLAYBACK_KEY = 'kova_last_playback_v1';
 const STORAGE_DEVICE_ID_KEY = 'kova_device_id_v1';
 const STORAGE_HISTORY_CLEARED_KEY = 'kova_history_cleared_at_v1';
 const STORAGE_DISCOVER_CACHE_KEY = 'kova_discover_cache_v1';
-const CLOUD_PLAYBACK_SYNC_INTERVAL_MS = 15_000;
+const CLOUD_PLAYBACK_SYNC_INTERVAL_MS = 45_000;
 const DEFAULT_CREATOR_HANDLE = 'harshthakur750556';
 
 interface HomeHubState {
@@ -1776,7 +1776,12 @@ export function KovaApp() {
 
         const newlyAdded = remoteTracks.filter((t) => !prevSpotifyIds.has(t.id));
         const removedIds = Array.from(prevSpotifyIds).filter((id) => !remoteIds.has(id));
-        const shouldAutoCache = Boolean(currentDefault?.cacheEnabled);
+        const shouldAutoCache =
+          Boolean(currentDefault?.cacheEnabled) &&
+          shouldPrefetchUpcomingTrack({
+            qualityMode: qualityModeRef.current,
+            signals: readNetworkSignals(),
+          });
 
         setTracks((prev) => {
           const prevMap = new Map(prev.map((t) => [t.id, t]));
@@ -1848,10 +1853,10 @@ export function KovaApp() {
     [cacheTrackAudioToVault, reconcileOfflineFlagsFromVault, refreshOfflineVaultStats, showToast],
   );
 
-  // Smart background polling every 3m + focus check with 60s cooldown (never blocks UI or spams Spotify)
+  // Smart background polling every 10m + focus check with 5m cooldown (saves battery & mobile data)
   useEffect(() => {
     const maybeSync = () => {
-      if (Date.now() - lastBgSyncRef.current < 60_000) return;
+      if (Date.now() - lastBgSyncRef.current < 300_000) return;
       lastBgSyncRef.current = Date.now();
       void syncDefaultSpotifyPlaylist(true);
     };
@@ -1861,7 +1866,7 @@ export function KovaApp() {
     document.addEventListener('visibilitychange', onVisibility);
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible') maybeSync();
-    }, 180_000);
+    }, 600_000);
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
       clearInterval(interval);
@@ -2911,7 +2916,7 @@ export function KovaApp() {
         currentSection: sectionLabel,
         track: isPlayingRef.current ? curTrack : null,
       });
-    }, 60_000);
+    }, 120_000);
 
     return () => window.clearInterval(interval);
   }, []);
@@ -3743,21 +3748,41 @@ export function KovaApp() {
   useEffect(() => {
     if (!isPlaying) return;
     let tickCount = 0;
+    const isCoarseMobile =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)').matches ||
+        /Android|iPhone|iPad|iPod|Mobile|wv|Capacitor/i.test(navigator.userAgent || ''));
+    let lastStreamUrlSeen = '';
     const timer = setInterval(() => {
       if (!engineRef.current) return;
       const nowSec = engineRef.current.getCurrentTime();
       const dur = engineRef.current.getDuration();
-      setCurrentTime(nowSec);
-      if (dur > 15) setTrackDurationSec(dur);
-      setSpectrum(engineRef.current.getSpectrumLevels(14));
+      const hidden = typeof document !== 'undefined' && document.hidden;
       tickCount += 1;
-      if (tickCount % 8 === 0) {
-        persistLastPlayback({ currentTime: nowSec, durationSec: dur });
+
+      if (!hidden) {
+        setCurrentTime(nowSec);
+        if (dur > 15) setTrackDurationSec(dur);
+        // Mobile canvases read live spectrum directly via getWaveFrame/getSpectrumLevels without root re-renders
+        if (!isCoarseMobile) {
+          setSpectrum(engineRef.current.getSpectrumLevels(14));
+        }
       }
-      if (tickCount % 40 === 0 && nowSec > 2) {
+
+      const activeStreamUrl = engineRef.current.getActiveStreamUrl() || '';
+      const streamUrlChanged = Boolean(activeStreamUrl && activeStreamUrl !== lastStreamUrlSeen);
+      if (streamUrlChanged) {
+        lastStreamUrlSeen = activeStreamUrl;
+        daemonRef.current?.syncStreamPosition(activeStreamUrl, nowSec);
+      } else if (tickCount % 30 === 0) {
+        // ~15s lightweight position checkpoint without spamming flash storage or foreground notifications
+        persistLastPlayback({ currentTime: nowSec, durationSec: dur });
+        daemonRef.current?.syncStreamPosition(activeStreamUrl, nowSec);
+      }
+      if (tickCount % 60 === 0 && nowSec > 2) {
         flushActiveListeningSession(nowSec);
       }
-    }, 260);
+    }, 500);
     return () => clearInterval(timer);
   }, [isPlaying, flushActiveListeningSession, persistLastPlayback]);
 
@@ -3850,6 +3875,7 @@ export function KovaApp() {
       currentTrack,
       currentTimeRef.current,
       playbackRate,
+      engineRef.current?.getActiveStreamUrl() ?? null,
     );
   }, [backgroundRunning, isPlaying, currentTrack, currentTrackTitle, currentTrackArtist, qualityMode, playbackRate, stepTrack, persistLastPlayback]);
 
@@ -3959,8 +3985,21 @@ export function KovaApp() {
       stepTrack(-1);
     };
 
+    const isNativeOrMobileViewport = () =>
+      Boolean(getWidgetAndroidBridge()) || (typeof window !== 'undefined' && window.innerWidth < 768);
+
     const onWidgetOpen = (ev: Event) => {
       const detail = (ev as CustomEvent<string>).detail || '';
+      if (isNativeOrMobileViewport() || /open=library/i.test(detail)) {
+        setWidgetOpen(false);
+        setWidgetPlaylistExpanded(false);
+        setActiveNav('playlists');
+        const activePlId = queueSourceRef.current.type === 'playlist' ? queueSourceRef.current.playlistId : null;
+        if (activePlId && playlistsRef.current.some((p) => p.id === activePlId)) {
+          setActivePlaylistId(activePlId);
+        }
+        return;
+      }
       setWidgetOpen(true);
       if (!detail || parseWidgetDeepLinkExpand(detail)) {
         setWidgetPlaylistExpanded(true);
@@ -3993,10 +4032,16 @@ export function KovaApp() {
 
     // Handle cold-start Android widget deep link or ?widget=playlist query param
     const pendingWidget = getWidgetAndroidBridge()?.consumePendingWidgetIntent?.() || (window as unknown as { __kovaPendingWidgetIntent?: string }).__kovaPendingWidgetIntent || window.location.search;
-    if (parseWidgetDeepLinkExpand(pendingWidget)) {
+    if (pendingWidget && (/open=library/i.test(pendingWidget) || parseWidgetDeepLinkExpand(pendingWidget))) {
       queueMicrotask(() => {
-        setWidgetOpen(true);
-        setWidgetPlaylistExpanded(true);
+        if (isNativeOrMobileViewport() || /open=library/i.test(pendingWidget)) {
+          setWidgetOpen(false);
+          setWidgetPlaylistExpanded(false);
+          setActiveNav('playlists');
+        } else {
+          setWidgetOpen(true);
+          setWidgetPlaylistExpanded(true);
+        }
       });
     }
 
@@ -4347,18 +4392,25 @@ export function KovaApp() {
     [cloudUser],
   );
 
-  // Publish live cross-platform widget snapshot to Android home-screen widget, Linux/Windows Electron widget window & /widget web route
+  // Publish live cross-platform widget snapshot (Android native layer deduplicates metadata-only changes in widget-bridge)
+  const lastWidgetMetaSigRef = useRef<string>('');
   useEffect(() => {
-    const now = Date.now();
-    if (isPlaying && now - lastWidgetPublishRef.current < 850) return;
-    lastWidgetPublishRef.current = now;
     const activePlId = queueSource.type === 'playlist' ? queueSource.playlistId : defaultPlaylist?.id || null;
+    const metaSig = `${theme}|${isPlaying ? 1 : 0}|${isBuffering ? 1 : 0}|${qualityMode}|${currentTrack?.id || ''}|${activePlId || ''}|${playlists.length}|${tracks.length}|${activeLyricText}`;
+    const metaChanged = metaSig !== lastWidgetMetaSigRef.current;
+    const now = Date.now();
+    if (!metaChanged) {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (now - lastWidgetPublishRef.current < 2500) return;
+    }
+    lastWidgetMetaSigRef.current = metaSig;
+    lastWidgetPublishRef.current = now;
     publishWidgetState(
       buildWidgetStateSnapshot({
         theme,
         isPlaying,
         isBuffering,
-        currentTimeSec: currentTime,
+        currentTimeSec: currentTimeRef.current,
         durationSec: trackDurationSec || currentTrack?.durationSec || 0,
         qualityMode,
         activeLyric: activeLyricText,
@@ -4367,14 +4419,13 @@ export function KovaApp() {
         allTracks: tracks,
         activePlaylistId: activePlId ?? null,
         directUrlMap: directUrlByTrackIdRef.current,
-        spectrum,
+        spectrum: spectrum,
       }),
     );
   }, [
     theme,
     isPlaying,
     isBuffering,
-    currentTime,
     trackDurationSec,
     qualityMode,
     activeLyricText,

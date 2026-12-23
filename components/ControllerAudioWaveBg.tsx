@@ -264,15 +264,19 @@ export function ControllerAudioWaveBg({
       return playing || stillMoving;
     };
 
+    const isCoarseMobile =
+      window.matchMedia?.('(pointer: coarse)').matches ||
+      /Android|iPhone|iPad|iPod|Mobile|wv|Capacitor/i.test(navigator.userAgent || '');
+
     const render = (now: number) => {
       if (document.hidden) {
         rafId = 0;
         return;
       }
 
-      const isLite = stepGuard.isLite();
-      // Native 60fps on capable hardware; gentle ~30fps cadence only on low-power / sustained slow frames
-      if (!isLite || now - lastDrawMs >= 32) {
+      const isLite = isCoarseMobile || stepGuard.isLite();
+      // Native 60fps on capable desktop; smooth ~30fps cadence on mobile/WebView or low-power devices
+      if (!isLite || now - lastDrawMs >= 33) {
         const dtSec = Math.min(0.08, Math.max(0.001, (now - lastNow) / 1000));
         lastNow = now;
         lastDrawMs = now;

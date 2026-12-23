@@ -339,8 +339,8 @@ export function KovaWidgetCard({
 
       {/* Hero Cat + Live Audio Wave Banner */}
       {!compact && (
-        <div className="relative mx-3 mb-2 h-[78px] rounded-[20px] border border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)]/70 overflow-hidden">
-          <div className="absolute inset-x-0 bottom-0 px-2 pb-1 opacity-95">
+        <div className="relative mx-3 mb-2 h-[82px] rounded-[20px] border border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)]/75 overflow-hidden">
+          <div className="absolute inset-x-0 bottom-0 h-[32px] px-2 pb-1 opacity-45 pointer-events-none">
             <KovaWidgetWaveCanvas
               isPlaying={isPlaying}
               theme={theme}
@@ -349,30 +349,30 @@ export function KovaWidgetCard({
             />
           </div>
 
-          <div className="relative z-10 h-full px-3 flex items-end justify-between gap-2">
-            <div className="pb-2.5 min-w-0 max-w-[58%]">
-              <div className="text-[11px] font-medium text-[var(--kova-muted)] truncate">
+          <div className="relative z-10 h-full px-3 flex items-stretch justify-between gap-2">
+            <div className="pt-2.5 pb-2 min-w-0 max-w-[60%] flex flex-col justify-start">
+              <div className="text-[11px] font-semibold text-[var(--kova-muted)] truncate">
                 {qualityText} · {isPlaying ? 'Playing' : isBuffering ? 'Loading' : 'Paused'}
               </div>
               {onOpenLyrics ? (
                 <button
                   type="button"
                   onClick={onOpenLyrics}
-                  className="mt-0.5 flex items-center gap-1 text-[11px] text-[var(--kova-text)]/85 hover:text-[var(--kova-signal)] transition truncate max-w-full cursor-pointer"
+                  className="mt-1 flex items-center gap-1 text-[11px] font-medium text-[var(--kova-text)] hover:text-[var(--kova-signal)] transition truncate max-w-full cursor-pointer"
                   title="Open synced lyrics"
                 >
                   <Mic2 className="w-3 h-3 shrink-0 text-[var(--kova-signal)]" />
                   <span className="truncate">{activeLyric || 'Tap cat for poses'}</span>
                 </button>
               ) : (
-                <div className="mt-0.5 text-[11px] text-[var(--kova-text)]/80 truncate">
+                <div className="mt-1 text-[11px] font-medium text-[var(--kova-text)]/85 truncate">
                   {activeLyric || 'Tap cat for poses'}
                 </div>
               )}
             </div>
 
-            <div className="shrink-0 w-[132px] h-[72px] flex items-end justify-end -mr-2 -mb-1 pointer-events-auto">
-              <div className="origin-bottom-right scale-[0.58]">
+            <div className="shrink-0 w-[124px] h-full flex items-end justify-end -mr-2 -mb-1 pointer-events-auto">
+              <div className="origin-bottom-right scale-[0.56]">
                 <NekoHeroCat theme={theme} catState={catState} getWaveFrame={getWaveFrame} />
               </div>
             </div>

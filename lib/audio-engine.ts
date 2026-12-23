@@ -893,7 +893,10 @@ export class KovaAudioEngine {
       if (!preferNative) {
         el.crossOrigin = 'anonymous';
       }
-      el.preload = this.qualityMode === 'data_saver' ? 'metadata' : 'auto';
+      el.preload =
+        this.qualityMode === 'data_saver' || isConstrainedNetwork(readNetworkSignals())
+          ? 'metadata'
+          : 'auto';
       el.setAttribute('playsinline', 'true');
       el.setAttribute('webkit-playsinline', 'true');
       el.setAttribute('x-webkit-airplay', 'allow');
@@ -1750,7 +1753,52 @@ export class KovaAudioEngine {
       }
 
       if (preferred) {
-        const exactMatch = directList.find((c) => c.sourceId === preferred);
+        let exactMatch = directList.find((c) => c.sourceId === preferred);
+        if (!exactMatch && (preferred === 'jiosaavn' || preferred === 'saavn_mirror')) {
+          const mirrors =
+            preferred === 'saavn_mirror'
+              ? ['https://saavn.dev', 'https://saavn.sumit.co']
+              : ['https://saavn.sumit.co', 'https://saavn.dev'];
+          const q = encodeURIComponent(`${track.title} ${track.artist}`.trim());
+          for (const host of mirrors) {
+            try {
+              const resp = await fetch(`${host}/api/search/songs?query=${q}&limit=6`);
+              if (!resp.ok) continue;
+              const json = (await resp.json()) as {
+                data?: {
+                  results?: Array<{
+                    duration?: number;
+                    downloadUrl?: Array<{ quality?: string; url?: string; link?: string }>;
+                  }>;
+                };
+              };
+              const list = json?.data?.results || [];
+              const hit = list.find((item) => {
+                const dur = Number(item?.duration || 0);
+                return dur === 0 || dur >= 45;
+              });
+              const dl = hit?.downloadUrl || [];
+              const best =
+                dl.find((d) => String(d?.quality || '').includes('320')) ||
+                dl[dl.length - 1];
+              const link = best?.url || best?.link || '';
+              if (link.startsWith('https://')) {
+                exactMatch = {
+                  url: link,
+                  durationSec: Number(hit?.duration || track.durationSec || 0),
+                  sourceId: preferred,
+                  sourceLabel:
+                    preferred === 'saavn_mirror'
+                      ? 'Saavn Edge Mirror · 320 kbps'
+                      : 'JioSaavn HD · 320 kbps',
+                };
+                break;
+              }
+            } catch {
+              /* try next mirror */
+            }
+          }
+        }
         if (exactMatch) {
           this.stopAllOutputs(true);
           this.pendingSeekSec = resumeAt > 5 ? resumeAt : 0;
@@ -1760,12 +1808,9 @@ export class KovaAudioEngine {
           this.ytCandidateIdx = 0;
           this.activeSourceLabel = exactMatch.sourceLabel;
           this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
-          await this.loadHtmlAudioUrl(
-            this.getPreferredStreamUrl(exactMatch.url),
-            shouldPlay,
-            seq,
-            true,
-          );
+          const streamUrl = this.getPreferredStreamUrl(exactMatch.url);
+          this.onDirectStreamResolvedCallback?.(track, streamUrl, exactMatch.url);
+          await this.loadHtmlAudioUrl(streamUrl, shouldPlay, seq, true);
           return { ok: true, sourceLabel: this.activeSourceLabel };
         }
         // Requested source has no verified stream for this track — keep current playback running cleanly
@@ -2029,7 +2074,12 @@ export class KovaAudioEngine {
     };
 
     this.playbackMode = 'webaudio_stream';
-    audio.preload = autoPlay ? 'auto' : this.qualityMode === 'data_saver' ? 'metadata' : 'auto';
+    audio.preload =
+      !autoPlay ||
+      this.qualityMode === 'data_saver' ||
+      isConstrainedNetwork(readNetworkSignals())
+        ? 'metadata'
+        : 'auto';
     audio.src = url;
     audio.playbackRate = this.playbackRate;
     if (this.pendingSeekSec !== null && this.pendingSeekSec > 0) {
@@ -2325,7 +2375,10 @@ export class KovaAudioEngine {
   public setQualityMode(mode: QualityMode): void {
     this.qualityMode = mode;
     if (this.htmlAudio) {
-      this.htmlAudio.preload = mode === 'data_saver' ? 'metadata' : 'auto';
+      this.htmlAudio.preload =
+        mode === 'data_saver' || isConstrainedNetwork(readNetworkSignals())
+          ? 'metadata'
+          : 'auto';
     }
     this.applyQualityMode();
   }
@@ -2511,6 +2564,7 @@ export class KovaAudioEngine {
   private startProgressTick(): void {
     this.stopProgressTick();
     this.lastProgressAtMs = Date.now();
+    let lastPosStatePushMs = 0;
     this.tickTimer = setInterval(() => {
       if (!this.isPlaying || !this.currentTrack || this.disposed) return;
       const nowMs = Date.now();
@@ -2600,10 +2654,12 @@ export class KovaAudioEngine {
 
       if (
         this.backgroundRunning &&
+        nowMs - lastPosStatePushMs >= 5000 &&
         typeof navigator !== 'undefined' &&
         'mediaSession' in navigator &&
         typeof navigator.mediaSession.setPositionState === 'function'
       ) {
+        lastPosStatePushMs = nowMs;
         const dur = this.getDuration();
         if (dur > 1 && this.currentTimeSec >= 0 && this.currentTimeSec <= dur) {
           try {
@@ -2617,7 +2673,7 @@ export class KovaAudioEngine {
           }
         }
       }
-    }, 250);
+    }, 500);
   }
 
   private stopProgressTick(): void {
