@@ -12,6 +12,7 @@ import {
 
 interface SnowPilePhysicsCanvasProps {
   theme?: ThemeMode;
+  paused?: boolean;
 }
 
 /**
@@ -19,7 +20,10 @@ interface SnowPilePhysicsCanvasProps {
  * Samples visible buttons, music cards, and hero banner ledges and simulates real falling
  * snowflakes that collide, accumulate into smooth drifts above UI elements, and scatter softly on touch/hover.
  */
-export function SnowPilePhysicsCanvas({ theme = 'dark' }: SnowPilePhysicsCanvasProps) {
+export function SnowPilePhysicsCanvas({
+  theme = 'dark',
+  paused = false,
+}: SnowPilePhysicsCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const themeRef = useRef<ThemeMode>(theme);
 
@@ -30,6 +34,11 @@ export function SnowPilePhysicsCanvas({ theme = 'dark' }: SnowPilePhysicsCanvasP
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || typeof window === 'undefined') return;
+    if (paused) {
+      const clearCtx = canvas.getContext('2d');
+      clearCtx?.clearRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -250,7 +259,7 @@ export function SnowPilePhysicsCanvas({ theme = 'dark' }: SnowPilePhysicsCanvasP
       window.removeEventListener('pointerdown', onPointerDown);
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, []);
+  }, [paused]);
 
   return (
     <canvas

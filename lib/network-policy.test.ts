@@ -1,7 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  computeRetryBackoffMs,
   isConstrainedNetwork,
+  isMeteredOrCellular,
   resolveEffectiveApiQuality,
   resolveTargetBitrateTier,
   shouldAutoCachePlayingTrack,
@@ -114,5 +116,56 @@ describe('network-policy', () => {
       }),
       false,
     );
+    assert.equal(
+      shouldPrefetchUpcomingTrack({
+        qualityMode: 'original',
+        signals: { online: true, effectiveType: '4g', downlinkMbps: 25 },
+        batteryDataSaver: true,
+      }),
+      false,
+    );
+  });
+
+  it('enforces Battery & Data Saver and Wi-Fi-only auto-caching on cellular links', () => {
+    assert.equal(isMeteredOrCellular({ connectionType: 'cellular' }), true);
+    assert.equal(isMeteredOrCellular({ connectionType: 'wifi' }), false);
+    assert.equal(
+      resolveTargetBitrateTier('original', { connectionType: 'cellular' }, { batteryDataSaver: true }),
+      '96',
+    );
+    assert.equal(
+      resolveTargetBitrateTier('original', { connectionType: 'wifi' }, { batteryDataSaver: true }),
+      '160',
+    );
+    assert.equal(
+      shouldAutoCachePlayingTrack({
+        playlistCacheEnabled: true,
+        qualityMode: 'original',
+        signals: { online: true, connectionType: 'cellular', effectiveType: '4g', downlinkMbps: 20 },
+        hasBufferedEnough: true,
+        alreadyCached: false,
+        wifiOnlyAutoCache: true,
+      }),
+      false,
+    );
+    assert.equal(
+      shouldAutoCachePlayingTrack({
+        playlistCacheEnabled: true,
+        qualityMode: 'original',
+        signals: { online: true, connectionType: 'wifi', effectiveType: '4g', downlinkMbps: 20 },
+        hasBufferedEnough: true,
+        alreadyCached: false,
+        wifiOnlyAutoCache: true,
+        batteryDataSaver: true,
+      }),
+      true,
+    );
+  });
+
+  it('computes bounded exponential retry backoff with jitter', () => {
+    assert.equal(computeRetryBackoffMs(0, 0.5), 1500);
+    assert.equal(computeRetryBackoffMs(2, 0.25), 4250);
+    assert.equal(computeRetryBackoffMs(10, 0), 30000);
+    assert.equal(computeRetryBackoffMs(10, 1), 31000);
   });
 });

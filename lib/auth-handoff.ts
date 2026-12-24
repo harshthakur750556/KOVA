@@ -82,7 +82,12 @@ export function parseGoogleHandoffInput(raw: string): GoogleHandoffCredentials |
   const trimmed = (raw || '').trim();
   if (!trimmed) return null;
 
-  if (trimmed.startsWith('kova://') || trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+  if (
+    trimmed.startsWith('kova://') ||
+    trimmed.startsWith('kova-beta://') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('https://')
+  ) {
     try {
       const parsed = new URL(trimmed);
       const idToken = parsed.searchParams.get('idToken') || parsed.searchParams.get('id_token') || undefined;
@@ -139,12 +144,15 @@ export function parseGoogleHandoffInput(raw: string): GoogleHandoffCredentials |
   return null;
 }
 
-export function buildAndroidDeepLink(creds: GoogleHandoffCredentials): string {
+export function buildAndroidDeepLink(
+  creds: GoogleHandoffCredentials,
+  scheme: 'kova' | 'kova-beta' = 'kova',
+): string {
   const qs = new URLSearchParams();
   if (creds.idToken) qs.set('idToken', creds.idToken);
   if (creds.accessToken) qs.set('accessToken', creds.accessToken);
   if (creds.email) qs.set('email', creds.email);
   if (creds.displayName) qs.set('displayName', creds.displayName);
   if (creds.error) qs.set('error', creds.error);
-  return `kova://auth?${qs.toString()}`;
+  return `${scheme}://auth?${qs.toString()}`;
 }

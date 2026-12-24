@@ -14,6 +14,8 @@ const ALLOWED_SOURCE_IDS = new Set<AudioSourceId>([
 ]);
 
 export async function GET(req: NextRequest) {
+  const startedAt = Date.now();
+  const traceId = (req.headers.get('x-trace-id') || '').trim().slice(0, 80) || `wk_${startedAt.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   const title = (req.nextUrl.searchParams.get('title') || '').trim().slice(0, 180);
   const artist = (req.nextUrl.searchParams.get('artist') || '').trim().slice(0, 140);
   const durRaw = Number(req.nextUrl.searchParams.get('duration') || '0');
@@ -45,7 +47,10 @@ export async function GET(req: NextRequest) {
   const quality = (req.nextUrl.searchParams.get('quality') || '').trim().toLowerCase();
 
   if (!title) {
-    return NextResponse.json({ ok: false, error: 'Track title is required.' }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: 'Track title is required.' },
+      { status: 400, headers: { 'x-trace-id': traceId } },
+    );
   }
 
   try {
@@ -76,18 +81,51 @@ export async function GET(req: NextRequest) {
       });
     }
     const primaryDirect = candidates[0]?.url || result.directAudioUrl;
-    return NextResponse.json({
-      ok: true,
-      directAudioUrl: primaryDirect,
-      directAudioCandidates: candidates,
-      sourceId: candidates[0]?.sourceId || result.sourceId,
-      sourceLabel: candidates[0]?.sourceLabel || result.sourceLabel,
-      videoIds: result.videoIds,
-      primaryVideoId: result.videoIds[0] || null,
-      durationSec: result.durationSec,
-      verifiedFull: Boolean(primaryDirect || result.videoIds.length > 0),
-    });
-  } catch {
+    const sourceId = candidates[0]?.sourceId || result.sourceId;
+    console.info(
+      JSON.stringify({
+        source: 'worker',
+        category: 'RESOLVER',
+        event: 'full_audio_resolved',
+        traceId,
+        path: '/api/full-audio',
+        status: 200,
+        latencyMs: Date.now() - startedAt,
+        provider: sourceId || null,
+        candidateCount: candidates.length,
+        videoIdCount: result.videoIds.length,
+        broad,
+        quality: quality || 'default',
+      }),
+    );
+    return NextResponse.json(
+      {
+        ok: true,
+        directAudioUrl: primaryDirect,
+        directAudioCandidates: candidates,
+        sourceId,
+        sourceLabel: candidates[0]?.sourceLabel || result.sourceLabel,
+        videoIds: result.videoIds,
+        primaryVideoId: result.videoIds[0] || null,
+        durationSec: result.durationSec,
+        verifiedFull: Boolean(primaryDirect || result.videoIds.length > 0),
+        traceId,
+      },
+      { headers: { 'x-trace-id': traceId } },
+    );
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        source: 'worker',
+        category: 'RESOLVER',
+        event: 'full_audio_error',
+        traceId,
+        path: '/api/full-audio',
+        status: 502,
+        latencyMs: Date.now() - startedAt,
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
     return NextResponse.json(
       {
         ok: false,
@@ -99,8 +137,9 @@ export async function GET(req: NextRequest) {
         primaryVideoId: null,
         durationSec: null,
         verifiedFull: false,
+        traceId,
       },
-      { status: 502 },
+      { status: 502, headers: { 'x-trace-id': traceId } },
     );
   }
 }

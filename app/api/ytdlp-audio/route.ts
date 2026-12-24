@@ -13,16 +13,22 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
+  const startedAt = Date.now();
+  const traceId = (req.headers.get('x-trace-id') || '').trim().slice(0, 80) || `wk_${startedAt.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   const mode = (req.nextUrl.searchParams.get('mode') || 'stream').trim().toLowerCase();
   if (mode === 'info') {
     const tools = await detectMediaTools();
-    return NextResponse.json({
-      ok: true,
-      ytdlpAvailable: Boolean(tools.ytdlpPath),
-      aria2cAvailable: Boolean(tools.aria2cPath),
-      downloader: tools.downloader,
-      cookiesConfigured: Boolean(tools.cookiesPath),
-    });
+    return NextResponse.json(
+      {
+        ok: true,
+        ytdlpAvailable: Boolean(tools.ytdlpPath),
+        aria2cAvailable: Boolean(tools.aria2cPath),
+        downloader: tools.downloader,
+        cookiesConfigured: Boolean(tools.cookiesPath),
+        traceId,
+      },
+      { headers: { 'x-trace-id': traceId } },
+    );
   }
 
   const videoId = sanitizeYouTubeVideoId(req.nextUrl.searchParams.get('videoId'));
@@ -34,8 +40,8 @@ export async function GET(req: NextRequest) {
 
   if (!videoId && !title) {
     return NextResponse.json(
-      { ok: false, reason: 'invalid_input', error: 'Provide videoId or title.' },
-      { status: 400 },
+      { ok: false, reason: 'invalid_input', error: 'Provide videoId or title.', traceId },
+      { status: 400, headers: { 'x-trace-id': traceId } },
     );
   }
 
@@ -48,14 +54,28 @@ export async function GET(req: NextRequest) {
   });
   if (!result.ok || !result.filePath) {
     const status = result.reason === 'ytdlp_unavailable' || result.reason === 'bot_blocked' ? 503 : 404;
+    console.warn(
+      JSON.stringify({
+        source: 'worker',
+        category: 'DOWNLOAD',
+        event: 'ytdlp_audio_failed',
+        traceId,
+        path: '/api/ytdlp-audio',
+        status,
+        latencyMs: Date.now() - startedAt,
+        downloader: result.downloader,
+        reason: result.reason || 'no_stream',
+      }),
+    );
     return NextResponse.json(
       {
         ok: false,
         downloader: result.downloader,
         reason: result.reason || 'no_stream',
         error: result.error || 'Unable to extract audio via yt-dlp.',
+        traceId,
       },
-      { status },
+      { status, headers: { 'x-trace-id': traceId } },
     );
   }
 
@@ -70,8 +90,9 @@ export async function GET(req: NextRequest) {
     'Accept-Ranges': 'bytes',
     'Cache-Control': 'public, max-age=3600',
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges, Content-Type, X-Kova-Downloader',
+    'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges, Content-Type, X-Kova-Downloader, x-trace-id',
     'X-Kova-Downloader': result.downloader,
+    'x-trace-id': traceId,
   });
 
   if (rangeHeader) {

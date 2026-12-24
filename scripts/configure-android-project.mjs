@@ -1268,37 +1268,56 @@ public class KovaUpdateFileProvider extends FileProvider {
 `,
 );
 
-// 4.0 Thread-safe persistent rolling native diagnostic logger & Downloads exporter (Beta Testing Clone)
+// 4.0 Thread-safe async unified JSONL diagnostic logger & Downloads exporter (Beta Testing Clone)
 fs.writeFileSync(
   path.join(javaPkgDir, 'KovaBetaLogger.java'),
   `package com.xeno.kova;
 
+import android.app.ActivityManager;
+import android.app.ApplicationExitInfo;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.os.Process;
 import android.provider.MediaStore;
+import android.util.Base64;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import org.json.JSONObject;
 
 public final class KovaBetaLogger {
     private static final Object LOCK = new Object();
     private static final boolean BETA_BUILD = ${isBetaClone ? 'true' : 'false'};
     private static final String LOG_FILE_NAME = "kova-beta-native.log";
-    private static final long MAX_BYTES = 340L * 1024L;
-    private static final long TRIM_KEEP_BYTES = 240L * 1024L;
+    private static final String JSONL_FILE_NAME = "kova-beta-native.jsonl";
+    private static final String JSONL_PREV_FILE_NAME = "kova-beta-native.prev.jsonl";
+    private static final long MAX_JSONL_BYTES = 50L * 1024L * 1024L; // 50 MB rotation
+    private static final long MAX_TXT_BYTES = 4L * 1024L * 1024L;
+    private static final long BOOT_AT_MS = System.currentTimeMillis();
+    private static final String SESSION_ID = "nses_" + Long.toString(BOOT_AT_MS, 36);
+    private static final AtomicLong SEQ = new AtomicLong(1L);
+    private static final AtomicLong DROPPED = new AtomicLong(0L);
+    private static final AtomicBoolean HOOKS_INSTALLED = new AtomicBoolean(false);
+    private static final ExecutorService WRITER = Executors.newSingleThreadExecutor();
 
     private KovaBetaLogger() {}
 
@@ -1310,67 +1329,263 @@ public final class KovaBetaLogger {
         return new File(ctx.getFilesDir(), LOG_FILE_NAME);
     }
 
-    private static String nowIsoUtc() {
-        SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
-        fmt.setTimeZone(TimeZone.getTimeZone("UTC"));
-        return fmt.format(new Date());
+    private static File getJsonlFile(Context ctx) {
+        return new File(ctx.getFilesDir(), JSONL_FILE_NAME);
     }
 
+    private static File getJsonlPrevFile(Context ctx) {
+        return new File(ctx.getFilesDir(), JSONL_PREV_FILE_NAME);
+    }
+
+    private static String nowIsoUtc(long ms) {
+        SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
+        fmt.setTimeZone(TimeZone.getTimeZone("UTC"));
+        return fmt.format(new Date(ms));
+    }
+
+    /**
+     * Redacts bearer tokens, cookies, API keys, emails, and signed URL secrets while
+     * preserving host, path, HTTP status, itag, expiry, and error codes (e.g. code=unavailable).
+     */
     public static String sanitize(String raw) {
         if (raw == null) return "";
         String cleaned = raw.replace('\\r', ' ').replace('\\n', ' ');
         cleaned = cleaned.replaceAll("(?i)Bearer\\\\s+[A-Za-z0-9._\\\\-~+/=]+", "Bearer [REDACTED]");
-        cleaned = cleaned.replaceAll("(?i)(token|id_token|access_token|refresh_token|password|secret|apikey|api_key|key|cookie|code)=[^&\\\\s\\\"]+", "$1=[REDACTED]");
-        if (cleaned.length() > 900) {
-            cleaned = cleaned.substring(0, 900) + "...(truncated)";
+        cleaned = cleaned.replaceAll("(?i)(token|id_token|idToken|access_token|accessToken|refresh_token|refreshToken|password|secret|apikey|api_key|apiKey|key|cookie|sig|signature|lsig)=[^&\\\\s\\\"']+", "$1=[REDACTED]");
+        cleaned = cleaned.replaceAll("\\\\b([A-Za-z0-9._%+-]{1,2})[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\\\\.[A-Za-z]{2,})\\\\b", "$1***@$2");
+        if (cleaned.length() > 1400) {
+            cleaned = cleaned.substring(0, 1400) + "...(truncated)";
         }
         return cleaned;
     }
 
-    public static void log(Context ctx, String level, String tag, String message) {
-        if (!BETA_BUILD || ctx == null) return;
-        try {
-            String lvl = (level == null || level.isEmpty()) ? "INFO" : level.toUpperCase(Locale.US);
-            String tg = (tag == null || tag.isEmpty()) ? "NATIVE" : tag.toUpperCase(Locale.US);
-            String line = "[" + nowIsoUtc() + "] [" + lvl + "] [" + tg + "] " + sanitize(message) + "\\n";
-            synchronized (LOCK) {
-                File f = getLogFile(ctx.getApplicationContext());
-                try (FileOutputStream fos = new FileOutputStream(f, true)) {
-                    fos.write(line.getBytes(StandardCharsets.UTF_8));
-                }
-                if (f.length() > MAX_BYTES) {
-                    trimLogFile(f);
-                }
+    private static void rotateIfNeededLocked(File current, File prev, long maxBytes) {
+        if (current.exists() && current.length() >= maxBytes) {
+            if (prev.exists() && !prev.delete()) {
+                DROPPED.incrementAndGet();
             }
-        } catch (Throwable ignored) {}
+            if (!current.renameTo(prev)) {
+                DROPPED.incrementAndGet();
+            }
+        }
     }
 
-    private static void trimLogFile(File f) {
-        try {
-            long len = f.length();
-            if (len <= TRIM_KEEP_BYTES) return;
-            byte[] buf = new byte[(int) Math.min(len, TRIM_KEEP_BYTES)];
-            try (FileInputStream fis = new FileInputStream(f)) {
-                long skip = Math.max(0L, len - buf.length);
-                long skipped = fis.skip(skip);
-                while (skipped < skip) {
-                    long more = fis.skip(skip - skipped);
-                    if (more <= 0) break;
-                    skipped += more;
+    private static void appendLineSync(Context ctx, String txtLine, String jsonLine) {
+        if (!BETA_BUILD || ctx == null) return;
+        synchronized (LOCK) {
+            try {
+                File txtFile = getLogFile(ctx.getApplicationContext());
+                rotateIfNeededLocked(txtFile, new File(ctx.getFilesDir(), LOG_FILE_NAME + ".prev"), MAX_TXT_BYTES);
+                try (FileOutputStream fos = new FileOutputStream(txtFile, true)) {
+                    fos.write((txtLine + "\\n").getBytes(StandardCharsets.UTF_8));
                 }
-                int n = fis.read(buf);
-                if (n <= 0) return;
-                String tail = new String(buf, 0, n, StandardCharsets.UTF_8);
-                int firstNl = tail.indexOf('\\n');
-                if (firstNl >= 0 && firstNl + 1 < tail.length()) {
-                    tail = tail.substring(firstNl + 1);
-                }
-                String header = "[" + nowIsoUtc() + "] [INFO] [NATIVE_LOG] Trimmed older native log lines to stay within storage cap\\n";
-                try (FileOutputStream fos = new FileOutputStream(f, false)) {
-                    fos.write((header + tail).getBytes(StandardCharsets.UTF_8));
+            } catch (Throwable err) {
+                DROPPED.incrementAndGet();
+                System.err.println("[KovaBetaLogger] txt write failed: " + err.getMessage());
+            }
+            if (jsonLine != null && !jsonLine.isEmpty()) {
+                try {
+                    File jsonFile = getJsonlFile(ctx.getApplicationContext());
+                    rotateIfNeededLocked(jsonFile, getJsonlPrevFile(ctx.getApplicationContext()), MAX_JSONL_BYTES);
+                    try (FileOutputStream fos = new FileOutputStream(jsonFile, true)) {
+                        fos.write((jsonLine + "\\n").getBytes(StandardCharsets.UTF_8));
+                    }
+                } catch (Throwable err) {
+                    DROPPED.incrementAndGet();
+                    System.err.println("[KovaBetaLogger] jsonl write failed: " + err.getMessage());
                 }
             }
-        } catch (Throwable ignored) {}
+        }
+    }
+
+    private static String buildJsonlRecord(
+        String level,
+        String category,
+        String event,
+        String message,
+        String traceId,
+        String errorStr,
+        String stackStr
+    ) {
+        long nowMs = System.currentTimeMillis();
+        long seq = SEQ.getAndIncrement();
+        JSONObject obj = new JSONObject();
+        try {
+            obj.put("id", seq);
+            obj.put("seq", seq);
+            obj.put("ts", nowIsoUtc(nowMs));
+            obj.put("tsMs", nowMs);
+            obj.put("elapsedMs", Math.max(0L, nowMs - BOOT_AT_MS));
+            obj.put("level", level.toLowerCase(Locale.US));
+            obj.put("category", category.toUpperCase(Locale.US));
+            obj.put("event", event != null ? event : "log");
+            obj.put("sessionId", SESSION_ID);
+            obj.put("traceId", traceId != null ? traceId : JSONObject.NULL);
+            obj.put("thread", Thread.currentThread().getName());
+            obj.put("process", "android:" + Process.myPid());
+            obj.put("source", "native");
+            JSONObject data = new JSONObject();
+            data.put("message", sanitize(message));
+            obj.put("data", data);
+            obj.put("error", errorStr != null ? sanitize(errorStr) : JSONObject.NULL);
+            obj.put("stack", stackStr != null ? sanitize(stackStr) : JSONObject.NULL);
+            return obj.toString();
+        } catch (Throwable err) {
+            System.err.println("[KovaBetaLogger] buildJsonlRecord failed: " + err.getMessage());
+            return "";
+        }
+    }
+
+    public static void log(Context ctx, String level, String tag, String message) {
+        logWithTrace(ctx, level, tag, tag, message, null, null, false);
+    }
+
+    public static void logException(Context ctx, String tag, String contextMsg, Throwable error, boolean sync) {
+        StringWriter sw = new StringWriter();
+        if (error != null) {
+            error.printStackTrace(new PrintWriter(sw));
+        }
+        String errStr = error != null ? (error.getClass().getSimpleName() + ": " + error.getMessage()) : "unknown";
+        logWithTrace(ctx, "ERROR", tag, "exception", contextMsg, null, errStr + " | " + sw.toString(), sync);
+    }
+
+    public static void logWithTrace(
+        final Context ctx,
+        final String level,
+        final String category,
+        final String event,
+        final String message,
+        final String traceId,
+        final String errorAndStack,
+        boolean sync
+    ) {
+        if (!BETA_BUILD || ctx == null) return;
+        final Context app = ctx.getApplicationContext();
+        final String lvl = (level == null || level.isEmpty()) ? "INFO" : level.toUpperCase(Locale.US);
+        final String cat = (category == null || category.isEmpty()) ? "NATIVE" : category.toUpperCase(Locale.US);
+        final String ev = (event == null || event.isEmpty()) ? cat : event;
+        final long nowMs = System.currentTimeMillis();
+        final String tracePart = (traceId != null && !traceId.isEmpty()) ? " [trace=" + sanitize(traceId) + "]" : "";
+        final String txtLine = "[" + nowIsoUtc(nowMs) + "] [" + lvl + "] [" + cat + "]" + tracePart + " " + sanitize(message);
+        final String jsonLine = buildJsonlRecord(lvl, cat, ev, message, traceId, errorAndStack, null);
+        if (sync) {
+            appendLineSync(app, txtLine, jsonLine);
+            return;
+        }
+        try {
+            WRITER.execute(() -> appendLineSync(app, txtLine, jsonLine));
+        } catch (Throwable err) {
+            DROPPED.incrementAndGet();
+            appendLineSync(app, txtLine, jsonLine);
+        }
+    }
+
+    public static void appendBatchJsonl(final Context ctx, final String rawJsonl) {
+        if (!BETA_BUILD || ctx == null || rawJsonl == null || rawJsonl.trim().isEmpty()) return;
+        final Context app = ctx.getApplicationContext();
+        try {
+            WRITER.execute(() -> {
+                synchronized (LOCK) {
+                    try {
+                        File jsonFile = getJsonlFile(app);
+                        rotateIfNeededLocked(jsonFile, getJsonlPrevFile(app), MAX_JSONL_BYTES);
+                        String[] lines = rawJsonl.split("\\\\r?\\\\n");
+                        try (FileOutputStream fos = new FileOutputStream(jsonFile, true)) {
+                            for (String ln : lines) {
+                                if (ln == null || ln.trim().isEmpty()) continue;
+                                String cleanLine = ln.replaceAll("(?i)Bearer\\\\s+[A-Za-z0-9._\\\\-~+/=]+", "Bearer [REDACTED]")
+                                    .replaceAll("(?i)(token|id_token|idToken|access_token|accessToken|refresh_token|refreshToken|password|secret|apikey|api_key|apiKey|key|cookie|sig|signature|lsig)=[^&\\\\s\\\"']+", "$1=[REDACTED]")
+                                    .replaceAll("\\\\b([A-Za-z0-9._%+-]{1,2})[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\\\\.[A-Za-z]{2,})\\\\b", "$1***@$2");
+                                fos.write((cleanLine + "\\n").getBytes(StandardCharsets.UTF_8));
+                            }
+                        }
+                    } catch (Throwable err) {
+                        DROPPED.incrementAndGet();
+                        System.err.println("[KovaBetaLogger] appendBatchJsonl failed: " + err.getMessage());
+                    }
+                }
+            });
+        } catch (Throwable err) {
+            DROPPED.incrementAndGet();
+            System.err.println("[KovaBetaLogger] batch executor failed: " + err.getMessage());
+        }
+    }
+
+    public static void markBug(Context ctx, String note, String snapshotJson) {
+        logWithTrace(
+            ctx,
+            "WARN",
+            "BUG_MARK",
+            "user_marked_bug",
+            "note=" + sanitize(note) + " snapshot=" + sanitize(snapshotJson),
+            "nb_" + Long.toString(System.currentTimeMillis(), 36),
+            null,
+            true
+        );
+    }
+
+    public static void installCrashAndExitHooks(final Context ctx) {
+        if (!BETA_BUILD || ctx == null || !HOOKS_INSTALLED.compareAndSet(false, true)) return;
+        final Context app = ctx.getApplicationContext();
+
+        // 1. Uncaught Java/Kotlin exception handler (writes synchronously before process dies)
+        final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
+            try {
+                StringWriter sw = new StringWriter();
+                throwable.printStackTrace(new PrintWriter(sw));
+                String msg = "FATAL uncaught exception on thread=" + thread.getName() + " " + throwable.getClass().getName() + ": " + throwable.getMessage();
+                String jsonLine = buildJsonlRecord("ERROR", "CRASH", "uncaught_exception", msg, null, throwable.toString(), sw.toString());
+                appendLineSync(app, "[" + nowIsoUtc(System.currentTimeMillis()) + "] [ERROR] [CRASH] " + sanitize(msg), jsonLine);
+            } catch (Throwable ignored) {
+                System.err.println("[KovaBetaLogger] crash handler write failed: " + ignored.getMessage());
+            }
+            if (previous != null) {
+                previous.uncaughtException(thread, throwable);
+            }
+        });
+
+        // 2. Android 11+ (API 30) ApplicationExitInfo capture (ANR, low memory, native crash)
+        if (Build.VERSION.SDK_INT >= 30) {
+            WRITER.execute(() -> {
+                try {
+                    ActivityManager am = (ActivityManager) app.getSystemService(Context.ACTIVITY_SERVICE);
+                    if (am == null) return;
+                    List<ApplicationExitInfo> reasons = am.getHistoricalProcessExitReasons(app.getPackageName(), 0, 5);
+                    if (reasons == null) return;
+                    for (ApplicationExitInfo info : reasons) {
+                        String summary = "prevExit reason=" + info.getReason()
+                            + " status=" + info.getStatus()
+                            + " importance=" + info.getImportance()
+                            + " ts=" + info.getTimestamp()
+                            + " desc=" + info.getDescription();
+                        logWithTrace(app, info.getReason() == ApplicationExitInfo.REASON_EXIT_SELF ? "INFO" : "WARN", "CRASH", "app_exit_info", summary, null, null, false);
+                    }
+                } catch (Throwable err) {
+                    System.err.println("[KovaBetaLogger] exit reasons read failed: " + err.getMessage());
+                }
+            });
+        }
+    }
+
+    public static String collectRecentLogcat(int maxLines) {
+        if (!BETA_BUILD) return "";
+        StringBuilder sb = new StringBuilder();
+        try {
+            int safeLines = Math.max(20, Math.min(400, maxLines));
+            ProcessBuilder pb = new ProcessBuilder("logcat", "-d", "--pid=" + Process.myPid(), "-t", String.valueOf(safeLines));
+            java.lang.Process p = pb.start();
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) {
+                    sb.append(sanitize(line)).append('\\n');
+                }
+            }
+            p.destroy();
+        } catch (Throwable err) {
+            sb.append("(logcat unavailable: ").append(err.getMessage()).append(")\\n");
+        }
+        return sb.toString();
     }
 
     public static String readAll(Context ctx) {
@@ -1384,7 +1599,29 @@ public final class KovaBetaLogger {
                 while ((line = br.readLine()) != null) {
                     sb.append(line).append('\\n');
                 }
-            } catch (Throwable ignored) {}
+            } catch (Throwable err) {
+                sb.append("(readAll error: ").append(err.getMessage()).append(")\\n");
+            }
+            return sb.toString();
+        }
+    }
+
+    public static String readAllJsonl(Context ctx) {
+        if (!BETA_BUILD || ctx == null) return "";
+        synchronized (LOCK) {
+            StringBuilder sb = new StringBuilder();
+            File[] files = new File[]{getJsonlPrevFile(ctx.getApplicationContext()), getJsonlFile(ctx.getApplicationContext())};
+            for (File f : files) {
+                if (!f.exists() || f.length() == 0L) continue;
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) {
+                        sb.append(line).append('\\n');
+                    }
+                } catch (Throwable err) {
+                    System.err.println("[KovaBetaLogger] readAllJsonl error: " + err.getMessage());
+                }
+            }
             return sb.toString();
         }
     }
@@ -1395,37 +1632,66 @@ public final class KovaBetaLogger {
         long bytes = 0L;
         if (BETA_BUILD && ctx != null) {
             synchronized (LOCK) {
-                File f = getLogFile(ctx.getApplicationContext());
+                File f = getJsonlFile(ctx.getApplicationContext());
                 if (f.exists()) {
                     bytes = f.length();
                     try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
                         while (br.readLine() != null) lines++;
-                    } catch (Throwable ignored) {}
+                    } catch (Throwable err) {
+                        System.err.println("[KovaBetaLogger] getStatsJson line count error: " + err.getMessage());
+                    }
                 }
             }
         }
         try {
             obj.put("bytes", bytes);
             obj.put("lineCount", lines);
+            obj.put("droppedCount", DROPPED.get());
+            obj.put("maxBytes", MAX_JSONL_BYTES);
             obj.put("nativeFileBytes", bytes);
             obj.put("nativeLineCount", lines);
             obj.put("isBetaClone", BETA_BUILD);
             obj.put("packageName", ctx != null ? ctx.getPackageName() : "");
-        } catch (Exception ignored) {}
+        } catch (Exception err) {
+            System.err.println("[KovaBetaLogger] getStatsJson error: " + err.getMessage());
+        }
         return obj.toString();
     }
 
     public static void clear(Context ctx) {
         if (!BETA_BUILD || ctx == null) return;
         synchronized (LOCK) {
-            File f = getLogFile(ctx.getApplicationContext());
-            if (f.exists()) {
-                try { f.delete(); } catch (Throwable ignored) {}
+            DROPPED.set(0L);
+            File[] targets = new File[]{
+                getLogFile(ctx.getApplicationContext()),
+                getJsonlFile(ctx.getApplicationContext()),
+                getJsonlPrevFile(ctx.getApplicationContext()),
+            };
+            for (File f : targets) {
+                if (f.exists() && !f.delete()) {
+                    System.err.println("[KovaBetaLogger] Failed to delete " + f.getName());
+                }
             }
         }
     }
 
     public static String saveToDownloads(Context ctx, String rawName, String content) {
+        if (content == null) return "{\\"ok\\":false,\\"error\\":\\"Missing log content\\"}";
+        return saveBytesToDownloads(ctx, rawName, content.getBytes(StandardCharsets.UTF_8), "text/plain", ".txt");
+    }
+
+    public static String saveBinaryToDownloads(Context ctx, String rawName, String base64Content, String mimeType) {
+        try {
+            byte[] payload = Base64.decode(base64Content != null ? base64Content : "", Base64.DEFAULT);
+            String safeMime = (mimeType != null && !mimeType.isEmpty()) ? mimeType : "application/zip";
+            String ext = safeMime.contains("zip") ? ".zip" : ".bin";
+            return saveBytesToDownloads(ctx, rawName, payload, safeMime, ext);
+        } catch (Throwable err) {
+            return "{\\"ok\\":false,\\"error\\":\\"" + sanitize(err.getMessage()) + "\\"}";
+        }
+    }
+
+    private static String saveBytesToDownloads(Context ctx, String rawName, byte[] payload, String mimeType, String requiredExt) {
         JSONObject res = new JSONObject();
         try {
             if (!BETA_BUILD) {
@@ -1433,26 +1699,24 @@ public final class KovaBetaLogger {
                 res.put("error", "Diagnostic log export is only available in KOVA Beta developer builds");
                 return res.toString();
             }
-            if (ctx == null || content == null) {
+            if (ctx == null || payload == null) {
                 res.put("ok", false);
-                res.put("error", "Missing log content or Android context");
+                res.put("error", "Missing log payload or Android context");
                 return res.toString();
             }
-            String safeName = (rawName != null ? rawName : "kova-beta-diagnostic-log.txt")
+            String safeName = (rawName != null ? rawName : "kova-beta-diagnostic-log" + requiredExt)
                 .replaceAll("[\\\\\\\\/:*?\\\"<>|\\\\p{Cntrl}]+", "_")
                 .trim();
-            if (safeName.isEmpty()) safeName = "kova-beta-diagnostic-log.txt";
-            if (!safeName.toLowerCase(Locale.US).endsWith(".txt")) safeName += ".txt";
-            if (safeName.length() > 120) safeName = safeName.substring(0, 116) + ".txt";
-
-            byte[] payload = content.getBytes(StandardCharsets.UTF_8);
+            if (safeName.isEmpty()) safeName = "kova-beta-diagnostic-log" + requiredExt;
+            if (!safeName.toLowerCase(Locale.US).endsWith(requiredExt)) safeName += requiredExt;
+            if (safeName.length() > 120) safeName = safeName.substring(0, 120 - requiredExt.length()) + requiredExt;
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 try {
                     ContentResolver resolver = ctx.getContentResolver();
                     ContentValues cv = new ContentValues();
                     cv.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
-                    cv.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
+                    cv.put(MediaStore.Downloads.MIME_TYPE, mimeType);
                     cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/KOVA");
                     cv.put(MediaStore.Downloads.IS_PENDING, 1);
                     Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
@@ -1472,7 +1736,9 @@ public final class KovaBetaLogger {
                         res.put("location", "Downloads/KOVA/" + safeName);
                         return res.toString();
                     }
-                } catch (Throwable ignored) {}
+                } catch (Throwable err) {
+                    System.err.println("[KovaBetaLogger] MediaStore save failed: " + err.getMessage());
+                }
             }
 
             try {
@@ -1488,7 +1754,9 @@ public final class KovaBetaLogger {
                 res.put("path", outFile.getAbsolutePath());
                 res.put("location", outFile.getAbsolutePath());
                 return res.toString();
-            } catch (Throwable ignored) {}
+            } catch (Throwable err) {
+                System.err.println("[KovaBetaLogger] public dir save failed: " + err.getMessage());
+            }
 
             File appDir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
             if (appDir != null) {
@@ -1511,7 +1779,9 @@ public final class KovaBetaLogger {
             try {
                 res.put("ok", false);
                 res.put("error", t.getMessage() != null ? t.getMessage() : "Write error");
-            } catch (Exception ignored) {}
+            } catch (Exception err) {
+                System.err.println("[KovaBetaLogger] JSON build error: " + err.getMessage());
+            }
         }
         return res.toString();
     }
@@ -3652,6 +3922,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         activeInstance = this;
+        KovaBetaLogger.installCrashAndExitHooks(getApplicationContext());
         KovaBetaLogger.log(getApplicationContext(), "INFO", "APP_LIFE", "MainActivity onCreate pkg=" + getPackageName() + " beta=" + KovaBetaLogger.isBetaBuild());
 
         // Lazily initialize on-device yt-dlp + ffmpeg + aria2c on background thread
@@ -4503,8 +4774,18 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public void logBatchJsonl(String jsonl) {
+            KovaBetaLogger.appendBatchJsonl(getApplicationContext(), jsonl);
+        }
+
+        @JavascriptInterface
         public String getNativeLogs() {
             return KovaBetaLogger.readAll(getApplicationContext());
+        }
+
+        @JavascriptInterface
+        public String getNativeJsonl() {
+            return KovaBetaLogger.readAllJsonl(getApplicationContext());
         }
 
         @JavascriptInterface
@@ -4523,8 +4804,29 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public void markBug(String note, String snapshotJson) {
+            KovaBetaLogger.markBug(getApplicationContext(), note, snapshotJson);
+        }
+
+        @JavascriptInterface
         public String saveLogToDownloads(String fileName, String content) {
             return KovaBetaLogger.saveToDownloads(getApplicationContext(), fileName, content);
+        }
+
+        @JavascriptInterface
+        public String saveBinaryToDownloads(String fileName, String base64Content, String mimeType) {
+            return KovaBetaLogger.saveBinaryToDownloads(getApplicationContext(), fileName, base64Content, mimeType);
+        }
+
+        @JavascriptInterface
+        public String collectRecentLogcat() {
+            return KovaBetaLogger.collectRecentLogcat(200);
+        }
+
+        @JavascriptInterface
+        public void triggerTestCrash() {
+            if (!KovaBetaLogger.isBetaBuild()) return;
+            throw new RuntimeException("KOVA Beta forced diagnostic test crash");
         }
     }
 }

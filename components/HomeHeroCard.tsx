@@ -31,6 +31,7 @@ interface HomeHeroCardProps {
   getSpectrum?: (cols: number) => number[];
   getWaveFrame?: (bars?: number) => AudioWaveFrame;
   currentTrack: Track | null;
+  batterySaver?: boolean;
   onQuickPlay: () => void;
   onOpenPlaylists: () => void;
 }
@@ -83,12 +84,14 @@ function HeroAutumnFoliageStructure({ isLight }: { isLight: boolean }) {
 const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
   isPlaying,
   isLight,
+  batterySaver = false,
   spectrum,
   getSpectrum,
   getWaveFrame,
 }: {
   isPlaying: boolean;
   isLight: boolean;
+  batterySaver?: boolean;
   spectrum: number[];
   getSpectrum?: (cols: number) => number[];
   getWaveFrame?: (bars?: number) => AudioWaveFrame;
@@ -251,12 +254,12 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
     };
 
     const onVisibility = () => {
-      if (!document.hidden && isPlayingRef.current) startLoop();
+      if (!document.hidden && !batterySaver && isPlayingRef.current) startLoop();
     };
     document.addEventListener('visibilitychange', onVisibility);
 
     const initiallyMoving = drawStep(1 / 60);
-    if (isPlayingRef.current || initiallyMoving) {
+    if (!batterySaver && (isPlayingRef.current || initiallyMoving)) {
       startLoop();
     }
 
@@ -265,7 +268,7 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
       document.removeEventListener('visibilitychange', onVisibility);
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [isPlaying, isLight]);
+  }, [isPlaying, isLight, batterySaver]);
 
   return (
     <div
@@ -289,6 +292,7 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
   getSpectrum,
   getWaveFrame,
   currentTrack,
+  batterySaver = false,
   onQuickPlay,
   onOpenPlaylists,
 }: HomeHeroCardProps) {
@@ -343,7 +347,7 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
 
         {/* Live Amplitude-Synced Hero Music Wave */}
         <ControllerAudioWaveBg
-          isPlaying={isPlaying}
+          isPlaying={isPlaying && !batterySaver}
           getAudioBands={getSpectrum}
           getWaveFrame={getWaveFrame}
           variant="hero"
@@ -355,7 +359,7 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
         <div className="space-y-3.5 min-w-0 flex-1 pb-2 lg:pb-7 flex flex-col justify-center">
           {currentTrack && (
             <div className="inline-flex items-center gap-2 text-xs font-medium text-[var(--kova-muted)] max-w-sm">
-              <Disc3 className={`w-3.5 h-3.5 text-[var(--kova-signal)] shrink-0 ${isPlaying ? 'animate-spin' : ''}`} />
+              <Disc3 className={`w-3.5 h-3.5 text-[var(--kova-signal)] shrink-0 ${isPlaying && !batterySaver ? 'animate-spin' : ''}`} />
               <span className="truncate">
                 {isBuffering ? 'Buffering' : isPlaying ? 'Playing' : 'Ready to resume'}:{' '}
                 <strong className="text-[var(--kova-text)] font-semibold">{currentTrack.title}</strong>
@@ -433,12 +437,13 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
             <HeroSquareWaveCanvas
               isPlaying={isPlaying}
               isLight={isLight}
+              batterySaver={batterySaver}
               spectrum={spectrum}
               getSpectrum={getSpectrum}
               getWaveFrame={getWaveFrame}
             />
           </div>
-          <NekoHeroCat theme={theme} catState={catState} getWaveFrame={getWaveFrame} />
+          <NekoHeroCat theme={theme} catState={batterySaver ? 'idle' : catState} getWaveFrame={getWaveFrame} />
         </div>
       </div>
     </motion.section>

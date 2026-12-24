@@ -2,35 +2,49 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
+  Archive,
   Bug,
   Check,
   Copy,
   Download,
   FileText,
+  Flag,
   Layers,
+  Play,
   RefreshCw,
+  Search,
   Trash2,
 } from 'lucide-react';
 import {
   clearAllBetaDiagnosticLogs,
   copyBetaDiagnosticLog,
   exportBetaDiagnosticLog,
+  exportBetaDiagnosticZip,
   formatBetaLogLine,
   getBetaDiagnosticSummary,
   getBetaLogEntries,
   getNativeBetaLoggerBridge,
+  markBetaBug,
   subscribeBetaLogs,
   type BetaDiagnosticReportContext,
   type BetaLogCategory,
   type BetaLogEntry,
+  type BetaLogLevel,
 } from '@/lib/beta-logger';
+import {
+  DIAGNOSTIC_COVERAGE_TABLE,
+  runBetaSelfTests,
+  type BetaSelfTestResult,
+} from '@/lib/beta-diagnostics-selftest';
 import {
   evaluateFeatureRegistry,
   FEATURE_CATEGORY_LABELS,
   type FeatureCategory,
 } from '@/lib/feature-registry';
 import { formatBytes } from '@/lib/audio-utils';
+import { getOfflineVaultStats } from '@/lib/offline-vault';
 
 interface BetaDiagnosticsPanelProps {
   diagContext?: BetaDiagnosticReportContext;
@@ -41,12 +55,26 @@ interface BetaDiagnosticsPanelProps {
 const FILTER_CATEGORIES: Array<{ id: 'ALL' | BetaLogCategory; label: string }> = [
   { id: 'ALL', label: 'All' },
   { id: 'AUDIO', label: 'Audio' },
+  { id: 'PLAYER', label: 'Player' },
+  { id: 'RESOLVER', label: 'Resolver' },
   { id: 'SOURCE_SWITCH', label: 'Source Switch' },
   { id: 'WIDGET', label: 'Widget' },
   { id: 'OFFLINE', label: 'Offline' },
+  { id: 'NETWORK', label: 'Network' },
+  { id: 'CRASH', label: 'Crash' },
+  { id: 'BUG_MARK', label: 'Bug Marks' },
   { id: 'AUTH_SYNC', label: 'Auth & Sync' },
   { id: 'UPDATER', label: 'Updater' },
+  { id: 'SELF_TEST', label: 'Self-Test' },
   { id: 'APP', label: 'App' },
+];
+
+const LEVEL_FILTERS: Array<{ id: 'ALL' | BetaLogLevel; label: string }> = [
+  { id: 'ALL', label: 'All levels' },
+  { id: 'error', label: 'Errors' },
+  { id: 'warn', label: 'Warnings' },
+  { id: 'anomaly', label: 'Anomalies' },
+  { id: 'action', label: 'Actions' },
 ];
 
 export function BetaDiagnosticsPanel({
@@ -57,10 +85,17 @@ export function BetaDiagnosticsPanel({
   const [entries, setEntries] = useState<BetaLogEntry[]>([]);
   const [nativeLogs, setNativeLogs] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<'ALL' | BetaLogCategory>('ALL');
+  const [selectedLevel, setSelectedLevel] = useState<'ALL' | BetaLogLevel>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [traceFilter, setTraceFilter] = useState<string | null>(null);
   const [selectedRegistryCategory, setSelectedRegistryCategory] = useState<'ALL' | FeatureCategory>('ALL');
   const [onlyIssues, setOnlyIssues] = useState(false);
-  const [viewMode, setViewMode] = useState<'app' | 'native' | 'registry'>('app');
+  const [viewMode, setViewMode] = useState<'app' | 'native' | 'registry' | 'selftest'>('app');
+  const [bugNote, setBugNote] = useState('');
+  const [selfTests, setSelfTests] = useState<BetaSelfTestResult[]>([]);
+  const [runningSelfTests, setRunningSelfTests] = useState(false);
   const [busyExport, setBusyExport] = useState(false);
+  const [busyZip, setBusyZip] = useState(false);
   const [busyCopy, setBusyCopy] = useState(false);
   const [copiedOk, setCopiedOk] = useState(false);
   const [copiedRegistry, setCopiedRegistry] = useState(false);
@@ -98,17 +133,33 @@ export function BetaDiagnosticsPanel({
   }, [tick]);
 
   const filteredAppEntries = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return entries
       .filter((e) => (selectedCategory === 'ALL' ? true : e.category === selectedCategory))
-      .filter((e) => (onlyIssues ? e.level === 'error' || e.level === 'warn' : true))
-      .slice(-140)
+      .filter((e) => (selectedLevel === 'ALL' ? true : e.level === selectedLevel))
+      .filter((e) => (traceFilter ? e.traceId === traceFilter : true))
+      .filter((e) =>
+        onlyIssues ? e.level === 'error' || e.level === 'warn' || e.level === 'anomaly' : true,
+      )
+      .filter((e) => {
+        if (!q) return true;
+        const hay = `${e.category} ${e.event} ${e.traceId || ''} ${e.trackId || ''} ${e.error || ''} ${e.details ? JSON.stringify(e.details) : ''}`.toLowerCase();
+        return hay.includes(q);
+      })
+      .slice(-220)
       .reverse();
-  }, [entries, selectedCategory, onlyIssues]);
+  }, [entries, selectedCategory, selectedLevel, traceFilter, onlyIssues, searchQuery]);
 
   const nativePreviewLines = useMemo(() => {
     if (!nativeLogs.trim()) return [];
-    return nativeLogs.trim().split(/\r?\n/).slice(-140).reverse();
-  }, [nativeLogs]);
+    const q = searchQuery.trim().toLowerCase();
+    return nativeLogs
+      .trim()
+      .split(/\r?\n/)
+      .filter((line) => (q ? line.toLowerCase().includes(q) : true))
+      .slice(-200)
+      .reverse();
+  }, [nativeLogs, searchQuery]);
 
   const featureRegistry = useMemo(() => {
     void tick;
@@ -119,13 +170,57 @@ export function BetaDiagnosticsPanel({
       totalTracks: diagContext?.totalTracks,
       cloudUserUid: diagContext?.cloudUserUid,
     });
-  }, [tick, summary.isBetaClone, summary.packageName, diagContext?.offlineCount, diagContext?.totalTracks, diagContext?.cloudUserUid]);
+  }, [
+    tick,
+    summary.isBetaClone,
+    summary.packageName,
+    diagContext?.offlineCount,
+    diagContext?.totalTracks,
+    diagContext?.cloudUserUid,
+  ]);
 
   const filteredRegistryEntries = useMemo(() => {
     return featureRegistry.entries.filter((entry) =>
       selectedRegistryCategory === 'ALL' ? true : entry.category === selectedRegistryCategory,
     );
   }, [featureRegistry.entries, selectedRegistryCategory]);
+
+  const handleMarkBug = useCallback(() => {
+    const note = bugNote.trim() || 'Marked from Beta Diagnostics Panel';
+    const marked = markBetaBug(note, {
+      activeNav: diagContext?.activeNav,
+      isPlaying: diagContext?.isPlaying,
+      currentTrackTitle: diagContext?.currentTrackTitle,
+      activeSourceLabel: diagContext?.activeSourceLabel,
+      offlineCount: diagContext?.offlineCount,
+      totalTracks: diagContext?.totalTracks,
+    });
+    setBugNote('');
+    setStatusMessage(`Marked bug [trace=${marked.traceId}] with state snapshot.`);
+    reloadLogs();
+  }, [bugNote, diagContext, reloadLogs]);
+
+  const handleRunSelfTests = useCallback(async () => {
+    setRunningSelfTests(true);
+    setViewMode('selftest');
+    try {
+      const results = await runBetaSelfTests({
+        probeHealthUrl: '/api/health',
+        checkOfflineVault: async () => {
+          const stats = await getOfflineVaultStats();
+          return stats.count;
+        },
+      });
+      setSelfTests(results);
+      const passed = results.filter((r) => r.status === 'PASS').length;
+      const failed = results.filter((r) => r.status === 'FAIL').length;
+      const manual = results.filter((r) => r.status === 'MANUAL').length;
+      setStatusMessage(`Self-test finished: ${passed} PASS, ${failed} FAIL, ${manual} MANUAL.`);
+      reloadLogs();
+    } finally {
+      setRunningSelfTests(false);
+    }
+  }, [reloadLogs]);
 
   const handleCopyRegistry = useCallback(async () => {
     const json = JSON.stringify(featureRegistry, null, 2);
@@ -159,6 +254,23 @@ export function BetaDiagnosticsPanel({
       }
     }
   }, [featureRegistry]);
+
+  const handleExportZip = useCallback(async () => {
+    setBusyZip(true);
+    setStatusMessage(null);
+    try {
+      const res = await exportBetaDiagnosticZip(diagContext);
+      if (res.ok) {
+        setStatusMessage(
+          `Saved ${formatBytes(res.bytes)} diagnostic ZIP bundle (JSONL + summary + device + state + crashes) to ${res.location}.`,
+        );
+      } else {
+        setStatusMessage(res.error || 'Could not export Beta diagnostic ZIP.');
+      }
+    } finally {
+      setBusyZip(false);
+    }
+  }, [diagContext]);
 
   const handleDownload = useCallback(async () => {
     setBusyExport(true);
@@ -200,6 +312,8 @@ export function BetaDiagnosticsPanel({
     await clearAllBetaDiagnosticLogs();
     setNativeLogs('');
     setEntries([]);
+    setTraceFilter(null);
+    setSelfTests([]);
     setStatusMessage('Cleared stored app and native diagnostic logs.');
     setTick((t) => t + 1);
   }, []);
@@ -228,7 +342,7 @@ export function BetaDiagnosticsPanel({
               </div>
               <p className="text-xs text-[var(--kova-muted)] leading-snug">
                 {summary.totalAppLogs} app events · {summary.nativeLines} native lines ·{' '}
-                {summary.errorCount} errors · {featureRegistry.totalFeatures} registered features.
+                {summary.errorCount} errors · {summary.anomalyCount} anomalies · {featureRegistry.totalFeatures} features.
               </p>
             </div>
           </div>
@@ -236,13 +350,23 @@ export function BetaDiagnosticsPanel({
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
+              data-testid="beta-diag-compact-zip-btn"
+              onClick={() => void handleExportZip()}
+              disabled={busyZip}
+              className="min-h-[44px] px-4 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-1.5 hover:brightness-105 transition cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            >
+              <Archive className="w-3.5 h-3.5" />
+              {busyZip ? 'Packing...' : 'Export ZIP'}
+            </button>
+            <button
+              type="button"
               data-testid="beta-diag-compact-download-btn"
               onClick={() => void handleDownload()}
               disabled={busyExport}
-              className="min-h-[44px] px-4 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-1.5 hover:brightness-105 transition cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              className="min-h-[44px] px-3.5 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)]/60 text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60 whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" />
-              {busyExport ? 'Saving...' : 'Download Log (.txt)'}
+              {busyExport ? 'Saving...' : '.txt'}
             </button>
             <button
               type="button"
@@ -261,7 +385,7 @@ export function BetaDiagnosticsPanel({
                 onClick={onOpenFullTab}
                 className="min-h-[44px] px-3.5 rounded-xl border border-[var(--kova-line)] bg-transparent hover:bg-[var(--kova-surface-alt)] text-xs font-semibold text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition cursor-pointer whitespace-nowrap"
               >
-                Logs &amp; Registry
+                Logs &amp; Self-Test
               </button>
             )}
           </div>
@@ -283,19 +407,19 @@ export function BetaDiagnosticsPanel({
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
           <div className="space-y-1 min-w-0">
             <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--kova-signal-text)]">
-              {summary.isBetaClone ? 'Beta Clone Telemetry Vault' : 'App & Native Telemetry Vault'}
+              {summary.isBetaClone ? 'Beta Clone Telemetry Vault (JSONL v2)' : 'App & Native Telemetry Vault (JSONL v2)'}
             </div>
             <h3 className="text-base font-bold text-[var(--kova-text)]">
-              Persistent Bug &amp; Playback Trace
+              Persistent Bug, Trace &amp; Anomaly Logger
             </h3>
             <p className="text-xs text-[var(--kova-muted)] leading-relaxed">
-              Records startup, Google Auth &amp; Firestore sync, source switching, offline downloads, APK updater checks, and Android widget playback into persistent local storage even when minimized.
+              Unified JSONL events with traceId propagation, automatic anomaly detection, redacted emails/tokens/signed URLs (keeping host, itag, expiry, and error codes), 50 MB native rotation, and full ZIP diagnostic bundles.
             </p>
           </div>
         </div>
 
         {/* Summary Counters */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
           <div className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)]/55 px-3.5 py-2.5">
             <div className="text-[11px] text-[var(--kova-muted)]">App Events</div>
             <div className="text-lg font-mono font-bold tabular-nums text-[var(--kova-text)]">
@@ -315,12 +439,18 @@ export function BetaDiagnosticsPanel({
             </div>
           </div>
           <div className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)]/55 px-3.5 py-2.5">
-            <div className="text-[11px] text-[var(--kova-muted)]">Warnings</div>
+            <div className="text-[11px] text-[var(--kova-muted)]">Anomalies</div>
             <div className="text-lg font-mono font-bold tabular-nums text-amber-500">
-              {summary.warnCount}
+              {summary.anomalyCount}
             </div>
           </div>
-          <div className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)]/55 px-3.5 py-2.5 col-span-2 sm:col-span-1">
+          <div className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)]/55 px-3.5 py-2.5">
+            <div className="text-[11px] text-[var(--kova-muted)]">Dropped</div>
+            <div className="text-lg font-mono font-bold tabular-nums text-[var(--kova-muted)]">
+              {summary.droppedCount + summary.nativeDroppedCount}
+            </div>
+          </div>
+          <div className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)]/55 px-3.5 py-2.5">
             <div className="text-[11px] text-[var(--kova-muted)]">Features</div>
             <div className="text-lg font-mono font-bold tabular-nums text-[var(--kova-signal)]">
               {featureRegistry.activeCount}/{featureRegistry.totalFeatures}
@@ -328,17 +458,49 @@ export function BetaDiagnosticsPanel({
           </div>
         </div>
 
+        {/* Mark Bug Row */}
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="text"
+            value={bugNote}
+            onChange={(e) => setBugNote(e.target.value)}
+            placeholder="Describe what just went wrong (saved with live state snapshot)..."
+            data-testid="beta-diag-bug-note-input"
+            className="flex-1 min-h-[42px] px-3.5 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] text-xs text-[var(--kova-text)] placeholder:text-[var(--kova-muted)] outline-none focus:border-[var(--kova-signal)]"
+          />
+          <button
+            type="button"
+            data-testid="beta-diag-mark-bug-btn"
+            onClick={handleMarkBug}
+            className="min-h-[42px] px-4 rounded-xl border border-amber-500/50 bg-amber-500/12 text-amber-500 text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-amber-500/20 transition cursor-pointer whitespace-nowrap"
+          >
+            <Flag className="w-3.5 h-3.5" />
+            Mark Bug
+          </button>
+        </div>
+
         {/* Action Buttons */}
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-testid="beta-diag-zip-btn"
+            onClick={() => void handleExportZip()}
+            disabled={busyZip}
+            className="min-h-[44px] px-4 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-2 hover:brightness-105 transition cursor-pointer disabled:opacity-60 whitespace-nowrap"
+          >
+            <Archive className="w-4 h-4" />
+            {busyZip ? 'Packing ZIP...' : 'Export ZIP Bundle'}
+          </button>
+
           <button
             type="button"
             data-testid="beta-diag-download-btn"
             onClick={() => void handleDownload()}
             disabled={busyExport}
-            className="min-h-[44px] px-4 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-2 hover:brightness-105 transition cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            className="min-h-[44px] px-4 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)]/60 text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-2 transition cursor-pointer disabled:opacity-60 whitespace-nowrap"
           >
             <Download className="w-4 h-4" />
-            {busyExport ? 'Exporting Log...' : 'Download Log (.txt)'}
+            {busyExport ? 'Exporting...' : 'Download .txt'}
           </button>
 
           <button
@@ -383,7 +545,7 @@ export function BetaDiagnosticsPanel({
         )}
       </section>
 
-      {/* Log Stream & Feature Registry Viewer */}
+      {/* Log Stream, Feature Registry & Self-Test Viewer */}
       <section className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-4 sm:p-5 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -430,6 +592,19 @@ export function BetaDiagnosticsPanel({
               <Layers className="w-3.5 h-3.5" />
               Feature Registry ({featureRegistry.totalFeatures})
             </button>
+            <button
+              type="button"
+              data-testid="beta-diag-tab-selftest"
+              onClick={() => setViewMode('selftest')}
+              className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                viewMode === 'selftest'
+                  ? 'border-[var(--kova-signal)] bg-[var(--kova-signal)]/12 text-[var(--kova-text)]'
+                  : 'border-[var(--kova-line)] bg-[var(--kova-surface-alt)] text-[var(--kova-muted)]'
+              }`}
+            >
+              <Activity className="w-3.5 h-3.5" />
+              Self-Test &amp; Coverage
+            </button>
           </div>
 
           {viewMode === 'app' && (
@@ -443,7 +618,7 @@ export function BetaDiagnosticsPanel({
               }`}
             >
               <AlertTriangle className="w-3.5 h-3.5" />
-              Warnings &amp; Errors Only
+              Issues Only
             </button>
           )}
 
@@ -458,7 +633,67 @@ export function BetaDiagnosticsPanel({
               {copiedRegistry ? 'Copied JSON' : 'Copy Registry JSON'}
             </button>
           )}
+
+          {viewMode === 'selftest' && (
+            <button
+              type="button"
+              data-testid="beta-diag-run-selftest-btn"
+              disabled={runningSelfTests}
+              onClick={() => void handleRunSelfTests()}
+              className="min-h-[40px] px-3.5 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-1.5 hover:brightness-105 transition cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            >
+              <Play className="w-3.5 h-3.5" />
+              {runningSelfTests ? 'Running...' : 'Run Self-Test'}
+            </button>
+          )}
         </div>
+
+        {(viewMode === 'app' || viewMode === 'native') && (
+          <div className="flex flex-col sm:flex-row gap-2">
+            <div className="relative flex-1">
+              <Search className="w-3.5 h-3.5 text-[var(--kova-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search event, trackId, traceId, error code..."
+                data-testid="beta-diag-search-input"
+                className="w-full h-9 pl-8 pr-3 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] text-xs text-[var(--kova-text)] placeholder:text-[var(--kova-muted)] outline-none focus:border-[var(--kova-signal)]"
+              />
+            </div>
+            {viewMode === 'app' && (
+              <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {LEVEL_FILTERS.map((lv) => (
+                  <button
+                    key={lv.id}
+                    type="button"
+                    onClick={() => setSelectedLevel(lv.id)}
+                    className={`shrink-0 h-9 px-2.5 rounded-lg border text-[11px] font-semibold transition cursor-pointer whitespace-nowrap ${
+                      selectedLevel === lv.id
+                        ? 'border-[var(--kova-signal)] bg-[var(--kova-signal)]/15 text-[var(--kova-text)]'
+                        : 'border-[var(--kova-line)] bg-[var(--kova-surface-alt)]/65 text-[var(--kova-muted)]'
+                    }`}
+                  >
+                    {lv.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {viewMode === 'app' && traceFilter && (
+          <div className="flex items-center gap-2 text-xs font-mono text-[var(--kova-signal-text)]">
+            <span>Filtered by trace: {traceFilter}</span>
+            <button
+              type="button"
+              onClick={() => setTraceFilter(null)}
+              className="underline cursor-pointer"
+            >
+              Clear trace filter
+            </button>
+          </div>
+        )}
 
         {viewMode === 'app' && (
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -517,7 +752,7 @@ export function BetaDiagnosticsPanel({
 
         <div
           data-testid="beta-diag-log-viewport"
-          className="h-80 overflow-auto rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)]/65 p-3 font-mono text-[11px] leading-relaxed text-[var(--kova-text)] space-y-1.5"
+          className="h-96 overflow-auto rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)]/65 p-3 font-mono text-[11px] leading-relaxed text-[var(--kova-text)] space-y-1.5"
         >
           {viewMode === 'app' ? (
             filteredAppEntries.length === 0 ? (
@@ -531,12 +766,21 @@ export function BetaDiagnosticsPanel({
                   className={`whitespace-pre-wrap break-all ${
                     entry.level === 'error'
                       ? 'text-rose-500'
-                      : entry.level === 'warn'
+                      : entry.level === 'warn' || entry.level === 'anomaly'
                         ? 'text-amber-500'
                         : 'text-[var(--kova-text)]'
                   }`}
                 >
-                  {formatBetaLogLine(entry)}
+                  <span>{formatBetaLogLine(entry)}</span>
+                  {entry.traceId && (
+                    <button
+                      type="button"
+                      onClick={() => setTraceFilter(entry.traceId)}
+                      className="ml-2 text-[10px] underline opacity-75 hover:opacity-100 cursor-pointer"
+                    >
+                      trace
+                    </button>
+                  )}
                 </div>
               ))
             )
@@ -552,7 +796,7 @@ export function BetaDiagnosticsPanel({
                 </div>
               ))
             )
-          ) : (
+          ) : viewMode === 'registry' ? (
             <div className="space-y-2 font-sans" data-testid="feature-registry-list">
               {filteredRegistryEntries.map((item) => {
                 const statusTone =
@@ -595,6 +839,78 @@ export function BetaDiagnosticsPanel({
                   </div>
                 );
               })}
+            </div>
+          ) : (
+            <div className="space-y-4 font-sans" data-testid="beta-diag-selftest-view">
+              <div className="space-y-2">
+                <div className="text-xs font-bold text-[var(--kova-text)]">
+                  Phase 6 Self-Test Results
+                </div>
+                {selfTests.length === 0 ? (
+                  <div className="text-xs text-[var(--kova-muted)] py-3">
+                    Tap &ldquo;Run Self-Test&rdquo; to verify JSONL schema, privacy redaction, anomaly detectors, ZIP bundle integrity, and /api/health x-trace-id propagation. Physical device checks are honestly marked MANUAL.
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {selfTests.map((st) => {
+                      const tone =
+                        st.status === 'PASS'
+                          ? 'text-emerald-500'
+                          : st.status === 'FAIL'
+                            ? 'text-rose-500'
+                            : 'text-amber-500';
+                      return (
+                        <div
+                          key={st.id}
+                          className="rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-2.5 flex flex-wrap items-start justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[var(--kova-text)]">
+                              {st.label}
+                            </div>
+                            <div className="text-[11px] text-[var(--kova-muted)]">{st.detail}</div>
+                            <div className="font-mono text-[10px] text-[var(--kova-muted)]">
+                              trace={st.traceId} · {st.latencyMs}ms
+                            </div>
+                          </div>
+                          <span className={`font-mono text-[11px] font-bold shrink-0 ${tone}`}>
+                            {st.status}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-xs font-bold text-[var(--kova-text)]">
+                  Phase 0 Diagnostic Coverage Table ({DIAGNOSTIC_COVERAGE_TABLE.length} components)
+                </div>
+                <div className="space-y-1.5">
+                  {DIAGNOSTIC_COVERAGE_TABLE.map((row) => (
+                    <div
+                      key={row.component}
+                      className="rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-2.5 space-y-0.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[var(--kova-text)]">
+                          {row.component}
+                        </span>
+                        <span className="font-mono text-[10px] uppercase text-emerald-500">
+                          {row.layer} · {row.status}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[var(--kova-muted)]">
+                        {row.eventsLogged}
+                      </div>
+                      <div className="font-mono text-[10px] text-[var(--kova-muted)]">
+                        {row.file}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
         </div>

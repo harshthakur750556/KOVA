@@ -1,72 +1,187 @@
 import { getApiOrigin } from './api-url';
 import { getAppRuntimeKind, readBrowserPlatformSignals } from './platform-env';
 import { evaluateFeatureRegistry, formatFeatureRegistryReport } from './feature-registry';
+import { buildZipArchive, uint8ArrayToBase64 } from './beta-zip';
 
-export type BetaLogLevel = 'info' | 'warn' | 'error' | 'action';
+export type BetaLogLevel = 'info' | 'warn' | 'error' | 'action' | 'anomaly';
 
 export type BetaLogCategory =
   | 'APP'
   | 'AUTH_SYNC'
   | 'AUDIO'
+  | 'PLAYER'
+  | 'RESOLVER'
+  | 'NETWORK'
+  | 'DOWNLOAD'
+  | 'CACHE'
+  | 'SERVICE'
   | 'SOURCE_SWITCH'
   | 'WIDGET'
   | 'OFFLINE'
   | 'UPDATER'
   | 'API'
+  | 'CRASH'
+  | 'BUG_MARK'
+  | 'SELF_TEST'
   | 'USER_ACTION';
 
 export interface BetaLogEntry {
   id: number;
+  seq: number;
   ts: string;
+  tsMs: number;
+  elapsedMs: number;
   level: BetaLogLevel;
   category: BetaLogCategory;
   event: string;
+  sessionId: string;
+  traceId: string | null;
+  jobId: string | null;
+  trackId: string | null;
+  thread: string;
+  process: string;
+  source: 'js' | 'native' | 'worker';
   details?: Record<string, unknown>;
+  data?: Record<string, unknown>;
+  error?: string | null;
+  stack?: string | null;
 }
 
 export interface BetaNativeStats {
   bytes: number;
   lineCount: number;
+  droppedCount?: number;
+  maxBytes?: number;
   isBetaClone: boolean;
   packageName: string;
 }
 
 export interface KovaNativeBetaLoggerBridge {
+  isBetaBuild?: () => boolean;
+  getPackageName?: () => string;
   getNativeLogs?: () => string;
+  getNativeJsonl?: () => string;
   clearNativeLogs?: () => void;
   getNativeLogStats?: () => string;
   saveLogToDownloads?: (fileName: string, content: string) => string;
+  saveBinaryToDownloads?: (fileName: string, base64Content: string, mimeType: string) => string;
   logAppEvent?: (level: string, category: string, event: string, detailsJson: string) => void;
+  logBatchJsonl?: (jsonl: string) => void;
+  markBug?: (note: string, snapshotJson: string) => void;
+  triggerTestCrash?: () => void;
 }
 
 export interface BetaDiagnosticSummary {
   totalAppLogs: number;
   errorCount: number;
   warnCount: number;
+  anomalyCount: number;
+  droppedCount: number;
   nativeBytes: number;
   nativeLines: number;
+  nativeDroppedCount: number;
   isBetaClone: boolean;
   packageName: string;
+  sessionId: string;
   byCategory: Record<string, number>;
 }
 
-const MAX_IN_MEMORY_ENTRIES = 2500;
+export interface GroupedErrorSummaryItem {
+  key: string;
+  level: BetaLogLevel;
+  category: BetaLogCategory;
+  event: string;
+  error: string | null;
+  count: number;
+  firstTs: string;
+  lastTs: string;
+  sampleTraceId: string | null;
+}
+
+export interface BetaAnomalyTrackerState {
+  resolveTimestampsByTrack: Map<string, number[]>;
+  playingSinceMsByTrack: Map<string, { posSec: number; atMs: number }>;
+  stateDesyncSinceMs: number | null;
+  pendingTaps: Map<string, { label: string; atMs: number; traceId: string }>;
+}
+
+const MAX_IN_MEMORY_ENTRIES = 4000;
 const MAX_LOCALSTORAGE_ENTRIES = 450;
 const STORAGE_KEY = 'kova_beta_diag_logs_v1';
 const IDB_NAME = 'kova_beta_logs_db';
 const IDB_STORE = 'logs';
 const IDB_RECORD_KEY = 'timeline';
 const PERSIST_DEBOUNCE_MS = 600;
+const NATIVE_BATCH_FLUSH_MS = 350;
+const MAX_NATIVE_BATCH_SIZE = 40;
 
 const SENSITIVE_KEY_RE =
-  /(?:token|secret|password|passwd|authorization|cookie|credential|apiKey|privateKey|sessionKey)/i;
+  /(?:token|secret|password|passwd|authorization|cookie|credential|api_?key|private_?key|session_?key|^(?:sig|signature|lsig)$)/i;
+
+const EMAIL_RE = /\b([A-Za-z0-9._%+-]{1,64})@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g;
+
+// Query params or space-delimited key=value pairs holding secrets/signed URL credentials
+// (explicitly preserves itag, expire/expiry, code, mime, range)
+const SENSITIVE_QUERY_PARAM_RE =
+  /((?:^|[?&\s"'])(?:idToken|id_token|accessToken|access_token|refreshToken|refresh_token|token|auth|key|apiKey|api_key|secret|password|cookie|sig|signature|lsig|n|s)=)[^&#\s"']+/gi;
+
+const BOOT_AT_MS = Date.now();
+const SESSION_ID = `ses_${BOOT_AT_MS.toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 
 let logEntries: BetaLogEntry[] = [];
 let nextSeqId = 1;
+let droppedCount = 0;
 let initialized = false;
 let globalHooksInstalled = false;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
+let nativeBatchQueue: string[] = [];
+let nativeBatchTimer: ReturnType<typeof setTimeout> | null = null;
+let activeTraceId: string | null = null;
+let activeJobId: string | null = null;
 const subscribers = new Set<() => void>();
+
+const anomalyState: BetaAnomalyTrackerState = {
+  resolveTimestampsByTrack: new Map(),
+  playingSinceMsByTrack: new Map(),
+  stateDesyncSinceMs: null,
+  pendingTaps: new Map(),
+};
+
+export function getBetaSessionId(): string {
+  return SESSION_ID;
+}
+
+export function createTraceId(prefix = 'tr'): string {
+  const safePrefix = prefix.replace(/[^a-zA-Z0-9]/g, '').slice(0, 6) || 'tr';
+  return `${safePrefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function setActiveTraceId(traceId: string | null): void {
+  activeTraceId = traceId;
+}
+
+export function getActiveTraceId(): string | null {
+  return activeTraceId;
+}
+
+export function setActiveJobId(jobId: string | null): void {
+  activeJobId = jobId;
+}
+
+export function withTraceId<T>(traceId: string, fn: () => T): T {
+  const prev = activeTraceId;
+  activeTraceId = traceId;
+  try {
+    return fn();
+  } finally {
+    activeTraceId = prev;
+  }
+}
+
+export function buildTraceHeaders(traceId?: string | null): Record<string, string> {
+  const id = (traceId || activeTraceId || createTraceId('req')).trim();
+  return { 'x-trace-id': id };
+}
 
 export function isBetaBuildMode(): boolean {
   if (typeof process !== 'undefined' && process.env?.NEXT_PUBLIC_KOVA_BETA_BUILD === '1') {
@@ -105,6 +220,8 @@ export function getNativeStatsSafe(): BetaNativeStats | null {
     return {
       bytes: Number(parsed.bytes || 0),
       lineCount: Number(parsed.lineCount || 0),
+      droppedCount: Number(parsed.droppedCount || 0),
+      maxBytes: Number(parsed.maxBytes || 0),
       isBetaClone: Boolean(parsed.isBetaClone),
       packageName: String(parsed.packageName || ''),
     };
@@ -113,16 +230,91 @@ export function getNativeStatsSafe(): BetaNativeStats | null {
   }
 }
 
+export function redactEmailForLog(email: string | null | undefined): string {
+  if (!email || typeof email !== 'string') return 'no-email';
+  const trimmed = email.trim();
+  const at = trimmed.indexOf('@');
+  if (at <= 0 || at === trimmed.length - 1) return '[REDACTED_EMAIL]';
+  const local = trimmed.slice(0, at);
+  const domain = trimmed.slice(at + 1);
+  const visible = local.length <= 2 ? local.slice(0, 1) : local.slice(0, 2);
+  return `${visible}***@${domain}`;
+}
+
+export function redactUidForLog(uid: string | null | undefined): string {
+  if (!uid || typeof uid !== 'string') return 'SignedOut';
+  const trimmed = uid.trim();
+  if (trimmed.length <= 6) return '***';
+  return `${trimmed.slice(0, 4)}...${trimmed.slice(-2)}`;
+}
+
+/**
+ * Redacts emails, bearer tokens, cookies, API keys, and signed URL secrets while
+ * preserving host, path, status, itag, expiry, and diagnostic error codes (e.g. code=unavailable).
+ */
 export function redactSensitiveString(raw: string): string {
+  if (!raw) return '';
   return raw
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]')
-    .replace(/([?&](?:idToken|accessToken|token|key|apiKey|secret)=)[^&#\s]+/gi, '$1[REDACTED]');
+    .replace(SENSITIVE_QUERY_PARAM_RE, '$1[REDACTED]')
+    .replace(EMAIL_RE, (_m, local: string, domain: string) => {
+      const visible = local.length <= 2 ? local.slice(0, 1) : local.slice(0, 2);
+      return `${visible}***@${domain}`;
+    });
+}
+
+export function sanitizeUrlForLog(rawUrl: string | null | undefined): string {
+  if (!rawUrl || typeof rawUrl !== 'string') return '';
+  try {
+    const parsed = new URL(rawUrl);
+    const kept: string[] = [];
+    const allowList = new Set([
+      'itag',
+      'expire',
+      'expiry',
+      'mime',
+      'clen',
+      'dur',
+      'ratebypass',
+      'code',
+      'quality',
+      'broad',
+      'preferredSource',
+      'strictSource',
+      'mode',
+      'version',
+    ]);
+    parsed.searchParams.forEach((value, key) => {
+      if (allowList.has(key)) {
+        kept.push(`${key}=${value}`);
+      } else if (/^(?:idToken|id_token|accessToken|access_token|refreshToken|refresh_token|token|auth|key|apiKey|api_key|secret|sig|signature|lsig|n|s|cookie)$/i.test(key)) {
+        kept.push(`${key}=[REDACTED]`);
+      } else {
+        kept.push(`${key}=${redactSensitiveString(value).slice(0, 40)}`);
+      }
+    });
+    const qs = kept.length > 0 ? `?${kept.join('&')}` : '';
+    return `${parsed.protocol}//${parsed.host}${parsed.pathname}${qs}`;
+  } catch {
+    return redactSensitiveString(rawUrl);
+  }
 }
 
 export function sanitizeLogValue(value: unknown, keyName = '', depth = 0): unknown {
   if (depth > 4) return '[MaxDepth]';
-  if (keyName && SENSITIVE_KEY_RE.test(keyName)) {
-    return '[REDACTED]';
+  if (keyName) {
+    if (/^(?:email|userEmail|cloudUserEmail)$/i.test(keyName) && typeof value === 'string') {
+      return redactEmailForLog(value);
+    }
+    if (/^(?:uid|userId|cloudUserUid)$/i.test(keyName) && typeof value === 'string') {
+      return redactUidForLog(value);
+    }
+    if (SENSITIVE_KEY_RE.test(keyName)) {
+      return '[REDACTED]';
+    }
+    if (/url$/i.test(keyName) && typeof value === 'string' && /^https?:\/\//i.test(value)) {
+      return sanitizeUrlForLog(value);
+    }
   }
   if (value === null || value === undefined) return value;
   if (typeof value === 'boolean' || typeof value === 'number') {
@@ -130,23 +322,24 @@ export function sanitizeLogValue(value: unknown, keyName = '', depth = 0): unkno
   }
   if (typeof value === 'string') {
     const cleaned = redactSensitiveString(value);
-    return cleaned.length > 420 ? `${cleaned.slice(0, 417)}...` : cleaned;
+    return cleaned.length > 520 ? `${cleaned.slice(0, 517)}...` : cleaned;
   }
   if (value instanceof Error) {
     return {
       name: value.name,
-      message: redactSensitiveString(value.message || String(value)).slice(0, 320),
+      message: redactSensitiveString(value.message || String(value)).slice(0, 360),
+      ...(value.stack ? { stack: redactSensitiveString(value.stack).slice(0, 1200) } : {}),
     };
   }
   if (Array.isArray(value)) {
-    return value.slice(0, 20).map((item) => sanitizeLogValue(item, '', depth + 1));
+    return value.slice(0, 24).map((item) => sanitizeLogValue(item, '', depth + 1));
   }
   if (typeof value === 'object') {
     const obj = value as Record<string, unknown>;
     const out: Record<string, unknown> = {};
     let count = 0;
     for (const [k, v] of Object.entries(obj)) {
-      if (count >= 24) {
+      if (count >= 32) {
         out.__truncated = true;
         break;
       }
@@ -156,7 +349,7 @@ export function sanitizeLogValue(value: unknown, keyName = '', depth = 0): unkno
     }
     return out;
   }
-  return String(value).slice(0, 160);
+  return String(value).slice(0, 180);
 }
 
 function notifySubscribers(): void {
@@ -166,6 +359,74 @@ function notifySubscribers(): void {
     } catch {
       /* ignore listener errors */
     }
+  }
+}
+
+function flushNativeBatch(): void {
+  if (nativeBatchTimer) {
+    clearTimeout(nativeBatchTimer);
+    nativeBatchTimer = null;
+  }
+  if (typeof window === 'undefined' || nativeBatchQueue.length === 0) return;
+  const bridge = getNativeBetaLoggerBridge();
+  if (!bridge) {
+    nativeBatchQueue = [];
+    return;
+  }
+  const chunk = nativeBatchQueue.splice(0, nativeBatchQueue.length);
+  if (bridge.logBatchJsonl) {
+    try {
+      bridge.logBatchJsonl(`${chunk.join('\n')}\n`);
+      return;
+    } catch {
+      /* fall through to per-line bridge if batch fails */
+    }
+  }
+  if (bridge.logAppEvent) {
+    for (const raw of chunk) {
+      try {
+        const parsed = JSON.parse(raw) as BetaLogEntry;
+        if (
+          parsed.level === 'error' ||
+          parsed.level === 'warn' ||
+          parsed.level === 'anomaly' ||
+          parsed.category === 'WIDGET' ||
+          parsed.category === 'UPDATER' ||
+          parsed.category === 'SOURCE_SWITCH' ||
+          parsed.category === 'BUG_MARK' ||
+          parsed.category === 'CRASH'
+        ) {
+          bridge.logAppEvent(
+            parsed.level,
+            parsed.category,
+            parsed.event,
+            parsed.details ? JSON.stringify(parsed.details) : '{}',
+          );
+        }
+      } catch {
+        /* ignore malformed native bridge fallback entry */
+      }
+    }
+  }
+}
+
+function enqueueNativeJsonl(entry: BetaLogEntry, immediate = false): void {
+  if (typeof window === 'undefined') return;
+  const bridge = getNativeBetaLoggerBridge();
+  if (!bridge?.logBatchJsonl && !bridge?.logAppEvent) return;
+  try {
+    nativeBatchQueue.push(JSON.stringify(entry));
+  } catch {
+    return;
+  }
+  if (immediate || nativeBatchQueue.length >= MAX_NATIVE_BATCH_SIZE) {
+    flushNativeBatch();
+    return;
+  }
+  if (!nativeBatchTimer) {
+    nativeBatchTimer = setTimeout(() => {
+      flushNativeBatch();
+    }, NATIVE_BATCH_FLUSH_MS);
   }
 }
 
@@ -268,8 +529,36 @@ export function flushBetaLogsToStorage(): void {
     clearTimeout(persistTimer);
     persistTimer = null;
   }
+  flushNativeBatch();
   persistSynchronouslyToLocalStorage();
   void persistToIndexedDb(logEntries);
+}
+
+function normalizeLoadedEntry(raw: Partial<BetaLogEntry>): BetaLogEntry {
+  const ts = typeof raw.ts === 'string' && raw.ts ? raw.ts : new Date().toISOString();
+  const tsMs = typeof raw.tsMs === 'number' && Number.isFinite(raw.tsMs) ? raw.tsMs : Date.parse(ts) || Date.now();
+  const id = Number(raw.id || raw.seq || nextSeqId++);
+  return {
+    id,
+    seq: Number(raw.seq || id),
+    ts,
+    tsMs,
+    elapsedMs: Number(raw.elapsedMs || Math.max(0, tsMs - BOOT_AT_MS)),
+    level: raw.level || 'info',
+    category: raw.category || 'APP',
+    event: String(raw.event || 'unknown').slice(0, 120),
+    sessionId: typeof raw.sessionId === 'string' && raw.sessionId ? raw.sessionId : 'prev',
+    traceId: typeof raw.traceId === 'string' ? raw.traceId : null,
+    jobId: typeof raw.jobId === 'string' ? raw.jobId : null,
+    trackId: typeof raw.trackId === 'string' ? raw.trackId : null,
+    thread: typeof raw.thread === 'string' ? raw.thread : 'js-main',
+    process: typeof raw.process === 'string' ? raw.process : 'webview',
+    source: raw.source || 'js',
+    ...(raw.details ? { details: raw.details } : {}),
+    ...(raw.data ? { data: raw.data } : {}),
+    error: typeof raw.error === 'string' ? raw.error : null,
+    stack: typeof raw.stack === 'string' ? raw.stack : null,
+  };
 }
 
 export function initBetaLogger(): void {
@@ -279,9 +568,9 @@ export function initBetaLogger(): void {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as BetaLogEntry[];
+      const parsed = JSON.parse(raw) as Partial<BetaLogEntry>[];
       if (Array.isArray(parsed)) {
-        logEntries = parsed.slice(-MAX_IN_MEMORY_ENTRIES);
+        logEntries = parsed.slice(-MAX_IN_MEMORY_ENTRIES).map(normalizeLoadedEntry);
         const maxId = logEntries.reduce((m, e) => Math.max(m, Number(e.id || 0)), 0);
         nextSeqId = Math.max(nextSeqId, maxId + 1);
       }
@@ -292,16 +581,17 @@ export function initBetaLogger(): void {
 
   void loadFromIndexedDb().then((idbEntries) => {
     if (!idbEntries || idbEntries.length === 0) return;
+    const normalized = idbEntries.map((item) => normalizeLoadedEntry(item));
     if (logEntries.length === 0) {
-      logEntries = idbEntries.slice(-MAX_IN_MEMORY_ENTRIES);
+      logEntries = normalized.slice(-MAX_IN_MEMORY_ENTRIES);
     } else {
       const seen = new Set(logEntries.map((e) => `${e.ts}|${e.category}|${e.event}`));
-      const merged = [...idbEntries];
+      const merged = [...normalized];
       for (const item of logEntries) {
         const key = `${item.ts}|${item.category}|${item.event}`;
         if (!seen.has(key)) merged.push(item);
       }
-      merged.sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
+      merged.sort((a, b) => a.tsMs - b.tsMs);
       logEntries = merged.slice(-MAX_IN_MEMORY_ENTRIES);
     }
     const maxId = logEntries.reduce((m, e) => Math.max(m, Number(e.id || 0)), 0);
@@ -318,6 +608,10 @@ export function installGlobalBetaErrorHooks(): void {
 
   const runtime = getAppRuntimeKind(readBrowserPlatformSignals());
   const nativeStats = getNativeStatsSafe();
+  const conn = (navigator as Navigator & {
+    connection?: { effectiveType?: string; type?: string; downlink?: number; saveData?: boolean };
+  }).connection;
+
   logBetaEvent('APP', 'boot', {
     runtime,
     origin: window.location?.origin || '',
@@ -325,12 +619,34 @@ export function installGlobalBetaErrorHooks(): void {
     online: typeof navigator !== 'undefined' ? navigator.onLine : true,
     isBetaClone: isBetaBuildMode(),
     nativePackage: nativeStats?.packageName || null,
+    connection: conn
+      ? {
+          effectiveType: conn.effectiveType,
+          type: conn.type,
+          downlink: conn.downlink,
+          saveData: conn.saveData,
+        }
+      : null,
     ua: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 180) : '',
   });
 
+  if (typeof navigator !== 'undefined' && navigator.storage?.estimate) {
+    void navigator.storage
+      .estimate()
+      .then((est) => {
+        logBetaEvent('APP', 'storage_estimate', {
+          usageBytes: est.usage ?? null,
+          quotaBytes: est.quota ?? null,
+        });
+      })
+      .catch((err) => {
+        logBetaEvent('APP', 'storage_estimate_failed', { error: err }, 'warn');
+      });
+  }
+
   window.addEventListener('error', (ev) => {
     logBetaEvent(
-      'APP',
+      'CRASH',
       'window_error',
       {
         message: ev.message || 'Unknown script error',
@@ -344,10 +660,11 @@ export function installGlobalBetaErrorHooks(): void {
 
   window.addEventListener('unhandledrejection', (ev) => {
     logBetaEvent(
-      'APP',
+      'CRASH',
       'unhandled_rejection',
       {
         reason: ev.reason,
+        error: ev.reason instanceof Error ? ev.reason : String(ev.reason),
       },
       'error',
     );
@@ -369,8 +686,8 @@ export function installGlobalBetaErrorHooks(): void {
     flushBetaLogsToStorage();
   });
 
-  window.addEventListener('online', () => logBetaEvent('APP', 'network_online'));
-  window.addEventListener('offline', () => logBetaEvent('APP', 'network_offline', undefined, 'warn'));
+  window.addEventListener('online', () => logBetaEvent('NETWORK', 'network_online'));
+  window.addEventListener('offline', () => logBetaEvent('NETWORK', 'network_offline', undefined, 'warn'));
 
   const origError = console.error.bind(console);
   const origWarn = console.warn.bind(console);
@@ -378,9 +695,15 @@ export function installGlobalBetaErrorHooks(): void {
   console.error = (...args: unknown[]) => {
     try {
       const msg = args
-        .map((a) => (a instanceof Error ? `${a.name}: ${a.message}` : typeof a === 'string' ? a : JSON.stringify(sanitizeLogValue(a))))
+        .map((a) =>
+          a instanceof Error
+            ? `${a.name}: ${a.message}`
+            : typeof a === 'string'
+              ? a
+              : JSON.stringify(sanitizeLogValue(a)),
+        )
         .join(' ')
-        .slice(0, 320);
+        .slice(0, 420);
       if (msg && !msg.includes('[BetaDiag]')) {
         logBetaEvent('APP', 'console_error', { message: msg }, 'error');
       }
@@ -393,9 +716,15 @@ export function installGlobalBetaErrorHooks(): void {
   console.warn = (...args: unknown[]) => {
     try {
       const msg = args
-        .map((a) => (a instanceof Error ? `${a.name}: ${a.message}` : typeof a === 'string' ? a : JSON.stringify(sanitizeLogValue(a))))
+        .map((a) =>
+          a instanceof Error
+            ? `${a.name}: ${a.message}`
+            : typeof a === 'string'
+              ? a
+              : JSON.stringify(sanitizeLogValue(a)),
+        )
         .join(' ')
-        .slice(0, 280);
+        .slice(0, 360);
       if (
         msg &&
         !msg.includes('[BetaDiag]') &&
@@ -410,21 +739,78 @@ export function installGlobalBetaErrorHooks(): void {
   };
 }
 
+export interface LogBetaEventOptions {
+  traceId?: string | null;
+  jobId?: string | null;
+  trackId?: string | null;
+  source?: 'js' | 'native' | 'worker';
+  thread?: string;
+  process?: string;
+  error?: string | Error | null;
+  stack?: string | null;
+  immediateNativeFlush?: boolean;
+}
+
 export function logBetaEvent(
   category: BetaLogCategory,
   event: string,
   details?: Record<string, unknown>,
   level: BetaLogLevel = 'info',
+  options?: LogBetaEventOptions,
 ): BetaLogEntry {
+  const nowMs = Date.now();
+  const seq = nextSeqId++;
+  const sanitizedDetails = details
+    ? (sanitizeLogValue(details) as Record<string, unknown>)
+    : undefined;
+
+  let errorStr: string | null = null;
+  let stackStr: string | null = options?.stack ? redactSensitiveString(options.stack).slice(0, 1400) : null;
+
+  const candidateErr = options?.error ?? details?.error ?? details?.err;
+  if (candidateErr instanceof Error) {
+    errorStr = redactSensitiveString(`${candidateErr.name}: ${candidateErr.message}`).slice(0, 360);
+    if (!stackStr && candidateErr.stack) {
+      stackStr = redactSensitiveString(candidateErr.stack).slice(0, 1400);
+    }
+  } else if (typeof candidateErr === 'string' && candidateErr.trim()) {
+    errorStr = redactSensitiveString(candidateErr).slice(0, 360);
+  } else if (candidateErr && typeof candidateErr === 'object' && 'message' in (candidateErr as Record<string, unknown>)) {
+    errorStr = redactSensitiveString(String((candidateErr as Record<string, unknown>).message)).slice(0, 360);
+    if (!stackStr && 'stack' in (candidateErr as Record<string, unknown>)) {
+      stackStr = redactSensitiveString(String((candidateErr as Record<string, unknown>).stack)).slice(0, 1400);
+    }
+  }
+
+  const inferredTrackId =
+    options?.trackId ??
+    (typeof sanitizedDetails?.trackId === 'string' ? sanitizedDetails.trackId : null);
+  const inferredTraceId =
+    options?.traceId ??
+    (typeof sanitizedDetails?.traceId === 'string' ? sanitizedDetails.traceId : activeTraceId);
+  const inferredJobId =
+    options?.jobId ??
+    (typeof sanitizedDetails?.jobId === 'string' ? sanitizedDetails.jobId : activeJobId);
+
   const entry: BetaLogEntry = {
-    id: nextSeqId++,
-    ts: new Date().toISOString(),
+    id: seq,
+    seq,
+    ts: new Date(nowMs).toISOString(),
+    tsMs: nowMs,
+    elapsedMs: Math.max(0, nowMs - BOOT_AT_MS),
     level,
     category,
     event: event.slice(0, 120),
-    ...(details
-      ? { details: sanitizeLogValue(details) as Record<string, unknown> }
-      : {}),
+    sessionId: SESSION_ID,
+    traceId: inferredTraceId || null,
+    jobId: inferredJobId || null,
+    trackId: inferredTrackId || null,
+    thread: options?.thread || 'js-main',
+    process: options?.process || (typeof window !== 'undefined' ? 'webview' : 'node'),
+    source: options?.source || 'js',
+    ...(sanitizedDetails ? { details: sanitizedDetails, data: sanitizedDetails } : {}),
+    error: errorStr,
+    stack: stackStr,
   };
 
   if (!isDiagnosticLoggingEnabled()) {
@@ -437,28 +823,283 @@ export function logBetaEvent(
 
   logEntries.push(entry);
   if (logEntries.length > MAX_IN_MEMORY_ENTRIES) {
+    const excess = logEntries.length - MAX_IN_MEMORY_ENTRIES;
+    droppedCount += excess;
     logEntries = logEntries.slice(-MAX_IN_MEMORY_ENTRIES);
   }
 
-  // Forward critical events/errors into native Android log file so crash/termination trails survive WebView death
-  if (typeof window !== 'undefined' && (level === 'error' || level === 'warn' || category === 'WIDGET' || category === 'UPDATER' || category === 'SOURCE_SWITCH')) {
-    const bridge = getNativeBetaLoggerBridge();
-    if (bridge?.logAppEvent) {
-      try {
-        bridge.logAppEvent(
-          level,
-          category,
-          entry.event,
-          entry.details ? JSON.stringify(entry.details) : '{}',
-        );
-      } catch {
-        /* ignore native bridge errors */
-      }
-    }
-  }
+  const urgent =
+    options?.immediateNativeFlush ||
+    level === 'error' ||
+    level === 'anomaly' ||
+    category === 'CRASH' ||
+    category === 'BUG_MARK';
+  enqueueNativeJsonl(entry, urgent);
 
   schedulePersist();
   notifySubscribers();
+  return entry;
+}
+
+export function logAnomaly(
+  event: string,
+  details: Record<string, unknown>,
+  options?: LogBetaEventOptions,
+): BetaLogEntry {
+  return logBetaEvent('APP', `anomaly:${event}`, details, 'anomaly', options);
+}
+
+/**
+ * Phase 3: Automatic bug & anomaly detectors.
+ * Every rule emits a structured `ANOMALY` log without changing playback/download behaviour.
+ */
+export const BetaAnomalyDetector = {
+  reset(): void {
+    anomalyState.resolveTimestampsByTrack.clear();
+    anomalyState.playingSinceMsByTrack.clear();
+    anomalyState.stateDesyncSinceMs = null;
+    anomalyState.pendingTaps.clear();
+  },
+
+  checkDownloadFileSize(params: {
+    trackId: string;
+    durationSec?: number;
+    expectedBytes?: number | null;
+    actualBytes: number;
+    traceId?: string | null;
+  }): boolean {
+    const minBytes =
+      params.durationSec && params.durationSec > 0
+        ? Math.round((0.8 * params.durationSec * 96_000) / 8)
+        : 262_144;
+    if (params.actualBytes < minBytes) {
+      logAnomaly(
+        'file_too_small',
+        {
+          trackId: params.trackId,
+          durationSec: params.durationSec ?? null,
+          actualBytes: params.actualBytes,
+          minExpectedBytes: minBytes,
+        },
+        { trackId: params.trackId, traceId: params.traceId },
+      );
+      return true;
+    }
+    if (
+      params.expectedBytes &&
+      params.expectedBytes > 0 &&
+      params.actualBytes !== params.expectedBytes
+    ) {
+      logAnomaly(
+        'content_length_mismatch',
+        {
+          trackId: params.trackId,
+          expectedBytes: params.expectedBytes,
+          actualBytes: params.actualBytes,
+        },
+        { trackId: params.trackId, traceId: params.traceId },
+      );
+      return true;
+    }
+    return false;
+  },
+
+  recordResolveAttempt(trackId: string, nowMs = Date.now(), traceId?: string | null): boolean {
+    const prev = anomalyState.resolveTimestampsByTrack.get(trackId) || [];
+    const recent = prev.filter((ts) => nowMs - ts <= 30_000);
+    recent.push(nowMs);
+    anomalyState.resolveTimestampsByTrack.set(trackId, recent);
+    if (recent.length >= 3) {
+      logAnomaly(
+        'resolve_loop',
+        { trackId, attemptsIn30s: recent.length },
+        { trackId, traceId },
+      );
+      return true;
+    }
+    return false;
+  },
+
+  checkPlaybackStall(params: {
+    trackId: string;
+    isPlaying: boolean;
+    positionSec: number;
+    nowMs?: number;
+    traceId?: string | null;
+  }): boolean {
+    const nowMs = params.nowMs ?? Date.now();
+    if (!params.isPlaying) {
+      anomalyState.playingSinceMsByTrack.delete(params.trackId);
+      return false;
+    }
+    const prev = anomalyState.playingSinceMsByTrack.get(params.trackId);
+    if (!prev || Math.abs(params.positionSec - prev.posSec) >= 0.25) {
+      anomalyState.playingSinceMsByTrack.set(params.trackId, {
+        posSec: params.positionSec,
+        atMs: nowMs,
+      });
+      return false;
+    }
+    if (nowMs - prev.atMs >= 3000) {
+      logAnomaly(
+        'playback_stall_3s',
+        {
+          trackId: params.trackId,
+          stuckAtSec: params.positionSec,
+          stalledMs: nowMs - prev.atMs,
+        },
+        { trackId: params.trackId, traceId: params.traceId },
+      );
+      anomalyState.playingSinceMsByTrack.set(params.trackId, {
+        posSec: params.positionSec,
+        atMs: nowMs,
+      });
+      return true;
+    }
+    return false;
+  },
+
+  checkStateDesync(params: {
+    uiTrackId?: string | null;
+    serviceTrackId?: string | null;
+    widgetTrackId?: string | null;
+    uiPlaying?: boolean;
+    servicePlaying?: boolean;
+    nowMs?: number;
+  }): boolean {
+    const nowMs = params.nowMs ?? Date.now();
+    const trackMismatch =
+      Boolean(params.uiTrackId && params.serviceTrackId && params.uiTrackId !== params.serviceTrackId) ||
+      Boolean(params.uiTrackId && params.widgetTrackId && params.uiTrackId !== params.widgetTrackId);
+    const playMismatch =
+      typeof params.uiPlaying === 'boolean' &&
+      typeof params.servicePlaying === 'boolean' &&
+      params.uiPlaying !== params.servicePlaying;
+    if (!trackMismatch && !playMismatch) {
+      anomalyState.stateDesyncSinceMs = null;
+      return false;
+    }
+    if (anomalyState.stateDesyncSinceMs === null) {
+      anomalyState.stateDesyncSinceMs = nowMs;
+      return false;
+    }
+    if (nowMs - anomalyState.stateDesyncSinceMs > 2000) {
+      logAnomaly('state_desync', {
+        durationMs: nowMs - anomalyState.stateDesyncSinceMs,
+        uiTrackId: params.uiTrackId ?? null,
+        serviceTrackId: params.serviceTrackId ?? null,
+        widgetTrackId: params.widgetTrackId ?? null,
+        uiPlaying: params.uiPlaying ?? null,
+        servicePlaying: params.servicePlaying ?? null,
+      });
+      anomalyState.stateDesyncSinceMs = nowMs;
+      return true;
+    }
+    return false;
+  },
+
+  checkDualEngine(activeEngines: string[], trackId?: string | null): boolean {
+    if (activeEngines.length >= 2) {
+      logAnomaly(
+        'dual_engine_playing',
+        { activeEngines, count: activeEngines.length },
+        { trackId: trackId ?? null },
+      );
+      return true;
+    }
+    return false;
+  },
+
+  checkStaleResult(params: {
+    requestedTrackId: string;
+    currentTrackId: string | null;
+    sourceLabel?: string | null;
+    traceId?: string | null;
+  }): boolean {
+    if (params.currentTrackId && params.requestedTrackId !== params.currentTrackId) {
+      logAnomaly(
+        'stale_track_result',
+        {
+          requestedTrackId: params.requestedTrackId,
+          currentTrackId: params.currentTrackId,
+          sourceLabel: params.sourceLabel ?? null,
+        },
+        { trackId: params.requestedTrackId, traceId: params.traceId },
+      );
+      return true;
+    }
+    return false;
+  },
+
+  checkEmptyDownloadTarget(params: {
+    trackId: string;
+    videoId?: string | null;
+    url?: string | null;
+    traceId?: string | null;
+  }): boolean {
+    const emptyId = !params.videoId || !params.videoId.trim();
+    const emptyUrl = !params.url || !params.url.trim();
+    if (emptyId && emptyUrl) {
+      logAnomaly(
+        'empty_download_target',
+        { trackId: params.trackId, videoId: params.videoId ?? null, url: params.url ?? null },
+        { trackId: params.trackId, traceId: params.traceId },
+      );
+      return true;
+    }
+    return false;
+  },
+
+  recordTap(tapId: string, label: string, traceId: string, nowMs = Date.now()): void {
+    anomalyState.pendingTaps.set(tapId, { label, atMs: nowMs, traceId });
+  },
+
+  resolveTap(tapId: string): void {
+    anomalyState.pendingTaps.delete(tapId);
+  },
+
+  checkUnresponsiveTaps(nowMs = Date.now()): number {
+    let flagged = 0;
+    for (const [tapId, info] of anomalyState.pendingTaps.entries()) {
+      if (nowMs - info.atMs > 3000) {
+        logAnomaly(
+          'unresponsive_tap',
+          { tapId, label: info.label, waitedMs: nowMs - info.atMs },
+          { traceId: info.traceId },
+        );
+        anomalyState.pendingTaps.delete(tapId);
+        flagged += 1;
+      }
+    }
+    return flagged;
+  },
+};
+
+export function markBetaBug(
+  note: string,
+  stateSnapshot?: Record<string, unknown>,
+): BetaLogEntry {
+  const traceId = createTraceId('bug');
+  const safeNote = redactSensitiveString((note || 'Bug marked by developer').trim()).slice(0, 500);
+  const entry = logBetaEvent(
+    'BUG_MARK',
+    'user_marked_bug',
+    {
+      note: safeNote,
+      snapshot: stateSnapshot ? sanitizeLogValue(stateSnapshot) : null,
+    },
+    'warn',
+    { traceId, immediateNativeFlush: true },
+  );
+  const bridge = getNativeBetaLoggerBridge();
+  if (bridge?.markBug) {
+    try {
+      bridge.markBug(safeNote, JSON.stringify(sanitizeLogValue(stateSnapshot || {})));
+    } catch {
+      /* ignore native markBug failure */
+    }
+  }
+  flushBetaLogsToStorage();
   return entry;
 }
 
@@ -481,30 +1122,69 @@ export function getBetaDiagnosticSummary(): BetaDiagnosticSummary {
   const byCategory: Record<string, number> = {};
   let errorCount = 0;
   let warnCount = 0;
+  let anomalyCount = 0;
   for (const e of entries) {
     byCategory[e.category] = (byCategory[e.category] || 0) + 1;
     if (e.level === 'error') errorCount += 1;
     if (e.level === 'warn') warnCount += 1;
+    if (e.level === 'anomaly') anomalyCount += 1;
   }
   const native = getNativeStatsSafe();
   return {
     totalAppLogs: entries.length,
     errorCount,
     warnCount,
+    anomalyCount,
+    droppedCount,
     nativeBytes: native?.bytes || 0,
     nativeLines: native?.lineCount || 0,
+    nativeDroppedCount: native?.droppedCount || 0,
     isBetaClone: isBetaBuildMode(),
     packageName: native?.packageName || '',
+    sessionId: SESSION_ID,
     byCategory,
   };
+}
+
+export function buildGroupedErrorSummary(entries = getBetaLogEntries()): GroupedErrorSummaryItem[] {
+  const map = new Map<string, GroupedErrorSummaryItem>();
+  for (const e of entries) {
+    if (e.level !== 'error' && e.level !== 'warn' && e.level !== 'anomaly') continue;
+    const key = `${e.category}|${e.event}|${e.error || ''}`;
+    const existing = map.get(key);
+    if (existing) {
+      existing.count += 1;
+      existing.lastTs = e.ts;
+    } else {
+      map.set(key, {
+        key,
+        level: e.level,
+        category: e.category,
+        event: e.event,
+        error: e.error ?? null,
+        count: 1,
+        firstTs: e.ts,
+        lastTs: e.ts,
+        sampleTraceId: e.traceId,
+      });
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => b.count - a.count);
 }
 
 export async function clearAllBetaDiagnosticLogs(): Promise<void> {
   logEntries = [];
   nextSeqId = 1;
+  droppedCount = 0;
+  nativeBatchQueue = [];
+  BetaAnomalyDetector.reset();
   if (persistTimer) {
     clearTimeout(persistTimer);
     persistTimer = null;
+  }
+  if (nativeBatchTimer) {
+    clearTimeout(nativeBatchTimer);
+    nativeBatchTimer = null;
   }
   if (typeof window !== 'undefined') {
     try {
@@ -524,10 +1204,29 @@ export async function clearAllBetaDiagnosticLogs(): Promise<void> {
 }
 
 export function formatBetaLogLine(entry: BetaLogEntry): string {
-  const lvl = entry.level.toUpperCase().padEnd(5, ' ');
+  const lvl = entry.level.toUpperCase().padEnd(7, ' ');
   const cat = entry.category.padEnd(13, ' ');
+  const traceTag = entry.traceId ? ` [trace=${entry.traceId}]` : '';
   const detailStr = entry.details ? ` | ${JSON.stringify(entry.details)}` : '';
-  return `[${entry.ts}] [${lvl}] [${cat}] ${entry.event}${detailStr}`;
+  const errStr = entry.error ? ` | error=${entry.error}` : '';
+  return `[${entry.ts}] [${lvl}] [${cat}]${traceTag} ${entry.event}${detailStr}${errStr}`;
+}
+
+export function buildBetaDiagnosticJsonl(): string {
+  flushNativeBatch();
+  const entries = getBetaLogEntries();
+  const lines = entries.map((e) => JSON.stringify(e));
+  const bridge = getNativeBetaLoggerBridge();
+  let nativeJsonl = '';
+  try {
+    nativeJsonl = bridge?.getNativeJsonl?.() || '';
+  } catch {
+    nativeJsonl = '';
+  }
+  if (nativeJsonl.trim()) {
+    lines.push(...nativeJsonl.trim().split(/\r?\n/));
+  }
+  return lines.join('\n') + (lines.length > 0 ? '\n' : '');
 }
 
 export interface BetaDiagnosticReportContext {
@@ -572,7 +1271,10 @@ export function buildBetaDiagnosticReport(context?: BetaDiagnosticReportContext)
   const runtime =
     typeof window !== 'undefined' ? getAppRuntimeKind(readBrowserPlatformSignals()) : 'server';
 
-  const issues = entries.filter((e) => e.level === 'error' || e.level === 'warn').slice(-40);
+  const issues = entries
+    .filter((e) => e.level === 'error' || e.level === 'warn' || e.level === 'anomaly')
+    .slice(-40);
+  const groupedIssues = buildGroupedErrorSummary(entries);
   const categoryLine = Object.entries(summary.byCategory)
     .map(([k, v]) => `${k}=${v}`)
     .join(' ');
@@ -592,6 +1294,7 @@ export function buildBetaDiagnosticReport(context?: BetaDiagnosticReportContext)
     'KOVA BETA DIAGNOSTIC REPORT',
     '============================================================',
     `GeneratedAt       : ${new Date().toISOString()}`,
+    `SessionId         : ${summary.sessionId}`,
     `BetaClone         : ${summary.isBetaClone ? 'YES' : 'NO'}`,
     `PackageName       : ${summary.packageName || 'web/desktop'}`,
     `InstalledAPKMeta  : ${installedAndroidMeta || (context?.installedVersionName ? `${context.installedVersionName} (${context.installedVersionCode ?? '?'})` : 'N/A')}`,
@@ -601,10 +1304,20 @@ export function buildBetaDiagnosticReport(context?: BetaDiagnosticReportContext)
     `Online            : ${typeof navigator !== 'undefined' ? String(navigator.onLine) : 'N/A'}`,
     `Screen            : ${typeof window !== 'undefined' ? `${window.innerWidth}x${window.innerHeight}` : 'N/A'}`,
     `UserAgent         : ${typeof navigator !== 'undefined' ? navigator.userAgent : 'N/A'}`,
-    `CloudUser         : ${context?.cloudUserUid ? `${context.cloudUserUid.slice(0, 8)}... (${context.cloudUserEmail || 'no-email'})` : 'SignedOut'}`,
+    `CloudUser         : ${context?.cloudUserUid ? `${redactUidForLog(context.cloudUserUid)} (${redactEmailForLog(context.cloudUserEmail)})` : 'SignedOut'}`,
     `AppState          : nav=${context?.activeNav || '?'} playing=${String(Boolean(context?.isPlaying))} track="${context?.currentTrackTitle || 'None'}" artist="${context?.currentTrackArtist || ''}" source="${context?.activeSourceLabel || 'None'}" offline=${context?.offlineCount ?? '?'}/${context?.totalTracks ?? '?'}`,
-    `Counts            : appLogs=${summary.totalAppLogs} errors=${summary.errorCount} warnings=${summary.warnCount} nativeLines=${summary.nativeLines} nativeBytes=${summary.nativeBytes}`,
+    `Counts            : appLogs=${summary.totalAppLogs} errors=${summary.errorCount} warnings=${summary.warnCount} anomalies=${summary.anomalyCount} dropped=${summary.droppedCount} nativeLines=${summary.nativeLines} nativeBytes=${summary.nativeBytes} nativeDropped=${summary.nativeDroppedCount}`,
     `Categories        : ${categoryLine || 'none'}`,
+    '',
+    '------------------------------------------------------------',
+    `GROUPED ERROR & ANOMALY COUNTS (${groupedIssues.length} groups)`,
+    '------------------------------------------------------------',
+    ...(groupedIssues.length > 0
+      ? groupedIssues.map(
+          (g) =>
+            `${String(g.count).padStart(4, ' ')}x [${g.level.toUpperCase()}] ${g.category}.${g.event}${g.error ? ` — ${g.error}` : ''} (sampleTrace=${g.sampleTraceId || 'none'})`,
+        )
+      : ['(No grouped warnings, anomalies, or errors)']),
     '',
     '------------------------------------------------------------',
     'FEATURE REGISTRY SNAPSHOT',
@@ -630,6 +1343,156 @@ export function buildBetaDiagnosticReport(context?: BetaDiagnosticReportContext)
   ];
 
   return lines.join('\n');
+}
+
+export function buildBetaDiagnosticBundleFiles(
+  context?: BetaDiagnosticReportContext,
+): Record<string, string> {
+  const entries = getBetaLogEntries();
+  const summary = getBetaDiagnosticSummary();
+  const grouped = buildGroupedErrorSummary(entries);
+  const crashes = entries.filter(
+    (e) =>
+      e.category === 'CRASH' ||
+      e.level === 'anomaly' ||
+      e.event === 'window_error' ||
+      e.event === 'unhandled_rejection',
+  );
+  const registry = evaluateFeatureRegistry({
+    isBetaBuild: summary.isBetaClone || isDiagnosticLoggingEnabled(),
+    packageName: summary.packageName || undefined,
+    offlineCount: context?.offlineCount,
+    totalTracks: context?.totalTracks,
+    cloudUserUid: context?.cloudUserUid,
+  });
+
+  const device = {
+    generatedAt: new Date().toISOString(),
+    sessionId: summary.sessionId,
+    runtime: typeof window !== 'undefined' ? getAppRuntimeKind(readBrowserPlatformSignals()) : 'server',
+    packageName: summary.packageName || 'web/desktop',
+    isBetaClone: summary.isBetaClone,
+    installedVersionName: context?.installedVersionName ?? null,
+    installedVersionCode: context?.installedVersionCode ?? null,
+    origin: typeof window !== 'undefined' ? window.location?.origin : 'ssr',
+    apiOrigin: typeof window !== 'undefined' ? getApiOrigin() : null,
+    online: typeof navigator !== 'undefined' ? navigator.onLine : null,
+    screen: typeof window !== 'undefined' ? `${window.innerWidth}x${window.innerHeight}` : null,
+    userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : null,
+  };
+
+  const stateSnapshot = {
+    activeNav: context?.activeNav ?? null,
+    isPlaying: Boolean(context?.isPlaying),
+    currentTrackTitle: context?.currentTrackTitle ?? null,
+    currentTrackArtist: context?.currentTrackArtist ?? null,
+    activeSourceLabel: context?.activeSourceLabel ?? null,
+    offlineCount: context?.offlineCount ?? null,
+    totalTracks: context?.totalTracks ?? null,
+    cloudUser: context?.cloudUserUid
+      ? {
+          uid: redactUidForLog(context.cloudUserUid),
+          email: redactEmailForLog(context.cloudUserEmail),
+        }
+      : null,
+    featureRegistrySummary: {
+      total: registry.totalFeatures,
+      active: registry.activeCount,
+    },
+  };
+
+  return {
+    'events.jsonl': buildBetaDiagnosticJsonl(),
+    'summary.json': JSON.stringify({ summary, groupedIssues: grouped }, null, 2),
+    'device.json': JSON.stringify(device, null, 2),
+    'state-snapshot.json': JSON.stringify(stateSnapshot, null, 2),
+    'crashes.json': JSON.stringify(crashes, null, 2),
+    'report.txt': buildBetaDiagnosticReport(context),
+  };
+}
+
+export async function exportBetaDiagnosticZip(context?: BetaDiagnosticReportContext): Promise<{
+  ok: boolean;
+  via: 'android' | 'web' | 'error';
+  fileName: string;
+  location: string;
+  bytes: number;
+  error?: string;
+}> {
+  flushBetaLogsToStorage();
+  const files = buildBetaDiagnosticBundleFiles(context);
+  const zipBytes = buildZipArchive(files);
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const fileName = `kova-beta-diagnostics-${stamp}.zip`;
+
+  const bridge = getNativeBetaLoggerBridge();
+  if (bridge?.saveBinaryToDownloads) {
+    try {
+      const b64 = uint8ArrayToBase64(zipBytes);
+      const rawRes = bridge.saveBinaryToDownloads(fileName, b64, 'application/zip');
+      const parsed = JSON.parse(rawRes || '{}') as {
+        ok?: boolean;
+        path?: string;
+        error?: string;
+      };
+      if (parsed.ok) {
+        return {
+          ok: true,
+          via: 'android',
+          fileName,
+          location: parsed.path || `Downloads/KOVA/${fileName}`,
+          bytes: zipBytes.byteLength,
+        };
+      }
+      logBetaEvent('APP', 'beta_zip_native_save_failed', { error: parsed.error }, 'warn');
+    } catch (err) {
+      logBetaEvent('APP', 'beta_zip_native_save_exception', { error: err }, 'warn');
+    }
+  }
+
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    try {
+      const copyBuf = new Uint8Array(zipBytes.byteLength);
+      copyBuf.set(zipBytes);
+      const blob = new Blob([copyBuf], { type: 'application/zip' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      window.setTimeout(() => {
+        URL.revokeObjectURL(url);
+        a.remove();
+      }, 2000);
+      return {
+        ok: true,
+        via: 'web',
+        fileName,
+        location: `Browser Downloads/${fileName}`,
+        bytes: zipBytes.byteLength,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        via: 'error',
+        fileName,
+        location: '',
+        bytes: zipBytes.byteLength,
+        error: err instanceof Error ? err.message : 'ZIP download failed',
+      };
+    }
+  }
+
+  return {
+    ok: false,
+    via: 'error',
+    fileName,
+    location: '',
+    bytes: zipBytes.byteLength,
+    error: 'ZIP export unavailable outside interactive app',
+  };
 }
 
 export async function exportBetaDiagnosticLog(context?: BetaDiagnosticReportContext): Promise<{
@@ -666,7 +1529,7 @@ export async function exportBetaDiagnosticLog(context?: BetaDiagnosticReportCont
       }
       logBetaEvent('APP', 'beta_log_native_save_failed', { error: parsed.error }, 'warn');
     } catch (err) {
-      logBetaEvent('APP', 'beta_log_native_save_exception', { err }, 'warn');
+      logBetaEvent('APP', 'beta_log_native_save_exception', { error: err }, 'warn');
     }
   }
 

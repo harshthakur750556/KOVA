@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowUpRight,
+  BatteryCharging,
   Bug,
   Check,
   ChevronRight,
@@ -26,6 +27,7 @@ import {
   Sparkles,
   Sun,
   UserCircle2,
+  Wifi,
   X,
 } from 'lucide-react';
 import type {
@@ -94,6 +96,10 @@ interface SettingsHubViewProps {
   onRemoveAddon: (id: string) => void;
   backgroundRunning: boolean;
   onToggleBackgroundRunning: () => void;
+  batteryDataSaver?: boolean;
+  onToggleBatteryDataSaver?: () => void;
+  wifiOnlyAutoCache?: boolean;
+  onToggleWifiOnlyAutoCache?: () => void;
   widgetOpen?: boolean;
   onToggleWidget?: () => void;
   cloudUserUid?: string | null;
@@ -198,6 +204,10 @@ export function SettingsHubView({
   onRemoveAddon,
   backgroundRunning,
   onToggleBackgroundRunning,
+  batteryDataSaver = false,
+  onToggleBatteryDataSaver,
+  wifiOnlyAutoCache = true,
+  onToggleWifiOnlyAutoCache,
   widgetOpen = false,
   onToggleWidget,
   cloudUserUid = null,
@@ -705,6 +715,64 @@ export function SettingsHubView({
                     </button>
                   }
                 />
+
+                {onToggleBatteryDataSaver && (
+                  <SettingsRow
+                    icon={BatteryCharging}
+                    title="Battery & Data Saver"
+                    description="Lower streaming bitrate on cellular, pause hero/visual loops, skip prefetching, and slow background ticks."
+                    right={
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={batteryDataSaver}
+                        data-testid="settings-battery-saver-toggle"
+                        onClick={onToggleBatteryDataSaver}
+                        aria-label="Toggle Battery and Data Saver"
+                        className={`relative w-12 h-7 rounded-full transition-colors shrink-0 cursor-pointer border ${
+                          batteryDataSaver
+                            ? 'bg-emerald-500 border-emerald-400/50'
+                            : 'bg-[var(--kova-surface-alt)] border-[var(--kova-line)]'
+                        }`}
+                      >
+                        <span
+                          className={`absolute top-0.5 left-0.5 w-5.5 h-5.5 rounded-full bg-white shadow transition-transform ${
+                            batteryDataSaver ? 'translate-x-5' : 'translate-x-0'
+                          }`}
+                        />
+                      </button>
+                    }
+                  />
+                )}
+
+                {onToggleWifiOnlyAutoCache && (
+                  <SettingsRow
+                    icon={Wifi}
+                    title="Wi-Fi Only Auto-Caching"
+                    description="Only auto-save songs for offline playback on Wi-Fi or unmetered connections to avoid duplicate cellular downloads."
+                    right={
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={wifiOnlyAutoCache}
+                        data-testid="settings-wifi-only-cache-toggle"
+                        onClick={onToggleWifiOnlyAutoCache}
+                        aria-label="Toggle Wi-Fi Only Auto-Caching"
+                        className={`relative w-12 h-7 rounded-full transition-colors shrink-0 cursor-pointer border ${
+                          wifiOnlyAutoCache
+                            ? 'bg-emerald-500 border-emerald-400/50'
+                            : 'bg-[var(--kova-surface-alt)] border-[var(--kova-line)]'
+                        }`}
+                      >
+                        <span
+                          className={`absolute top-0.5 left-0.5 w-5.5 h-5.5 rounded-full bg-white shadow transition-transform ${
+                            wifiOnlyAutoCache ? 'translate-x-5' : 'translate-x-0'
+                          }`}
+                        />
+                      </button>
+                    }
+                  />
+                )}
 
                 {/* Widget Background Playback Box */}
                 <div

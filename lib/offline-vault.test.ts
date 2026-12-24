@@ -5,6 +5,7 @@ import {
   isCompleteHttpAudioResponse,
   minValidOfflineAudioBytes,
   normalizeAudioBlobMime,
+  pruneUndersizedOfflineBlobs,
 } from './offline-vault';
 
 test('detectAudioMimeFromHeader identifies ADTS AAC, MP3 ID3/frame, MP4 ftyp, OGG, and WebM headers', () => {
@@ -101,4 +102,9 @@ test('isCompleteHttpAudioResponse rejects 206 partial content, truncated bodies,
     }),
     true,
   );
+});
+
+test('pruneUndersizedOfflineBlobs returns empty summary cleanly outside browser IndexedDB', async () => {
+  const result = await pruneUndersizedOfflineBlobs({ 'track-1': 200 });
+  assert.deepEqual(result, { removedIds: [], keptCount: 0 });
 });

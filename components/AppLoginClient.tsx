@@ -68,6 +68,10 @@ function AppLoginContent() {
         ? 'desktop'
         : 'web';
   const callbackUrl = searchParams.get('callback');
+  const deepLinkScheme: 'kova' | 'kova-beta' =
+    searchParams.get('scheme') === 'kova-beta' || searchParams.get('beta') === '1'
+      ? 'kova-beta'
+      : 'kova';
 
   const [tab, setTab] = useState<AuthTab>('signin');
   const [displayName, setDisplayName] = useState('');
@@ -109,11 +113,11 @@ function AppLoginContent() {
       }
 
       if (mode === 'android') {
-        const deepLink = buildAndroidDeepLink(nextCreds);
+        const deepLink = buildAndroidDeepLink(nextCreds, deepLinkScheme);
         window.location.href = deepLink;
       }
     },
-    [callbackUrl, mode],
+    [callbackUrl, deepLinkScheme, mode],
   );
 
   const handleGoogleSignIn = async () => {
@@ -190,7 +194,7 @@ function AppLoginContent() {
   };
 
   const handoffToken = creds ? encodeGoogleHandoffToken(creds) : '';
-  const deepLinkUrl = creds ? buildAndroidDeepLink(creds) : '';
+  const deepLinkUrl = creds ? buildAndroidDeepLink(creds, deepLinkScheme) : '';
 
   const copyToken = async () => {
     if (!handoffToken) return;

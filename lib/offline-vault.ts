@@ -758,3 +758,45 @@ export function renderProceduralWavBlob(seed: string, durationSec = 4): Blob {
   }
   return new Blob([buffer], { type: 'audio/wav' });
 }
+
+/**
+ * One-time startup sweep that removes partial/truncated offline audio blobs
+ * (e.g. 143 KB – 720 KB clips saved before strict HTTP 200 / duration-floor checks).
+ */
+export async function pruneUndersizedOfflineBlobs(
+  trackDurations?: Record<string, number>,
+): Promise<{ removedIds: string[]; keptCount: number }> {
+  const removedIds: string[] = [];
+  if (typeof window === 'undefined') return { removedIds, keptCount: 0 };
+  const db = await openVaultDb();
+  if (!db) return { removedIds, keptCount: 0 };
+
+  let rows: StoredAudioMetaRow[] = [];
+  try {
+    rows = await new Promise<StoredAudioMetaRow[]>((resolve) => {
+      try {
+        const tx = db.transaction(META_STORE, 'readonly');
+        const req = tx.objectStore(META_STORE).getAll();
+        req.onsuccess = () => resolve((req.result as StoredAudioMetaRow[]) || []);
+        req.onerror = () => resolve([]);
+      } catch {
+        resolve([]);
+      }
+    });
+  } catch {
+    return { removedIds, keptCount: 0 };
+  }
+
+  let keptCount = 0;
+  for (const row of rows) {
+    const dur = trackDurations?.[row.trackId];
+    const minBytes = minValidOfflineAudioBytes(dur);
+    if (!Number.isFinite(row.sizeBytes) || row.sizeBytes < minBytes) {
+      const ok = await removeOfflineAudioBlob(row.trackId);
+      if (ok) removedIds.push(row.trackId);
+    } else {
+      keptCount += 1;
+    }
+  }
+  return { removedIds, keptCount };
+}

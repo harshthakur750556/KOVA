@@ -223,9 +223,11 @@ export class KovaAudioEngine {
   private onSourceResolvedCallback: ((sourceLabel: string | null, trackId: string) => void) | null = null;
   private onDirectStreamResolvedCallback: ((track: Track, proxiedUrl: string, rawDirectUrl?: string) => void) | null = null;
   private onPlaybackErrorCallback: ((message: string, trackId: string) => void) | null = null;
+  private onOfflineCacheInvalidatedCallback: ((trackId: string) => void) | null = null;
 
   private sourceConfig: AudioSourcesState = getDefaultSourcesState();
   private backgroundRunning = true;
+  private batteryDataSaver = false;
   private wantsPlayback = false;
   private userPaused = false;
   private ytHiddenPausedTicks = 0;
@@ -295,7 +297,12 @@ export class KovaAudioEngine {
     if (track.durationSec && track.durationSec > 0) {
       params.set('duration', String(Math.round(track.durationSec)));
     }
-    params.set('quality', resolveEffectiveApiQuality(this.qualityMode, readNetworkSignals()));
+    params.set(
+      'quality',
+      resolveEffectiveApiQuality(this.qualityMode, readNetworkSignals(), {
+        batteryDataSaver: this.batteryDataSaver,
+      }),
+    );
     return resolveApiUrl(`/api/ytdlp-audio?${params.toString()}`);
   }
 
@@ -332,7 +339,9 @@ export class KovaAudioEngine {
       .trim() || track.title.trim();
     const primaryArtist = (track.artist.split(',')[0] || track.artist || '').trim();
     const q = encodeURIComponent(`${cleanTitle} ${primaryArtist}`.trim());
-    const quality = resolveEffectiveApiQuality(this.qualityMode, readNetworkSignals());
+    const quality = resolveEffectiveApiQuality(this.qualityMode, readNetworkSignals(), {
+      batteryDataSaver: this.batteryDataSaver,
+    });
 
     const hosts =
       preferred === 'saavn_mirror' || !preferred || preferred === 'jiosaavn'
@@ -794,6 +803,10 @@ export class KovaAudioEngine {
     this.onPlaybackErrorCallback = cb;
   }
 
+  public setOnOfflineCacheInvalidated(cb: (trackId: string) => void): void {
+    this.onOfflineCacheInvalidatedCallback = cb;
+  }
+
   public setOnEnded(cb: () => void): void {
     this.onEndedCallback = cb;
   }
@@ -856,10 +869,18 @@ export class KovaAudioEngine {
 
   public async prefetchTrack(track: Track | null | undefined): Promise<void> {
     if (!track || typeof window === 'undefined' || this.disposed || track.localObjectUrl) return;
-    if (!shouldPrefetchUpcomingTrack({ qualityMode: this.qualityMode, signals: readNetworkSignals() })) {
+    if (
+      !shouldPrefetchUpcomingTrack({
+        qualityMode: this.qualityMode,
+        signals: readNetworkSignals(),
+        batteryDataSaver: this.batteryDataSaver,
+      })
+    ) {
       return;
     }
-    const effectiveQuality = resolveEffectiveApiQuality(this.qualityMode, readNetworkSignals());
+    const effectiveQuality = resolveEffectiveApiQuality(this.qualityMode, readNetworkSignals(), {
+      batteryDataSaver: this.batteryDataSaver,
+    });
     const key = `${track.id}::${serializeSourcesQueryParams(this.sourceConfig)}::${effectiveQuality}`;
     const existing = this.prefetchedAudio.get(key);
     if (existing && existing.expiresAt > Date.now()) return;
@@ -891,7 +912,9 @@ export class KovaAudioEngine {
   ): Promise<FullAudioApiPayload | null> {
     const baseSourceQs = serializeSourcesQueryParams(this.sourceConfig);
     const params = new URLSearchParams(baseSourceQs);
-    const effectiveQuality = resolveEffectiveApiQuality(this.qualityMode, readNetworkSignals());
+    const effectiveQuality = resolveEffectiveApiQuality(this.qualityMode, readNetworkSignals(), {
+      batteryDataSaver: this.batteryDataSaver,
+    });
     params.set('title', track.title);
     params.set('artist', track.artist);
     params.set('duration', String(track.durationSec || 0));
@@ -1655,13 +1678,16 @@ export class KovaAudioEngine {
             'warn',
           );
           void removeOfflineAudioBlob(track.id);
+          this.onOfflineCacheInvalidatedCallback?.(track.id);
         }
       }
 
       // 3. Online Tracks -> Verified full-song multi-source resolution (NEVER 30s previews!)
       if (typeof window !== 'undefined') {
         const sourceQs = serializeSourcesQueryParams(this.sourceConfig);
-        const effectiveQuality = resolveEffectiveApiQuality(this.qualityMode, readNetworkSignals());
+        const effectiveQuality = resolveEffectiveApiQuality(this.qualityMode, readNetworkSignals(), {
+          batteryDataSaver: this.batteryDataSaver,
+        });
         const prefetchKey = `${track.id}::${sourceQs}::${effectiveQuality}`;
         const prefetched = this.prefetchedAudio.get(prefetchKey);
         let candidates: string[] = [];
@@ -2535,6 +2561,7 @@ export class KovaAudioEngine {
         // Offline cache blob failed to decode/demux -> evict corrupt entry and allow a fresh online fetch!
         const failedTrackId = this.currentTrack.id;
         void removeOfflineAudioBlob(failedTrackId);
+        this.onOfflineCacheInvalidatedCallback?.(failedTrackId);
         if (this.activeObjectUrl && url === this.activeObjectUrl) {
           try {
             URL.revokeObjectURL(this.activeObjectUrl);
@@ -2641,6 +2668,7 @@ export class KovaAudioEngine {
           await this.failoverNextDirectOrYouTube(true, seq);
         } else if (this.currentHtmlUrl?.startsWith('blob:') && this.currentTrack) {
           void removeOfflineAudioBlob(this.currentTrack.id);
+          this.onOfflineCacheInvalidatedCallback?.(this.currentTrack.id);
           this.freshRefetchAttempted = false;
           this.ytdlpTriedForSeq = -1;
           await this.failoverNextDirectOrYouTube(true, seq);
@@ -2866,11 +2894,21 @@ export class KovaAudioEngine {
     }, durationMs);
   }
 
+  public setBatteryDataSaver(enabled: boolean): void {
+    this.batteryDataSaver = enabled;
+    if (this.htmlAudio) {
+      this.htmlAudio.preload =
+        enabled || this.qualityMode === 'data_saver' || isConstrainedNetwork(readNetworkSignals())
+          ? 'metadata'
+          : 'auto';
+    }
+  }
+
   public setQualityMode(mode: QualityMode): void {
     this.qualityMode = mode;
     if (this.htmlAudio) {
       this.htmlAudio.preload =
-        mode === 'data_saver' || isConstrainedNetwork(readNetworkSignals())
+        this.batteryDataSaver || mode === 'data_saver' || isConstrainedNetwork(readNetworkSignals())
           ? 'metadata'
           : 'auto';
     }

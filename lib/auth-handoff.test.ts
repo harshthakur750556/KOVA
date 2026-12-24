@@ -66,6 +66,16 @@ test('parseGoogleHandoffInput parses Android deep link and raw JWT', () => {
   assert.equal(fromLink?.accessToken, 'ya29.tok');
   assert.equal(fromLink?.email, 'xeno@gmail.com');
 
+  const betaLink = buildAndroidDeepLink(
+    {
+      idToken: 'eyJ.beta.xyz',
+      email: 'dev@gmail.com',
+    },
+    'kova-beta',
+  );
+  assert.ok(betaLink.startsWith('kova-beta://auth?'));
+  assert.equal(parseGoogleHandoffInput(betaLink)?.idToken, 'eyJ.beta.xyz');
+
   const fromJwt = parseGoogleHandoffInput('eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxIn0.sig123');
   assert.deepEqual(fromJwt, { idToken: 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxIn0.sig123' });
 });

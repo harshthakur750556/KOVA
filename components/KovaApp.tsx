@@ -93,6 +93,7 @@ import {
   MAX_OFFLINE_AUTO_CACHE_BYTES,
   minValidOfflineAudioBytes,
   normalizeAudioBlobMime,
+  pruneUndersizedOfflineBlobs,
   removeOfflineAudioBlob,
   removeOfflineTracksForPlaylist,
   saveOfflineAudioBlob,
@@ -237,6 +238,7 @@ import {
 } from '@/lib/sources-config';
 import { resolveApiUrl } from '@/lib/api-url';
 import {
+  computeRetryBackoffMs,
   readNetworkSignals,
   resolveEffectiveApiQuality,
   shouldAutoCachePlayingTrack,
@@ -250,6 +252,8 @@ const STORAGE_THEME_KEY = 'kova_theme_v2';
 const STORAGE_QUALITY_KEY = 'kova_quality_v2';
 const STORAGE_EVENTS_KEY = 'kova_listening_events_v1';
 const STORAGE_BG_KEY = 'kova_bg_running_v1';
+const STORAGE_BATTERY_SAVER_KEY = 'kova_battery_data_saver_v1';
+const STORAGE_WIFI_ONLY_CACHE_KEY = 'kova_wifi_only_cache_v1';
 const STORAGE_SOURCES_KEY = 'kova_audio_sources_v1';
 const STORAGE_LAST_PLAYBACK_KEY = 'kova_last_playback_v1';
 const STORAGE_DEVICE_ID_KEY = 'kova_device_id_v1';
@@ -399,6 +403,8 @@ export function KovaApp() {
 
   // Background engine, sleep timer, speed, ReplayGain
   const [backgroundRunning, setBackgroundRunning] = useState(true);
+  const [batteryDataSaver, setBatteryDataSaver] = useState(false);
+  const [wifiOnlyAutoCache, setWifiOnlyAutoCache] = useState(true);
   const [sleepTimerMode, setSleepTimerMode] = useState<SleepTimerMode>('off');
   const [sleepRemainingSec, setSleepRemainingSec] = useState<number | null>(null);
   const [playbackRate, setPlaybackRate] = useState(1.0);
@@ -461,6 +467,8 @@ export function KovaApp() {
   const themeRef = useRef<ThemeMode>(theme);
   const themeHydratedRef = useRef<boolean>(false);
   const qualityModeRef = useRef<QualityMode>(qualityMode);
+  const batteryDataSaverRef = useRef<boolean>(batteryDataSaver);
+  const wifiOnlyAutoCacheRef = useRef<boolean>(wifiOnlyAutoCache);
   const lastBgSyncRef = useRef<number>(0);
   const activeListeningSessionRef = useRef<ListeningEvent | null>(null);
   const lastSessionFlushSecRef = useRef<number>(0);
@@ -554,6 +562,12 @@ export function KovaApp() {
   useEffect(() => {
     qualityModeRef.current = qualityMode;
   }, [qualityMode]);
+  useEffect(() => {
+    batteryDataSaverRef.current = batteryDataSaver;
+  }, [batteryDataSaver]);
+  useEffect(() => {
+    wifiOnlyAutoCacheRef.current = wifiOnlyAutoCache;
+  }, [wifiOnlyAutoCache]);
   useEffect(() => {
     isPlayingRef.current = isPlaying;
   }, [isPlaying]);
@@ -1037,6 +1051,7 @@ export function KovaApp() {
           const effectiveQuality = resolveEffectiveApiQuality(
             qualityModeRef.current,
             readNetworkSignals(),
+            { batteryDataSaver: batteryDataSaverRef.current },
           );
           const params = new URLSearchParams(serializeSourcesQueryParams(sourcesStateRef.current));
           params.set('title', track.title);
@@ -1047,29 +1062,49 @@ export function KovaApp() {
           const fetchAudioLookup = async (broadMode: boolean) => {
             const p = new URLSearchParams(params.toString());
             if (broadMode) p.set('broad', '1');
-            const lookupController = new AbortController();
-            const lookupTimer = window.setTimeout(() => lookupController.abort(), 18_000);
-            const onOuterAbort = () => lookupController.abort();
-            options?.signal?.addEventListener('abort', onOuterAbort, { once: true });
-            try {
-              return await fetch(resolveApiUrl(`/api/full-audio?${p.toString()}`), {
-                signal: lookupController.signal,
-              })
-                .then((r) =>
-                  r.ok
-                    ? (r.json() as Promise<{
-                        directAudioUrl?: string | null;
-                        directAudioCandidates?: Array<{ url?: string }>;
-                        primaryVideoId?: string | null;
-                        videoIds?: string[];
-                      }>)
-                    : null,
-                )
-                .catch(() => null);
-            } finally {
-              window.clearTimeout(lookupTimer);
-              options?.signal?.removeEventListener('abort', onOuterAbort);
+            type FullAudioLookupPayload = {
+              directAudioUrl?: string | null;
+              directAudioCandidates?: Array<{ url?: string }>;
+              primaryVideoId?: string | null;
+              videoIds?: string[];
+            };
+            for (let attempt = 0; attempt <= 2; attempt += 1) {
+              if (options?.signal?.aborted) return null;
+              const lookupController = new AbortController();
+              const lookupTimer = window.setTimeout(() => lookupController.abort(), 18_000);
+              const onOuterAbort = () => lookupController.abort();
+              options?.signal?.addEventListener('abort', onOuterAbort, { once: true });
+              let retryableStatus = false;
+              try {
+                const res = await fetch(resolveApiUrl(`/api/full-audio?${p.toString()}`), {
+                  signal: lookupController.signal,
+                });
+                if (res.ok) {
+                  return (await res.json()) as FullAudioLookupPayload;
+                }
+                if ((res.status === 503 || res.status === 429) && attempt < 2) {
+                  retryableStatus = true;
+                  logBetaEvent(
+                    'OFFLINE',
+                    'full_audio_backoff_retry',
+                    { trackId: track.id, status: res.status, attempt },
+                    'warn',
+                  );
+                } else {
+                  return null;
+                }
+              } catch {
+                return null;
+              } finally {
+                window.clearTimeout(lookupTimer);
+                options?.signal?.removeEventListener('abort', onOuterAbort);
+              }
+              if (retryableStatus) {
+                const delayMs = computeRetryBackoffMs(attempt);
+                await new Promise((r) => window.setTimeout(r, delayMs));
+              }
             }
+            return null;
           };
 
           let resolved = await fetchAudioLookup(false);
@@ -1322,7 +1357,9 @@ export function KovaApp() {
           }
           ytParams.set(
             'quality',
-            resolveEffectiveApiQuality(qualityModeRef.current, readNetworkSignals()),
+            resolveEffectiveApiQuality(qualityModeRef.current, readNetworkSignals(), {
+              batteryDataSaver: batteryDataSaverRef.current,
+            }),
           );
           const ytController = new AbortController();
           const ytTimer = window.setTimeout(() => ytController.abort(), 58_000);
@@ -1464,6 +1501,16 @@ export function KovaApp() {
       }
       const savedBg = window.localStorage.getItem(STORAGE_BG_KEY);
       if (savedBg === 'false') queueMicrotask(() => setBackgroundRunning(false));
+      const savedBatterySaver = window.localStorage.getItem(STORAGE_BATTERY_SAVER_KEY);
+      if (savedBatterySaver === 'true') {
+        batteryDataSaverRef.current = true;
+        queueMicrotask(() => setBatteryDataSaver(true));
+      }
+      const savedWifiOnly = window.localStorage.getItem(STORAGE_WIFI_ONLY_CACHE_KEY);
+      if (savedWifiOnly === 'false') {
+        wifiOnlyAutoCacheRef.current = false;
+        queueMicrotask(() => setWifiOnlyAutoCache(false));
+      }
 
       const hubRaw = window.localStorage.getItem(STORAGE_HOME_HUB_KEY);
       if (hubRaw) {
@@ -1639,10 +1686,36 @@ export function KovaApp() {
       if (savedTracks.length === 0) setCatalogLoading(true);
       const cachedIds = new Set<string>();
       refreshOfflineVaultStats();
-      void reconcileOfflineFlagsFromVault().then((validSet) => {
-        if (cancelled || !validSet) return;
-        for (const id of validSet) cachedIds.add(id);
-      });
+      const durationMap: Record<string, number> = {};
+      for (const t of savedTracks) {
+        if (t.id && Number.isFinite(t.durationSec) && t.durationSec > 0) {
+          durationMap[t.id] = t.durationSec;
+        }
+      }
+      void pruneUndersizedOfflineBlobs(durationMap)
+        .then(({ removedIds }) => {
+          if (cancelled) return;
+          if (removedIds.length > 0) {
+            const removedSet = new Set(removedIds);
+            logBetaEvent(
+              'OFFLINE',
+              'startup_pruned_partial_blobs',
+              { removedCount: removedIds.length, removedIds: removedIds.slice(0, 12) },
+              'warn',
+            );
+            setTracks((prev) =>
+              prev.some((t) => removedSet.has(t.id) && t.offlineCached)
+                ? prev.map((t) => (removedSet.has(t.id) ? { ...t, offlineCached: false } : t))
+                : prev,
+            );
+            refreshOfflineVaultStats();
+          }
+          return reconcileOfflineFlagsFromVault();
+        })
+        .then((validSet) => {
+          if (cancelled || !validSet) return;
+          for (const id of validSet) cachedIds.add(id);
+        });
       const savedMap = new Map(savedTracks.map((t) => [t.id, t]));
 
       // Fire XenoSong default playlist AND trending charts in parallel; render each immediately as it arrives!
@@ -1873,6 +1946,7 @@ export function KovaApp() {
           shouldPrefetchUpcomingTrack({
             qualityMode: qualityModeRef.current,
             signals: readNetworkSignals(),
+            batteryDataSaver: batteryDataSaverRef.current,
           });
 
         setTracks((prev) => {
@@ -2997,8 +3071,11 @@ export function KovaApp() {
       track: null,
     });
 
+    let presenceTick = 0;
     const interval = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return;
+      presenceTick += 1;
+      if (batteryDataSaverRef.current && presenceTick % 2 !== 0) return;
       const curTrack = tracksRef.current.find((t) => t.id === currentTrackIdRef.current) || null;
       const isSignedIn = Boolean(cloudUserRef.current?.uid);
       const name =
@@ -3551,6 +3628,15 @@ export function KovaApp() {
     const engine = new KovaAudioEngine();
     engineRef.current = engine;
     engine.setSourceConfig(sourcesStateRef.current);
+    engine.setBatteryDataSaver(batteryDataSaverRef.current);
+    engine.setOnOfflineCacheInvalidated((invalidatedTrackId) => {
+      setTracks((prev) =>
+        prev.some((t) => t.id === invalidatedTrackId && t.offlineCached)
+          ? prev.map((t) => (t.id === invalidatedTrackId ? { ...t, offlineCached: false } : t))
+          : prev,
+      );
+      refreshOfflineVaultStatsRef.current();
+    });
     engine.setOnDuration((dur) => {
       if (dur >= 65) setTrackDurationSec(dur);
     });
@@ -3598,6 +3684,8 @@ export function KovaApp() {
           signals: readNetworkSignals(),
           hasBufferedEnough: pos >= 4,
           alreadyCached: Boolean(tracksRef.current.find((t) => t.id === track.id)?.offlineCached),
+          batteryDataSaver: batteryDataSaverRef.current,
+          wifiOnlyAutoCache: wifiOnlyAutoCacheRef.current,
         });
         if (!allowAutoCache) return;
 
@@ -3710,6 +3798,7 @@ export function KovaApp() {
           shouldPrefetchUpcomingTrack({
             qualityMode: qualityModeRef.current,
             signals: readNetworkSignals(),
+            batteryDataSaver: batteryDataSaverRef.current,
           })
         ) {
           const list = activeQueueRef.current.length > 0 ? activeQueueRef.current : tracksRef.current;
@@ -3858,6 +3947,21 @@ export function KovaApp() {
     daemonRef.current?.setEnabled(backgroundRunning);
   }, [backgroundRunning]);
   useEffect(() => {
+    engineRef.current?.setBatteryDataSaver(batteryDataSaver);
+    try {
+      window.localStorage.setItem(STORAGE_BATTERY_SAVER_KEY, String(batteryDataSaver));
+    } catch {
+      /* ignore */
+    }
+  }, [batteryDataSaver]);
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_WIFI_ONLY_CACHE_KEY, String(wifiOnlyAutoCache));
+    } catch {
+      /* ignore */
+    }
+  }, [wifiOnlyAutoCache]);
+  useEffect(() => {
     engineRef.current?.setQualityMode(qualityMode);
     try {
       window.localStorage.setItem(STORAGE_QUALITY_KEY, qualityMode);
@@ -3884,24 +3988,26 @@ export function KovaApp() {
   // Live playback ticker, real duration sync & periodic local + Firestore persistence
   useEffect(() => {
     if (!isPlaying) return;
-    let tickCount = 0;
     const isCoarseMobile =
       typeof window !== 'undefined' &&
       (window.matchMedia?.('(pointer: coarse)').matches ||
         /Android|iPhone|iPad|iPod|Mobile|wv|Capacitor/i.test(navigator.userAgent || ''));
     let lastStreamUrlSeen = '';
+    let lastCheckpointAtMs = Date.now();
+    let lastSessionFlushAtMs = Date.now();
+    const tickIntervalMs = batteryDataSaver ? 1500 : 500;
     const timer = setInterval(() => {
       if (!engineRef.current) return;
+      const nowMs = Date.now();
       const nowSec = engineRef.current.getCurrentTime();
       const dur = engineRef.current.getDuration();
       const hidden = typeof document !== 'undefined' && document.hidden;
-      tickCount += 1;
 
       if (!hidden) {
         setCurrentTime(nowSec);
         if (dur > 15) setTrackDurationSec(dur);
         // Mobile canvases read live spectrum directly via getWaveFrame/getSpectrumLevels without root re-renders
-        if (!isCoarseMobile) {
+        if (!isCoarseMobile && !batteryDataSaverRef.current) {
           setSpectrum(engineRef.current.getSpectrumLevels(14));
         }
       }
@@ -3910,18 +4016,21 @@ export function KovaApp() {
       const streamUrlChanged = Boolean(activeStreamUrl && activeStreamUrl !== lastStreamUrlSeen);
       if (streamUrlChanged) {
         lastStreamUrlSeen = activeStreamUrl;
+        lastCheckpointAtMs = nowMs;
         daemonRef.current?.syncStreamPosition(activeStreamUrl, nowSec);
-      } else if (tickCount % 30 === 0) {
+      } else if (nowMs - lastCheckpointAtMs >= 15_000) {
+        lastCheckpointAtMs = nowMs;
         // ~15s lightweight position checkpoint without spamming flash storage or foreground notifications
         persistLastPlayback({ currentTime: nowSec, durationSec: dur });
         daemonRef.current?.syncStreamPosition(activeStreamUrl, nowSec);
       }
-      if (tickCount % 60 === 0 && nowSec > 2) {
+      if (nowMs - lastSessionFlushAtMs >= 30_000 && nowSec > 2) {
+        lastSessionFlushAtMs = nowMs;
         flushActiveListeningSession(nowSec);
       }
-    }, 500);
+    }, tickIntervalMs);
     return () => clearInterval(timer);
-  }, [isPlaying, flushActiveListeningSession, persistLastPlayback]);
+  }, [isPlaying, batteryDataSaver, flushActiveListeningSession, persistLastPlayback]);
 
   // Background Running: Media Session API + Wake Lock + Dynamic Title
   const lastHiddenAtRef = useRef<number>(0);
@@ -5744,6 +5853,7 @@ export function KovaApp() {
                   getSpectrum={getSpectrum}
                   getWaveFrame={getWaveFrame}
                   currentTrack={currentTrack}
+                  batterySaver={batteryDataSaver}
                   onQuickPlay={() => {
                     if (currentTrack) {
                       void handleTogglePlay();
@@ -6820,6 +6930,10 @@ export function KovaApp() {
                 onRemoveAddon={handleRemoveAddon}
                 backgroundRunning={backgroundRunning}
                 onToggleBackgroundRunning={() => setBackgroundRunning((b) => !b)}
+                batteryDataSaver={batteryDataSaver}
+                onToggleBatteryDataSaver={() => setBatteryDataSaver((b) => !b)}
+                wifiOnlyAutoCache={wifiOnlyAutoCache}
+                onToggleWifiOnlyAutoCache={() => setWifiOnlyAutoCache((w) => !w)}
                 widgetOpen={widgetOpen}
                 onToggleWidget={() => setWidgetOpen((o) => !o)}
                 cloudUserUid={cloudUser?.uid || null}
