@@ -25,6 +25,8 @@ import {
   limit,
   onSnapshot,
   orderBy,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   query,
   setDoc,
   updateDoc,
@@ -124,15 +126,34 @@ export function getFirebaseDb(): Firestore {
         origin === 'capacitor://localhost' ||
         Boolean((window as unknown as { KovaAndroidAuth?: unknown }).KovaAndroidAuth);
       try {
+        const transportOpts = isAndroidWebView
+          ? { experimentalForceLongPolling: true }
+          : { experimentalAutoDetectLongPolling: true };
         cachedDb = initializeFirestore(
           app,
-          isAndroidWebView
-            ? { experimentalForceLongPolling: true }
-            : { experimentalAutoDetectLongPolling: true },
+          {
+            ...transportOpts,
+            localCache: persistentLocalCache({
+              tabManager: persistentMultipleTabManager(),
+            }),
+          },
           firebaseConfig.firestoreDatabaseId,
         );
       } catch {
-        cachedDb = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+        try {
+          cachedDb = initializeFirestore(
+            app,
+            {
+              ...(isAndroidWebView
+                ? { experimentalForceLongPolling: true }
+                : { experimentalAutoDetectLongPolling: true }),
+              localCache: persistentLocalCache(),
+            },
+            firebaseConfig.firestoreDatabaseId,
+          );
+        } catch {
+          cachedDb = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+        }
       }
     } else {
       cachedDb = getFirestore(app, firebaseConfig.firestoreDatabaseId);

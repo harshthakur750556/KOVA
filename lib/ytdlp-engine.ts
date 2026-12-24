@@ -229,13 +229,15 @@ export function selectVerifiedYtDlpCandidate(
 }
 
 /**
- * Pure helper to construct safe yt-dlp argv array with aria2c multi-connection acceleration
- * when aria2c is installed, or built-in concurrent fragments otherwise.
+ * Pure helper to construct safe yt-dlp argv array.
+ * Defaults to yt-dlp's built-in HTTP downloader (avoiding aria2c exit code 22 on CDN range probes)
+ * unless callers explicitly set `useAria2c: true`.
  */
 export function buildYtDlpArgs(params: {
   target: string;
   outputTemplate: string;
   aria2cPath?: string | null;
+  useAria2c?: boolean;
   cookiesPath?: string | null;
   quality?: string;
   isSearch?: boolean;
@@ -261,7 +263,9 @@ export function buildYtDlpArgs(params: {
     '--socket-timeout',
     '12',
     '--retries',
-    '2',
+    '5',
+    '--fragment-retries',
+    '5',
   ];
 
   if (params.isSearch) {
@@ -272,7 +276,7 @@ export function buildYtDlpArgs(params: {
     args.push('--cookies', params.cookiesPath);
   }
 
-  if (params.aria2cPath) {
+  if (params.useAria2c && params.aria2cPath) {
     args.push(
       '--downloader',
       params.aria2cPath,
@@ -372,7 +376,7 @@ export async function detectMediaTools(forceRefresh = false): Promise<MediaToolA
     ytdlpPath,
     aria2cPath,
     cookiesPath,
-    downloader: ytdlpPath ? (aria2cPath ? 'yt-dlp+aria2c' : 'yt-dlp') : 'none',
+    downloader: ytdlpPath ? 'yt-dlp' : 'none',
   };
   cachedTools = { value, expiresAt: Date.now() + 60_000 };
   return value;
@@ -461,6 +465,7 @@ async function runSingleYtDlpAttempt(params: {
     target: params.target,
     outputTemplate,
     aria2cPath: params.tools.aria2cPath,
+    useAria2c: false,
     cookiesPath: params.tools.cookiesPath,
     quality: params.quality,
     isSearch: params.isSearch,
@@ -477,10 +482,11 @@ async function runSingleYtDlpAttempt(params: {
     }
     return { ok: false, error: 'No full-length downloadable audio file produced.' };
   } catch (err) {
-    const e = err as { stderr?: string; stdout?: string; message?: string };
-    const msg = `${e?.stderr || ''}\n${e?.stdout || ''}\n${e?.message || ''}`.trim();
+    const e = err as { code?: number | string; stderr?: string; stdout?: string; message?: string };
+    const exitCode = e?.code !== undefined ? `exit=${e.code} ` : '';
+    const msg = `${exitCode}${e?.stderr || ''}\n${e?.stdout || ''}\n${e?.message || ''}`.trim();
     const botBlocked = /sign in to confirm you.?re not a bot|http error 429|automated queries/i.test(msg);
-    return { ok: false, botBlocked, error: msg.slice(0, 260) };
+    return { ok: false, botBlocked, error: msg.slice(0, 1800) };
   }
 }
 

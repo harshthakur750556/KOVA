@@ -21,20 +21,31 @@ test('sanitizes control characters in media queries', () => {
   );
 });
 
-test('uses aria2c multi-connection downloader args when aria2c is available', () => {
-  const args = buildYtDlpArgs({
+test('defaults to yt-dlp built-in downloader to avoid aria2c exit code 22 and allows explicit opt-in', () => {
+  const defaultArgs = buildYtDlpArgs({
     target: 'https://www.youtube.com/watch?v=kPyHa52OwSY',
     outputTemplate: '/tmp/kova/abc.%(ext)s',
     aria2cPath: '/usr/bin/aria2c',
     cookiesPath: '/etc/kova/cookies.txt',
     quality: 'original',
   });
-  assert.ok(args.includes('--downloader'));
-  assert.ok(args.includes('/usr/bin/aria2c'));
-  assert.ok(args.includes('--cookies'));
-  assert.ok(args.includes('/etc/kova/cookies.txt'));
-  assert.ok(args.includes('--match-filter'));
-  assert.equal(args[args.length - 1], 'https://www.youtube.com/watch?v=kPyHa52OwSY');
+  assert.ok(!defaultArgs.includes('--downloader'));
+  assert.ok(defaultArgs.includes('--concurrent-fragments'));
+  assert.ok(defaultArgs.includes('--retries'));
+  assert.equal(defaultArgs[defaultArgs.indexOf('--retries') + 1], '5');
+  assert.ok(defaultArgs.includes('--cookies'));
+  assert.ok(defaultArgs.includes('/etc/kova/cookies.txt'));
+  assert.ok(defaultArgs.includes('--match-filter'));
+  assert.equal(defaultArgs[defaultArgs.length - 1], 'https://www.youtube.com/watch?v=kPyHa52OwSY');
+
+  const ariaArgs = buildYtDlpArgs({
+    target: 'https://www.youtube.com/watch?v=kPyHa52OwSY',
+    outputTemplate: '/tmp/kova/abc.%(ext)s',
+    aria2cPath: '/usr/bin/aria2c',
+    useAria2c: true,
+  });
+  assert.ok(ariaArgs.includes('--downloader'));
+  assert.ok(ariaArgs.includes('/usr/bin/aria2c'));
 });
 
 test('falls back to concurrent fragments when aria2c is not installed', () => {

@@ -45,6 +45,8 @@ interface PlaylistDetailViewProps {
   onPlayAll: (tracks: Track[]) => void;
   onToggleSmartShuffle: () => void;
   onDownloadAllOffline: (tracks: Track[]) => void;
+  failedOfflineTracks?: Track[];
+  onRetryFailedOffline?: (tracks: Track[]) => void;
   onTogglePlaylistCache?: (playlist: Playlist, enabled: boolean) => void;
   purgingCache?: boolean;
   onSyncWithSpotify: () => void;
@@ -72,6 +74,8 @@ export function PlaylistDetailView({
   onPlayAll,
   onToggleSmartShuffle,
   onDownloadAllOffline,
+  failedOfflineTracks = [],
+  onRetryFailedOffline,
   onTogglePlaylistCache,
   purgingCache = false,
   onSyncWithSpotify,
@@ -292,9 +296,9 @@ export function PlaylistDetailView({
           </div>
         </div>
 
-        {/* Batch Download Progress Bar or Sync Message */}
-        {(batchDownload?.active || syncMessage) && (
-          <div className="relative z-10 px-5 sm:px-7 py-2.5 border-t border-[var(--kova-line)] bg-[var(--kova-bg)]/80 space-y-1.5">
+        {/* Batch Download Progress Bar, Failed Tracks Retry, or Sync Message */}
+        {(batchDownload?.active || syncMessage || failedOfflineTracks.length > 0) && (
+          <div className="relative z-10 px-5 sm:px-7 py-2.5 border-t border-[var(--kova-line)] bg-[var(--kova-bg)]/80 space-y-2">
             {batchDownload?.active && (
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-[var(--kova-signal-text)] tabular-nums">
@@ -311,6 +315,29 @@ export function PlaylistDetailView({
                     style={{ width: `${Math.round((batchDownload.done / Math.max(1, batchDownload.total)) * 100)}%` }}
                   />
                 </div>
+              </div>
+            )}
+            {!batchDownload?.active && failedOfflineTracks.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2">
+                <div className="min-w-0 flex-1">
+                  <div className="font-mono text-[10px] text-amber-300 uppercase tracking-wider">
+                    {failedOfflineTracks.length} {failedOfflineTracks.length === 1 ? 'track' : 'tracks'} failed to download
+                  </div>
+                  <div className="text-[11px] text-[var(--kova-muted)] truncate">
+                    {failedOfflineTracks.slice(0, 4).map((t) => t.title).join(', ')}
+                    {failedOfflineTracks.length > 4 ? ` +${failedOfflineTracks.length - 4} more` : ''}
+                  </div>
+                </div>
+                {onRetryFailedOffline && (
+                  <button
+                    type="button"
+                    data-testid="retry-failed-downloads-btn"
+                    onClick={() => onRetryFailedOffline(failedOfflineTracks)}
+                    className="h-8 px-3 rounded-lg bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold hover:brightness-105 transition shrink-0 cursor-pointer"
+                  >
+                    Retry Failed ({failedOfflineTracks.length})
+                  </button>
+                )}
               </div>
             )}
             {syncMessage && !batchDownload?.active && (

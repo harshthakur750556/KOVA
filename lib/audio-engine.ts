@@ -28,6 +28,7 @@ import {
   isAndroidYtDlpAvailable,
   resolveAndroidYtDlpAudioUrl,
 } from './android-ytdlp-bridge';
+import { handoffNativeStreamPlayback } from './widget-bridge';
 import {
   isConstrainedNetwork,
   readNetworkSignals,
@@ -2552,6 +2553,41 @@ export class KovaAudioEngine {
       const resumeAt = Number.isFinite(audio.currentTime) && audio.currentTime > 1.5 ? audio.currentTime : this.pendingSeekSec;
       if (resumeAt && resumeAt > 1.5) {
         this.pendingSeekSec = resumeAt;
+      }
+      // Media error 4 (SRC_NOT_SUPPORTED / 403) on HTTPS yt-dlp stream inside WebView -> try native Android player with headers
+      if (
+        audio.error?.code === 4 &&
+        /^https:\/\//i.test(url) &&
+        this.currentTrack &&
+        /yt-dlp|youtube|googlevideo/i.test(`${this.activeSourceLabel || ''} ${url}`)
+      ) {
+        const handedOff = handoffNativeStreamPlayback({
+          streamUrl: url,
+          trackId: this.currentTrack.id,
+          title: this.currentTrack.title,
+          artist: this.currentTrack.artist,
+          positionMs: (resumeAt || 0) * 1000,
+          headers: {
+            Referer: 'https://www.youtube.com/',
+            Origin: 'https://www.youtube.com',
+          },
+        });
+        if (handedOff) {
+          logBetaEvent(
+            'AUDIO',
+            'html_audio_error4_native_handoff',
+            {
+              trackId: this.currentTrack.id,
+              sourceLabel: this.activeSourceLabel,
+              positionSec: resumeAt || 0,
+            },
+            'info',
+          );
+          this.isPlaying = true;
+          this.emitBuffering(false);
+          this.onPlayStateCallback?.(true);
+          return;
+        }
       }
       // Atomically claim failover so play().catch() CANNOT trigger a second concurrent failover!
       this.activeAttemptId += 1;

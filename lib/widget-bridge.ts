@@ -96,6 +96,14 @@ interface WidgetAndroidBridge {
     streamUrl: string,
     positionMs: number,
   ) => boolean;
+  playNativeStream?: (
+    streamUrl: string,
+    trackId: string,
+    title: string,
+    artist: string,
+    positionMs: number,
+    headersJson: string,
+  ) => boolean;
 }
 
 export function sanitizeDirectHttpsUrl(raw?: string | null): string | undefined {
@@ -269,6 +277,33 @@ export function getWidgetElectronBridge(): WidgetElectronBridge | null {
 export function getWidgetAndroidBridge(): WidgetAndroidBridge | null {
   if (typeof window === 'undefined') return null;
   return (window as unknown as { KovaAndroidBackground?: WidgetAndroidBridge }).KovaAndroidBackground || null;
+}
+
+export function handoffNativeStreamPlayback(params: {
+  streamUrl: string;
+  trackId: string;
+  title: string;
+  artist: string;
+  positionMs: number;
+  headers?: Record<string, string>;
+}): boolean {
+  const android = getWidgetAndroidBridge();
+  if (!android?.playNativeStream || !/^https:\/\//i.test(params.streamUrl)) return false;
+  try {
+    const headersJson = params.headers ? JSON.stringify(params.headers) : '';
+    return Boolean(
+      android.playNativeStream(
+        params.streamUrl,
+        params.trackId,
+        params.title,
+        params.artist,
+        Math.max(0, Math.round(params.positionMs)),
+        headersJson,
+      ),
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function getAndroidWidgetPlaybackSnapshot(): AndroidWidgetPlaybackSnapshot | null {

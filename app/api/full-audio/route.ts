@@ -13,6 +13,13 @@ const ALLOWED_SOURCE_IDS = new Set<AudioSourceId>([
   'youtube_music',
 ]);
 
+const MAX_CONCURRENT_RESOLVES = 6;
+let activeResolveCount = 0;
+const inFlightFullAudioResolves = new Map<
+  string,
+  Promise<Awaited<ReturnType<typeof resolveFullAudioCandidates>>>
+>();
+
 export async function GET(req: NextRequest) {
   const startedAt = Date.now();
   const traceId = (req.headers.get('x-trace-id') || '').trim().slice(0, 80) || `wk_${startedAt.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -53,16 +60,77 @@ export async function GET(req: NextRequest) {
     );
   }
 
+  const dedupeKey = [
+    title.toLowerCase(),
+    artist.toLowerCase(),
+    expectedDurationSec ? Math.round(expectedDurationSec) : 0,
+    preferredSource || '',
+    strictSource ? '1' : '0',
+    broad ? '1' : '0',
+    quality || '',
+    (sourceOrder || []).join(','),
+  ].join('|');
+
+  let coalesced = inFlightFullAudioResolves.get(dedupeKey);
+  if (!coalesced && activeResolveCount >= MAX_CONCURRENT_RESOLVES) {
+    console.warn(
+      JSON.stringify({
+        source: 'worker',
+        category: 'RESOLVER',
+        event: 'full_audio_overloaded',
+        traceId,
+        path: '/api/full-audio',
+        status: 503,
+        activeResolveCount,
+        maxConcurrent: MAX_CONCURRENT_RESOLVES,
+      }),
+    );
+    return NextResponse.json(
+      {
+        ok: false,
+        error: 'Resolver busy — please retry shortly.',
+        reason: 'overloaded',
+        directAudioUrl: null,
+        directAudioCandidates: [],
+        sourceId: null,
+        sourceLabel: null,
+        videoIds: [],
+        primaryVideoId: null,
+        durationSec: null,
+        verifiedFull: false,
+        traceId,
+      },
+      {
+        status: 503,
+        headers: {
+          'x-trace-id': traceId,
+          'Retry-After': '2',
+        },
+      },
+    );
+  }
+
   try {
-    const result = await resolveFullAudioCandidates(title, artist, expectedDurationSec, {
-      sourceOrder,
-      addonUrls,
-      broad,
-      preferredSource,
-      strictSource,
-      bypassCache,
-      quality,
-    });
+    let wasCoalesced = true;
+    if (!coalesced) {
+      wasCoalesced = false;
+      activeResolveCount += 1;
+      coalesced = resolveFullAudioCandidates(title, artist, expectedDurationSec, {
+        sourceOrder,
+        addonUrls,
+        broad,
+        preferredSource,
+        strictSource,
+        bypassCache,
+        quality,
+      }).finally(() => {
+        activeResolveCount = Math.max(0, activeResolveCount - 1);
+        inFlightFullAudioResolves.delete(dedupeKey);
+      });
+      inFlightFullAudioResolves.set(dedupeKey, coalesced);
+    }
+
+    const result = await coalesced;
     const candidates = Array.isArray(result.directAudioCandidates)
       ? [...result.directAudioCandidates]
       : [];
@@ -95,6 +163,7 @@ export async function GET(req: NextRequest) {
         candidateCount: candidates.length,
         videoIdCount: result.videoIds.length,
         broad,
+        coalesced: wasCoalesced,
         quality: quality || 'default',
       }),
     );

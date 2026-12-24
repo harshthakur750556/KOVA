@@ -420,6 +420,9 @@ export function KovaApp() {
     succeeded?: number;
     failed?: number;
   } | null>(null);
+  const [failedBatchTracksByPlaylist, setFailedBatchTracksByPlaylist] = useState<
+    Record<string, Track[]>
+  >({});
   const batchDownloadActiveRef = useRef<{ playlistId: string | null; cancelled: boolean }>({
     playlistId: null,
     cancelled: false,
@@ -3898,7 +3901,7 @@ export function KovaApp() {
           showToast(
             target === 'next_match'
               ? 'No other alternate stream found for this track.'
-              : 'That source has no stream for this track — staying on current source.',
+              : 'Not available on this source — staying on current source.',
           );
         }
       } finally {
@@ -4575,47 +4578,61 @@ export function KovaApp() {
         },
         'action',
       );
+      const playlistKey = playlistId ?? '__batch__';
+      setFailedBatchTracksByPlaylist((prev) => ({ ...prev, [playlistKey]: [] }));
       setBatchDownload({ active: true, done: 0, total: pending.length, succeeded: 0, failed: 0 });
       let completed = 0;
       let succeeded = 0;
       let failed = 0;
+      const remainingFailed: Track[] = [];
 
       try {
         const failedTracks: Track[] = [];
-        for (let i = 0; i < pending.length; i++) {
-          const track = pending[i];
-          if (batchDownloadActiveRef.current.cancelled) break;
-          if (i > 0) await new Promise((r) => window.setTimeout(r, 280));
-          if (batchDownloadActiveRef.current.cancelled) break;
-          const ok = await cacheTrackAudioToVault(track, { playlistId, pinned: true });
-          if (batchDownloadActiveRef.current.cancelled) break;
-          if (ok) {
-            completed += 1;
-            succeeded += 1;
-            setTracks((prev) =>
-              prev.map((t) => (t.id === track.id ? { ...t, offlineCached: true } : t)),
-            );
-          } else {
-            failedTracks.push(track);
-            completed += 1;
-            failed += 1;
+        const concurrency = Math.min(2, pending.length);
+        let cursor = 0;
+
+        const runWorker = async () => {
+          while (!batchDownloadActiveRef.current.cancelled) {
+            const idx = cursor;
+            cursor += 1;
+            if (idx >= pending.length) break;
+            const track = pending[idx];
+            if (idx > 0) await new Promise((r) => window.setTimeout(r, 180));
+            if (batchDownloadActiveRef.current.cancelled) break;
+            const ok = await cacheTrackAudioToVault(track, { playlistId, pinned: true });
+            if (batchDownloadActiveRef.current.cancelled) break;
+            if (ok) {
+              completed += 1;
+              succeeded += 1;
+              setTracks((prev) =>
+                prev.map((t) => (t.id === track.id ? { ...t, offlineCached: true } : t)),
+              );
+            } else {
+              failedTracks.push(track);
+              completed += 1;
+              failed += 1;
+            }
+            setBatchDownload({
+              active: true,
+              done: completed,
+              total: pending.length,
+              succeeded,
+              failed,
+            });
           }
-          setBatchDownload({
-            active: true,
-            done: completed,
-            total: pending.length,
-            succeeded,
-            failed,
-          });
-        }
+        };
+
+        await Promise.all(Array.from({ length: concurrency }, () => runWorker()));
 
         // Second-pass retry for transient rate-limit / timeout failures
         if (!batchDownloadActiveRef.current.cancelled && failedTracks.length > 0 && failedTracks.length <= 25) {
           await new Promise((r) => window.setTimeout(r, 650));
           for (const track of failedTracks) {
-            if (batchDownloadActiveRef.current.cancelled) break;
+            if (batchDownloadActiveRef.current.cancelled) {
+              remainingFailed.push(track);
+              continue;
+            }
             const ok = await cacheTrackAudioToVault(track, { playlistId, pinned: true });
-            if (batchDownloadActiveRef.current.cancelled) break;
             if (ok) {
               succeeded += 1;
               failed = Math.max(0, failed - 1);
@@ -4629,10 +4646,15 @@ export function KovaApp() {
                 succeeded,
                 failed,
               });
+            } else {
+              remainingFailed.push(track);
             }
-            await new Promise((r) => window.setTimeout(r, 350));
+            await new Promise((r) => window.setTimeout(r, 300));
           }
+        } else {
+          remainingFailed.push(...failedTracks);
         }
+        setFailedBatchTracksByPlaylist((prev) => ({ ...prev, [playlistKey]: remainingFailed }));
       } finally {
         const wasCancelled = batchDownloadActiveRef.current.cancelled;
         const ytdlpState = ytdlpStatusRef.current as 'unknown' | 'ok' | 'unavailable' | 'bot_blocked';
@@ -4655,7 +4677,7 @@ export function KovaApp() {
         if (!wasCancelled) {
           const hint =
             ytdlpState === 'unavailable'
-              ? ' Install yt-dlp & aria2c on the host to unlock YouTube-only tracks.'
+              ? ' Install yt-dlp on the host to unlock YouTube-only tracks.'
               : ytdlpState === 'bot_blocked'
                 ? ' YouTube requested cookies on this server IP (set YTDLP_COOKIES_PATH).'
                 : '';
@@ -6556,6 +6578,8 @@ export function KovaApp() {
                   }}
                   onToggleSmartShuffle={handleToggleShuffle}
                   onDownloadAllOffline={(list) => void handleDownloadAllOffline(list, selectedPlaylist.id)}
+                  failedOfflineTracks={failedBatchTracksByPlaylist[selectedPlaylist.id] || []}
+                  onRetryFailedOffline={(list) => void handleDownloadAllOffline(list, selectedPlaylist.id)}
                   onTogglePlaylistCache={(pl, enabled) => void handleTogglePlaylistCache(pl, enabled)}
                   purgingCache={purgingCache}
                   onSyncWithSpotify={() => void syncDefaultSpotifyPlaylist(false)}
