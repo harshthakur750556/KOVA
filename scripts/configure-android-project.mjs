@@ -2452,6 +2452,7 @@ import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
+import java.util.Locale;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
