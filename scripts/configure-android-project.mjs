@@ -1859,7 +1859,7 @@ public final class KovaYtDlpEngine {
             updateAttempted = true;
             EXECUTOR.execute(() -> {
                 try {
-                    YoutubeDL.UpdateStatus status = YoutubeDL.getInstance().updateYoutubeDL(appContext, YoutubeDL.UpdateChannel.STABLE);
+                    Object status = invokeRuntimeYtDlpUpdate(appContext);
                     KovaBetaLogger.log(appContext, "INFO", "YTDLP_INIT", "yt-dlp runtime update status=" + String.valueOf(status));
                 } catch (Throwable err) {
                     KovaBetaLogger.log(appContext, "WARN", "YTDLP_INIT", "yt-dlp runtime update skipped: " + err.getMessage());
@@ -1867,6 +1867,39 @@ public final class KovaYtDlpEngine {
             });
         }
         return true;
+    }
+
+    private static Object invokeRuntimeYtDlpUpdate(Context appContext) throws Exception {
+        YoutubeDL yt = YoutubeDL.getInstance();
+        Class<?> ytCls = yt.getClass();
+        Class<?> chCls = Class.forName("com.yausername.youtubedl_android.YoutubeDL$UpdateChannel");
+        Object stableChannel = null;
+        try {
+            stableChannel = chCls.getField("STABLE").get(null);
+        } catch (Throwable ignored) {}
+        if (stableChannel == null) {
+            try {
+                Object companion = chCls.getField("Companion").get(null);
+                stableChannel = companion.getClass().getMethod("getSTABLE").invoke(companion);
+            } catch (Throwable ignored) {}
+        }
+        if (stableChannel == null) {
+            try {
+                Class<?> stableSub = Class.forName("com.yausername.youtubedl_android.YoutubeDL$UpdateChannel$_STABLE");
+                stableChannel = stableSub.getField("INSTANCE").get(null);
+            } catch (Throwable ignored) {}
+        }
+        if (stableChannel == null) {
+            try {
+                stableChannel = chCls.getConstructor(String.class).newInstance("https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest");
+            } catch (Throwable ignored) {}
+        }
+        if (stableChannel != null) {
+            try {
+                return ytCls.getMethod("updateYoutubeDL", Context.class, chCls).invoke(yt, appContext, stableChannel);
+            } catch (Throwable ignored) {}
+        }
+        return ytCls.getMethod("updateYoutubeDL", Context.class).invoke(yt, appContext);
     }
 
     public static void cancelActiveResolve() {
