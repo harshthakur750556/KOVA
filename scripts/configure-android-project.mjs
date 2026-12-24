@@ -1083,7 +1083,7 @@ if (fs.existsSync(manifestPath)) {
     manifest = manifest.replace(
       '</application>',
       `        <provider
-            android:name="androidx.core.content.FileProvider"
+            android:name=".KovaUpdateFileProvider"
             android:authorities="\${applicationId}.kovafileprovider"
             android:exported="false"
             android:grantUriPermissions="true">
@@ -1255,6 +1255,18 @@ try {
 
 const javaPkgDir = path.join(androidDir, 'app', 'src', 'main', 'java', 'com', 'xeno', 'kova');
 fs.mkdirSync(javaPkgDir, { recursive: true });
+
+// 4.0a Dedicated FileProvider subclass for scoped cache/updates/ APK installs (avoids duplicate androidx.core.content.FileProvider manifest component)
+fs.writeFileSync(
+  path.join(javaPkgDir, 'KovaUpdateFileProvider.java'),
+  `package com.xeno.kova;
+
+import androidx.core.content.FileProvider;
+
+public class KovaUpdateFileProvider extends FileProvider {
+}
+`,
+);
 
 // 4.0 Thread-safe persistent rolling native diagnostic logger & Downloads exporter (Beta Testing Clone)
 fs.writeFileSync(
@@ -4475,6 +4487,8 @@ if (fs.existsSync(appGradlePath)) {
             storePassword System.getenv("KOVA_KEYSTORE_PASSWORD") ?: ""
             keyAlias System.getenv("KOVA_KEY_ALIAS") ?: "kova"
             keyPassword System.getenv("KOVA_KEY_PASSWORD") ?: ""
+            enableV1Signing = true
+            enableV2Signing = true
         }
     }
     buildTypes {`;

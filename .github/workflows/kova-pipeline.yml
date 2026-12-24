@@ -521,6 +521,13 @@ jobs:
             ls -la app/build/outputs/apk/release || true
             exit 1
           fi
+          BUILD_TOOLS_DIR=$(find "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1 || true)
+          if [ -n "$BUILD_TOOLS_DIR" ] && [ -x "$BUILD_TOOLS_DIR/apksigner" ]; then
+            echo "Verifying APK signature with $BUILD_TOOLS_DIR/apksigner..."
+            "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$APK_FILE"
+            "$BUILD_TOOLS_DIR/zipalign" -c 4 "$APK_FILE"
+            "$BUILD_TOOLS_DIR/aapt2" dump badging "$APK_FILE" | head -n 30
+          fi
           mkdir -p ../dist-android
           cp "$APK_FILE" "../dist-android/${APK_FILE_NAME}"
           cp "$APK_FILE" "../dist-android/${APK_LATEST_ALIAS}"
