@@ -2,7 +2,11 @@ import type { AudioSourcesState, QualityMode, Track } from './types';
 import { resolveApiUrl } from './api-url';
 import { serializeSourcesQueryParams } from './sources-config';
 import { downloadAndroidYtDlpAudioBlob, isAndroidYtDlpAvailable } from './android-ytdlp-bridge';
-import { MIN_VALID_OFFLINE_AUDIO_BYTES, normalizeAudioBlobMime } from './offline-vault';
+import {
+  isCompleteHttpAudioResponse,
+  minValidOfflineAudioBytes,
+  normalizeAudioBlobMime,
+} from './offline-vault';
 
 interface AndroidDownloadBridge {
   downloadToDevice?: (rawUrl: string, fileName: string, mimeType: string) => boolean;
@@ -169,17 +173,29 @@ export async function downloadTrackFileLocally(params: {
         credentials: 'omit',
         signal: controller.signal,
       }).catch(() => null);
-      if (!res?.ok) continue;
+      if (!res || res.status !== 200) continue;
       const contentType = (res.headers.get('content-type') || '').toLowerCase();
       if (
         contentType.includes('application/json') ||
         contentType.includes('text/html') ||
-        contentType.includes('text/plain')
+        contentType.includes('text/plain') ||
+        contentType.includes('application/xml')
       ) {
         continue;
       }
       const rawBlob = await res.blob().catch(() => null);
-      if (!rawBlob || rawBlob.size < MIN_VALID_OFFLINE_AUDIO_BYTES) continue;
+      if (
+        !rawBlob ||
+        !isCompleteHttpAudioResponse({
+          status: res.status,
+          contentType,
+          contentLengthHeader: res.headers.get('content-length'),
+          actualBytes: rawBlob.size,
+          durationSec: track.durationSec,
+        })
+      ) {
+        continue;
+      }
       const blob = await normalizeAudioBlobMime(rawBlob, contentType || targetUrl);
       const mime = blob.type || 'audio/mp4';
       const fileName = `${baseName}.${inferExtension(targetUrl, mime)}`;
@@ -200,7 +216,7 @@ export async function downloadTrackFileLocally(params: {
       durationSec: track.durationSec,
       trackId: track.id,
     });
-    if (rawAndroidBlob && rawAndroidBlob.size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {
+    if (rawAndroidBlob && rawAndroidBlob.size >= minValidOfflineAudioBytes(track.durationSec)) {
       const blob = await normalizeAudioBlobMime(rawAndroidBlob, rawAndroidBlob.type || 'audio/mp4');
       const fileName = `${baseName}.${inferExtension('', blob.type)}`;
       triggerBlobBrowserDownload(blob, fileName);
@@ -225,11 +241,24 @@ export async function downloadTrackFileLocally(params: {
         credentials: 'omit',
         signal: controller.signal,
       }).catch(() => null);
-      if (ytRes?.ok) {
+      if (ytRes && ytRes.status === 200) {
         const contentType = (ytRes.headers.get('content-type') || '').toLowerCase();
-        if (!contentType.includes('application/json') && !contentType.includes('text/html')) {
+        if (
+          !contentType.includes('application/json') &&
+          !contentType.includes('text/html') &&
+          !contentType.includes('application/xml')
+        ) {
           const rawBlob = await ytRes.blob().catch(() => null);
-          if (rawBlob && rawBlob.size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {
+          if (
+            rawBlob &&
+            isCompleteHttpAudioResponse({
+              status: ytRes.status,
+              contentType,
+              contentLengthHeader: ytRes.headers.get('content-length'),
+              actualBytes: rawBlob.size,
+              durationSec: track.durationSec,
+            })
+          ) {
             const blob = await normalizeAudioBlobMime(rawBlob, contentType || 'audio/mp4');
             const mime = blob.type || 'audio/mp4';
             const fileName = `${baseName}.${inferExtension('', mime)}`;

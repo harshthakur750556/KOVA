@@ -116,10 +116,19 @@ export function getFirebaseDb(): Firestore {
   if (!cachedDb) {
     const app = getFirebaseApp();
     if (typeof window !== 'undefined') {
+      const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+      const origin = window.location?.origin || '';
+      const isAndroidWebView =
+        /;\s*wv\)/i.test(ua) ||
+        origin === 'https://localhost' ||
+        origin === 'capacitor://localhost' ||
+        Boolean((window as unknown as { KovaAndroidAuth?: unknown }).KovaAndroidAuth);
       try {
         cachedDb = initializeFirestore(
           app,
-          { experimentalAutoDetectLongPolling: true },
+          isAndroidWebView
+            ? { experimentalForceLongPolling: true }
+            : { experimentalAutoDetectLongPolling: true },
           firebaseConfig.firestoreDatabaseId,
         );
       } catch {
@@ -382,9 +391,8 @@ export async function signInWithGoogleBrowserHandoff(): Promise<User | null> {
 async function tryAndroidNativeGoogleSignIn(): Promise<User | 'cancelled' | null> {
   if (typeof window === 'undefined') return null;
   const win = window as unknown as KovaNativeBridgeWindow;
-  const startNative = win.KovaAndroidAuth?.startNativeGoogleSignIn;
   const serverClientId = (firebaseConfig as { oAuthClientId?: string }).oAuthClientId || '';
-  if (typeof startNative !== 'function' || !serverClientId) {
+  if (typeof win.KovaAndroidAuth?.startNativeGoogleSignIn !== 'function' || !serverClientId) {
     return null;
   }
 
@@ -431,7 +439,11 @@ async function tryAndroidNativeGoogleSignIn(): Promise<User | 'cancelled' | null
     const timerId = window.setTimeout(() => finish(null), 90_000);
     window.addEventListener('kova-native-google-result', onResult as EventListener);
     try {
-      startNative(serverClientId);
+      if (typeof win.KovaAndroidAuth?.startNativeGoogleSignIn !== 'function') {
+        finish(null);
+        return;
+      }
+      win.KovaAndroidAuth.startNativeGoogleSignIn(serverClientId);
     } catch (err) {
       logBetaEvent('AUTH_SYNC', 'android_native_google_start_failed', { error: err }, 'warn');
       finish(null);

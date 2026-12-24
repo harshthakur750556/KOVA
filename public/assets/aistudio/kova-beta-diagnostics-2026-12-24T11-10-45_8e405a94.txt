@@ -1,0 +1,709 @@
+============================================================
+KOVA BETA DIAGNOSTIC REPORT
+============================================================
+GeneratedAt       : 2026-12-24T11:10:45.044Z
+BetaClone         : YES
+PackageName       : com.xeno.kova.beta
+InstalledAPKMeta  : {"versionName":"0.1.19-2026.12.24","versionCode":1019,"packageName":"com.xeno.kova.beta","isBetaClone":true}
+RuntimeKind       : mobile_app
+Origin            : https://localhost
+ApiOrigin         : https://kova.harshthakur750556.workers.dev
+Online            : true
+Screen            : 433x902
+UserAgent         : Mozilla/5.0 (Linux; Android 16; motorola edge 50 pro Build/W1UMS36H.52-73-10-8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/159.0.8154.107 Mobile Safari/537.36
+CloudUser         : qxYWtOow... (harshthakur750556@gmail.com)
+AppState          : nav=settings playing=false track="Fly Away" artist="TheFatRat, Anjulie" source="None" offline=21/226
+Counts            : appLogs=264 errors=8 warnings=100 nativeLines=374 nativeBytes=62408
+Categories        : APP=56 WIDGET=43 AUTH_SYNC=45 UPDATER=4 AUDIO=43 API=14 SOURCE_SWITCH=9 OFFLINE=50
+
+------------------------------------------------------------
+HIGHLIGHTED ERRORS & WARNINGS (40 most recent)
+------------------------------------------------------------
+[2026-12-24T11:08:46.450Z] [WARN ] [API          ] full_audio_http_error | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","status":503,"broad":false,"preferredSource":null}
+[2026-12-24T11:08:48.354Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":3,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_DECODE: Failed to send audio packet for decoding: {timestamp=3111474 duration=23220 size=443 is_key_frame=1 encrypted=0}","networkState":1,"readyState":4}
+[2026-12-24T11:08:51.077Z] [WARN ] [API          ] full_audio_http_error | {"trackId":"sp-2wBnZdVWa5jVpvYRfGU7rP","title":"Mary On A Cross","status":503,"broad":false,"preferredSource":null}
+[2026-12-24T11:08:57.427Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:08:57.535Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:08:57.538Z] [ERROR] [AUDIO        ] full_song_unavailable | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","artist":"TheFatRat, RIELL","directTried":1,"directTotal":0,"ytTotal":0}
+[2026-12-24T11:08:59.162Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:08:59.252Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:08:59.254Z] [ERROR] [AUDIO        ] full_song_unavailable | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","artist":"TheFatRat, RIELL","directTried":1,"directTotal":0,"ytTotal":0}
+[2026-12-24T11:08:59.712Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-27tNWlhdAryQY04Gb2ZhUI","title":"Roar","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:09:06.201Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-0pOZYYEJawmTAPtkzYKSa2","title":"Legendary Lovers","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:09:07.939Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:09:07.939Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524797 transport errored. Name:  Message: "}
+[2026-12-24T11:09:11.840Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-1VqmEOKrIBxNbnvMaTfssE","title":"Hell Froze Over","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:09:16.361Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:09:16.641Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:09:16.653Z] [ERROR] [AUDIO        ] full_song_unavailable | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","artist":"TheFatRat, RIELL","directTried":1,"directTotal":0,"ytTotal":0}
+[2026-12-24T11:09:18.349Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:09:18.440Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:09:18.441Z] [ERROR] [AUDIO        ] full_song_unavailable | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","artist":"TheFatRat, RIELL","directTried":1,"directTotal":0,"ytTotal":0}
+[2026-12-24T11:09:20.004Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:09:20.182Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:09:20.184Z] [ERROR] [AUDIO        ] full_song_unavailable | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","artist":"TheFatRat, RIELL","directTried":1,"directTotal":0,"ytTotal":0}
+[2026-12-24T11:09:21.022Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-14ALB7xDkt5blJWUTQj4e6","title":"Alibi Pt. 2 (with Anitta, Pabllo Vittar & Yseult)","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:09:29.352Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-2dMmMkZ7SEqFbzTJx4DijY","title":"House On Fire","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:09:32.214Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-3C0nOe05EIt1390bVABLyN","title":"On The Floor","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:09:49.307Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-2ONIJ40u0Attbm3miIIpNO","title":"Cheap Thrills (feat. Sean Paul)","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:09:54.734Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:09:54.734Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b524798 transport errored. Name:  Message: "}
+[2026-12-24T11:10:09.670Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-5fVcK4ibJpRsjvG5aIYTb7","title":"New Rules","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:10:14.804Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-2vlDrKpOC0eSTqTDRcbYyw","title":"This Is What You Came For","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:10:18.032Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-3PfIrDoz19wz7qK7tYeu62","title":"Don't Start Now","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:10:19.745Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:10:19.745Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524799 transport errored. Name:  Message: "}
+[2026-12-24T11:10:20.561Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":3,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_DECODE: Failed to send audio packet for decoding: {timestamp=3111474 duration=23220 size=443 is_key_frame=1 encrypted=0}","networkState":1,"readyState":4}
+[2026-12-24T11:10:22.587Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-7ef4DlsgrMEH11cDZd32M6","title":"One Kiss (with Dua Lipa)","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:10:23.065Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":3,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_DECODE: Failed to send audio packet for decoding: {timestamp=3111474 duration=23220 size=443 is_key_frame=1 encrypted=0}","networkState":1,"readyState":4}
+[2026-12-24T11:10:23.067Z] [ERROR] [AUDIO        ] full_song_unavailable | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","title":"Fly Away","artist":"TheFatRat, Anjulie","directTried":1,"directTotal":0,"ytTotal":0}
+[2026-12-24T11:10:27.111Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-50nfwKoDiSYg8zOCREWAm5","title":"Shivers","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:10:31.287Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":3,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_DECODE: Failed to send audio packet for decoding: {timestamp=3111474 duration=23220 size=443 is_key_frame=1 encrypted=0}","networkState":1,"readyState":4}
+[2026-12-24T11:10:33.363Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":3,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_DECODE: Failed to send audio packet for decoding: {timestamp=3111474 duration=23220 size=443 is_key_frame=1 encrypted=0}","networkState":1,"readyState":4}
+[2026-12-24T11:10:33.365Z] [ERROR] [AUDIO        ] full_song_unavailable | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","title":"Fly Away","artist":"TheFatRat, Anjulie","directTried":1,"directTotal":0,"ytTotal":0}
+[2026-12-24T11:10:39.889Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:10:39.889Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b52479a transport errored. Name:  Message: "}
+
+------------------------------------------------------------
+NATIVE ANDROID / WIDGET / SERVICE / YT-DLP / UPDATER LOGS
+------------------------------------------------------------
+[2026-12-24T11:02:35.742Z] [INFO] [APP_LIFE] MainActivity onCreate pkg=com.xeno.kova.beta beta=true
+[2026-12-24T11:02:35.763Z] [INFO] [APP_LIFE] MainActivity onResume bgActive=false
+[2026-12-24T11:02:36.913Z] [INFO] [WIDGET_STORE] saveSnapshot listChanged idx=0 tracks=0 playing=false title=KOVA playlist=Library
+[2026-12-24T11:02:36.919Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":null,"title":null,"isPlaying":false,"playlistId":null,"tracksCount":0,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:02:36.951Z] [INFO] [YTDLP_INIT] YoutubeDL initialized
+[2026-12-24T11:02:37.503Z] [INFO] [APP_LIFE] MainActivity onResume bgActive=false
+[2026-12-24T11:02:37.964Z] [INFO] [YTDLP_INIT] Aria2c initialized
+[2026-12-24T11:02:38.752Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:02:38.751Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b52476d transport errored. Name:  Message: "}
+[2026-12-24T11:02:38.969Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:02:38.968Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b52476e transport errored. Name:  Message: "}
+[2026-12-24T11:02:39.052Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:02:39.051Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b52476c transport errored. Name:  Message: "}
+[2026-12-24T11:02:39.053Z] [ERROR] [APP] console_error | {"message":"[2026-12-24T11:02:39.053Z]  @firebase/firestore: Firestore (13.5.0): Could not reach Cloud Firestore backend. Connection failed 1 times. Most recent error: FirebaseError: [code=[REDACTED] The operation could not be completed\nThis typically indicates that your device does not have a healthy Internet connection at the"}
+[2026-12-24T11:02:39.062Z] [WARN] [AUTH_SYNC] firestore_connectivity_check | {"ok":false}
+[2026-12-24T11:02:39.468Z] [INFO] [UPDATER] update_check_result | {"force":true,"installedVersion":"0.1.19-2026.12.24","installedCode":1019,"installedPkg":"com.xeno.kova.beta","latestVersion":"0.1.19-2026.12.24","latestCode":1019,"latestPkg":"com.xeno.kova.beta","newer":false}
+[2026-12-24T11:02:39.825Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:02:39.824Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524770 transport errored. Name:  Message: "}
+[2026-12-24T11:02:39.847Z] [INFO] [WIDGET_STORE] saveSnapshot listChanged idx=0 tracks=80 playing=false title=On & On playlist=XenoSong
+[2026-12-24T11:02:39.850Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","title":"On & On","isPlaying":false,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":true,"sourceLabel":null}
+[2026-12-24T11:02:39.974Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_STOP fgVisible=true headless=false
+[2026-12-24T11:02:41.327Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:02:41.327Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524771 transport errored. Name:  Message: "}
+[2026-12-24T11:02:43.524Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:02:43.524Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524772 transport errored. Name:  Message: "}
+[2026-12-24T11:02:48.013Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:02:48.013Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524773 transport errored. Name:  Message: "}
+[2026-12-24T11:02:50.766Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:02:50.765Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524774 transport errored. Name:  Message: "}
+[2026-12-24T11:02:57.657Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:02:57.654Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524775 transport errored. Name:  Message: "}
+[2026-12-24T11:03:03.471Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:03:03.470Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524776 transport errored. Name:  Message: "}
+[2026-12-24T11:03:06.687Z] [INFO] [APP_LIFE] MainActivity onStop bgActive=false
+[2026-12-24T11:03:06.691Z] [INFO] [APP_LIFE] MainActivity onResume bgActive=false
+[2026-12-24T11:03:09.905Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T11:03:10.108Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T11:03:10.123Z] [INFO] [WIDGET_STORE] saveSnapshot listChanged idx=0 tracks=80 playing=true title=We Were Only Young playlist=XenoSong
+[2026-12-24T11:03:10.125Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","title":"We Were Only Young","isPlaying":true,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:03:12.407Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:03:12.407Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524777 transport errored. Name:  Message: "}
+[2026-12-24T11:03:16.509Z] [INFO] [YTDLP_RESOLVE] videoId=kPyHa52OwSY target=https://www.youtube.com/watch?v=kPyHa52OwSY
+[2026-12-24T11:03:16.606Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","title":"We Were Only Young","isPlaying":true,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:03:24.251Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","title":"We Were Only Young","isPlaying":true,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T11:03:25.488Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:03:25.487Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524778 transport errored. Name:  Message: "}
+[2026-12-24T11:03:26.759Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","title":"We Were Only Young","isPlaying":true,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T11:03:33.021Z] [INFO] [YTDLP_RESOLVE] Resolved stream URL ok for videoId=kPyHa52OwSY
+[2026-12-24T11:03:34.773Z] [ACTION] [SOURCE_SWITCH] ui_switch_source_click | {"target":"jiosaavn","trackId":"sp-7JQPhDfUpZnW4l2zGC26pv"}
+[2026-12-24T11:03:34.775Z] [ACTION] [SOURCE_SWITCH] switch_track_source_start | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","title":"We Were Only Young","target":"jiosaavn","currentSource":"YouTube Music Full","playbackMode":"youtube_full","directCount":0,"directIdx":0,"ytCount":6,"resumeAtSec":5}
+[2026-12-24T11:03:35.816Z] [WARN] [SOURCE_SWITCH] ui_switch_source_result | {"target":"jiosaavn","ok":false,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T11:03:38.730Z] [ACTION] [SOURCE_SWITCH] ui_switch_source_click | {"target":"saavn_mirror","trackId":"sp-7JQPhDfUpZnW4l2zGC26pv"}
+[2026-12-24T11:03:38.731Z] [ACTION] [SOURCE_SWITCH] switch_track_source_start | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","title":"We Were Only Young","target":"saavn_mirror","currentSource":"YouTube Music Full","playbackMode":"youtube_full","directCount":0,"directIdx":0,"ytCount":6,"resumeAtSec":9}
+[2026-12-24T11:03:39.762Z] [WARN] [SOURCE_SWITCH] ui_switch_source_result | {"target":"saavn_mirror","ok":false,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T11:03:44.118Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T11:03:44.165Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","title":"We Were Only Young","isPlaying":false,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T11:03:47.170Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_STOP fgVisible=true headless=false
+[2026-12-24T11:03:47.494Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T11:03:47.549Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T11:03:47.556Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","title":"We Were Only Young","isPlaying":true,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T11:03:49.472Z] [ACTION] [SOURCE_SWITCH] ui_switch_source_click | {"target":"jiosaavn","trackId":"sp-7JQPhDfUpZnW4l2zGC26pv"}
+[2026-12-24T11:03:49.474Z] [ACTION] [SOURCE_SWITCH] switch_track_source_start | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","title":"We Were Only Young","target":"jiosaavn","currentSource":"YouTube Music Full","playbackMode":"youtube_full","directCount":0,"directIdx":0,"ytCount":6,"resumeAtSec":17}
+[2026-12-24T11:03:50.214Z] [WARN] [SOURCE_SWITCH] ui_switch_source_result | {"target":"jiosaavn","ok":false,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T11:03:50.993Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:03:50.993Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524779 transport errored. Name:  Message: "}
+[2026-12-24T11:04:02.863Z] [INFO] [YTDLP_DL] trackId=sp-73ye7F9Ub51dQ3CrnCHFhr videoId=s_eCNuHS6kk target=https://www.youtube.com/watch?v=s_eCNuHS6kk
+[2026-12-24T11:04:17.427Z] [ERROR] [YTDLP_DL] Download failed trackId=sp-73ye7F9Ub51dQ3CrnCHFhr err=  ERROR: aria2c exited with code 22 
+[2026-12-24T11:04:17.480Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-73ye7F9Ub51dQ3CrnCHFhr","title":"A Nonsense Christmas","candidateCount":0,"resolvedVideoId":"s_eCNuHS6kk","ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:04:25.112Z] [INFO] [YTDLP_DL] trackId=sp-1De425SCFJULIHbcmeebUw videoId=fdJrSjMgPFE target=https://www.youtube.com/watch?v=fdJrSjMgPFE
+[2026-12-24T11:04:26.119Z] [WARN] [AUTH_SYNC] android_native_google_start_failed | {"error":{"name":"Error","message":"Error invoking startNativeGoogleSignIn: Java bridge method can't be invoked on a non-injected object"}}
+[2026-12-24T11:04:27.788Z] [INFO] [APP_LIFE] MainActivity onStop bgActive=true
+[2026-12-24T11:04:27.892Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=false headless=false
+[2026-12-24T11:04:37.439Z] [ERROR] [YTDLP_DL] Download failed trackId=sp-1De425SCFJULIHbcmeebUw err=  ERROR: aria2c exited with code 22 
+[2026-12-24T11:04:37.441Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-1De425SCFJULIHbcmeebUw","title":"LET THE WORLD BURN","candidateCount":0,"resolvedVideoId":"fdJrSjMgPFE","ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:04:42.003Z] [INFO] [YTDLP_DL] trackId=sp-7JQPhDfUpZnW4l2zGC26pv videoId=kPyHa52OwSY target=https://www.youtube.com/watch?v=kPyHa52OwSY
+[2026-12-24T11:04:50.742Z] [INFO] [DEEP_LINK] scheme=kova host=auth
+[2026-12-24T11:04:50.743Z] [INFO] [APP_LIFE] MainActivity onResume bgActive=true
+[2026-12-24T11:04:50.777Z] [INFO] [UPDATER] update_check_result | {"force":false,"installedVersion":"0.1.19-2026.12.24","installedCode":1019,"installedPkg":"com.xeno.kova.beta","latestVersion":"0.1.19-2026.12.24","latestCode":1019,"latestPkg":"com.xeno.kova.beta","newer":false}
+[2026-12-24T11:04:52.301Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:04:52.301Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b52477d transport errored. Name:  Message: "}
+[2026-12-24T11:04:52.400Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:04:52.400Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b52477c transport errored. Name:  Message: "}
+[2026-12-24T11:04:52.521Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:04:52.521Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b52477e transport errored. Name:  Message: "}
+[2026-12-24T11:04:52.621Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:04:52.620Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b52477f transport errored. Name:  Message: "}
+[2026-12-24T11:04:53.387Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:04:53.386Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524780 transport errored. Name:  Message: "}
+[2026-12-24T11:04:53.633Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:04:53.633Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b524781 transport errored. Name:  Message: "}
+[2026-12-24T11:04:54.771Z] [ERROR] [YTDLP_DL] Download failed trackId=sp-7JQPhDfUpZnW4l2zGC26pv err=  ERROR: aria2c exited with code 22 
+[2026-12-24T11:04:54.775Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","title":"We Were Only Young","candidateCount":0,"resolvedVideoId":"kPyHa52OwSY","ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:04:54.890Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:04:54.889Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524782 transport errored. Name:  Message: "}
+[2026-12-24T11:04:54.917Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:04:54.917Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b524783 transport errored. Name:  Message: "}
+[2026-12-24T11:04:57.829Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:04:57.829Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524784 transport errored. Name:  Message: "}
+[2026-12-24T11:04:58.150Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:04:58.150Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b524785 transport errored. Name:  Message: "}
+[2026-12-24T11:04:59.296Z] [INFO] [YTDLP_DL] trackId=sp-6A8NfypDHuwiLWbo4a1yca videoId=LZ2YSFSVq2Q target=https://www.youtube.com/watch?v=LZ2YSFSVq2Q
+[2026-12-24T11:05:01.398Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:05:01.397Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b524786 transport errored. Name:  Message: "}
+[2026-12-24T11:05:01.876Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:05:01.876Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524787 transport errored. Name:  Message: "}
+[2026-12-24T11:05:02.066Z] [INFO] [APP_LIFE] MainActivity onStop bgActive=true
+[2026-12-24T11:05:02.120Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=false headless=false
+[2026-12-24T11:05:06.989Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:05:06.988Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524788 transport errored. Name:  Message: "}
+[2026-12-24T11:05:07.388Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:05:07.387Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b524789 transport errored. Name:  Message: "}
+[2026-12-24T11:05:11.189Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:05:11.188Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b52478a transport errored. Name:  Message: "}
+[2026-12-24T11:05:12.272Z] [ERROR] [YTDLP_DL] Download failed trackId=sp-6A8NfypDHuwiLWbo4a1yca err=  ERROR: aria2c exited with code 22 
+[2026-12-24T11:05:12.274Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-6A8NfypDHuwiLWbo4a1yca","title":"New Genesis","candidateCount":0,"resolvedVideoId":"LZ2YSFSVq2Q","ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:05:15.965Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_WIDGET_PLAY_PAUSE fgVisible=false headless=false
+[2026-12-24T11:05:16.035Z] [WARN] [SVC_RESOLVE] Tier 1 /api/full-audio returned no HTTPS candidate for track=We Were Only Young
+[2026-12-24T11:05:16.528Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:05:16.527Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b52478b transport errored. Name:  Message: "}
+[2026-12-24T11:05:17.022Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_WIDGET_PLAY_PAUSE fgVisible=false headless=true
+[2026-12-24T11:05:18.699Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_WIDGET_PLAY_PAUSE fgVisible=false headless=true
+[2026-12-24T11:05:19.778Z] [INFO] [YTDLP_DL] trackId=sp-1pnXMEGyw85jtg9fFZf4GP videoId=5swvVHobEr0 target=https://www.youtube.com/watch?v=5swvVHobEr0
+[2026-12-24T11:05:22.000Z] [INFO] [YTDLP_RESOLVE] videoId=null target=https://www.youtube.com/watch?v=4_cYUjKoqc0
+[2026-12-24T11:05:22.304Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:05:22.304Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b52478c transport errored. Name:  Message: "}
+[2026-12-24T11:05:23.959Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_WIDGET_PLAY_PAUSE fgVisible=false headless=true
+[2026-12-24T11:05:27.267Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:05:27.267Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b52478d transport errored. Name:  Message: "}
+[2026-12-24T11:05:29.024Z] [INFO] [YTDLP_RESOLVE] Resolved stream URL ok for videoId=null
+[2026-12-24T11:05:29.024Z] [INFO] [SVC_RESOLVE] Tier 3 on-device yt-dlp result ok=true track=We Were Only Young
+[2026-12-24T11:05:29.054Z] [WARN] [SVC_RESOLVE] Tier 1 /api/full-audio returned no HTTPS candidate for track=We Were Only Young
+[2026-12-24T11:05:31.578Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_WIDGET_PLAY_PAUSE fgVisible=false headless=true
+[2026-12-24T11:05:31.759Z] [ERROR] [YTDLP_DL] Download failed trackId=sp-1pnXMEGyw85jtg9fFZf4GP err=  ERROR: aria2c exited with code 22 
+[2026-12-24T11:05:31.763Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-1pnXMEGyw85jtg9fFZf4GP","title":"Fleeting Lullaby","candidateCount":0,"resolvedVideoId":"5swvVHobEr0","ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:05:32.441Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_WIDGET_PLAY_PAUSE fgVisible=false headless=true
+[2026-12-24T11:05:32.812Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_WIDGET_PLAY_PAUSE fgVisible=false headless=true
+[2026-12-24T11:05:33.063Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_WIDGET_PLAY_PAUSE fgVisible=false headless=true
+[2026-12-24T11:05:35.570Z] [INFO] [YTDLP_RESOLVE] videoId=null target=https://www.youtube.com/watch?v=kPyHa52OwSY
+[2026-12-24T11:05:37.652Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:05:37.652Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b52478e transport errored. Name:  Message: "}
+[2026-12-24T11:05:38.661Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:05:38.660Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b52478f transport errored. Name:  Message: "}
+[2026-12-24T11:05:40.025Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_WIDGET_PLAY_PAUSE fgVisible=false headless=true
+[2026-12-24T11:05:40.237Z] [INFO] [YTDLP_DL] trackId=sp-4eChbtoFoOmWQt03aRDzaJ videoId=Bn9IJu7c3FA target=https://www.youtube.com/watch?v=Bn9IJu7c3FA
+[2026-12-24T11:05:40.473Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_WIDGET_PLAY_PAUSE fgVisible=false headless=true
+[2026-12-24T11:05:40.703Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_WIDGET_PLAY_PAUSE fgVisible=false headless=true
+[2026-12-24T11:05:40.949Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_WIDGET_PLAY_PAUSE fgVisible=false headless=true
+[2026-12-24T11:05:41.753Z] [INFO] [YTDLP_RESOLVE] Resolved stream URL ok for videoId=null
+[2026-12-24T11:05:41.753Z] [INFO] [SVC_RESOLVE] Tier 3 on-device yt-dlp result ok=true track=We Were Only Young
+[2026-12-24T11:05:41.804Z] [WARN] [SVC_RESOLVE] Tier 1 /api/full-audio returned no HTTPS candidate for track=We Were Only Young
+[2026-12-24T11:05:47.003Z] [INFO] [YTDLP_RESOLVE] videoId=null target=https://www.youtube.com/watch?v=kPyHa52OwSY
+[2026-12-24T11:05:52.880Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_WIDGET_PLAY_INDEX fgVisible=false headless=true
+[2026-12-24T11:05:53.122Z] [ERROR] [YTDLP_DL] Download failed trackId=sp-4eChbtoFoOmWQt03aRDzaJ err=  ERROR: aria2c exited with code 22 
+[2026-12-24T11:05:53.124Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-4eChbtoFoOmWQt03aRDzaJ","title":"Tot Musica","candidateCount":0,"resolvedVideoId":"Bn9IJu7c3FA","ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:05:53.502Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_WIDGET_PLAY_INDEX fgVisible=false headless=true
+[2026-12-24T11:05:53.634Z] [INFO] [YTDLP_RESOLVE] Resolved stream URL ok for videoId=null
+[2026-12-24T11:05:53.635Z] [INFO] [SVC_RESOLVE] Tier 3 on-device yt-dlp result ok=true track=We Were Only Young
+[2026-12-24T11:05:53.805Z] [WARN] [SVC_RESOLVE] Tier 1 /api/full-audio returned no HTTPS candidate for track=We Were Only Young
+[2026-12-24T11:05:54.150Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_WIDGET_PLAY_INDEX fgVisible=false headless=true
+[2026-12-24T11:05:57.674Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:05:57.674Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b524790 transport errored. Name:  Message: "}
+[2026-12-24T11:05:58.567Z] [INFO] [YTDLP_RESOLVE] videoId=null target=https://www.youtube.com/watch?v=kPyHa52OwSY
+[2026-12-24T11:06:05.351Z] [INFO] [YTDLP_RESOLVE] Resolved stream URL ok for videoId=null
+[2026-12-24T11:06:05.351Z] [INFO] [SVC_RESOLVE] Tier 3 on-device yt-dlp result ok=true track=We Were Only Young
+[2026-12-24T11:06:06.536Z] [INFO] [APP_LIFE] MainActivity onResume bgActive=true
+[2026-12-24T11:06:06.614Z] [INFO] [WIDGET] apply_widget_sync_snapshot | {"matchedTrackId":"sp-2uZWffKoemZDI0gHcBEcDc","title":"On & On","isPlaying":true,"seekSec":63,"headlessActive":true}
+[2026-12-24T11:06:06.869Z] [INFO] [WIDGET] apply_widget_sync_snapshot | {"matchedTrackId":"sp-2uZWffKoemZDI0gHcBEcDc","title":"On & On","isPlaying":true,"seekSec":63,"headlessActive":true}
+[2026-12-24T11:06:06.974Z] [INFO] [WIDGET_STORE] saveSnapshot listChanged idx=0 tracks=80 playing=true title=On & On playlist=XenoSong
+[2026-12-24T11:06:07.021Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=true
+[2026-12-24T11:06:07.102Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","title":"On & On","isPlaying":true,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":true,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T11:06:08.558Z] [WARN] [SVC_RESOLVE] Tier 1 /api/full-audio returned no HTTPS candidate for track=We Were Only Young
+[2026-12-24T11:06:11.216Z] [INFO] [YTDLP_RESOLVE] videoId=NEWGwxKKzFU target=https://www.youtube.com/watch?v=NEWGwxKKzFU
+[2026-12-24T11:06:13.365Z] [INFO] [YTDLP_RESOLVE] videoId=null target=https://www.youtube.com/watch?v=kPyHa52OwSY
+[2026-12-24T11:06:14.738Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:06:14.737Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524791 transport errored. Name:  Message: "}
+[2026-12-24T11:06:17.135Z] [INFO] [YTDLP_RESOLVE] Resolved stream URL ok for videoId=NEWGwxKKzFU
+[2026-12-24T11:06:17.139Z] [WARN] [YTDLP_DL] trackId=sp-0XFrZF3DFwukhqCG9eYEoF videoId= target=NONE
+[2026-12-24T11:06:17.147Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-0XFrZF3DFwukhqCG9eYEoF","title":"Nyanpasu Yabure Kabure (Renge Song) - Remix","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:06:17.222Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","title":"On & On","isPlaying":true,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":true,"sourceLabel":"Android yt-dlp"}
+[2026-12-24T11:06:17.585Z] [WARN] [AUDIO] html_audio_onerror | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","sourceLabel":"Android yt-dlp","isBlob":false,"mediaErrorCode":4,"mediaErrorMsg":null,"networkState":3,"readyState":0}
+[2026-12-24T11:06:19.804Z] [INFO] [YTDLP_RESOLVE] Resolved stream URL ok for videoId=null
+[2026-12-24T11:06:19.804Z] [INFO] [SVC_RESOLVE] Tier 3 on-device yt-dlp result ok=true track=We Were Only Young
+[2026-12-24T11:06:19.854Z] [WARN] [SVC_RESOLVE] Tier 1 /api/full-audio returned no HTTPS candidate for track=We Were Only Young
+[2026-12-24T11:06:20.505Z] [WARN] [AUDIO] html_audio_onerror | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","sourceLabel":"Android yt-dlp","isBlob":false,"mediaErrorCode":4,"mediaErrorMsg":null,"networkState":3,"readyState":0}
+[2026-12-24T11:06:20.717Z] [WARN] [AUDIO] html_audio_onerror | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","sourceLabel":"Android yt-dlp","isBlob":false,"mediaErrorCode":4,"mediaErrorMsg":null,"networkState":3,"readyState":0}
+[2026-12-24T11:06:23.774Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:06:23.773Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b524792 transport errored. Name:  Message: "}
+[2026-12-24T11:06:24.607Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","title":"On & On","isPlaying":true,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":true,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T11:06:24.681Z] [INFO] [YTDLP_DL] trackId=sp-7yNf9YjeO5JXUE3JEBgnYc videoId=nb8CnIo_-_A target=https://www.youtube.com/watch?v=nb8CnIo_-_A
+[2026-12-24T11:06:24.996Z] [INFO] [YTDLP_RESOLVE] videoId=null target=https://www.youtube.com/watch?v=kPyHa52OwSY
+[2026-12-24T11:06:32.477Z] [INFO] [YTDLP_RESOLVE] Resolved stream URL ok for videoId=null
+[2026-12-24T11:06:32.479Z] [INFO] [SVC_RESOLVE] Tier 3 on-device yt-dlp result ok=true track=We Were Only Young
+[2026-12-24T11:06:35.664Z] [WARN] [SVC_RESOLVE] Tier 1 /api/full-audio returned no HTTPS candidate for track=We Were Only Young
+[2026-12-24T11:06:38.319Z] [ERROR] [YTDLP_DL] Download failed trackId=sp-7yNf9YjeO5JXUE3JEBgnYc err=  ERROR: aria2c exited with code 22 
+[2026-12-24T11:06:38.324Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-7yNf9YjeO5JXUE3JEBgnYc","title":"Babydoll","candidateCount":0,"resolvedVideoId":"nb8CnIo_-_A","ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:06:41.975Z] [INFO] [YTDLP_RESOLVE] videoId=null target=https://www.youtube.com/watch?v=kPyHa52OwSY
+[2026-12-24T11:06:44.275Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:06:44.275Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524793 transport errored. Name:  Message: "}
+[2026-12-24T11:06:45.696Z] [INFO] [YTDLP_DL] trackId=sp-2qSkIjg1o9h3YT9RAgYN75 videoId=51zjlMhdSTE target=https://www.youtube.com/watch?v=51zjlMhdSTE
+[2026-12-24T11:06:47.842Z] [INFO] [YTDLP_RESOLVE] Resolved stream URL ok for videoId=null
+[2026-12-24T11:06:47.842Z] [INFO] [SVC_RESOLVE] Tier 3 on-device yt-dlp result ok=true track=We Were Only Young
+[2026-12-24T11:06:51.027Z] [WARN] [SVC_RESOLVE] Tier 1 /api/full-audio returned no HTTPS candidate for track=We Were Only Young
+[2026-12-24T11:06:55.826Z] [INFO] [APP_LIFE] MainActivity onStop bgActive=true
+[2026-12-24T11:06:55.844Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=false headless=false
+[2026-12-24T11:06:56.191Z] [INFO] [YTDLP_RESOLVE] videoId=null target=https://www.youtube.com/watch?v=kPyHa52OwSY
+[2026-12-24T11:06:59.740Z] [ERROR] [YTDLP_DL] Download failed trackId=sp-2qSkIjg1o9h3YT9RAgYN75 err=  ERROR: aria2c exited with code 22 
+[2026-12-24T11:06:59.742Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-2qSkIjg1o9h3YT9RAgYN75","title":"Espresso","candidateCount":0,"resolvedVideoId":"51zjlMhdSTE","ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:07:05.885Z] [INFO] [YTDLP_RESOLVE] Resolved stream URL ok for videoId=null
+[2026-12-24T11:07:05.885Z] [INFO] [SVC_RESOLVE] Tier 3 on-device yt-dlp result ok=true track=We Were Only Young
+[2026-12-24T11:07:06.009Z] [WARN] [SVC_RESOLVE] Tier 1 /api/full-audio returned no HTTPS candidate for track=We Were Only Young
+[2026-12-24T11:07:07.621Z] [INFO] [YTDLP_DL] trackId=sp-4HCOHRCSQelz2GPX8iTamO videoId=UQsFdPzhQjA target=https://www.youtube.com/watch?v=UQsFdPzhQjA
+[2026-12-24T11:07:10.899Z] [INFO] [YTDLP_RESOLVE] videoId=null target=https://www.youtube.com/watch?v=kPyHa52OwSY
+[2026-12-24T11:07:18.722Z] [INFO] [YTDLP_RESOLVE] Resolved stream URL ok for videoId=null
+[2026-12-24T11:07:18.722Z] [INFO] [SVC_RESOLVE] Tier 3 on-device yt-dlp result ok=true track=We Were Only Young
+[2026-12-24T11:07:19.137Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:07:19.136Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b524794 transport errored. Name:  Message: "}
+[2026-12-24T11:07:19.583Z] [WARN] [SVC_RESOLVE] Tier 1 /api/full-audio returned no HTTPS candidate for track=We Were Only Young
+[2026-12-24T11:07:24.768Z] [ERROR] [YTDLP_DL] Download failed trackId=sp-4HCOHRCSQelz2GPX8iTamO err=  ERROR: aria2c exited with code 22 
+[2026-12-24T11:07:24.769Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-4HCOHRCSQelz2GPX8iTamO","title":"Flower In A Hurricane (feat. Tame Impala, SZA, King Gizzard & the Lizard Wizard) [From GTAVI: Original Score]","candidateCount":0,"resolvedVideoId":"UQsFdPzhQjA","ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:07:24.784Z] [INFO] [YTDLP_RESOLVE] videoId=null target=https://www.youtube.com/watch?v=4_cYUjKoqc0
+[2026-12-24T11:07:30.495Z] [INFO] [APP_LIFE] MainActivity onResume bgActive=true
+[2026-12-24T11:07:32.561Z] [INFO] [UPDATER] update_check_result | {"force":false,"installedVersion":"0.1.19-2026.12.24","installedCode":1019,"installedPkg":"com.xeno.kova.beta","latestVersion":"0.1.19-2026.12.24","latestCode":1019,"latestPkg":"com.xeno.kova.beta","newer":false}
+[2026-12-24T11:07:35.277Z] [INFO] [YTDLP_RESOLVE] Resolved stream URL ok for videoId=null
+[2026-12-24T11:07:35.279Z] [INFO] [SVC_RESOLVE] Tier 3 on-device yt-dlp result ok=true track=We Were Only Young
+[2026-12-24T11:07:36.736Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","title":"On & On","isPlaying":true,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":true,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T11:07:39.143Z] [WARN] [SVC_RESOLVE] Tier 1 /api/full-audio returned no HTTPS candidate for track=We Were Only Young
+[2026-12-24T11:07:45.526Z] [INFO] [YTDLP_RESOLVE] videoId=null target=https://www.youtube.com/watch?v=kPyHa52OwSY
+[2026-12-24T11:07:51.586Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:07:51.586Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524795 transport errored. Name:  Message: "}
+[2026-12-24T11:07:52.164Z] [INFO] [YTDLP_RESOLVE] Resolved stream URL ok for videoId=null
+[2026-12-24T11:07:52.164Z] [INFO] [SVC_RESOLVE] Tier 3 on-device yt-dlp result ok=true track=We Were Only Young
+[2026-12-24T11:07:52.198Z] [WARN] [SVC_RESOLVE] Tier 1 /api/full-audio returned no HTTPS candidate for track=We Were Only Young
+[2026-12-24T11:07:53.232Z] [WARN] [YTDLP_DL] trackId=sp-3haxUceS8i97BLoB7WH3Mj videoId= target=NONE
+[2026-12-24T11:07:53.239Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-3haxUceS8i97BLoB7WH3Mj","title":"Over My Head","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:07:57.439Z] [INFO] [YTDLP_RESOLVE] videoId=null target=https://www.youtube.com/watch?v=kPyHa52OwSY
+[2026-12-24T11:08:03.233Z] [INFO] [YTDLP_RESOLVE] Resolved stream URL ok for videoId=null
+[2026-12-24T11:08:03.233Z] [INFO] [SVC_RESOLVE] Tier 3 on-device yt-dlp result ok=true track=We Were Only Young
+[2026-12-24T11:08:03.264Z] [WARN] [SVC_RESOLVE] Tier 1 /api/full-audio returned no HTTPS candidate for track=We Were Only Young
+[2026-12-24T11:08:03.859Z] [WARN] [YTDLP_DL] trackId=sp-06POVSGbIFuQsc721gLk6Q videoId= target=NONE
+[2026-12-24T11:08:03.866Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-06POVSGbIFuQsc721gLk6Q","title":"Close To The Sun","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:08:08.563Z] [INFO] [YTDLP_RESOLVE] videoId=null target=https://www.youtube.com/watch?v=kPyHa52OwSY
+[2026-12-24T11:08:14.816Z] [WARN] [YTDLP_DL] trackId=sp-01veoDWgfRr5Y0Ds85EUwS videoId= target=NONE
+[2026-12-24T11:08:14.823Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-01veoDWgfRr5Y0Ds85EUwS","title":"Unholy","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:08:15.186Z] [INFO] [YTDLP_RESOLVE] Resolved stream URL ok for videoId=null
+[2026-12-24T11:08:15.187Z] [INFO] [SVC_RESOLVE] Tier 3 on-device yt-dlp result ok=true track=We Were Only Young
+[2026-12-24T11:08:15.397Z] [WARN] [SVC_RESOLVE] Tier 1 /api/full-audio returned no HTTPS candidate for track=We Were Only Young
+[2026-12-24T11:08:21.037Z] [INFO] [YTDLP_RESOLVE] videoId=null target=https://www.youtube.com/watch?v=kPyHa52OwSY
+[2026-12-24T11:08:27.265Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T11:08:27.322Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T11:08:27.323Z] [INFO] [WIDGET_STORE] saveSnapshot listChanged idx=0 tracks=80 playing=true title=Lie To Me playlist=XenoSong
+[2026-12-24T11:08:27.350Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-7DEmItdXqHDTTDsbuVZbUp","title":"Lie To Me","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:08:27.742Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-7DEmItdXqHDTTDsbuVZbUp","title":"Lie To Me","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":"Offline Cache"}
+[2026-12-24T11:08:27.867Z] [INFO] [YTDLP_RESOLVE] Resolved stream URL ok for videoId=null
+[2026-12-24T11:08:27.869Z] [INFO] [SVC_RESOLVE] Tier 3 on-device yt-dlp result ok=true track=We Were Only Young
+[2026-12-24T11:08:27.871Z] [INFO] [SVC_RESOLVE] Tier 0b reused direct CDN URL for trackId=sp-2uZWffKoemZDI0gHcBEcDc
+[2026-12-24T11:08:28.047Z] [INFO] [YTDLP_DL] trackId=sp-4z8ssgZfs5TzKiO8HaGWXO videoId=zOHj9tHLBgY target=https://www.youtube.com/watch?v=zOHj9tHLBgY
+[2026-12-24T11:08:35.988Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T11:08:36.000Z] [INFO] [WIDGET_STORE] saveSnapshot listChanged idx=0 tracks=80 playing=true title=Without Me playlist=XenoSong
+[2026-12-24T11:08:36.022Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T11:08:36.035Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-6FZDfxM3a3UCqtzo5pxSLZ","title":"Without Me","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:08:36.294Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-6FZDfxM3a3UCqtzo5pxSLZ","title":"Without Me","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":"Offline Cache"}
+[2026-12-24T11:08:37.420Z] [WARN] [API] full_audio_http_error | {"trackId":"sp-1WdFhTlwk7J51eh39aN9z8","title":"Who Am I","status":503,"broad":false,"preferredSource":null}
+[2026-12-24T11:08:39.823Z] [ERROR] [YTDLP_DL] Download failed trackId=sp-4z8ssgZfs5TzKiO8HaGWXO err=  ERROR: aria2c exited with code 22 
+[2026-12-24T11:08:39.835Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-4z8ssgZfs5TzKiO8HaGWXO","title":"E.T.","candidateCount":0,"resolvedVideoId":"zOHj9tHLBgY","ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:08:40.816Z] [INFO] [WIDGET_STORE] saveSnapshot listChanged idx=0 tracks=80 playing=true title=Who Am I playlist=XenoSong
+[2026-12-24T11:08:40.834Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-1WdFhTlwk7J51eh39aN9z8","title":"Who Am I","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:08:40.875Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T11:08:41.188Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-1WdFhTlwk7J51eh39aN9z8","title":"Who Am I","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":"Offline Cache"}
+[2026-12-24T11:08:41.426Z] [WARN] [API] full_audio_http_error | {"trackId":"sp-5mzs5aTGge6ph0e3AWQYr2","title":"Redemption","status":503,"broad":false,"preferredSource":null}
+[2026-12-24T11:08:42.544Z] [WARN] [YTDLP_DL] trackId=sp-03UrZgTINDqvnUMbbIMhql videoId= target=NONE
+[2026-12-24T11:08:42.546Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-03UrZgTINDqvnUMbbIMhql","title":"Gangnam Style (강남스타일)","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:08:42.805Z] [INFO] [WIDGET_STORE] saveSnapshot listChanged idx=0 tracks=80 playing=true title=Redemption playlist=XenoSong
+[2026-12-24T11:08:42.825Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T11:08:42.827Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-5mzs5aTGge6ph0e3AWQYr2","title":"Redemption","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:08:43.036Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-5mzs5aTGge6ph0e3AWQYr2","title":"Redemption","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":"Offline Cache"}
+[2026-12-24T11:08:43.181Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:08:43.181Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b524796 transport errored. Name:  Message: "}
+[2026-12-24T11:08:43.594Z] [WARN] [API] full_audio_http_error | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","title":"Fly Away","status":503,"broad":false,"preferredSource":null}
+[2026-12-24T11:08:45.487Z] [WARN] [YTDLP_DL] trackId=sp-77OtNALuf90KAzjNm6rntl videoId= target=NONE
+[2026-12-24T11:08:45.489Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-77OtNALuf90KAzjNm6rntl","title":"Le Monde - From Talk to Me","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:08:45.787Z] [INFO] [WIDGET_STORE] saveSnapshot listChanged idx=0 tracks=80 playing=true title=Fly Away playlist=XenoSong
+[2026-12-24T11:08:45.812Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","title":"Fly Away","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:08:45.859Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T11:08:46.055Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","title":"Fly Away","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":"Offline Cache"}
+[2026-12-24T11:08:46.451Z] [WARN] [API] full_audio_http_error | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","status":503,"broad":false,"preferredSource":null}
+[2026-12-24T11:08:48.354Z] [WARN] [AUDIO] html_audio_onerror | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":3,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_DECODE: Failed to send audio packet for decoding: {timestamp=3111474 duration=23220 size=443 is_key_frame=1 encrypted=0}","networkState":1,"readyState":4}
+[2026-12-24T11:08:48.357Z] [WARN] [YTDLP_RESOLVE] videoId= target=NONE
+[2026-12-24T11:08:50.308Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T11:08:50.342Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T11:08:50.343Z] [INFO] [WIDGET_STORE] saveSnapshot listChanged idx=0 tracks=80 playing=true title=Hiding In The Blue playlist=XenoSong
+[2026-12-24T11:08:50.360Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:08:51.078Z] [WARN] [API] full_audio_http_error | {"trackId":"sp-2wBnZdVWa5jVpvYRfGU7rP","title":"Mary On A Cross","status":503,"broad":false,"preferredSource":null}
+[2026-12-24T11:08:57.428Z] [WARN] [AUDIO] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:08:57.431Z] [WARN] [YTDLP_RESOLVE] videoId= target=NONE
+[2026-12-24T11:08:57.535Z] [WARN] [AUDIO] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:08:57.538Z] [ERROR] [AUDIO] full_song_unavailable | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","artist":"TheFatRat, RIELL","directTried":1,"directTotal":0,"ytTotal":0}
+[2026-12-24T11:08:57.645Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","isPlaying":false,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:08:58.949Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T11:08:58.961Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T11:08:58.983Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:08:59.163Z] [WARN] [AUDIO] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:08:59.176Z] [WARN] [YTDLP_RESOLVE] videoId= target=NONE
+[2026-12-24T11:08:59.252Z] [WARN] [AUDIO] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:08:59.254Z] [ERROR] [AUDIO] full_song_unavailable | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","artist":"TheFatRat, RIELL","directTried":1,"directTotal":0,"ytTotal":0}
+[2026-12-24T11:08:59.326Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","isPlaying":false,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:08:59.706Z] [WARN] [YTDLP_DL] trackId=sp-27tNWlhdAryQY04Gb2ZhUI videoId= target=NONE
+[2026-12-24T11:08:59.712Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-27tNWlhdAryQY04Gb2ZhUI","title":"Roar","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:09:01.341Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:09:01.343Z] [INFO] [WIDGET_HANDOFF] trackId=sp-01qoJko9zf7xkwfYmrLwmk title=Hiding In The Blue posMs=31500 hasStream=false
+[2026-12-24T11:09:01.357Z] [ACTION] [WIDGET] android_handoff_result | {"ok":true,"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","hasDirectUrl":false,"queueLength":80,"posSec":32}
+[2026-12-24T11:09:01.358Z] [ACTION] [WIDGET] play_in_widget_background_trigger | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","handedOffAndroid":true,"queueLength":80,"hasDirectUrl":false}
+[2026-12-24T11:09:01.369Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_HANDOFF_PLAY fgVisible=true headless=false
+[2026-12-24T11:09:01.427Z] [INFO] [SVC_RESOLVE] Tier 0b reused direct CDN URL for trackId=sp-01qoJko9zf7xkwfYmrLwmk
+[2026-12-24T11:09:02.075Z] [INFO] [APP_LIFE] MainActivity onStop bgActive=true
+[2026-12-24T11:09:02.305Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_STOP fgVisible=false headless=true
+[2026-12-24T11:09:06.199Z] [WARN] [YTDLP_DL] trackId=sp-0pOZYYEJawmTAPtkzYKSa2 videoId= target=NONE
+[2026-12-24T11:09:06.202Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-0pOZYYEJawmTAPtkzYKSa2","title":"Legendary Lovers","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:09:07.940Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:09:07.939Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524797 transport errored. Name:  Message: "}
+[2026-12-24T11:09:09.939Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_WIDGET_PLAY_PAUSE fgVisible=false headless=true
+[2026-12-24T11:09:09.986Z] [ERROR] [SVC_PLAYER] MediaPlayer error what=-38 extra=0 title=Hiding In The Blue retry=true
+[2026-12-24T11:09:10.479Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_WIDGET_PLAY_PAUSE fgVisible=false headless=true
+[2026-12-24T11:09:10.529Z] [ERROR] [SVC_PLAYER] MediaPlayer error what=-38 extra=0 title=Hiding In The Blue retry=true
+[2026-12-24T11:09:10.902Z] [WARN] [SVC_RESOLVE] Tier 1 /api/full-audio returned no HTTPS candidate for track=Hiding In The Blue
+[2026-12-24T11:09:11.581Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_WIDGET_PLAY_PAUSE fgVisible=false headless=true
+[2026-12-24T11:09:11.627Z] [ERROR] [SVC_PLAYER] MediaPlayer error what=-38 extra=0 title=Hiding In The Blue retry=true
+[2026-12-24T11:09:11.774Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_WIDGET_PLAY_PAUSE fgVisible=false headless=true
+[2026-12-24T11:09:11.819Z] [ERROR] [SVC_PLAYER] MediaPlayer error what=-38 extra=0 title=Hiding In The Blue retry=true
+[2026-12-24T11:09:11.831Z] [WARN] [YTDLP_DL] trackId=sp-1VqmEOKrIBxNbnvMaTfssE videoId= target=NONE
+[2026-12-24T11:09:11.842Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-1VqmEOKrIBxNbnvMaTfssE","title":"Hell Froze Over","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:09:12.542Z] [INFO] [SVC_RESOLVE] Tier 2 Audius fallback matched track=Hiding In The Blue
+[2026-12-24T11:09:12.546Z] [ERROR] [SVC_PLAYER] MediaPlayer error what=-38 extra=0 title=Hiding In The Blue retry=true
+[2026-12-24T11:09:12.701Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_WIDGET_NEXT fgVisible=false headless=true
+[2026-12-24T11:09:13.348Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_WIDGET_PREV fgVisible=false headless=true
+[2026-12-24T11:09:13.479Z] [WARN] [SVC_RESOLVE] Tier 1 /api/full-audio returned no HTTPS candidate for track=Hiding In The Blue
+[2026-12-24T11:09:13.805Z] [INFO] [SVC_RESOLVE] Tier 2 Audius fallback matched track=Hiding In The Blue
+[2026-12-24T11:09:14.727Z] [WARN] [SVC_RESOLVE] Tier 1 /api/full-audio returned no HTTPS candidate for track=Hiding In The Blue
+[2026-12-24T11:09:14.981Z] [INFO] [SVC_RESOLVE] Tier 2 Audius fallback matched track=Hiding In The Blue
+[2026-12-24T11:09:15.465Z] [INFO] [DEEP_LINK] scheme=kova-beta host=widget
+[2026-12-24T11:09:15.469Z] [INFO] [APP_LIFE] MainActivity onResume bgActive=false
+[2026-12-24T11:09:15.510Z] [WARN] [SVC_RESOLVE] Tier 1 /api/full-audio returned no HTTPS candidate for track=Hiding In The Blue
+[2026-12-24T11:09:15.549Z] [INFO] [WIDGET] apply_widget_sync_snapshot | {"matchedTrackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","isPlaying":true,"seekSec":32,"headlessActive":true}
+[2026-12-24T11:09:15.756Z] [INFO] [SVC_RESOLVE] Tier 2 Audius fallback matched track=Hiding In The Blue
+[2026-12-24T11:09:16.127Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=true
+[2026-12-24T11:09:16.143Z] [WARN] [SVC_RESOLVE] Tier 1 /api/full-audio returned no HTTPS candidate for track=Hiding In The Blue
+[2026-12-24T11:09:16.365Z] [WARN] [AUDIO] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:09:16.389Z] [WARN] [YTDLP_RESOLVE] videoId= target=NONE
+[2026-12-24T11:09:16.413Z] [INFO] [SVC_RESOLVE] Tier 2 Audius fallback matched track=Hiding In The Blue
+[2026-12-24T11:09:16.414Z] [INFO] [SVC_RESOLVE] Tier 0b reused direct CDN URL for trackId=sp-2uZWffKoemZDI0gHcBEcDc
+[2026-12-24T11:09:16.644Z] [WARN] [AUDIO] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:09:16.654Z] [ERROR] [AUDIO] full_song_unavailable | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","artist":"TheFatRat, RIELL","directTried":1,"directTotal":0,"ytTotal":0}
+[2026-12-24T11:09:16.824Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","isPlaying":false,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:09:17.496Z] [WARN] [SVC_RESOLVE] Tier 1 /api/full-audio returned no HTTPS candidate for track=Hiding In The Blue
+[2026-12-24T11:09:17.743Z] [INFO] [SVC_RESOLVE] Tier 2 Audius fallback matched track=Hiding In The Blue
+[2026-12-24T11:09:17.926Z] [INFO] [UPDATER] update_check_result | {"force":false,"installedVersion":"0.1.19-2026.12.24","installedCode":1019,"installedPkg":"com.xeno.kova.beta","latestVersion":"0.1.19-2026.12.24","latestCode":1019,"latestPkg":"com.xeno.kova.beta","newer":false}
+[2026-12-24T11:09:18.074Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T11:09:18.114Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T11:09:18.128Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:09:18.350Z] [WARN] [AUDIO] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:09:18.352Z] [WARN] [YTDLP_RESOLVE] videoId= target=NONE
+[2026-12-24T11:09:18.440Z] [WARN] [AUDIO] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:09:18.443Z] [ERROR] [AUDIO] full_song_unavailable | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","artist":"TheFatRat, RIELL","directTried":1,"directTotal":0,"ytTotal":0}
+[2026-12-24T11:09:18.561Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","isPlaying":false,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:09:19.723Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T11:09:19.764Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T11:09:19.777Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:09:20.005Z] [WARN] [AUDIO] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:09:20.015Z] [WARN] [YTDLP_RESOLVE] videoId= target=NONE
+[2026-12-24T11:09:20.183Z] [WARN] [AUDIO] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:09:20.184Z] [ERROR] [AUDIO] full_song_unavailable | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","artist":"TheFatRat, RIELL","directTried":1,"directTotal":0,"ytTotal":0}
+[2026-12-24T11:09:20.280Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","isPlaying":false,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:09:20.995Z] [WARN] [YTDLP_DL] trackId=sp-14ALB7xDkt5blJWUTQj4e6 videoId= target=NONE
+[2026-12-24T11:09:21.023Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-14ALB7xDkt5blJWUTQj4e6","title":"Alibi Pt. 2 (with Anitta, Pabllo Vittar & Yseult)","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:09:23.261Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_STOP fgVisible=true headless=false
+[2026-12-24T11:09:29.351Z] [WARN] [YTDLP_DL] trackId=sp-2dMmMkZ7SEqFbzTJx4DijY videoId= target=NONE
+[2026-12-24T11:09:29.353Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-2dMmMkZ7SEqFbzTJx4DijY","title":"House On Fire","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:09:32.213Z] [WARN] [YTDLP_DL] trackId=sp-3C0nOe05EIt1390bVABLyN videoId= target=NONE
+[2026-12-24T11:09:32.215Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-3C0nOe05EIt1390bVABLyN","title":"On The Floor","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:09:49.306Z] [WARN] [YTDLP_DL] trackId=sp-2ONIJ40u0Attbm3miIIpNO videoId= target=NONE
+[2026-12-24T11:09:49.307Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-2ONIJ40u0Attbm3miIIpNO","title":"Cheap Thrills (feat. Sean Paul)","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:09:54.735Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:09:54.734Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b524798 transport errored. Name:  Message: "}
+[2026-12-24T11:09:59.681Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T11:09:59.717Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T11:09:59.740Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:10:09.669Z] [WARN] [YTDLP_DL] trackId=sp-5fVcK4ibJpRsjvG5aIYTb7 videoId= target=NONE
+[2026-12-24T11:10:09.670Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-5fVcK4ibJpRsjvG5aIYTb7","title":"New Rules","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:10:14.803Z] [WARN] [YTDLP_DL] trackId=sp-2vlDrKpOC0eSTqTDRcbYyw videoId= target=NONE
+[2026-12-24T11:10:14.805Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-2vlDrKpOC0eSTqTDRcbYyw","title":"This Is What You Came For","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:10:18.028Z] [WARN] [YTDLP_DL] trackId=sp-3PfIrDoz19wz7qK7tYeu62 videoId= target=NONE
+[2026-12-24T11:10:18.033Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-3PfIrDoz19wz7qK7tYeu62","title":"Don't Start Now","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:10:18.508Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T11:10:18.510Z] [INFO] [WIDGET_STORE] saveSnapshot listChanged idx=0 tracks=80 playing=true title=Fly Away playlist=XenoSong
+[2026-12-24T11:10:18.538Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","title":"Fly Away","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:10:19.178Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","title":"Fly Away","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":"Offline Cache"}
+[2026-12-24T11:10:19.745Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:10:19.745Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524799 transport errored. Name:  Message: "}
+[2026-12-24T11:10:20.561Z] [WARN] [AUDIO] html_audio_onerror | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":3,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_DECODE: Failed to send audio packet for decoding: {timestamp=3111474 duration=23220 size=443 is_key_frame=1 encrypted=0}","networkState":1,"readyState":4}
+[2026-12-24T11:10:20.563Z] [WARN] [YTDLP_RESOLVE] videoId= target=NONE
+[2026-12-24T11:10:22.586Z] [WARN] [YTDLP_DL] trackId=sp-7ef4DlsgrMEH11cDZd32M6 videoId= target=NONE
+[2026-12-24T11:10:22.587Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-7ef4DlsgrMEH11cDZd32M6","title":"One Kiss (with Dua Lipa)","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:10:23.066Z] [WARN] [AUDIO] html_audio_onerror | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":3,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_DECODE: Failed to send audio packet for decoding: {timestamp=3111474 duration=23220 size=443 is_key_frame=1 encrypted=0}","networkState":1,"readyState":4}
+[2026-12-24T11:10:23.067Z] [ERROR] [AUDIO] full_song_unavailable | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","title":"Fly Away","artist":"TheFatRat, Anjulie","directTried":1,"directTotal":0,"ytTotal":0}
+[2026-12-24T11:10:23.138Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","title":"Fly Away","isPlaying":false,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:10:26.124Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_STOP fgVisible=true headless=false
+[2026-12-24T11:10:27.110Z] [WARN] [YTDLP_DL] trackId=sp-50nfwKoDiSYg8zOCREWAm5 videoId= target=NONE
+[2026-12-24T11:10:27.112Z] [WARN] [OFFLINE] cache_track_no_blob | {"trackId":"sp-50nfwKoDiSYg8zOCREWAm5","title":"Shivers","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:10:30.886Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T11:10:30.909Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T11:10:30.923Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","title":"Fly Away","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:10:31.287Z] [WARN] [AUDIO] html_audio_onerror | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":3,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_DECODE: Failed to send audio packet for decoding: {timestamp=3111474 duration=23220 size=443 is_key_frame=1 encrypted=0}","networkState":1,"readyState":4}
+[2026-12-24T11:10:31.289Z] [WARN] [YTDLP_RESOLVE] videoId= target=NONE
+[2026-12-24T11:10:33.364Z] [WARN] [AUDIO] html_audio_onerror | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":3,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_DECODE: Failed to send audio packet for decoding: {timestamp=3111474 duration=23220 size=443 is_key_frame=1 encrypted=0}","networkState":1,"readyState":4}
+[2026-12-24T11:10:33.365Z] [ERROR] [AUDIO] full_song_unavailable | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","title":"Fly Away","artist":"TheFatRat, Anjulie","directTried":1,"directTotal":0,"ytTotal":0}
+[2026-12-24T11:10:33.431Z] [INFO] [WIDGET] publish_android_widget_snapshot | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","title":"Fly Away","isPlaying":false,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:10:36.422Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_STOP fgVisible=true headless=false
+[2026-12-24T11:10:39.889Z] [WARN] [APP] console_warn | {"message":"[2026-12-24T11:10:39.889Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b52479a transport errored. Name:  Message: "}
+
+------------------------------------------------------------
+APP / WEBVIEW CHRONOLOGICAL TIMELINE (264 events)
+------------------------------------------------------------
+[2026-12-24T11:02:36.888Z] [INFO ] [APP          ] boot | {"runtime":"mobile_app","origin":"https://localhost","apiOrigin":"https://kova.harshthakur750556.workers.dev","online":true,"isBetaClone":true,"nativePackage":"com.xeno.kova.beta","ua":"Mozilla/5.0 (Linux; Android 16; motorola edge 50 pro Build/W1UMS36H.52-73-10-8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/159.0.8154.107 Mobile Safari/537.36"}
+[2026-12-24T11:02:36.918Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":null,"title":null,"isPlaying":false,"playlistId":null,"tracksCount":0,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:02:38.752Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:02:38.751Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b52476d transport errored. Name:  Message: "}
+[2026-12-24T11:02:38.968Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:02:38.968Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b52476e transport errored. Name:  Message: "}
+[2026-12-24T11:02:39.051Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:02:39.051Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b52476c transport errored. Name:  Message: "}
+[2026-12-24T11:02:39.053Z] [ERROR] [APP          ] console_error | {"message":"[2026-12-24T11:02:39.053Z]  @firebase/firestore: Firestore (13.5.0): Could not reach Cloud Firestore backend. Connection failed 1 times. Most recent error: FirebaseError: [code=unavailable]: The operation could not be completed\nThis typically indicates that your device does not have a healthy Internet connection at the"}
+[2026-12-24T11:02:39.062Z] [WARN ] [AUTH_SYNC    ] firestore_connectivity_check | {"ok":false}
+[2026-12-24T11:02:39.468Z] [INFO ] [UPDATER      ] update_check_result | {"force":true,"installedVersion":"0.1.19-2026.12.24","installedCode":1019,"installedPkg":"com.xeno.kova.beta","latestVersion":"0.1.19-2026.12.24","latestCode":1019,"latestPkg":"com.xeno.kova.beta","newer":false}
+[2026-12-24T11:02:39.824Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:02:39.824Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524770 transport errored. Name:  Message: "}
+[2026-12-24T11:02:39.849Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","title":"On & On","isPlaying":false,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":true,"sourceLabel":null}
+[2026-12-24T11:02:41.327Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:02:41.327Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524771 transport errored. Name:  Message: "}
+[2026-12-24T11:02:43.524Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:02:43.524Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524772 transport errored. Name:  Message: "}
+[2026-12-24T11:02:48.013Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:02:48.013Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524773 transport errored. Name:  Message: "}
+[2026-12-24T11:02:50.765Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:02:50.765Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524774 transport errored. Name:  Message: "}
+[2026-12-24T11:02:57.654Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:02:57.654Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524775 transport errored. Name:  Message: "}
+[2026-12-24T11:03:03.471Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:03:03.470Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524776 transport errored. Name:  Message: "}
+[2026-12-24T11:03:06.695Z] [INFO ] [APP          ] visibility_change | {"state":"hidden","hidden":true}
+[2026-12-24T11:03:06.726Z] [INFO ] [APP          ] visibility_change | {"state":"visible","hidden":false}
+[2026-12-24T11:03:09.893Z] [ACTION] [AUDIO        ] play_track_requested | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","title":"We Were Only Young","artist":"Kodaline","sourceType":"playlist","offlineCached":false,"queueLength":194}
+[2026-12-24T11:03:10.124Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","title":"We Were Only Young","isPlaying":true,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:03:12.407Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:03:12.407Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524777 transport errored. Name:  Message: "}
+[2026-12-24T11:03:15.595Z] [INFO ] [API          ] full_audio_resolved | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","title":"We Were Only Young","broad":false,"preferredSource":null,"strictSource":false,"directCount":0,"ytCount":6,"sourceLabel":"YouTube Music Full","durationSec":201}
+[2026-12-24T11:03:16.605Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","title":"We Were Only Young","isPlaying":true,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:03:24.155Z] [INFO ] [AUDIO        ] load_youtube_iframe | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","candidates":6}
+[2026-12-24T11:03:24.251Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","title":"We Were Only Young","isPlaying":true,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T11:03:25.487Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:03:25.487Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524778 transport errored. Name:  Message: "}
+[2026-12-24T11:03:26.758Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","title":"We Were Only Young","isPlaying":true,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T11:03:29.814Z] [INFO ] [API          ] full_audio_resolved | {"trackId":"sp-6A8NfypDHuwiLWbo4a1yca","title":"New Genesis","broad":false,"preferredSource":null,"strictSource":false,"directCount":0,"ytCount":6,"sourceLabel":"YouTube Music Full","durationSec":225}
+[2026-12-24T11:03:34.772Z] [ACTION] [SOURCE_SWITCH] ui_switch_source_click | {"target":"jiosaavn","trackId":"sp-7JQPhDfUpZnW4l2zGC26pv"}
+[2026-12-24T11:03:34.774Z] [ACTION] [SOURCE_SWITCH] switch_track_source_start | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","title":"We Were Only Young","target":"jiosaavn","currentSource":"YouTube Music Full","playbackMode":"youtube_full","directCount":0,"directIdx":0,"ytCount":6,"resumeAtSec":5}
+[2026-12-24T11:03:35.298Z] [INFO ] [API          ] full_audio_resolved | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","title":"We Were Only Young","broad":true,"preferredSource":"jiosaavn","strictSource":true,"directCount":0,"ytCount":0,"sourceLabel":null,"durationSec":null}
+[2026-12-24T11:03:35.816Z] [WARN ] [SOURCE_SWITCH] ui_switch_source_result | {"target":"jiosaavn","ok":false,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T11:03:38.730Z] [ACTION] [SOURCE_SWITCH] ui_switch_source_click | {"target":"saavn_mirror","trackId":"sp-7JQPhDfUpZnW4l2zGC26pv"}
+[2026-12-24T11:03:38.731Z] [ACTION] [SOURCE_SWITCH] switch_track_source_start | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","title":"We Were Only Young","target":"saavn_mirror","currentSource":"YouTube Music Full","playbackMode":"youtube_full","directCount":0,"directIdx":0,"ytCount":6,"resumeAtSec":9}
+[2026-12-24T11:03:39.420Z] [INFO ] [API          ] full_audio_resolved | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","title":"We Were Only Young","broad":true,"preferredSource":"saavn_mirror","strictSource":true,"directCount":0,"ytCount":0,"sourceLabel":null,"durationSec":null}
+[2026-12-24T11:03:39.761Z] [WARN ] [SOURCE_SWITCH] ui_switch_source_result | {"target":"saavn_mirror","ok":false,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T11:03:44.165Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","title":"We Were Only Young","isPlaying":false,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T11:03:47.556Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","title":"We Were Only Young","isPlaying":true,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T11:03:49.471Z] [ACTION] [SOURCE_SWITCH] ui_switch_source_click | {"target":"jiosaavn","trackId":"sp-7JQPhDfUpZnW4l2zGC26pv"}
+[2026-12-24T11:03:49.473Z] [ACTION] [SOURCE_SWITCH] switch_track_source_start | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","title":"We Were Only Young","target":"jiosaavn","currentSource":"YouTube Music Full","playbackMode":"youtube_full","directCount":0,"directIdx":0,"ytCount":6,"resumeAtSec":17}
+[2026-12-24T11:03:49.843Z] [INFO ] [API          ] full_audio_resolved | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","title":"We Were Only Young","broad":true,"preferredSource":"jiosaavn","strictSource":true,"directCount":0,"ytCount":0,"sourceLabel":null,"durationSec":null}
+[2026-12-24T11:03:50.214Z] [WARN ] [SOURCE_SWITCH] ui_switch_source_result | {"target":"jiosaavn","ok":false,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T11:03:50.993Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:03:50.993Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524779 transport errored. Name:  Message: "}
+[2026-12-24T11:03:55.460Z] [ACTION] [OFFLINE      ] batch_download_start | {"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","pendingCount":199,"totalCount":199}
+[2026-12-24T11:04:17.480Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-73ye7F9Ub51dQ3CrnCHFhr","title":"A Nonsense Christmas","candidateCount":0,"resolvedVideoId":"s_eCNuHS6kk","ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:04:26.117Z] [ACTION] [AUTH_SYNC    ] google_signin_start | {"runtimeKind":"mobile_app","canUsePopup":false}
+[2026-12-24T11:04:26.118Z] [WARN ] [AUTH_SYNC    ] android_native_google_start_failed | {"error":{"name":"Error","message":"Error invoking startNativeGoogleSignIn: Java bridge method can't be invoked on a non-injected object"}}
+[2026-12-24T11:04:26.153Z] [INFO ] [AUTH_SYNC    ] google_signin_browser_handoff_fallback
+[2026-12-24T11:04:27.865Z] [INFO ] [APP          ] visibility_change | {"state":"hidden","hidden":true}
+[2026-12-24T11:04:37.440Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-1De425SCFJULIHbcmeebUw","title":"LET THE WORLD BURN","candidateCount":0,"resolvedVideoId":"fdJrSjMgPFE","ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:04:50.777Z] [INFO ] [UPDATER      ] update_check_result | {"force":false,"installedVersion":"0.1.19-2026.12.24","installedCode":1019,"installedPkg":"com.xeno.kova.beta","latestVersion":"0.1.19-2026.12.24","latestCode":1019,"latestPkg":"com.xeno.kova.beta","newer":false}
+[2026-12-24T11:04:50.779Z] [INFO ] [APP          ] visibility_change | {"state":"visible","hidden":false}
+[2026-12-24T11:04:52.301Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:04:52.301Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b52477d transport errored. Name:  Message: "}
+[2026-12-24T11:04:52.400Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:04:52.400Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b52477c transport errored. Name:  Message: "}
+[2026-12-24T11:04:52.404Z] [INFO ] [AUTH_SYNC    ] cloud_tracks_snapshot | {"count":0}
+[2026-12-24T11:04:52.404Z] [INFO ] [AUTH_SYNC    ] cloud_playlists_snapshot | {"count":0}
+[2026-12-24T11:04:52.521Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:04:52.521Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b52477e transport errored. Name:  Message: "}
+[2026-12-24T11:04:52.620Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:04:52.620Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b52477f transport errored. Name:  Message: "}
+[2026-12-24T11:04:53.386Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:04:53.386Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524780 transport errored. Name:  Message: "}
+[2026-12-24T11:04:53.633Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:04:53.633Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b524781 transport errored. Name:  Message: "}
+[2026-12-24T11:04:54.775Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","title":"We Were Only Young","candidateCount":0,"resolvedVideoId":"kPyHa52OwSY","ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:04:54.890Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:04:54.889Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524782 transport errored. Name:  Message: "}
+[2026-12-24T11:04:54.917Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:04:54.917Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b524783 transport errored. Name:  Message: "}
+[2026-12-24T11:04:57.829Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:04:57.829Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524784 transport errored. Name:  Message: "}
+[2026-12-24T11:04:58.150Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:04:58.150Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b524785 transport errored. Name:  Message: "}
+[2026-12-24T11:05:01.397Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:05:01.397Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b524786 transport errored. Name:  Message: "}
+[2026-12-24T11:05:01.876Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:05:01.876Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524787 transport errored. Name:  Message: "}
+[2026-12-24T11:05:02.102Z] [INFO ] [APP          ] visibility_change | {"state":"hidden","hidden":true}
+[2026-12-24T11:05:02.153Z] [INFO ] [AUTH_SYNC    ] remote_playback_resume_eval | {"remoteTrackId":"sp-7JQPhDfUpZnW4l2zGC26pv","isSameDevice":true,"remoteSavedMs":1798110302104,"localSavedMs":1798110302104,"localIsPlaying":true,"applied":false}
+[2026-12-24T11:05:02.153Z] [INFO ] [AUTH_SYNC    ] cloud_profile_playback_snapshot | {"trackId":"sp-7JQPhDfUpZnW4l2zGC26pv","deviceId":"dev_my1gd0lf_m84ohu","savedAt":"2026-12-24T11:05:02.104Z","isPlaying":true,"posSec":63}
+[2026-12-24T11:05:06.988Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:05:06.988Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524788 transport errored. Name:  Message: "}
+[2026-12-24T11:05:07.387Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:05:07.387Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b524789 transport errored. Name:  Message: "}
+[2026-12-24T11:05:11.188Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:05:11.188Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b52478a transport errored. Name:  Message: "}
+[2026-12-24T11:05:12.274Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-6A8NfypDHuwiLWbo4a1yca","title":"New Genesis","candidateCount":0,"resolvedVideoId":"LZ2YSFSVq2Q","ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:05:16.527Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:05:16.527Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b52478b transport errored. Name:  Message: "}
+[2026-12-24T11:05:22.304Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:05:22.304Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b52478c transport errored. Name:  Message: "}
+[2026-12-24T11:05:27.267Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:05:27.267Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b52478d transport errored. Name:  Message: "}
+[2026-12-24T11:05:31.763Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-1pnXMEGyw85jtg9fFZf4GP","title":"Fleeting Lullaby","candidateCount":0,"resolvedVideoId":"5swvVHobEr0","ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:05:37.652Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:05:37.652Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b52478e transport errored. Name:  Message: "}
+[2026-12-24T11:05:38.660Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:05:38.660Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b52478f transport errored. Name:  Message: "}
+[2026-12-24T11:05:53.124Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-4eChbtoFoOmWQt03aRDzaJ","title":"Tot Musica","candidateCount":0,"resolvedVideoId":"Bn9IJu7c3FA","ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:05:57.674Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:05:57.674Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b524790 transport errored. Name:  Message: "}
+[2026-12-24T11:06:05.747Z] [INFO ] [OFFLINE      ] cache_track_saved | {"trackId":"sp-2fDByLUAC1YsxbhgHGBqdg","title":"Toca Toca","bytes":9202648,"mime":"audio/mp4","playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ"}
+[2026-12-24T11:06:06.589Z] [INFO ] [APP          ] visibility_change | {"state":"visible","hidden":false}
+[2026-12-24T11:06:06.613Z] [INFO ] [WIDGET       ] apply_widget_sync_snapshot | {"matchedTrackId":"sp-2uZWffKoemZDI0gHcBEcDc","title":"On & On","isPlaying":true,"seekSec":63,"headlessActive":true}
+[2026-12-24T11:06:06.868Z] [INFO ] [WIDGET       ] apply_widget_sync_snapshot | {"matchedTrackId":"sp-2uZWffKoemZDI0gHcBEcDc","title":"On & On","isPlaying":true,"seekSec":63,"headlessActive":true}
+[2026-12-24T11:06:07.102Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","title":"On & On","isPlaying":true,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":true,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T11:06:07.267Z] [INFO ] [AUTH_SYNC    ] remote_playback_resume_eval | {"remoteTrackId":"sp-2uZWffKoemZDI0gHcBEcDc","isSameDevice":true,"remoteSavedMs":1798110367217,"localSavedMs":1798110367217,"localIsPlaying":true,"applied":false}
+[2026-12-24T11:06:07.267Z] [INFO ] [AUTH_SYNC    ] cloud_profile_playback_snapshot | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","deviceId":"dev_my1gd0lf_m84ohu","savedAt":"2026-12-24T11:06:07.217Z","isPlaying":true,"posSec":63}
+[2026-12-24T11:06:10.278Z] [INFO ] [API          ] full_audio_resolved | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","title":"On & On","broad":false,"preferredSource":null,"strictSource":false,"directCount":0,"ytCount":6,"sourceLabel":"YouTube Music Full","durationSec":207}
+[2026-12-24T11:06:14.737Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:06:14.737Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524791 transport errored. Name:  Message: "}
+[2026-12-24T11:06:17.146Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-0XFrZF3DFwukhqCG9eYEoF","title":"Nyanpasu Yabure Kabure (Renge Song) - Remix","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:06:17.221Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","title":"On & On","isPlaying":true,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":true,"sourceLabel":"Android yt-dlp"}
+[2026-12-24T11:06:17.585Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","sourceLabel":"Android yt-dlp","isBlob":false,"mediaErrorCode":4,"mediaErrorMsg":null,"networkState":3,"readyState":0}
+[2026-12-24T11:06:20.505Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","sourceLabel":"Android yt-dlp","isBlob":false,"mediaErrorCode":4,"mediaErrorMsg":null,"networkState":3,"readyState":0}
+[2026-12-24T11:06:20.717Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","sourceLabel":"Android yt-dlp","isBlob":false,"mediaErrorCode":4,"mediaErrorMsg":null,"networkState":3,"readyState":0}
+[2026-12-24T11:06:23.773Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:06:23.773Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b524792 transport errored. Name:  Message: "}
+[2026-12-24T11:06:23.881Z] [INFO ] [API          ] full_audio_resolved | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","title":"On & On","broad":true,"preferredSource":null,"strictSource":false,"directCount":0,"ytCount":6,"sourceLabel":"YouTube Music Full","durationSec":208}
+[2026-12-24T11:06:24.606Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","title":"On & On","isPlaying":true,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":true,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T11:06:38.324Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-7yNf9YjeO5JXUE3JEBgnYc","title":"Babydoll","candidateCount":0,"resolvedVideoId":"nb8CnIo_-_A","ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:06:44.275Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:06:44.275Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524793 transport errored. Name:  Message: "}
+[2026-12-24T11:06:55.826Z] [INFO ] [APP          ] visibility_change | {"state":"hidden","hidden":true}
+[2026-12-24T11:06:55.878Z] [INFO ] [AUTH_SYNC    ] remote_playback_resume_eval | {"remoteTrackId":"sp-2uZWffKoemZDI0gHcBEcDc","isSameDevice":true,"remoteSavedMs":1798110415830,"localSavedMs":1798110415830,"localIsPlaying":true,"applied":false}
+[2026-12-24T11:06:55.879Z] [INFO ] [AUTH_SYNC    ] cloud_profile_playback_snapshot | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","deviceId":"dev_my1gd0lf_m84ohu","savedAt":"2026-12-24T11:06:55.830Z","isPlaying":true,"posSec":92}
+[2026-12-24T11:06:59.741Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-2qSkIjg1o9h3YT9RAgYN75","title":"Espresso","candidateCount":0,"resolvedVideoId":"51zjlMhdSTE","ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:07:19.136Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:07:19.136Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b524794 transport errored. Name:  Message: "}
+[2026-12-24T11:07:24.769Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-4HCOHRCSQelz2GPX8iTamO","title":"Flower In A Hurricane (feat. Tame Impala, SZA, King Gizzard & the Lizard Wizard) [From GTAVI: Original Score]","candidateCount":0,"resolvedVideoId":"UQsFdPzhQjA","ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:07:30.542Z] [INFO ] [APP          ] visibility_change | {"state":"visible","hidden":false}
+[2026-12-24T11:07:32.560Z] [INFO ] [UPDATER      ] update_check_result | {"force":false,"installedVersion":"0.1.19-2026.12.24","installedCode":1019,"installedPkg":"com.xeno.kova.beta","latestVersion":"0.1.19-2026.12.24","latestCode":1019,"latestPkg":"com.xeno.kova.beta","newer":false}
+[2026-12-24T11:07:36.690Z] [INFO ] [AUTH_SYNC    ] cloud_playlists_snapshot | {"count":1}
+[2026-12-24T11:07:36.735Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","title":"On & On","isPlaying":true,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":true,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T11:07:43.400Z] [INFO ] [OFFLINE      ] cache_track_saved | {"trackId":"sp-7DEmItdXqHDTTDsbuVZbUp","title":"Lie To Me","bytes":7547920,"mime":"audio/mp4","playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ"}
+[2026-12-24T11:07:50.237Z] [INFO ] [OFFLINE      ] cache_track_saved | {"trackId":"sp-6FZDfxM3a3UCqtzo5pxSLZ","title":"Without Me","bytes":1019904,"mime":"audio/mp4","playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ"}
+[2026-12-24T11:07:51.586Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:07:51.586Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524795 transport errored. Name:  Message: "}
+[2026-12-24T11:07:53.239Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-3haxUceS8i97BLoB7WH3Mj","title":"Over My Head","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:07:54.091Z] [INFO ] [AUTH_SYNC    ] remote_playback_resume_eval | {"remoteTrackId":"sp-2uZWffKoemZDI0gHcBEcDc","isSameDevice":true,"remoteSavedMs":1798110474047,"localSavedMs":1798110474047,"localIsPlaying":true,"applied":false}
+[2026-12-24T11:07:54.091Z] [INFO ] [AUTH_SYNC    ] cloud_profile_playback_snapshot | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","deviceId":"dev_my1gd0lf_m84ohu","savedAt":"2026-12-24T11:07:54.047Z","isPlaying":true,"posSec":112}
+[2026-12-24T11:07:56.093Z] [INFO ] [OFFLINE      ] cache_track_saved | {"trackId":"sp-1WdFhTlwk7J51eh39aN9z8","title":"Who Am I","bytes":401408,"mime":"audio/mp4","playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ"}
+[2026-12-24T11:08:01.174Z] [INFO ] [OFFLINE      ] cache_track_saved | {"trackId":"sp-5mzs5aTGge6ph0e3AWQYr2","title":"Redemption","bytes":315392,"mime":"audio/mp4","playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ"}
+[2026-12-24T11:08:03.865Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-06POVSGbIFuQsc721gLk6Q","title":"Close To The Sun","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:08:07.780Z] [INFO ] [OFFLINE      ] cache_track_saved | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","title":"Fly Away","bytes":143360,"mime":"audio/mp4","playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ"}
+[2026-12-24T11:08:12.416Z] [INFO ] [OFFLINE      ] cache_track_saved | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","bytes":720896,"mime":"audio/mpeg","playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ"}
+[2026-12-24T11:08:14.821Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-01veoDWgfRr5Y0Ds85EUwS","title":"Unholy","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:08:22.033Z] [INFO ] [OFFLINE      ] cache_track_saved | {"trackId":"sp-2wBnZdVWa5jVpvYRfGU7rP","title":"Mary On A Cross","bytes":13517607,"mime":"audio/mp4","playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ"}
+[2026-12-24T11:08:27.263Z] [ACTION] [AUDIO        ] play_track_requested | {"trackId":"sp-7DEmItdXqHDTTDsbuVZbUp","title":"Lie To Me","artist":"RIELL","sourceType":"playlist","offlineCached":true,"queueLength":8}
+[2026-12-24T11:08:27.350Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-7DEmItdXqHDTTDsbuVZbUp","title":"Lie To Me","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:08:27.482Z] [INFO ] [AUTH_SYNC    ] remote_playback_resume_eval | {"remoteTrackId":"sp-7DEmItdXqHDTTDsbuVZbUp","isSameDevice":true,"remoteSavedMs":1798110507267,"localSavedMs":1798110507267,"localIsPlaying":true,"applied":false}
+[2026-12-24T11:08:27.482Z] [INFO ] [AUTH_SYNC    ] cloud_profile_playback_snapshot | {"trackId":"sp-7DEmItdXqHDTTDsbuVZbUp","deviceId":"dev_my1gd0lf_m84ohu","savedAt":"2026-12-24T11:08:27.267Z","isPlaying":true,"posSec":0}
+[2026-12-24T11:08:27.557Z] [INFO ] [AUDIO        ] load_offline_cache_hit | {"trackId":"sp-7DEmItdXqHDTTDsbuVZbUp","title":"Lie To Me","bytes":7547920,"mime":"audio/mp4"}
+[2026-12-24T11:08:27.741Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-7DEmItdXqHDTTDsbuVZbUp","title":"Lie To Me","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":"Offline Cache"}
+[2026-12-24T11:08:27.758Z] [INFO ] [API          ] full_audio_resolved | {"trackId":"sp-6FZDfxM3a3UCqtzo5pxSLZ","title":"Without Me","broad":false,"preferredSource":null,"strictSource":false,"directCount":0,"ytCount":6,"sourceLabel":"YouTube Music Full","durationSec":204}
+[2026-12-24T11:08:35.958Z] [ACTION] [AUDIO        ] play_track_requested | {"trackId":"sp-6FZDfxM3a3UCqtzo5pxSLZ","title":"Without Me","artist":"Halsey","sourceType":"playlist","offlineCached":true,"queueLength":8}
+[2026-12-24T11:08:36.035Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-6FZDfxM3a3UCqtzo5pxSLZ","title":"Without Me","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:08:36.080Z] [INFO ] [AUTH_SYNC    ] remote_playback_resume_eval | {"remoteTrackId":"sp-6FZDfxM3a3UCqtzo5pxSLZ","isSameDevice":true,"remoteSavedMs":1798110515960,"localSavedMs":1798110515960,"localIsPlaying":true,"applied":false}
+[2026-12-24T11:08:36.080Z] [INFO ] [AUTH_SYNC    ] cloud_profile_playback_snapshot | {"trackId":"sp-6FZDfxM3a3UCqtzo5pxSLZ","deviceId":"dev_my1gd0lf_m84ohu","savedAt":"2026-12-24T11:08:35.960Z","isPlaying":true,"posSec":0}
+[2026-12-24T11:08:36.123Z] [INFO ] [AUDIO        ] load_offline_cache_hit | {"trackId":"sp-6FZDfxM3a3UCqtzo5pxSLZ","title":"Without Me","bytes":1019904,"mime":"audio/mp4"}
+[2026-12-24T11:08:36.292Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-6FZDfxM3a3UCqtzo5pxSLZ","title":"Without Me","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":"Offline Cache"}
+[2026-12-24T11:08:37.419Z] [WARN ] [API          ] full_audio_http_error | {"trackId":"sp-1WdFhTlwk7J51eh39aN9z8","title":"Who Am I","status":503,"broad":false,"preferredSource":null}
+[2026-12-24T11:08:39.834Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-4z8ssgZfs5TzKiO8HaGWXO","title":"E.T.","candidateCount":0,"resolvedVideoId":"zOHj9tHLBgY","ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:08:40.805Z] [INFO ] [AUTH_SYNC    ] remote_playback_resume_eval | {"remoteTrackId":"sp-6FZDfxM3a3UCqtzo5pxSLZ","isSameDevice":true,"remoteSavedMs":1798110520659,"localSavedMs":1798110520662,"localIsPlaying":true,"applied":false}
+[2026-12-24T11:08:40.805Z] [INFO ] [AUTH_SYNC    ] cloud_profile_playback_snapshot | {"trackId":"sp-6FZDfxM3a3UCqtzo5pxSLZ","deviceId":"dev_my1gd0lf_m84ohu","savedAt":"2026-12-24T11:08:40.659Z","isPlaying":false,"posSec":198}
+[2026-12-24T11:08:40.805Z] [INFO ] [AUTH_SYNC    ] remote_playback_resume_eval | {"remoteTrackId":"sp-1WdFhTlwk7J51eh39aN9z8","isSameDevice":true,"remoteSavedMs":1798110520662,"localSavedMs":1798110520662,"localIsPlaying":true,"applied":false}
+[2026-12-24T11:08:40.805Z] [INFO ] [AUTH_SYNC    ] cloud_profile_playback_snapshot | {"trackId":"sp-1WdFhTlwk7J51eh39aN9z8","deviceId":"dev_my1gd0lf_m84ohu","savedAt":"2026-12-24T11:08:40.662Z","isPlaying":true,"posSec":0}
+[2026-12-24T11:08:40.834Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-1WdFhTlwk7J51eh39aN9z8","title":"Who Am I","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:08:40.936Z] [INFO ] [AUDIO        ] load_offline_cache_hit | {"trackId":"sp-1WdFhTlwk7J51eh39aN9z8","title":"Who Am I","bytes":401408,"mime":"audio/mp4"}
+[2026-12-24T11:08:41.187Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-1WdFhTlwk7J51eh39aN9z8","title":"Who Am I","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":"Offline Cache"}
+[2026-12-24T11:08:41.425Z] [WARN ] [API          ] full_audio_http_error | {"trackId":"sp-5mzs5aTGge6ph0e3AWQYr2","title":"Redemption","status":503,"broad":false,"preferredSource":null}
+[2026-12-24T11:08:42.545Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-03UrZgTINDqvnUMbbIMhql","title":"Gangnam Style (강남스타일)","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:08:42.707Z] [INFO ] [AUTH_SYNC    ] remote_playback_resume_eval | {"remoteTrackId":"sp-1WdFhTlwk7J51eh39aN9z8","isSameDevice":true,"remoteSavedMs":1798110522667,"localSavedMs":1798110522670,"localIsPlaying":true,"applied":false}
+[2026-12-24T11:08:42.708Z] [INFO ] [AUTH_SYNC    ] cloud_profile_playback_snapshot | {"trackId":"sp-1WdFhTlwk7J51eh39aN9z8","deviceId":"dev_my1gd0lf_m84ohu","savedAt":"2026-12-24T11:08:42.667Z","isPlaying":false,"posSec":341}
+[2026-12-24T11:08:42.708Z] [INFO ] [AUTH_SYNC    ] remote_playback_resume_eval | {"remoteTrackId":"sp-5mzs5aTGge6ph0e3AWQYr2","isSameDevice":true,"remoteSavedMs":1798110522670,"localSavedMs":1798110522670,"localIsPlaying":true,"applied":false}
+[2026-12-24T11:08:42.708Z] [INFO ] [AUTH_SYNC    ] cloud_profile_playback_snapshot | {"trackId":"sp-5mzs5aTGge6ph0e3AWQYr2","deviceId":"dev_my1gd0lf_m84ohu","savedAt":"2026-12-24T11:08:42.670Z","isPlaying":true,"posSec":0}
+[2026-12-24T11:08:42.826Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-5mzs5aTGge6ph0e3AWQYr2","title":"Redemption","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:08:42.838Z] [INFO ] [AUDIO        ] load_offline_cache_hit | {"trackId":"sp-5mzs5aTGge6ph0e3AWQYr2","title":"Redemption","bytes":315392,"mime":"audio/mp4"}
+[2026-12-24T11:08:43.036Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-5mzs5aTGge6ph0e3AWQYr2","title":"Redemption","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":"Offline Cache"}
+[2026-12-24T11:08:43.181Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:08:43.181Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b524796 transport errored. Name:  Message: "}
+[2026-12-24T11:08:43.594Z] [WARN ] [API          ] full_audio_http_error | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","title":"Fly Away","status":503,"broad":false,"preferredSource":null}
+[2026-12-24T11:08:45.488Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-77OtNALuf90KAzjNm6rntl","title":"Le Monde - From Talk to Me","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:08:45.770Z] [INFO ] [AUTH_SYNC    ] remote_playback_resume_eval | {"remoteTrackId":"sp-5mzs5aTGge6ph0e3AWQYr2","isSameDevice":true,"remoteSavedMs":1798110525658,"localSavedMs":1798110525661,"localIsPlaying":true,"applied":false}
+[2026-12-24T11:08:45.770Z] [INFO ] [AUTH_SYNC    ] cloud_profile_playback_snapshot | {"trackId":"sp-5mzs5aTGge6ph0e3AWQYr2","deviceId":"dev_my1gd0lf_m84ohu","savedAt":"2026-12-24T11:08:45.658Z","isPlaying":false,"posSec":228}
+[2026-12-24T11:08:45.771Z] [INFO ] [AUTH_SYNC    ] remote_playback_resume_eval | {"remoteTrackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","isSameDevice":true,"remoteSavedMs":1798110525661,"localSavedMs":1798110525661,"localIsPlaying":true,"applied":false}
+[2026-12-24T11:08:45.771Z] [INFO ] [AUTH_SYNC    ] cloud_profile_playback_snapshot | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","deviceId":"dev_my1gd0lf_m84ohu","savedAt":"2026-12-24T11:08:45.661Z","isPlaying":true,"posSec":0}
+[2026-12-24T11:08:45.811Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","title":"Fly Away","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:08:45.890Z] [INFO ] [AUDIO        ] load_offline_cache_hit | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","title":"Fly Away","bytes":143360,"mime":"audio/mp4"}
+[2026-12-24T11:08:46.054Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","title":"Fly Away","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":"Offline Cache"}
+[2026-12-24T11:08:46.450Z] [WARN ] [API          ] full_audio_http_error | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","status":503,"broad":false,"preferredSource":null}
+[2026-12-24T11:08:48.354Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":3,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_DECODE: Failed to send audio packet for decoding: {timestamp=3111474 duration=23220 size=443 is_key_frame=1 encrypted=0}","networkState":1,"readyState":4}
+[2026-12-24T11:08:49.219Z] [INFO ] [OFFLINE      ] cache_track_saved | {"trackId":"sp-4w8niZpiMy6qz1mntFA5uM","title":"Taki Taki (with Selena Gomez, Ozuna & Cardi B)","bytes":1019904,"mime":"audio/mp4","playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ"}
+[2026-12-24T11:08:50.307Z] [ACTION] [AUDIO        ] play_track_requested | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","artist":"TheFatRat, RIELL","sourceType":"playlist","offlineCached":true,"queueLength":9}
+[2026-12-24T11:08:50.360Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:08:50.402Z] [INFO ] [AUTH_SYNC    ] remote_playback_resume_eval | {"remoteTrackId":"sp-01qoJko9zf7xkwfYmrLwmk","isSameDevice":true,"remoteSavedMs":1798110530308,"localSavedMs":1798110530308,"localIsPlaying":true,"applied":false}
+[2026-12-24T11:08:50.402Z] [INFO ] [AUTH_SYNC    ] cloud_profile_playback_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","deviceId":"dev_my1gd0lf_m84ohu","savedAt":"2026-12-24T11:08:50.308Z","isPlaying":true,"posSec":0}
+[2026-12-24T11:08:50.456Z] [INFO ] [AUDIO        ] load_offline_cache_hit | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","bytes":720896,"mime":"audio/mpeg"}
+[2026-12-24T11:08:51.077Z] [WARN ] [API          ] full_audio_http_error | {"trackId":"sp-2wBnZdVWa5jVpvYRfGU7rP","title":"Mary On A Cross","status":503,"broad":false,"preferredSource":null}
+[2026-12-24T11:08:51.937Z] [INFO ] [OFFLINE      ] cache_track_saved | {"trackId":"sp-4Q0qVhFQa7j6jRKzo3HDmP","title":"Sapphire","bytes":212992,"mime":"audio/mp4","playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ"}
+[2026-12-24T11:08:55.253Z] [INFO ] [OFFLINE      ] cache_track_saved | {"trackId":"sp-4vVTI94F9uJ8lHNDWKv0i2","title":"Eenie Meenie","bytes":282624,"mime":"audio/mp4","playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ"}
+[2026-12-24T11:08:57.427Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:08:57.535Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:08:57.538Z] [ERROR] [AUDIO        ] full_song_unavailable | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","artist":"TheFatRat, RIELL","directTried":1,"directTotal":0,"ytTotal":0}
+[2026-12-24T11:08:57.599Z] [INFO ] [AUTH_SYNC    ] remote_playback_resume_eval | {"remoteTrackId":"sp-01qoJko9zf7xkwfYmrLwmk","isSameDevice":true,"remoteSavedMs":1798110537542,"localSavedMs":1798110537542,"localIsPlaying":true,"applied":false}
+[2026-12-24T11:08:57.599Z] [INFO ] [AUTH_SYNC    ] cloud_profile_playback_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","deviceId":"dev_my1gd0lf_m84ohu","savedAt":"2026-12-24T11:08:57.542Z","isPlaying":false,"posSec":32}
+[2026-12-24T11:08:57.645Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","isPlaying":false,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:08:57.846Z] [INFO ] [OFFLINE      ] cache_track_saved | {"trackId":"sp-1TEjSXPdAakDotj2Wji3PU","title":"Hot N Cold","bytes":173452,"mime":"audio/mp4","playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ"}
+[2026-12-24T11:08:58.983Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:08:59.057Z] [INFO ] [AUDIO        ] load_offline_cache_hit | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","bytes":720896,"mime":"audio/mpeg"}
+[2026-12-24T11:08:59.162Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:08:59.252Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:08:59.254Z] [ERROR] [AUDIO        ] full_song_unavailable | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","artist":"TheFatRat, RIELL","directTried":1,"directTotal":0,"ytTotal":0}
+[2026-12-24T11:08:59.326Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","isPlaying":false,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:08:59.712Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-27tNWlhdAryQY04Gb2ZhUI","title":"Roar","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:09:01.340Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:09:01.357Z] [ACTION] [WIDGET       ] android_handoff_result | {"ok":true,"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","hasDirectUrl":false,"queueLength":80,"posSec":32}
+[2026-12-24T11:09:01.358Z] [ACTION] [WIDGET       ] play_in_widget_background_trigger | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","handedOffAndroid":true,"queueLength":80,"hasDirectUrl":false}
+[2026-12-24T11:09:02.123Z] [INFO ] [APP          ] visibility_change | {"state":"hidden","hidden":true}
+[2026-12-24T11:09:04.223Z] [INFO ] [OFFLINE      ] cache_track_saved | {"trackId":"sp-2009X8GyWTqyxIdzAEYW6N","title":"The One That Got Away","bytes":225280,"mime":"audio/mp4","playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ"}
+[2026-12-24T11:09:06.201Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-0pOZYYEJawmTAPtkzYKSa2","title":"Legendary Lovers","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:09:07.939Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:09:07.939Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524797 transport errored. Name:  Message: "}
+[2026-12-24T11:09:11.840Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-1VqmEOKrIBxNbnvMaTfssE","title":"Hell Froze Over","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:09:15.508Z] [INFO ] [APP          ] visibility_change | {"state":"visible","hidden":false}
+[2026-12-24T11:09:15.547Z] [INFO ] [WIDGET       ] apply_widget_sync_snapshot | {"matchedTrackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","isPlaying":true,"seekSec":32,"headlessActive":true}
+[2026-12-24T11:09:16.150Z] [INFO ] [AUDIO        ] load_offline_cache_hit | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","bytes":720896,"mime":"audio/mpeg"}
+[2026-12-24T11:09:16.361Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:09:16.641Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:09:16.653Z] [ERROR] [AUDIO        ] full_song_unavailable | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","artist":"TheFatRat, RIELL","directTried":1,"directTotal":0,"ytTotal":0}
+[2026-12-24T11:09:16.761Z] [INFO ] [AUTH_SYNC    ] remote_playback_resume_eval | {"remoteTrackId":"sp-01qoJko9zf7xkwfYmrLwmk","isSameDevice":true,"remoteSavedMs":1798110556657,"localSavedMs":1798110556657,"localIsPlaying":true,"applied":false}
+[2026-12-24T11:09:16.761Z] [INFO ] [AUTH_SYNC    ] cloud_profile_playback_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","deviceId":"dev_my1gd0lf_m84ohu","savedAt":"2026-12-24T11:09:16.657Z","isPlaying":false,"posSec":32}
+[2026-12-24T11:09:16.823Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","isPlaying":false,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:09:17.605Z] [INFO ] [OFFLINE      ] cache_track_saved | {"trackId":"sp-42fu5cmEhi5EWmoqaZUZuK","title":"Wherever You Are","bytes":184320,"mime":"audio/mp4","playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ"}
+[2026-12-24T11:09:17.926Z] [INFO ] [UPDATER      ] update_check_result | {"force":false,"installedVersion":"0.1.19-2026.12.24","installedCode":1019,"installedPkg":"com.xeno.kova.beta","latestVersion":"0.1.19-2026.12.24","latestCode":1019,"latestPkg":"com.xeno.kova.beta","newer":false}
+[2026-12-24T11:09:18.127Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:09:18.200Z] [INFO ] [AUDIO        ] load_offline_cache_hit | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","bytes":720896,"mime":"audio/mpeg"}
+[2026-12-24T11:09:18.349Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:09:18.440Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:09:18.441Z] [ERROR] [AUDIO        ] full_song_unavailable | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","artist":"TheFatRat, RIELL","directTried":1,"directTotal":0,"ytTotal":0}
+[2026-12-24T11:09:18.560Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","isPlaying":false,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:09:19.777Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:09:19.864Z] [INFO ] [AUDIO        ] load_offline_cache_hit | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","bytes":720896,"mime":"audio/mpeg"}
+[2026-12-24T11:09:20.004Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:09:20.182Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":2,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed","networkState":1,"readyState":1}
+[2026-12-24T11:09:20.184Z] [ERROR] [AUDIO        ] full_song_unavailable | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","artist":"TheFatRat, RIELL","directTried":1,"directTotal":0,"ytTotal":0}
+[2026-12-24T11:09:20.279Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","isPlaying":false,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:09:21.022Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-14ALB7xDkt5blJWUTQj4e6","title":"Alibi Pt. 2 (with Anitta, Pabllo Vittar & Yseult)","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:09:26.433Z] [INFO ] [OFFLINE      ] cache_track_saved | {"trackId":"sp-5qaEfEh1AtSdrdrByCP7qR","title":"Demons","bytes":667648,"mime":"audio/mp4","playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ"}
+[2026-12-24T11:09:29.352Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-2dMmMkZ7SEqFbzTJx4DijY","title":"House On Fire","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:09:32.214Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-3C0nOe05EIt1390bVABLyN","title":"On The Floor","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:09:37.524Z] [INFO ] [OFFLINE      ] cache_track_saved | {"trackId":"sp-4jbmgIyjGoXjY01XxatOx6","title":"Dark Horse","bytes":102400,"mime":"audio/mp4","playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ"}
+[2026-12-24T11:09:44.516Z] [INFO ] [OFFLINE      ] cache_track_saved | {"trackId":"sp-0lYBSQXN6rCTvUZvg9S0lU","title":"Let Me Love You","bytes":222537,"mime":"audio/mp4","playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ"}
+[2026-12-24T11:09:49.307Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-2ONIJ40u0Attbm3miIIpNO","title":"Cheap Thrills (feat. Sean Paul)","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:09:54.734Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:09:54.734Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b524798 transport errored. Name:  Message: "}
+[2026-12-24T11:09:59.255Z] [INFO ] [OFFLINE      ] cache_track_saved | {"trackId":"sp-3qhlB30KknSejmIvZZLjOD","title":"End of Beginning","bytes":75977,"mime":"audio/mp4","playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ"}
+[2026-12-24T11:09:59.739Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:09:59.824Z] [INFO ] [AUDIO        ] load_offline_cache_hit | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","title":"Hiding In The Blue","bytes":720896,"mime":"audio/mpeg"}
+[2026-12-24T11:10:07.693Z] [INFO ] [OFFLINE      ] cache_track_saved | {"trackId":"sp-7uoFMmxln0GPXQ0AcCBXRq","title":"Snowman","bytes":221184,"mime":"audio/mp4","playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ"}
+[2026-12-24T11:10:09.670Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-5fVcK4ibJpRsjvG5aIYTb7","title":"New Rules","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:10:14.747Z] [INFO ] [AUTH_SYNC    ] remote_playback_resume_eval | {"remoteTrackId":"sp-01qoJko9zf7xkwfYmrLwmk","isSameDevice":true,"remoteSavedMs":1798110614718,"localSavedMs":1798110614718,"localIsPlaying":true,"applied":false}
+[2026-12-24T11:10:14.747Z] [INFO ] [AUTH_SYNC    ] cloud_profile_playback_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","deviceId":"dev_my1gd0lf_m84ohu","savedAt":"2026-12-24T11:10:14.718Z","isPlaying":true,"posSec":15}
+[2026-12-24T11:10:14.804Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-2vlDrKpOC0eSTqTDRcbYyw","title":"This Is What You Came For","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:10:18.032Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-3PfIrDoz19wz7qK7tYeu62","title":"Don't Start Now","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:10:18.492Z] [INFO ] [AUTH_SYNC    ] remote_playback_resume_eval | {"remoteTrackId":"sp-01qoJko9zf7xkwfYmrLwmk","isSameDevice":true,"remoteSavedMs":1798110618424,"localSavedMs":1798110618428,"localIsPlaying":true,"applied":false}
+[2026-12-24T11:10:18.492Z] [INFO ] [AUTH_SYNC    ] cloud_profile_playback_snapshot | {"trackId":"sp-01qoJko9zf7xkwfYmrLwmk","deviceId":"dev_my1gd0lf_m84ohu","savedAt":"2026-12-24T11:10:18.424Z","isPlaying":false,"posSec":222}
+[2026-12-24T11:10:18.493Z] [INFO ] [AUTH_SYNC    ] remote_playback_resume_eval | {"remoteTrackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","isSameDevice":true,"remoteSavedMs":1798110618428,"localSavedMs":1798110618428,"localIsPlaying":true,"applied":false}
+[2026-12-24T11:10:18.493Z] [INFO ] [AUTH_SYNC    ] cloud_profile_playback_snapshot | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","deviceId":"dev_my1gd0lf_m84ohu","savedAt":"2026-12-24T11:10:18.428Z","isPlaying":true,"posSec":0}
+[2026-12-24T11:10:18.537Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","title":"Fly Away","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:10:18.843Z] [INFO ] [AUDIO        ] load_offline_cache_hit | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","title":"Fly Away","bytes":143360,"mime":"audio/mp4"}
+[2026-12-24T11:10:19.177Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","title":"Fly Away","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":"Offline Cache"}
+[2026-12-24T11:10:19.745Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:10:19.745Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x1b524799 transport errored. Name:  Message: "}
+[2026-12-24T11:10:20.561Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":3,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_DECODE: Failed to send audio packet for decoding: {timestamp=3111474 duration=23220 size=443 is_key_frame=1 encrypted=0}","networkState":1,"readyState":4}
+[2026-12-24T11:10:21.255Z] [INFO ] [API          ] full_audio_resolved | {"trackId":"sp-06POVSGbIFuQsc721gLk6Q","title":"Close To The Sun","broad":false,"preferredSource":null,"strictSource":false,"directCount":1,"ytCount":0,"sourceLabel":"Audius 320K Full","durationSec":192}
+[2026-12-24T11:10:22.587Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-7ef4DlsgrMEH11cDZd32M6","title":"One Kiss (with Dua Lipa)","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:10:23.065Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":3,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_DECODE: Failed to send audio packet for decoding: {timestamp=3111474 duration=23220 size=443 is_key_frame=1 encrypted=0}","networkState":1,"readyState":4}
+[2026-12-24T11:10:23.067Z] [ERROR] [AUDIO        ] full_song_unavailable | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","title":"Fly Away","artist":"TheFatRat, Anjulie","directTried":1,"directTotal":0,"ytTotal":0}
+[2026-12-24T11:10:23.104Z] [INFO ] [AUTH_SYNC    ] remote_playback_resume_eval | {"remoteTrackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","isSameDevice":true,"remoteSavedMs":1798110623069,"localSavedMs":1798110623069,"localIsPlaying":true,"applied":false}
+[2026-12-24T11:10:23.104Z] [INFO ] [AUTH_SYNC    ] cloud_profile_playback_snapshot | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","deviceId":"dev_my1gd0lf_m84ohu","savedAt":"2026-12-24T11:10:23.069Z","isPlaying":false,"posSec":1}
+[2026-12-24T11:10:23.137Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","title":"Fly Away","isPlaying":false,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:10:27.111Z] [WARN ] [OFFLINE      ] cache_track_no_blob | {"trackId":"sp-50nfwKoDiSYg8zOCREWAm5","title":"Shivers","candidateCount":0,"resolvedVideoId":null,"ytdlpStatus":"unavailable","aborted":false}
+[2026-12-24T11:10:30.922Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","title":"Fly Away","isPlaying":true,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:10:30.971Z] [INFO ] [AUDIO        ] load_offline_cache_hit | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","title":"Fly Away","bytes":143360,"mime":"audio/mp4"}
+[2026-12-24T11:10:31.287Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":3,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_DECODE: Failed to send audio packet for decoding: {timestamp=3111474 duration=23220 size=443 is_key_frame=1 encrypted=0}","networkState":1,"readyState":4}
+[2026-12-24T11:10:32.552Z] [INFO ] [OFFLINE      ] cache_track_saved | {"trackId":"sp-0tgVpDi06FyKpA1z0VMD4v","title":"Perfect","bytes":282624,"mime":"audio/mp4","playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ"}
+[2026-12-24T11:10:33.363Z] [WARN ] [AUDIO        ] html_audio_onerror | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","sourceLabel":"Offline Cache","isBlob":true,"mediaErrorCode":3,"mediaErrorMsg":"PipelineStatus::PIPELINE_ERROR_DECODE: Failed to send audio packet for decoding: {timestamp=3111474 duration=23220 size=443 is_key_frame=1 encrypted=0}","networkState":1,"readyState":4}
+[2026-12-24T11:10:33.365Z] [ERROR] [AUDIO        ] full_song_unavailable | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","title":"Fly Away","artist":"TheFatRat, Anjulie","directTried":1,"directTotal":0,"ytTotal":0}
+[2026-12-24T11:10:33.431Z] [INFO ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-1IaHxYsIUhTY5EyfQkt4Xl","title":"Fly Away","isPlaying":false,"playlistId":"pl-sp-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T11:10:39.889Z] [WARN ] [APP          ] console_warn | {"message":"[2026-12-24T11:10:39.889Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x1b52479a transport errored. Name:  Message: "}
+[2026-12-24T11:10:41.098Z] [INFO ] [OFFLINE      ] cache_track_saved | {"trackId":"sp-1fzAuUVbzlhZ1lJAx9PtY6","title":"Daylight","bytes":650707,"mime":"audio/mp4","playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ"}
+
+=== END OF KOVA BETA DIAGNOSTIC REPORT ===

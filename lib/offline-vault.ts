@@ -3,8 +3,50 @@ const DB_VERSION = 2;
 const AUDIO_STORE = 'audio_blobs';
 const META_STORE = 'audio_meta';
 
-export const MIN_VALID_OFFLINE_AUDIO_BYTES = 32_000;
+export const MIN_VALID_OFFLINE_AUDIO_BYTES = 262_144; // 256 KB floor for unknown-duration audio
 export const MAX_OFFLINE_AUTO_CACHE_BYTES = 350 * 1024 * 1024; // 350 MB
+
+export function minValidOfflineAudioBytes(durationSec?: number | null): number {
+  const dur = typeof durationSec === 'number' && Number.isFinite(durationSec) ? Math.max(0, durationSec) : 0;
+  if (dur >= 60) {
+    // Even ultra-low-bitrate ~36 kbps full tracks exceed 4.5 KB/s (~810 KB for a 3-min song).
+    // Reject truncated partial downloads (e.g. 75 KB – 720 KB clips) before persisting or playing.
+    return Math.max(384_000, Math.round(dur * 4_500));
+  }
+  return MIN_VALID_OFFLINE_AUDIO_BYTES;
+}
+
+export function isCompleteHttpAudioResponse(params: {
+  status: number;
+  contentType: string;
+  contentLengthHeader?: string | null;
+  actualBytes: number;
+  durationSec?: number | null;
+}): boolean {
+  const { status, contentType, contentLengthHeader, actualBytes, durationSec } = params;
+  // Reject 206 Partial Content or non-200 responses so truncated slices are never saved as full tracks.
+  if (status !== 200) return false;
+  const ct = (contentType || '').toLowerCase();
+  if (
+    ct.includes('application/json') ||
+    ct.includes('text/html') ||
+    ct.includes('text/plain') ||
+    ct.includes('application/xml')
+  ) {
+    return false;
+  }
+  if (!Number.isFinite(actualBytes) || actualBytes < minValidOfflineAudioBytes(durationSec)) {
+    return false;
+  }
+  const rawLen = (contentLengthHeader || '').trim();
+  if (rawLen && /^\d+$/.test(rawLen)) {
+    const expectedBytes = Number(rawLen);
+    if (Number.isFinite(expectedBytes) && expectedBytes > 0 && actualBytes < Math.floor(expectedBytes * 0.98)) {
+      return false;
+    }
+  }
+  return true;
+}
 
 export interface StoredAudioMeta {
   title?: string;
@@ -549,6 +591,7 @@ export async function cacheDirectStreamForOffline(params: {
   artist?: string;
   playlistId?: string;
   pinned?: boolean;
+  durationSec?: number;
 }): Promise<boolean> {
   const {
     trackId,
@@ -558,6 +601,7 @@ export async function cacheDirectStreamForOffline(params: {
     artist,
     playlistId,
     pinned = false,
+    durationSec,
   } = params;
   if (!trackId || typeof window === 'undefined') return false;
 
@@ -571,8 +615,9 @@ export async function cacheDirectStreamForOffline(params: {
   if (candidates.length === 0) return false;
   if (inFlightAutoCaches.has(trackId)) return false;
 
+  const minBytes = minValidOfflineAudioBytes(durationSec);
   const existing = await getOfflineAudioBlob(trackId);
-  if (existing && existing.size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {
+  if (existing && existing.size >= minBytes) {
     await touchOfflineAudioRecord(trackId, { playlistId, title, artist });
     return true;
   }
@@ -589,17 +634,28 @@ export async function cacheDirectStreamForOffline(params: {
             signal: controller.signal,
             credentials: 'omit',
           });
-          if (!res.ok) continue;
+          if (!res.ok || res.status !== 200) continue;
           const contentType = (res.headers.get('content-type') || '').toLowerCase();
           if (
             contentType.includes('application/json') ||
             contentType.includes('text/html') ||
-            contentType.includes('text/plain')
+            contentType.includes('text/plain') ||
+            contentType.includes('application/xml')
           ) {
             continue;
           }
           const rawBlob = await res.blob();
-          if (!rawBlob || rawBlob.size < MIN_VALID_OFFLINE_AUDIO_BYTES) continue;
+          if (
+            !isCompleteHttpAudioResponse({
+              status: res.status,
+              contentType,
+              contentLengthHeader: res.headers.get('content-length'),
+              actualBytes: rawBlob?.size || 0,
+              durationSec,
+            })
+          ) {
+            continue;
+          }
 
           const blob = await normalizeAudioBlobMime(rawBlob, targetUrl);
 

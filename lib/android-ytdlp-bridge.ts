@@ -29,11 +29,18 @@ export function encodeAndroidYtDlpQuery(params: {
   const cleanTitle = (params.title || '').trim();
   const cleanArtist = (params.artist || '').trim();
   if (!cleanTitle && !cleanArtist) return params.query.trim();
+  const durationSec =
+    typeof params.durationSec === 'number' && Number.isFinite(params.durationSec)
+      ? Math.max(0, Math.round(params.durationSec))
+      : 0;
   return `kova_q::${JSON.stringify({
     q: params.query.trim(),
+    title: cleanTitle,
+    artist: cleanArtist,
+    durationSec,
     t: cleanTitle,
     a: cleanArtist,
-    d: typeof params.durationSec === 'number' && Number.isFinite(params.durationSec) ? Math.round(params.durationSec) : 0,
+    d: durationSec,
   })}`;
 }
 

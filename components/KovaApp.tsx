@@ -88,9 +88,10 @@ import {
   cacheDirectStreamForOffline,
   evictIfOverBudget,
   getOfflineVaultStats,
+  isCompleteHttpAudioResponse,
   listValidOfflineTrackIds,
   MAX_OFFLINE_AUTO_CACHE_BYTES,
-  MIN_VALID_OFFLINE_AUDIO_BYTES,
+  minValidOfflineAudioBytes,
   normalizeAudioBlobMime,
   removeOfflineAudioBlob,
   removeOfflineTracksForPlaylist,
@@ -1232,7 +1233,7 @@ export function KovaApp() {
               credentials: 'omit',
               signal: dlController.signal,
             }).catch(() => null);
-            if (!res || !res.ok) {
+            if (!res || res.status !== 200) {
               logBetaEvent(
                 'OFFLINE',
                 'cache_candidate_http_fail',
@@ -1250,14 +1251,38 @@ export function KovaApp() {
             if (
               contentType.includes('application/json') ||
               contentType.includes('text/html') ||
-              contentType.includes('text/plain')
+              contentType.includes('text/plain') ||
+              contentType.includes('application/xml')
             ) {
               continue;
             }
             const rawBlob = await res.blob().catch(() => null);
-            if (rawBlob && rawBlob.size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {
+            if (
+              rawBlob &&
+              isCompleteHttpAudioResponse({
+                status: res.status,
+                contentType,
+                contentLengthHeader: res.headers.get('content-length'),
+                actualBytes: rawBlob.size,
+                durationSec: track.durationSec,
+              })
+            ) {
               blob = await normalizeAudioBlobMime(rawBlob, targetUrl);
               break;
+            }
+            if (rawBlob) {
+              logBetaEvent(
+                'OFFLINE',
+                'cache_candidate_truncated_rejected',
+                {
+                  trackId: track.id,
+                  title: track.title,
+                  bytes: rawBlob.size,
+                  contentLength: res.headers.get('content-length') || null,
+                  minBytes: minValidOfflineAudioBytes(track.durationSec),
+                },
+                'warn',
+              );
             }
           } finally {
             window.clearTimeout(dlTimer);
@@ -1275,7 +1300,7 @@ export function KovaApp() {
             durationSec: track.durationSec,
             trackId: track.id,
           });
-          if (androidBlob && androidBlob.size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {
+          if (androidBlob && androidBlob.size >= minValidOfflineAudioBytes(track.durationSec)) {
             ytdlpStatusRef.current = 'ok';
             blob = await normalizeAudioBlobMime(androidBlob, androidBlob.type || 'audio/mp4');
           }
@@ -1308,14 +1333,24 @@ export function KovaApp() {
               credentials: 'omit',
               signal: ytController.signal,
             }).catch(() => null);
-            if (ytRes?.ok) {
+            if (ytRes && ytRes.status === 200) {
               const contentType = (ytRes.headers.get('content-type') || '').toLowerCase();
               if (
                 !contentType.includes('application/json') &&
-                !contentType.includes('text/html')
+                !contentType.includes('text/html') &&
+                !contentType.includes('application/xml')
               ) {
                 const rawBlob = await ytRes.blob().catch(() => null);
-                if (rawBlob && rawBlob.size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {
+                if (
+                  rawBlob &&
+                  isCompleteHttpAudioResponse({
+                    status: ytRes.status,
+                    contentType,
+                    contentLengthHeader: ytRes.headers.get('content-length'),
+                    actualBytes: rawBlob.size,
+                    durationSec: track.durationSec,
+                  })
+                ) {
                   ytdlpStatusRef.current = 'ok';
                   blob = await normalizeAudioBlobMime(rawBlob, contentType || rawBlob.type || 'audio/mp4');
                 }
@@ -3573,6 +3608,7 @@ export function KovaApp() {
           title: track.title,
           artist: track.artist,
           playlistId,
+          durationSec: track.durationSec,
         }).then((ok) => {
           if (!ok) return;
           setTracks((prev) =>

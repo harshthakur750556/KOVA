@@ -1,5 +1,9 @@
 import type { AudioSourceId, AudioSourcesState, EqBands, HeadphoneProfile, QualityMode, Track } from './types';
-import { getOfflineAudioBlob, MIN_VALID_OFFLINE_AUDIO_BYTES } from './offline-vault';
+import {
+  getOfflineAudioBlob,
+  minValidOfflineAudioBytes,
+  removeOfflineAudioBlob,
+} from './offline-vault';
 import {
   buildPreferredSourceOrder,
   getDefaultSourcesState,
@@ -1618,24 +1622,39 @@ export class KovaAudioEngine {
       if (typeof window !== 'undefined') {
         const cachedBlob = await getOfflineAudioBlob(track.id).catch(() => null);
         if (seq !== this.loadSeq || this.disposed) return;
-        if (cachedBlob && cachedBlob.size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {
-          this.isResolvingTrack = false;
-          this.activeObjectUrl = URL.createObjectURL(cachedBlob);
-          this.activeSourceLabel = 'Offline Cache';
+        if (cachedBlob) {
+          const minBytes = minValidOfflineAudioBytes(track.durationSec);
+          if (cachedBlob.size >= minBytes) {
+            this.isResolvingTrack = false;
+            this.activeObjectUrl = URL.createObjectURL(cachedBlob);
+            this.activeSourceLabel = 'Offline Cache';
+            logBetaEvent(
+              'AUDIO',
+              'load_offline_cache_hit',
+              {
+                trackId: track.id,
+                title: track.title,
+                bytes: cachedBlob.size,
+                mime: cachedBlob.type || 'unknown',
+              },
+              'info',
+            );
+            this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
+            await this.loadHtmlAudioUrl(this.activeObjectUrl, autoPlay, seq, false);
+            return;
+          }
           logBetaEvent(
             'AUDIO',
-            'load_offline_cache_hit',
+            'evict_truncated_offline_blob',
             {
               trackId: track.id,
               title: track.title,
               bytes: cachedBlob.size,
-              mime: cachedBlob.type || 'unknown',
+              minBytes,
             },
-            'info',
+            'warn',
           );
-          this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
-          await this.loadHtmlAudioUrl(this.activeObjectUrl, autoPlay, seq, false);
-          return;
+          void removeOfflineAudioBlob(track.id);
         }
       }
 
@@ -1756,7 +1775,6 @@ export class KovaAudioEngine {
               this.directCandidateIdx = 0;
               this.activeSourceLabel = 'Android yt-dlp';
               this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
-              this.onDirectStreamResolvedCallback?.(track, androidDirectUrl, androidDirectUrl);
               await this.loadHtmlAudioUrl(androidDirectUrl, shouldPlayNow, seq, true);
               return;
             }
@@ -1797,7 +1815,12 @@ export class KovaAudioEngine {
 
       // 4. Fallback: If online resolution failed (spotty/lost internet), seamlessly play from IndexedDB Offline Cache!
       const cachedFallback = await getOfflineAudioBlob(track.id).catch(() => null);
-      if (seq === this.loadSeq && !this.disposed && cachedFallback && cachedFallback.size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {
+      if (
+        seq === this.loadSeq &&
+        !this.disposed &&
+        cachedFallback &&
+        cachedFallback.size >= minValidOfflineAudioBytes(track.durationSec)
+      ) {
         this.isResolvingTrack = false;
         this.activeObjectUrl = URL.createObjectURL(cachedFallback);
         this.activeSourceLabel = 'Offline Cache';
@@ -1829,7 +1852,9 @@ export class KovaAudioEngine {
     // 0. If the current direct HTTPS CDN URL failed on native HTML5 output, retry THAT exact track via proxy first!
     // Conversely, if the /api/audio-proxy URL failed (e.g. web proxy server down), fall back directly to the raw HTTPS stream!
     const activeCand = this.directCandidates[this.directCandidateIdx];
-    const isYtDlpStream = Boolean(activeCand?.url.includes('/api/ytdlp-audio'));
+    const isYtDlpStream = Boolean(
+      activeCand?.sourceId === 'android_ytdlp' || activeCand?.url.includes('/api/ytdlp-audio'),
+    );
     const activeProxyUrl = activeCand
       ? resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(activeCand.url)}`)
       : '';
@@ -1934,7 +1959,6 @@ export class KovaAudioEngine {
             this.directCandidateIdx = 0;
             this.activeSourceLabel = 'Android yt-dlp';
             this.onSourceResolvedCallback?.(this.activeSourceLabel, this.currentTrack.id);
-            this.onDirectStreamResolvedCallback?.(this.currentTrack, androidDirectUrl, androidDirectUrl);
             await this.loadHtmlAudioUrl(androidDirectUrl, autoPlay, seq, true);
             return;
           }
@@ -1970,14 +1994,22 @@ export class KovaAudioEngine {
         return;
       }
 
-      // 5. Final safety net: play from IndexedDB Offline Cache if this song was previously cached!
-      const cachedFallback = await getOfflineAudioBlob(this.currentTrack.id);
-      if (seq === this.loadSeq && !this.disposed && cachedFallback && cachedFallback.size >= MIN_VALID_OFFLINE_AUDIO_BYTES) {
-        this.activeObjectUrl = URL.createObjectURL(cachedFallback);
-        this.activeSourceLabel = 'Offline Cache';
-        this.onSourceResolvedCallback?.(this.activeSourceLabel, this.currentTrack.id);
-        await this.loadHtmlAudioUrl(this.activeObjectUrl, autoPlay, seq, false);
-        return;
+      // 5. Final safety net: play from IndexedDB Offline Cache if this song was previously cached
+      //    (skip if the attempt that just failed was already playing a cached blob URL)!
+      if (!this.currentHtmlUrl?.startsWith('blob:')) {
+        const cachedFallback = await getOfflineAudioBlob(this.currentTrack.id);
+        if (
+          seq === this.loadSeq &&
+          !this.disposed &&
+          cachedFallback &&
+          cachedFallback.size >= minValidOfflineAudioBytes(this.currentTrack.durationSec)
+        ) {
+          this.activeObjectUrl = URL.createObjectURL(cachedFallback);
+          this.activeSourceLabel = 'Offline Cache';
+          this.onSourceResolvedCallback?.(this.activeSourceLabel, this.currentTrack.id);
+          await this.loadHtmlAudioUrl(this.activeObjectUrl, autoPlay, seq, false);
+          return;
+        }
       }
 
       // 6. No verified full-length sources remain -> cleanly notify instead of playing 30s clips
@@ -2499,9 +2531,10 @@ export class KovaAudioEngine {
       this.activeAttemptId += 1;
       if (enforceFullLength) {
         void this.failoverNextDirectOrYouTube(this.isPlaying || autoPlay, seq);
-      } else if (url.startsWith('blob:') && this.currentTrack && !this.freshRefetchAttempted) {
-        // Offline cache blob failed to decode/play -> automatically stream the verified online track instead of failing!
-        this.freshRefetchAttempted = true;
+      } else if (url.startsWith('blob:') && this.currentTrack) {
+        // Offline cache blob failed to decode/demux -> evict corrupt entry and allow a fresh online fetch!
+        const failedTrackId = this.currentTrack.id;
+        void removeOfflineAudioBlob(failedTrackId);
         if (this.activeObjectUrl && url === this.activeObjectUrl) {
           try {
             URL.revokeObjectURL(this.activeObjectUrl);
@@ -2510,6 +2543,8 @@ export class KovaAudioEngine {
           }
           this.activeObjectUrl = null;
         }
+        this.freshRefetchAttempted = false;
+        this.ytdlpTriedForSeq = -1;
         void this.failoverNextDirectOrYouTube(this.isPlaying || autoPlay, seq);
       } else {
         this.handleFullSongUnavailable(seq);
@@ -2604,8 +2639,10 @@ export class KovaAudioEngine {
         this.activeAttemptId += 1;
         if (enforceFullLength) {
           await this.failoverNextDirectOrYouTube(true, seq);
-        } else if (this.currentHtmlUrl?.startsWith('blob:') && this.currentTrack && !this.freshRefetchAttempted) {
-          this.freshRefetchAttempted = true;
+        } else if (this.currentHtmlUrl?.startsWith('blob:') && this.currentTrack) {
+          void removeOfflineAudioBlob(this.currentTrack.id);
+          this.freshRefetchAttempted = false;
+          this.ytdlpTriedForSeq = -1;
           await this.failoverNextDirectOrYouTube(true, seq);
         } else {
           this.handleFullSongUnavailable(seq);

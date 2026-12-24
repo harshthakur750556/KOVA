@@ -40,7 +40,7 @@ on:
         description: 'Build side-by-side KOVA Beta Testing APK clone (com.xeno.kova.beta) with deep diagnostic logging'
         type: boolean
         required: false
-        default: true
+        default: false
       publish_release:
         description: 'Publish built installers & media tools to a GitHub Release'
         type: boolean
@@ -176,12 +176,12 @@ jobs:
           BUILD_DESKTOP="true"
           BUILD_TOOLS="true"
           BUILD_APK="true"
-          IS_BETA_CLONE="true"
+          IS_BETA_CLONE="false"
           PUBLISH_RELEASE="true"
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             BUILD_DESKTOP="${INPUT_DESKTOP:-true}"
             BUILD_APK="${INPUT_APK:-true}"
-            IS_BETA_CLONE="${INPUT_BETA_CLONE:-true}"
+            IS_BETA_CLONE="${INPUT_BETA_CLONE:-false}"
             PUBLISH_RELEASE="${INPUT_RELEASE:-true}"
           fi
 
