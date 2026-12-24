@@ -523,10 +523,35 @@ jobs:
           fi
           BUILD_TOOLS_DIR=$(find "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1 || true)
           if [ -n "$BUILD_TOOLS_DIR" ] && [ -x "$BUILD_TOOLS_DIR/apksigner" ]; then
+            if [ -f "app/${KOVA_KEYSTORE_PATH}" ]; then
+              if ! "$BUILD_TOOLS_DIR/zipalign" -c 4 "$APK_FILE" >/dev/null 2>&1; then
+                echo "Re-aligning APK with zipalign -p 4 before signing..."
+                "$BUILD_TOOLS_DIR/zipalign" -f -p 4 "$APK_FILE" "${APK_FILE}.aligned"
+                mv "${APK_FILE}.aligned" "$APK_FILE"
+              fi
+              echo "Signing APK with V1 + V2 + V3 schemes via apksigner..."
+              "$BUILD_TOOLS_DIR/apksigner" sign \
+                --ks "app/${KOVA_KEYSTORE_PATH}" \
+                --ks-key-alias "$KOVA_KEY_ALIAS" \
+                --ks-pass "env:KOVA_KEYSTORE_PASSWORD" \
+                --key-pass "env:KOVA_KEY_PASSWORD" \
+                --v1-signing-enabled true \
+                --v2-signing-enabled true \
+                --v3-signing-enabled true \
+                "$APK_FILE"
+            fi
             echo "Verifying APK signature with $BUILD_TOOLS_DIR/apksigner..."
-            "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$APK_FILE"
+            "$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 24 --verbose --print-certs "$APK_FILE"
+            echo "Checking 4-byte zipalign..."
             "$BUILD_TOOLS_DIR/zipalign" -c 4 "$APK_FILE"
-            "$BUILD_TOOLS_DIR/aapt2" dump badging "$APK_FILE" | head -n 30
+            echo "Checking 16KB page-size zipalign (informational)..."
+            "$BUILD_TOOLS_DIR/zipalign" -c -P 16 4 "$APK_FILE" || echo "::warning::APK is not 16KB page-size aligned."
+            echo "=== aapt2 dump badging (summary) ==="
+            "$BUILD_TOOLS_DIR/aapt2" dump badging "$APK_FILE" | grep -E "^(package:|sdkVersion:|targetSdkVersion:|minSdkVersion:|native-code:|uses-feature|uses-permission:|application-debuggable|launchable-activity:|other-services:|other-receivers:|supports-screens:)" || true
+            echo "=== AndroidManifest.xml key attributes ==="
+            "$BUILD_TOOLS_DIR/aapt2" dump xmltree "$APK_FILE" --file AndroidManifest.xml | grep -E "package=|extractNativeLibs|testOnly|authorities=|sharedUserId|android:name=|exported=|split|foregroundServiceType|debuggable|targetSdkVersion|minSdkVersion|permission=" | head -n 120 || true
+            echo "=== Native libs in APK ==="
+            unzip -l "$APK_FILE" | grep -E "lib/|META-INF/" | head -n 60 || true
           fi
           mkdir -p ../dist-android
           cp "$APK_FILE" "../dist-android/${APK_FILE_NAME}"
