@@ -164,6 +164,7 @@ import {
   handoffPlaybackToAndroidWidget,
   parseWidgetDeepLinkExpand,
   publishWidgetState,
+  stopAndroidHeadlessPlayback,
   subscribeWidgetCommands,
   type AndroidWidgetPlaybackSnapshot,
 } from '@/lib/widget-bridge';
@@ -229,6 +230,7 @@ import { rankSearchTracks, type SearchMode } from '@/lib/search-engine';
 import {
   addAddonServer,
   getDefaultSourcesState,
+  isKnownPreviewClipUrl,
   moveSourcePriority,
   normalizeSourcesState,
   removeAddonServer,
@@ -1044,10 +1046,14 @@ export function KovaApp() {
         const candidateUrls: string[] = [];
         let resolvedVideoId: string | null = null;
         const cachedLiveDirect = directUrlByTrackIdRef.current.get(track.id);
-        if (cachedLiveDirect && /^https:\/\//i.test(cachedLiveDirect)) {
+        if (cachedLiveDirect && /^https:\/\//i.test(cachedLiveDirect) && !isKnownPreviewClipUrl(cachedLiveDirect)) {
           candidateUrls.push(cachedLiveDirect);
         }
-        if (track.directFullAudioUrl && !candidateUrls.includes(track.directFullAudioUrl)) {
+        if (
+          track.directFullAudioUrl &&
+          !isKnownPreviewClipUrl(track.directFullAudioUrl) &&
+          !candidateUrls.includes(track.directFullAudioUrl)
+        ) {
           candidateUrls.push(track.directFullAudioUrl);
         }
         if (track.source !== 'local') {
@@ -1609,7 +1615,24 @@ export function KovaApp() {
     if (savedTracks.length > 0 || restoredSnapshot) {
       queueMicrotask(() => {
         if (cancelled) return;
-        if (savedTracks.length > 0) setTracks(savedTracks);
+        if (savedTracks.length > 0) {
+          let purgedPreviewCount = 0;
+          const sanitizedTracks = savedTracks.map((t) => {
+            const badDirect = isKnownPreviewClipUrl(t.directFullAudioUrl);
+            const badStream = isKnownPreviewClipUrl(t.streamUrl);
+            if (!badDirect && !badStream) return t;
+            purgedPreviewCount += 1;
+            return {
+              ...t,
+              ...(badDirect ? { directFullAudioUrl: undefined } : {}),
+              ...(badStream ? { streamUrl: undefined } : {}),
+            };
+          });
+          if (purgedPreviewCount > 0) {
+            logBetaEvent('AUDIO', 'startup_purged_preview_urls', { count: purgedPreviewCount }, 'warn');
+          }
+          setTracks(sanitizedTracks);
+        }
         if (savedPlaylists.length > 0) setPlaylists(savedPlaylists);
         if (restoredSnapshot) {
           setCurrentTrackId(restoredSnapshot.track.id);
@@ -3375,6 +3398,7 @@ export function KovaApp() {
       recordListeningEvent(track);
       persistLastPlayback({ track, currentTime: 0, durationSec: track.durationSec, syncCloudNow: true, isPlayingOverride: true });
       if (engineRef.current) {
+        stopAndroidHeadlessPlayback();
         await engineRef.current.loadTrack(track, true);
         // Prefetch the next song in queue for instant zero-delay skip
         const qList = activeQueueRef.current;
@@ -3650,7 +3674,7 @@ export function KovaApp() {
       }
     });
     engine.setOnDirectStreamResolved((track, proxiedUrl, rawDirectUrl) => {
-      if (rawDirectUrl && /^https:\/\//i.test(rawDirectUrl)) {
+      if (rawDirectUrl && /^https:\/\//i.test(rawDirectUrl) && !isKnownPreviewClipUrl(rawDirectUrl)) {
         directUrlByTrackIdRef.current.set(track.id, rawDirectUrl);
       }
       let playlistId =
@@ -4296,6 +4320,7 @@ export function KovaApp() {
         const enginePlaying = engineRef.current.getAudioWaveFrame(1).isPlaying;
         const engineTrackId = engineRef.current.getCurrentTrackId();
         if (!enginePlaying || engineTrackId !== matched.id) {
+          stopAndroidHeadlessPlayback();
           void engineRef.current.loadTrack(matched, true, seekSec);
         }
       }
@@ -4839,6 +4864,9 @@ export function KovaApp() {
     lastWidgetPublishRef.current = now;
     if (metaChanged) {
       lastAppPlaybackActionAtRef.current = now;
+    }
+    if (tracks.length === 0 && !currentTrack) {
+      return;
     }
     publishWidgetState(
       buildWidgetStateSnapshot({

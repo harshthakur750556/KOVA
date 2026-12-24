@@ -1,0 +1,249 @@
+============================================================
+KOVA BETA DIAGNOSTIC REPORT
+============================================================
+GeneratedAt       : 2026-12-24T13:44:52.443Z
+SessionId         : ses_my1lztaf_y8zuhy
+BetaClone         : YES
+PackageName       : com.xeno.kova.beta
+InstalledAPKMeta  : {"versionName":"0.1.24-2026.12.24","versionCode":1024,"packageName":"com.xeno.kova.beta","isBetaClone":true}
+RuntimeKind       : mobile_app
+Origin            : https://localhost
+ApiOrigin         : https://kova.harshthakur750556.workers.dev
+Online            : true
+Screen            : 433x902
+UserAgent         : Mozilla/5.0 (Linux; Android 16; motorola edge 50 pro Build/W1UMS36H.52-73-10-8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/159.0.8154.107 Mobile Safari/537.36
+CloudUser         : qxYW...22 (ha***@gmail.com)
+AppState          : nav=settings playing=true track="Daylight" artist="Taylor Swift" source="YouTube Music Full" offline=0/228
+Counts            : appLogs=90 errors=1 warnings=39 anomalies=0 dropped=0 nativeLines=133 nativeBytes=72200 nativeDropped=0
+Categories        : APP=43 WIDGET=11 UPDATER=2 AUTH_SYNC=17 API=6 SOURCE_SWITCH=9 AUDIO=2
+
+------------------------------------------------------------
+GROUPED ERROR & ANOMALY COUNTS (4 groups)
+------------------------------------------------------------
+  36x [WARN] APP.console_warn (sampleTrace=none)
+   2x [WARN] SOURCE_SWITCH.ui_switch_source_result (sampleTrace=none)
+   1x [ERROR] APP.console_error (sampleTrace=none)
+   1x [WARN] AUTH_SYNC.firestore_connectivity_check (sampleTrace=none)
+
+------------------------------------------------------------
+FEATURE REGISTRY SNAPSHOT
+------------------------------------------------------------
+Channel=beta_dev Runtime=mobile_app Package=com.xeno.kova.beta Total=31 Active=29 BetaDevOnly=4
+[ACTIVE     ] [playback      ] [ALL     ] audio_engine_dual_deck — Dual-Deck Audio Engine | Audio element active
+[ACTIVE     ] [playback      ] [ALL     ] smart_queue_autoplay — Smart Queue & Autoplay | Ready
+[ACTIVE     ] [playback      ] [ALL     ] lyrics_engine — Synced Lyrics Engine | Ready
+[UNAVAILABLE] [playback      ] [ALL     ] floating_widget_pip — Floating Mini Player Widget | Use Android Home Screen Widgets on mobile
+[ACTIVE     ] [sources       ] [ALL     ] source_jiosaavn — JioSaavn HD Provider | Ready
+[ACTIVE     ] [sources       ] [ALL     ] source_audius — Audius Decentralized Audio | Ready
+[ACTIVE     ] [sources       ] [ALL     ] source_youtube_ytdlp — YouTube / Server yt-dlp Streamer | Ready
+[ACTIVE     ] [sources       ] [ALL     ] source_invidious_piped — Invidious & Piped Mirrors | Ready
+[ACTIVE     ] [sources       ] [ALL     ] source_jamendo — Jamendo Open Music | Ready
+[ACTIVE     ] [sources       ] [ALL     ] playlist_importer — Playlist Importer (Spotify / YT / M3U) | Ready
+[ACTIVE     ] [offline       ] [ALL     ] offline_vault_idb — Offline Audio Vault (IndexedDB) | 0/228 tracks cached
+[ACTIVE     ] [offline       ] [ALL     ] batch_offline_download — Batch Track & Playlist Downloader | Ready
+[ACTIVE     ] [offline       ] [ALL     ] track_local_export — Local File Track Download | Ready
+[ACTIVE     ] [android_native] [ALL     ] android_native_ytdlp — On-Device Android yt-dlp Engine | Native KovaAndroidYtDlp bridge attached
+[ACTIVE     ] [android_native] [ALL     ] android_background_service — Headless Background Playback Service | Native KovaAndroidBackground bridge attached
+[ACTIVE     ] [android_native] [ALL     ] android_home_widgets — Android Home Screen Widgets (4x1 / 4x2 / 4x3+) | Widget sync bridge active
+[ACTIVE     ] [android_native] [ALL     ] android_native_google_auth — Native Google Sign-In Bridge | Native KovaAndroidAuth bridge attached
+[ACTIVE     ] [android_native] [ALL     ] android_inplace_updater — In-Place APK Updater | Channel: android-beta-version.json
+[ACTIVE     ] [sync_auth     ] [ALL     ] firebase_auth — Firebase Authentication | Ready
+[ACTIVE     ] [sync_auth     ] [ALL     ] firestore_cloud_sync — Firestore Real-Time Sync | Signed in (qxYWtOow...) · WebView long-polling
+[ACTIVE     ] [sync_auth     ] [ALL     ] rbac_roles — Role-Based Access Control (Member / VIP / Admin) | Ready
+[ACTIVE     ] [ui_themes     ] [ALL     ] interface_skins_themes — Interface Skins & Light/Dark Themes | Ready
+[ACTIVE     ] [ui_themes     ] [ALL     ] pwa_offline_shell — Installable PWA Web Shell | ServiceWorker API supported
+[WEB_ONLY   ] [ui_themes     ] [ALL     ] desktop_electron_shell — Electron Desktop Shell (Windows & Linux) | Running outside Electron
+[ACTIVE     ] [community     ] [ALL     ] chosen_ones_space — Chosen Circle & Online Presence | Ready
+[ACTIVE     ] [community     ] [ALL     ] creator_admin_console — Creator Admin Console & Analytics | Ready
+[ACTIVE     ] [community     ] [ALL     ] dual_release_distribution — Dual-Channel APK Release Pipeline | Ready
+[ACTIVE     ] [developer     ] [BETA-DEV] dev_beta_logger — Persistent Log Creation & Rotation | Enabled in Developer Beta / Dev runtime
+[ACTIVE     ] [developer     ] [BETA-DEV] dev_log_exporter — Diagnostic Report Exporter (.txt & Clipboard) | Enabled in Developer Beta / Dev runtime
+[ACTIVE     ] [developer     ] [BETA-DEV] dev_feature_registry — Live Feature Registry Inspector | Enabled in Developer Beta / Dev runtime
+[ACTIVE     ] [developer     ] [BETA-DEV] dev_native_log_file — Native Android Crash & Service Log Vault | kova-beta-native.log active on device
+
+------------------------------------------------------------
+HIGHLIGHTED ERRORS & WARNINGS (40 most recent)
+------------------------------------------------------------
+[2026-12-24T13:40:20.998Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:40:20.998Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013332 transport errored. Name:  Message: "}
+[2026-12-24T13:40:21.009Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:40:21.009Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x63013331 transport errored. Name:  Message: "}
+[2026-12-24T13:40:21.011Z] [ERROR  ] [APP          ] console_error | {"message":"[2026-12-24T13:40:21.011Z]  @firebase/firestore: Firestore (13.5.0): Could not reach Cloud Firestore backend. Connection failed 1 times. Most recent error: FirebaseError: [code=unavailable]: The operation could not be completed\nThis typically indicates that your device does not have a healthy Internet connection at the moment. The client will operate in offline mode until it is able to successfully connect to the bac"}
+[2026-12-24T13:40:21.040Z] [WARN   ] [AUTH_SYNC    ] firestore_connectivity_check | {"ok":false}
+[2026-12-24T13:40:21.845Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:40:21.845Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013333 transport errored. Name:  Message: "}
+[2026-12-24T13:40:22.457Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:40:22.457Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013335 transport errored. Name:  Message: "}
+[2026-12-24T13:40:24.548Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:40:24.548Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013336 transport errored. Name:  Message: "}
+[2026-12-24T13:40:25.999Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:40:25.999Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013337 transport errored. Name:  Message: "}
+[2026-12-24T13:40:29.892Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:40:29.892Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013338 transport errored. Name:  Message: "}
+[2026-12-24T13:40:34.744Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:40:34.744Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013339 transport errored. Name:  Message: "}
+[2026-12-24T13:40:42.411Z] [WARN   ] [SOURCE_SWITCH] ui_switch_source_result | {"target":"jamendo","ok":false,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T13:40:43.121Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:40:43.121Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x6301333a transport errored. Name:  Message: "}
+[2026-12-24T13:40:48.513Z] [WARN   ] [SOURCE_SWITCH] ui_switch_source_result | {"target":"jiosaavn","ok":false,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T13:40:54.617Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:40:54.616Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x6301333b transport errored. Name:  Message: "}
+[2026-12-24T13:41:16.585Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:41:16.585Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x6301333c transport errored. Name:  Message: "}
+[2026-12-24T13:41:30.899Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:41:30.899Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x6301333d transport errored. Name:  Message: "}
+[2026-12-24T13:42:03.688Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:03.688Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x6301333e transport errored. Name:  Message: "}
+[2026-12-24T13:42:34.240Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:34.240Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013341 transport errored. Name:  Message: "}
+[2026-12-24T13:42:34.354Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:34.354Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x63013342 transport errored. Name:  Message: "}
+[2026-12-24T13:42:34.415Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:34.415Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013343 transport errored. Name:  Message: "}
+[2026-12-24T13:42:34.703Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:34.703Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x63013344 transport errored. Name:  Message: "}
+[2026-12-24T13:42:35.555Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:35.555Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013345 transport errored. Name:  Message: "}
+[2026-12-24T13:42:36.047Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:36.047Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x63013346 transport errored. Name:  Message: "}
+[2026-12-24T13:42:36.351Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:36.351Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013347 transport errored. Name:  Message: "}
+[2026-12-24T13:42:37.129Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:37.129Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x63013348 transport errored. Name:  Message: "}
+[2026-12-24T13:42:38.402Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:38.402Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013349 transport errored. Name:  Message: "}
+[2026-12-24T13:42:39.768Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:39.768Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x6301334a transport errored. Name:  Message: "}
+[2026-12-24T13:42:42.610Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:42.610Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x6301334b transport errored. Name:  Message: "}
+[2026-12-24T13:42:42.967Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:42.967Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x6301334c transport errored. Name:  Message: "}
+[2026-12-24T13:42:46.131Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:46.131Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x6301334d transport errored. Name:  Message: "}
+[2026-12-24T13:42:49.774Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:49.774Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x6301334e transport errored. Name:  Message: "}
+[2026-12-24T13:42:56.022Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:56.022Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x6301334f transport errored. Name:  Message: "}
+[2026-12-24T13:42:59.157Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:59.157Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013350 transport errored. Name:  Message: "}
+[2026-12-24T13:43:08.201Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:43:08.201Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x63013351 transport errored. Name:  Message: "}
+[2026-12-24T13:43:15.422Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:43:15.422Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013352 transport errored. Name:  Message: "}
+[2026-12-24T13:43:30.728Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:43:30.728Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x63013353 transport errored. Name:  Message: "}
+[2026-12-24T13:43:30.938Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:43:30.938Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013354 transport errored. Name:  Message: "}
+[2026-12-24T13:44:00.667Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:44:00.667Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x63013355 transport errored. Name:  Message: "}
+[2026-12-24T13:44:02.054Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:44:02.054Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013356 transport errored. Name:  Message: "}
+[2026-12-24T13:44:28.745Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:44:28.745Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013357 transport errored. Name:  Message: "}
+
+------------------------------------------------------------
+NATIVE ANDROID / WIDGET / SERVICE / YT-DLP / UPDATER LOGS
+------------------------------------------------------------
+[2026-12-24T13:40:17.256Z] [INFO] [APP_LIFE] MainActivity onCreate pkg=com.xeno.kova.beta beta=true
+[2026-12-24T13:40:17.280Z] [INFO] [APP_LIFE] MainActivity onResume bgActive=false
+[2026-12-24T13:40:18.616Z] [INFO] [YTDLP_INIT] YoutubeDL initialized (native HTTP downloader, aria2c disabled)
+[2026-12-24T13:40:19.071Z] [INFO] [WIDGET_STORE] saveSnapshot listChanged idx=0 tracks=0 playing=false title=KOVA playlist=Library
+[2026-12-24T13:40:19.291Z] [INFO] [APP_LIFE] MainActivity onResume bgActive=false
+[2026-12-24T13:40:20.903Z] [INFO] [WIDGET_STORE] saveSnapshot listChanged idx=0 tracks=80 playing=false title=On & On playlist=XenoSong
+[2026-12-24T13:40:21.277Z] [INFO] [YTDLP_INIT] yt-dlp runtime update status=DONE
+[2026-12-24T13:40:22.160Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_STOP fgVisible=true headless=false
+[2026-12-24T13:40:26.234Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T13:40:26.322Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T13:40:32.050Z] [INFO] [YTDLP_RESOLVE] videoId=NEWGwxKKzFU target=https://www.youtube.com/watch?v=NEWGwxKKzFU
+[2026-12-24T13:41:07.044Z] [INFO] [YTDLP_RESOLVE] Resolved stream URL ok for videoId=NEWGwxKKzFU
+[2026-12-24T13:41:28.550Z] [INFO] [APP_LIFE] MainActivity onResume bgActive=true
+[2026-12-24T13:41:33.817Z] [INFO] [APP_LIFE] MainActivity onResume bgActive=true
+[2026-12-24T13:41:45.991Z] [INFO] [APP_LIFE] MainActivity onResume bgActive=true
+[2026-12-24T13:41:56.343Z] [INFO] [APP_LIFE] MainActivity onStop bgActive=true
+[2026-12-24T13:41:56.452Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=false headless=false
+[2026-12-24T13:42:32.795Z] [INFO] [DEEP_LINK] scheme=kova host=auth
+[2026-12-24T13:42:32.798Z] [INFO] [APP_LIFE] MainActivity onResume bgActive=true
+[2026-12-24T13:42:58.513Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_STOP fgVisible=true headless=false
+[2026-12-24T13:42:58.551Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_STOP fgVisible=true headless=false
+[2026-12-24T13:42:59.123Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T13:42:59.150Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T13:43:16.366Z] [INFO] [APP_LIFE] MainActivity onStop bgActive=true
+[2026-12-24T13:43:16.392Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=false headless=false
+[2026-12-24T13:43:23.140Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_WIDGET_PLAY_PAUSE fgVisible=false headless=false
+[2026-12-24T13:43:23.171Z] [INFO] [SVC_RESOLVE] Tier 0b reused direct CDN URL for trackId=sp-2uZWffKoemZDI0gHcBEcDc
+[2026-12-24T13:43:23.573Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_WIDGET_PLAY_PAUSE fgVisible=false headless=true
+[2026-12-24T13:43:24.175Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_WIDGET_PLAY_PAUSE fgVisible=false headless=true
+[2026-12-24T13:43:24.236Z] [INFO] [SVC_PLAYER] Headless prepared idx=0 title=On & On durMs=22100 seekMs=114572
+[2026-12-24T13:43:25.679Z] [INFO] [SVC_PLAYER] Completed idx=0 title=On & On advancing to next
+[2026-12-24T13:43:25.713Z] [INFO] [SVC_RESOLVE] Tier 0b reused direct CDN URL for trackId=sp-2DgdHcjWmO3qd50RzuBLgZ
+[2026-12-24T13:43:25.907Z] [INFO] [SVC_PLAYER] Headless prepared idx=1 title=House of Memories durMs=29753 seekMs=0
+[2026-12-24T13:43:56.117Z] [INFO] [SVC_PLAYER] Completed idx=1 title=House of Memories advancing to next
+[2026-12-24T13:43:56.158Z] [INFO] [SVC_RESOLVE] Tier 0b reused direct CDN URL for trackId=sp-6n2geOyYHOGZtpITVmrWoo
+[2026-12-24T13:43:57.066Z] [INFO] [SVC_PLAYER] Headless prepared idx=2 title=Mateo durMs=29753 seekMs=0
+[2026-12-24T13:44:00.706Z] [INFO] [APP_LIFE] MainActivity onResume bgActive=true
+[2026-12-24T13:44:01.483Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=true
+[2026-12-24T13:44:05.449Z] [INFO] [YTDLP_RESOLVE] videoId=aF93xhi2kqg target=https://www.youtube.com/watch?v=aF93xhi2kqg
+[2026-12-24T13:44:25.689Z] [INFO] [SVC_CMD] action=com.xeno.kova.ACTION_BG_UPDATE fgVisible=true headless=false
+[2026-12-24T13:44:25.692Z] [INFO] [WIDGET_STORE] saveSnapshot listChanged idx=0 tracks=80 playing=true title=Daylight playlist=XenoSong
+[2026-12-24T13:44:35.672Z] [INFO] [YTDLP_RESOLVE] Resolved stream URL ok for videoId=aF93xhi2kqg
+[2026-12-24T13:44:35.675Z] [INFO] [YTDLP_RESOLVE] videoId=4kDVKK_qBZY target=https://www.youtube.com/watch?v=4kDVKK_qBZY
+
+------------------------------------------------------------
+APP / WEBVIEW CHRONOLOGICAL TIMELINE (90 events)
+------------------------------------------------------------
+[2026-12-24T13:40:19.046Z] [INFO   ] [APP          ] boot | {"runtime":"mobile_app","origin":"https://localhost","apiOrigin":"https://kova.harshthakur750556.workers.dev","online":true,"isBetaClone":true,"nativePackage":"com.xeno.kova.beta","connection":{"effectiveType":"4g","type":"wifi","downlink":10,"saveData":false},"ua":"Mozilla/5.0 (Linux; Android 16; motorola edge 50 pro Build/W1UMS36H.52-73-10-8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/159.0.8154.107 Mobile Safari/537.36"}
+[2026-12-24T13:40:19.074Z] [INFO   ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":null,"title":null,"isPlaying":false,"playlistId":null,"tracksCount":0,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T13:40:19.681Z] [INFO   ] [APP          ] storage_estimate | {"usageBytes":0,"quotaBytes":10737418240}
+[2026-12-24T13:40:20.528Z] [INFO   ] [UPDATER      ] update_check_result | {"force":true,"installedVersion":"0.1.24-2026.12.24","installedCode":1024,"installedPkg":"com.xeno.kova.beta","latestVersion":"0.1.24-2026.12.24","latestCode":1024,"latestPkg":"com.xeno.kova.beta","newer":false}
+[2026-12-24T13:40:20.906Z] [INFO   ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","title":"On & On","isPlaying":false,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":true,"sourceLabel":null}
+[2026-12-24T13:40:20.998Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:40:20.998Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013332 transport errored. Name:  Message: "}
+[2026-12-24T13:40:21.009Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:40:21.009Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x63013331 transport errored. Name:  Message: "}
+[2026-12-24T13:40:21.011Z] [ERROR  ] [APP          ] console_error | {"message":"[2026-12-24T13:40:21.011Z]  @firebase/firestore: Firestore (13.5.0): Could not reach Cloud Firestore backend. Connection failed 1 times. Most recent error: FirebaseError: [code=unavailable]: The operation could not be completed\nThis typically indicates that your device does not have a healthy Internet connection at the moment. The client will operate in offline mode until it is able to successfully connect to the bac"}
+[2026-12-24T13:40:21.040Z] [WARN   ] [AUTH_SYNC    ] firestore_connectivity_check | {"ok":false}
+[2026-12-24T13:40:21.845Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:40:21.845Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013333 transport errored. Name:  Message: "}
+[2026-12-24T13:40:22.457Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:40:22.457Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013335 transport errored. Name:  Message: "}
+[2026-12-24T13:40:24.548Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:40:24.548Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013336 transport errored. Name:  Message: "}
+[2026-12-24T13:40:25.999Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:40:25.999Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013337 transport errored. Name:  Message: "}
+[2026-12-24T13:40:26.347Z] [INFO   ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","title":"On & On","isPlaying":true,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":true,"sourceLabel":null}
+[2026-12-24T13:40:29.892Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:40:29.892Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013338 transport errored. Name:  Message: "}
+[2026-12-24T13:40:31.433Z] [INFO   ] [API          ] full_audio_resolved | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","title":"On & On","broad":false,"preferredSource":null,"strictSource":false,"directCount":0,"ytCount":6,"sourceLabel":"YouTube Music Full","durationSec":207}
+[2026-12-24T13:40:34.744Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:40:34.744Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013339 transport errored. Name:  Message: "}
+[2026-12-24T13:40:35.877Z] [ACTION ] [SOURCE_SWITCH] ui_switch_source_click | {"target":"youtube_music","trackId":"sp-2uZWffKoemZDI0gHcBEcDc"}
+[2026-12-24T13:40:35.880Z] [ACTION ] [SOURCE_SWITCH] switch_track_source_start | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","title":"On & On","target":"youtube_music","currentSource":null,"playbackMode":"idle","directCount":0,"directIdx":0,"ytCount":6,"resumeAtSec":0}
+[2026-12-24T13:40:37.068Z] [INFO   ] [API          ] full_audio_resolved | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","title":"On & On","broad":true,"preferredSource":"youtube_music","strictSource":true,"directCount":0,"ytCount":6,"sourceLabel":"YouTube Music Full","durationSec":208}
+[2026-12-24T13:40:39.082Z] [INFO   ] [SOURCE_SWITCH] ui_switch_source_result | {"target":"youtube_music","ok":true,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T13:40:41.756Z] [ACTION ] [SOURCE_SWITCH] ui_switch_source_click | {"target":"jamendo","trackId":"sp-2uZWffKoemZDI0gHcBEcDc"}
+[2026-12-24T13:40:41.761Z] [ACTION ] [SOURCE_SWITCH] switch_track_source_start | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","title":"On & On","target":"jamendo","currentSource":"YouTube Music Full","playbackMode":"youtube_full","directCount":0,"directIdx":0,"ytCount":6,"resumeAtSec":0}
+[2026-12-24T13:40:42.409Z] [INFO   ] [API          ] full_audio_resolved | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","title":"On & On","broad":true,"preferredSource":"jamendo","strictSource":true,"directCount":0,"ytCount":0,"sourceLabel":null,"durationSec":null}
+[2026-12-24T13:40:42.411Z] [WARN   ] [SOURCE_SWITCH] ui_switch_source_result | {"target":"jamendo","ok":false,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T13:40:43.121Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:40:43.121Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x6301333a transport errored. Name:  Message: "}
+[2026-12-24T13:40:47.605Z] [ACTION ] [SOURCE_SWITCH] ui_switch_source_click | {"target":"jiosaavn","trackId":"sp-2uZWffKoemZDI0gHcBEcDc"}
+[2026-12-24T13:40:47.608Z] [ACTION ] [SOURCE_SWITCH] switch_track_source_start | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","title":"On & On","target":"jiosaavn","currentSource":"YouTube Music Full","playbackMode":"youtube_full","directCount":0,"directIdx":0,"ytCount":6,"resumeAtSec":5}
+[2026-12-24T13:40:48.102Z] [INFO   ] [API          ] full_audio_resolved | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","title":"On & On","broad":true,"preferredSource":"jiosaavn","strictSource":true,"directCount":0,"ytCount":0,"sourceLabel":null,"durationSec":null}
+[2026-12-24T13:40:48.513Z] [WARN   ] [SOURCE_SWITCH] ui_switch_source_result | {"target":"jiosaavn","ok":false,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T13:40:54.617Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:40:54.616Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x6301333b transport errored. Name:  Message: "}
+[2026-12-24T13:41:16.585Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:41:16.585Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x6301333c transport errored. Name:  Message: "}
+[2026-12-24T13:41:22.242Z] [ACTION ] [AUTH_SYNC    ] google_signin_start | {"runtimeKind":"mobile_app","canUsePopup":false}
+[2026-12-24T13:41:28.584Z] [INFO   ] [AUTH_SYNC    ] android_native_google_result | {"hasToken":"[REDACTED]","code":12501,"error":"CANCELLED"} | error=CANCELLED
+[2026-12-24T13:41:30.899Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:41:30.899Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x6301333d transport errored. Name:  Message: "}
+[2026-12-24T13:41:31.459Z] [ACTION ] [AUTH_SYNC    ] google_signin_start | {"runtimeKind":"mobile_app","canUsePopup":false}
+[2026-12-24T13:41:33.853Z] [INFO   ] [AUTH_SYNC    ] android_native_google_result | {"hasToken":"[REDACTED]","code":12501,"error":"CANCELLED"} | error=CANCELLED
+[2026-12-24T13:41:43.404Z] [ACTION ] [AUTH_SYNC    ] google_signin_start | {"runtimeKind":"mobile_app","canUsePopup":false}
+[2026-12-24T13:41:46.015Z] [INFO   ] [AUTH_SYNC    ] android_native_google_result | {"hasToken":"[REDACTED]","code":12501,"error":"CANCELLED"} | error=CANCELLED
+[2026-12-24T13:41:56.432Z] [INFO   ] [APP          ] visibility_change | {"state":"hidden","hidden":true}
+[2026-12-24T13:42:03.688Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:03.688Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x6301333e transport errored. Name:  Message: "}
+[2026-12-24T13:42:32.832Z] [INFO   ] [APP          ] visibility_change | {"state":"visible","hidden":false}
+[2026-12-24T13:42:34.240Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:34.240Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013341 transport errored. Name:  Message: "}
+[2026-12-24T13:42:34.354Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:34.354Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x63013342 transport errored. Name:  Message: "}
+[2026-12-24T13:42:34.356Z] [INFO   ] [AUTH_SYNC    ] cloud_tracks_snapshot | {"count":0}
+[2026-12-24T13:42:34.358Z] [INFO   ] [AUTH_SYNC    ] cloud_playlists_snapshot | {"count":0}
+[2026-12-24T13:42:34.415Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:34.415Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013343 transport errored. Name:  Message: "}
+[2026-12-24T13:42:34.703Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:34.703Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x63013344 transport errored. Name:  Message: "}
+[2026-12-24T13:42:35.555Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:35.555Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013345 transport errored. Name:  Message: "}
+[2026-12-24T13:42:36.047Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:36.047Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x63013346 transport errored. Name:  Message: "}
+[2026-12-24T13:42:36.351Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:36.351Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013347 transport errored. Name:  Message: "}
+[2026-12-24T13:42:37.129Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:37.129Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x63013348 transport errored. Name:  Message: "}
+[2026-12-24T13:42:38.196Z] [INFO   ] [UPDATER      ] update_check_result | {"force":false,"installedVersion":"0.1.24-2026.12.24","installedCode":1024,"installedPkg":"com.xeno.kova.beta","latestVersion":"0.1.24-2026.12.24","latestCode":1024,"latestPkg":"com.xeno.kova.beta","newer":false}
+[2026-12-24T13:42:38.402Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:38.402Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013349 transport errored. Name:  Message: "}
+[2026-12-24T13:42:39.768Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:39.768Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x6301334a transport errored. Name:  Message: "}
+[2026-12-24T13:42:42.610Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:42.610Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x6301334b transport errored. Name:  Message: "}
+[2026-12-24T13:42:42.897Z] [INFO   ] [AUTH_SYNC    ] remote_playback_resume_eval | {"remoteTrackId":"sp-2uZWffKoemZDI0gHcBEcDc","isSameDevice":true,"remoteSavedMs":1798119762825,"localSavedMs":1798119762825,"localIsPlaying":true,"applied":false}
+[2026-12-24T13:42:42.899Z] [INFO   ] [AUTH_SYNC    ] cloud_profile_playback_snapshot | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","deviceId":"dev_my1lztn4_0a5bxd","savedAt":"2026-12-24T13:42:42.825Z","isPlaying":true,"posSec":82}
+[2026-12-24T13:42:42.967Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:42.967Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x6301334c transport errored. Name:  Message: "}
+[2026-12-24T13:42:46.131Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:46.131Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x6301334d transport errored. Name:  Message: "}
+[2026-12-24T13:42:49.774Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:49.774Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x6301334e transport errored. Name:  Message: "}
+[2026-12-24T13:42:56.022Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:56.022Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x6301334f transport errored. Name:  Message: "}
+[2026-12-24T13:42:59.157Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:42:59.157Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013350 transport errored. Name:  Message: "}
+[2026-12-24T13:43:08.201Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:43:08.201Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x63013351 transport errored. Name:  Message: "}
+[2026-12-24T13:43:15.422Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:43:15.422Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013352 transport errored. Name:  Message: "}
+[2026-12-24T13:43:16.378Z] [INFO   ] [APP          ] visibility_change | {"state":"hidden","hidden":true}
+[2026-12-24T13:43:16.537Z] [INFO   ] [AUTH_SYNC    ] remote_playback_resume_eval | {"remoteTrackId":"sp-2uZWffKoemZDI0gHcBEcDc","isSameDevice":true,"remoteSavedMs":1798119796387,"localSavedMs":1798119796387,"localIsPlaying":true,"applied":false}
+[2026-12-24T13:43:16.539Z] [INFO   ] [AUTH_SYNC    ] cloud_profile_playback_snapshot | {"trackId":"sp-2uZWffKoemZDI0gHcBEcDc","deviceId":"dev_my1lztn4_0a5bxd","savedAt":"2026-12-24T13:43:16.387Z","isPlaying":true,"posSec":115}
+[2026-12-24T13:43:30.728Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:43:30.728Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x63013353 transport errored. Name:  Message: "}
+[2026-12-24T13:43:30.938Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:43:30.938Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013354 transport errored. Name:  Message: "}
+[2026-12-24T13:44:00.667Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:44:00.667Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Listen' stream 0x63013355 transport errored. Name:  Message: "}
+[2026-12-24T13:44:00.763Z] [INFO   ] [APP          ] visibility_change | {"state":"visible","hidden":false}
+[2026-12-24T13:44:00.789Z] [INFO   ] [WIDGET       ] apply_widget_sync_snapshot | {"matchedTrackId":"sp-6n2geOyYHOGZtpITVmrWoo","title":"Mateo","isPlaying":true,"seekSec":0,"headlessActive":true}
+[2026-12-24T13:44:00.859Z] [INFO   ] [WIDGET       ] apply_widget_sync_snapshot | {"matchedTrackId":"sp-6n2geOyYHOGZtpITVmrWoo","title":"Mateo","isPlaying":true,"seekSec":0,"headlessActive":true}
+[2026-12-24T13:44:01.483Z] [INFO   ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-6n2geOyYHOGZtpITVmrWoo","title":"Mateo","isPlaying":true,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":true,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T13:44:02.054Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:44:02.054Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013356 transport errored. Name:  Message: "}
+[2026-12-24T13:44:04.012Z] [INFO   ] [AUTH_SYNC    ] remote_playback_resume_eval | {"remoteTrackId":"sp-6n2geOyYHOGZtpITVmrWoo","isSameDevice":true,"remoteSavedMs":1798119843928,"localSavedMs":1798119843928,"localIsPlaying":true,"applied":false}
+[2026-12-24T13:44:04.013Z] [INFO   ] [AUTH_SYNC    ] cloud_profile_playback_snapshot | {"trackId":"sp-6n2geOyYHOGZtpITVmrWoo","deviceId":"dev_my1lztn4_0a5bxd","savedAt":"2026-12-24T13:44:03.928Z","isPlaying":true,"posSec":0}
+[2026-12-24T13:44:04.829Z] [INFO   ] [API          ] full_audio_resolved | {"trackId":"sp-6n2geOyYHOGZtpITVmrWoo","title":"Mateo","broad":false,"preferredSource":null,"strictSource":false,"directCount":0,"ytCount":6,"sourceLabel":"YouTube Music Full","durationSec":172}
+[2026-12-24T13:44:05.545Z] [INFO   ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-6n2geOyYHOGZtpITVmrWoo","title":"Mateo","isPlaying":true,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":true,"sourceLabel":"YouTube Music Full"}
+[2026-12-24T13:44:13.029Z] [INFO   ] [AUDIO        ] load_youtube_iframe | {"trackId":"sp-6n2geOyYHOGZtpITVmrWoo","candidates":6}
+[2026-12-24T13:44:25.715Z] [INFO   ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-1fzAuUVbzlhZ1lJAx9PtY6","title":"Daylight","isPlaying":true,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T13:44:26.604Z] [INFO   ] [AUTH_SYNC    ] remote_playback_resume_eval | {"remoteTrackId":"sp-1fzAuUVbzlhZ1lJAx9PtY6","isSameDevice":true,"remoteSavedMs":1798119865466,"localSavedMs":1798119865466,"localIsPlaying":true,"applied":false}
+[2026-12-24T13:44:26.616Z] [INFO   ] [AUTH_SYNC    ] cloud_profile_playback_snapshot | {"trackId":"sp-1fzAuUVbzlhZ1lJAx9PtY6","deviceId":"dev_my1lztn4_0a5bxd","savedAt":"2026-12-24T13:44:25.466Z","isPlaying":true,"posSec":0}
+[2026-12-24T13:44:28.745Z] [WARN   ] [APP          ] console_warn | {"message":"[2026-12-24T13:44:28.745Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC 'Write' stream 0x63013357 transport errored. Name:  Message: "}
+[2026-12-24T13:44:29.404Z] [INFO   ] [API          ] full_audio_resolved | {"trackId":"sp-1fzAuUVbzlhZ1lJAx9PtY6","title":"Daylight","broad":false,"preferredSource":null,"strictSource":false,"directCount":0,"ytCount":2,"sourceLabel":"YouTube Music Full","durationSec":285}
+[2026-12-24T13:44:29.983Z] [INFO   ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-1fzAuUVbzlhZ1lJAx9PtY6","title":"Daylight","isPlaying":true,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T13:44:34.142Z] [INFO   ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-1fzAuUVbzlhZ1lJAx9PtY6","title":"Daylight","isPlaying":true,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":null}
+[2026-12-24T13:44:37.413Z] [INFO   ] [AUDIO        ] load_youtube_iframe | {"trackId":"sp-1fzAuUVbzlhZ1lJAx9PtY6","candidates":2}
+[2026-12-24T13:44:38.934Z] [INFO   ] [WIDGET       ] publish_android_widget_snapshot | {"trackId":"sp-1fzAuUVbzlhZ1lJAx9PtY6","title":"Daylight","isPlaying":true,"playlistId":"pl-default-6YVn50ZF1VGzCdFD6T98eJ","tracksCount":80,"hasDirectUrl":false,"sourceLabel":"YouTube Music Full"}
+
+=== END OF KOVA BETA DIAGNOSTIC REPORT ===

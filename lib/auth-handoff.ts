@@ -38,11 +38,16 @@ export function buildExternalGoogleLoginUrl(params: {
   mode: 'desktop' | 'android';
   callbackUrl?: string;
   webOrigin?: string;
+  scheme?: 'kova' | 'kova-beta';
 }): string {
   const origin = (params.webOrigin || '').trim().replace(/\/+$/, '') || DEFAULT_AUTH_ORIGIN;
   const qs = new URLSearchParams({ mode: params.mode });
   if (params.callbackUrl) {
     qs.set('callback', params.callbackUrl);
+  }
+  if (params.scheme === 'kova-beta') {
+    qs.set('scheme', 'kova-beta');
+    qs.set('beta', '1');
   }
   return `${origin}/auth/app-login?${qs.toString()}`;
 }

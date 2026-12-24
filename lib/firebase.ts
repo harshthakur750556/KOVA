@@ -65,7 +65,7 @@ import {
   buildInvertedEventId,
   type VercelAnalyticsEventRecord,
 } from './vercel-analytics-bridge';
-import { logBetaEvent } from './beta-logger';
+import { isBetaBuildMode, logBetaEvent } from './beta-logger';
 
 export enum OperationType {
   CREATE = 'create',
@@ -399,6 +399,7 @@ export async function signInWithGoogleBrowserHandoff(): Promise<User | null> {
   const loginUrl = buildExternalGoogleLoginUrl({
     mode: 'android',
     webOrigin,
+    scheme: isBetaBuildMode() ? 'kova-beta' : 'kova',
   });
   const pendingPromise = waitForAndroidNativeAuthDeepLink();
   if (typeof win.KovaAndroidAuth?.openExternalAuth === 'function') {

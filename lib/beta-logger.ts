@@ -1289,6 +1289,9 @@ export function buildBetaDiagnosticReport(context?: BetaDiagnosticReportContext)
     }),
   );
 
+  const nativeAnomalyCount = nativeLogs
+    ? (nativeLogs.match(/\[ANOMALY\]/g) || []).length
+    : 0;
   const lines: string[] = [
     '============================================================',
     'KOVA BETA DIAGNOSTIC REPORT',
@@ -1306,7 +1309,7 @@ export function buildBetaDiagnosticReport(context?: BetaDiagnosticReportContext)
     `UserAgent         : ${typeof navigator !== 'undefined' ? navigator.userAgent : 'N/A'}`,
     `CloudUser         : ${context?.cloudUserUid ? `${redactUidForLog(context.cloudUserUid)} (${redactEmailForLog(context.cloudUserEmail)})` : 'SignedOut'}`,
     `AppState          : nav=${context?.activeNav || '?'} playing=${String(Boolean(context?.isPlaying))} track="${context?.currentTrackTitle || 'None'}" artist="${context?.currentTrackArtist || ''}" source="${context?.activeSourceLabel || 'None'}" offline=${context?.offlineCount ?? '?'}/${context?.totalTracks ?? '?'}`,
-    `Counts            : appLogs=${summary.totalAppLogs} errors=${summary.errorCount} warnings=${summary.warnCount} anomalies=${summary.anomalyCount} dropped=${summary.droppedCount} nativeLines=${summary.nativeLines} nativeBytes=${summary.nativeBytes} nativeDropped=${summary.nativeDroppedCount}`,
+    `Counts            : appLogs=${summary.totalAppLogs} errors=${summary.errorCount} warnings=${summary.warnCount} anomalies=${summary.anomalyCount + nativeAnomalyCount} (app=${summary.anomalyCount}, native=${nativeAnomalyCount}) dropped=${summary.droppedCount} nativeLines=${summary.nativeLines} nativeBytes=${summary.nativeBytes} nativeDropped=${summary.nativeDroppedCount}`,
     `Categories        : ${categoryLine || 'none'}`,
     '',
     '------------------------------------------------------------',

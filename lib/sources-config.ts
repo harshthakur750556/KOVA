@@ -248,3 +248,23 @@ export function isFullLengthByteSize(totalBytes: number | null | undefined): boo
   if (totalBytes === null || totalBytes === undefined || !Number.isFinite(totalBytes)) return true;
   return totalBytes >= 650_000;
 }
+
+const PREVIEW_ONLY_URL_PATTERNS = [
+  'p.scdn.co/mp3-preview',
+  'cdnt-preview.dzcdn.net',
+  'cdns-preview',
+  'dzcdn.net/media',
+  'audio-ssl.itunes.apple.com',
+  '/mp3-preview/',
+  'audiopreview',
+];
+
+/**
+ * Detects known 30-second preview clip URLs (Spotify, Deezer, iTunes, etc.)
+ * so they are never saved to widget snapshots, direct URL caches, or played as full songs.
+ */
+export function isKnownPreviewClipUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  const lower = url.toLowerCase();
+  return PREVIEW_ONLY_URL_PATTERNS.some((pat) => lower.includes(pat));
+}

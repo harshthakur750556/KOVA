@@ -1,5 +1,6 @@
 import type { AudioSourceId, Playlist, QualityMode, ThemeMode, Track } from './types';
 import { logBetaEvent } from './beta-logger';
+import { isKnownPreviewClipUrl } from './sources-config';
 
 export const WIDGET_SYNC_CHANNEL = 'kova-widget-sync';
 export const WIDGET_STORAGE_KEY = 'kova_widget_snapshot_v1';
@@ -104,11 +105,13 @@ interface WidgetAndroidBridge {
     positionMs: number,
     headersJson: string,
   ) => boolean;
+  stopHeadlessPlayback?: () => void;
 }
 
 export function sanitizeDirectHttpsUrl(raw?: string | null): string | undefined {
   const s = (raw || '').trim();
   if (!s || !/^https:\/\//i.test(s)) return undefined;
+  if (isKnownPreviewClipUrl(s)) return undefined;
   return s.slice(0, 1024);
 }
 
@@ -306,6 +309,17 @@ export function handoffNativeStreamPlayback(params: {
   }
 }
 
+export function stopAndroidHeadlessPlayback(): void {
+  const android = getWidgetAndroidBridge();
+  if (!android?.stopHeadlessPlayback) return;
+  try {
+    android.stopHeadlessPlayback();
+    logBetaEvent('WIDGET', 'stop_android_headless_playback', { reason: 'webview_takeover' }, 'info');
+  } catch (err) {
+    logBetaEvent('WIDGET', 'stop_android_headless_error', { error: err }, 'warn');
+  }
+}
+
 export function getAndroidWidgetPlaybackSnapshot(): AndroidWidgetPlaybackSnapshot | null {
   const android = getWidgetAndroidBridge();
   if (!android?.getWidgetPlaybackSnapshot) return null;
@@ -443,6 +457,9 @@ export function publishWidgetState(snapshot: WidgetStateSnapshot): void {
 
   const android = getWidgetAndroidBridge();
   if (android?.syncWidgetState) {
+    if (snapshot.tracks.length === 0 && !snapshot.currentTrack) {
+      return;
+    }
     const sig = buildAndroidWidgetStateSignature(snapshot);
     if (sig !== lastAndroidWidgetSig) {
       lastAndroidWidgetSig = sig;

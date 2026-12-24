@@ -1,6 +1,7 @@
 import { pickCoverForSeed } from './audio-utils';
 import { buildYearArtistRankings } from './discover-rankings';
-import { isFullLengthByteSize, isFullLengthDuration } from './sources-config';
+import { isFullLengthByteSize, isFullLengthDuration, isKnownPreviewClipUrl } from './sources-config';
+export { isKnownPreviewClipUrl };
 import {
   extractStructuredYouTubeVideos,
   normalizeTrackMatchText,
@@ -741,17 +742,6 @@ interface VerifiedDirectCandidate {
   durationSec: number | null;
 }
 
-const PREVIEW_ONLY_URL_PATTERNS = [
-  'p.scdn.co/mp3-preview',
-  'cdnt-preview.dzcdn.net',
-  'audio-ssl.itunes.apple.com',
-];
-
-export function isKnownPreviewClipUrl(url: string | null | undefined): boolean {
-  if (!url) return false;
-  const lower = url.toLowerCase();
-  return PREVIEW_ONLY_URL_PATTERNS.some((pat) => lower.includes(pat));
-}
 
 type ProbeResult = 'verified' | 'unprobed' | 'rejected';
 

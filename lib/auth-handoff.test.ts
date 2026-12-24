@@ -32,6 +32,14 @@ test('buildExternalGoogleLoginUrl formats desktop and android URLs', () => {
   );
   assert.equal(
     buildExternalGoogleLoginUrl({
+      mode: 'android',
+      webOrigin: 'https://xeno-kova.vercel.app/',
+      scheme: 'kova-beta',
+    }),
+    'https://xeno-kova.vercel.app/auth/app-login?mode=android&scheme=kova-beta&beta=1',
+  );
+  assert.equal(
+    buildExternalGoogleLoginUrl({
       mode: 'desktop',
       callbackUrl: 'http://127.0.0.1:41234/auth-callback',
       webOrigin: 'https://xeno-kova.vercel.app',

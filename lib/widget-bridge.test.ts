@@ -57,10 +57,14 @@ const samplePlaylists: Playlist[] = [
   },
 ];
 
-test('sanitizeDirectHttpsUrl allows only https stream URLs', () => {
+test('sanitizeDirectHttpsUrl allows only full https stream URLs and rejects preview clips', () => {
   assert.equal(sanitizeDirectHttpsUrl('https://aac.saavncdn.com/a.mp4'), 'https://aac.saavncdn.com/a.mp4');
   assert.equal(sanitizeDirectHttpsUrl('http://insecure.example/a.mp3'), undefined);
   assert.equal(sanitizeDirectHttpsUrl('javascript:alert(1)'), undefined);
+  assert.equal(sanitizeDirectHttpsUrl('https://p.scdn.co/mp3-preview/abc123?cid=999'), undefined);
+  assert.equal(sanitizeDirectHttpsUrl('https://cdnt-preview.dzcdn.net/api/1/1/a/b/c/0/track.mp3'), undefined);
+  assert.equal(sanitizeDirectHttpsUrl('https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/track.m4a'), undefined);
+  assert.equal(sanitizeDirectHttpsUrl('https://cdns-preview-9.dzcdn.net/stream/c-9.mp3'), undefined);
 });
 
 test('buildWidgetStateSnapshot builds bounded playlist & track snapshots with directUrl overrides', () => {
