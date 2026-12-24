@@ -6232,6 +6232,7 @@ export function KovaApp() {
                               windows_exe: Monitor,
                               linux_deb: Terminal,
                               android_apk: Smartphone,
+                              android_beta_apk: Smartphone,
                             };
                             const Icon = IconMap[spec.id];
 

@@ -77,9 +77,18 @@ export const RELEASE_TARGET_SPECS: readonly ReleaseTargetSpec[] = [
     platform: 'Android',
     format: 'APK',
     defaultFileName: 'KOVA-android-latest.apk',
-    assetPattern: /\.apk$/i,
+    assetPattern: /^(?!.*beta).*\.apk$/i,
     mimeType: 'application/vnd.android.package-archive',
-    notes: 'Signed Release Android App · Offline Cache, Media Notification & Adaptive Icon',
+    notes: 'Stable Signed Release Android App (com.xeno.kova) · Offline Cache, Media Notification & Widgets',
+  },
+  {
+    id: 'android_beta_apk',
+    platform: 'Android Beta (Dev)',
+    format: 'APK',
+    defaultFileName: 'KOVA-beta-android-latest.apk',
+    assetPattern: /beta.*\.apk$/i,
+    mimeType: 'application/vnd.android.package-archive',
+    notes: 'Side-by-Side Developer Beta APK (com.xeno.kova.beta) · Log Creation & Feature Registry',
   },
 ] as const;
 
@@ -182,9 +191,11 @@ export function readEnvReleaseOverrides(
   const win = env.KOVA_WINDOWS_DOWNLOAD_URL?.trim();
   const lin = env.KOVA_LINUX_DOWNLOAD_URL?.trim();
   const andr = env.KOVA_ANDROID_DOWNLOAD_URL?.trim();
+  const andrBeta = env.KOVA_ANDROID_BETA_DOWNLOAD_URL?.trim();
   if (win && /^https?:\/\//i.test(win)) out.windows_exe = win;
   if (lin && /^https?:\/\//i.test(lin)) out.linux_deb = lin;
   if (andr && /^https?:\/\//i.test(andr)) out.android_apk = andr;
+  if (andrBeta && /^https?:\/\//i.test(andrBeta)) out.android_beta_apk = andrBeta;
   return out;
 }
 
@@ -230,7 +241,7 @@ function scoreAssetForSpec(
     } else if (!lower.includes('portable')) {
       variantBonus = 100;
     }
-  } else if (spec.id === 'android_apk') {
+  } else if (spec.id === 'android_apk' || spec.id === 'android_beta_apk') {
     if (/v?\d+\.\d+\.\d+/i.test(lower)) {
       variantBonus = 150;
     }
@@ -245,24 +256,44 @@ export function selectPreferredAssetForTarget(
   const candidates: Array<{
     release: RawGitHubRelease;
     asset: RawReleaseAsset;
+    releaseKey: string;
+    timestamp: number;
     score: number;
   }> = [];
 
   for (const release of releases) {
     if (release.draft) continue;
+    const releaseKey = String(release.id ?? release.tag_name ?? release.name ?? '');
     for (const asset of release.assets || []) {
       if (!spec.assetPattern.test(asset.name)) continue;
       if (!asset.browser_download_url && !asset.url) continue;
+      const timestamp = Math.max(
+        toEpochMs(asset.updated_at),
+        toEpochMs(asset.created_at),
+        toEpochMs(release.published_at),
+        toEpochMs(release.created_at),
+      );
       candidates.push({
         release,
         asset,
+        releaseKey,
+        timestamp,
         score: scoreAssetForSpec(asset, spec, release),
       });
     }
   }
 
   if (candidates.length === 0) return null;
-  candidates.sort((a, b) => b.score - a.score);
+  candidates.sort((a, b) => {
+    // Within the same release, let the variant bonus (e.g. versioned APK over -latest alias,
+    // Setup installer over Portable EXE) win over 1-5s asset upload skew.
+    if (a.releaseKey && a.releaseKey === b.releaseKey) {
+      const bonusA = a.score % 1000;
+      const bonusB = b.score % 1000;
+      if (bonusA !== bonusB) return bonusB - bonusA;
+    }
+    return b.score - a.score;
+  });
   return {
     release: candidates[0].release,
     asset: candidates[0].asset,
@@ -382,7 +413,9 @@ export function resolveReleaseTargets(params: {
       );
       const matched = matchingAssets[0];
       const parsedAndroid =
-        spec.id === 'android_apk' ? parseAndroidVersionFromAssetName(matched.name) : null;
+        spec.id === 'android_apk' || spec.id === 'android_beta_apk'
+          ? parseAndroidVersionFromAssetName(matched.name)
+          : null;
       return {
         id: spec.id,
         platform: spec.platform,
@@ -464,12 +497,15 @@ async function fetchDirectGitHubReleaseFallback(repo = 'harshthakur750556/KOVA')
       assetReleaseUrls,
     });
 
-    const androidTarget = resolvedTargets.find((t) => t.id === 'android_apk');
-    let androidVersion: AndroidReleaseVersionInfo | null = null;
-    if (androidTarget?.available) {
+    const resolveAndroidManifest = async (
+      target: ResolvedReleaseTarget | undefined,
+      manifestFileName: string,
+    ): Promise<AndroidReleaseVersionInfo | null> => {
+      if (!target?.available) return null;
+      let resolved: AndroidReleaseVersionInfo | null = null;
       const manifestAsset = rawList
         .flatMap((rel) => rel.assets || [])
-        .find((a) => a.name.toLowerCase() === 'android-version.json' && a.browser_download_url);
+        .find((a) => a.name.toLowerCase() === manifestFileName.toLowerCase() && a.browser_download_url);
       if (manifestAsset?.browser_download_url) {
         try {
           const mCtrl = new AbortController();
@@ -490,7 +526,7 @@ async function fetchDirectGitHubReleaseFallback(repo = 'harshthakur750556/KOVA')
               isBetaClone?: boolean;
             } | null;
             if (mJson?.versionName) {
-              androidVersion = {
+              resolved = {
                 versionName: String(mJson.versionName),
                 versionCode:
                   typeof mJson.versionCode === 'number' && Number.isFinite(mJson.versionCode)
@@ -500,8 +536,8 @@ async function fetchDirectGitHubReleaseFallback(repo = 'harshthakur750556/KOVA')
                 fileName:
                   typeof mJson.fileName === 'string' && mJson.fileName
                     ? mJson.fileName
-                    : androidTarget.fileName,
-                downloadUrl: androidTarget.upstreamUrl || androidTarget.downloadUrl,
+                    : target.fileName,
+                downloadUrl: target.upstreamUrl || target.downloadUrl,
                 persistentKeystore: Boolean(mJson.persistentKeystore),
                 packageName: typeof mJson.packageName === 'string' ? mJson.packageName : null,
                 isBetaClone: Boolean(mJson.isBetaClone),
@@ -512,22 +548,37 @@ async function fetchDirectGitHubReleaseFallback(repo = 'harshthakur750556/KOVA')
           /* ignore manifest parse error */
         }
       }
-      if (!androidVersion) {
-        const parsed = parseAndroidVersionFromAssetName(androidTarget.fileName);
+      if (!resolved) {
+        const parsed = parseAndroidVersionFromAssetName(target.fileName);
         if (parsed) {
-          androidVersion = {
+          resolved = {
             versionName: parsed.versionName,
             versionCode: parsed.versionCode,
             buildDate: parsed.buildDate,
-            fileName: androidTarget.fileName,
-            downloadUrl: androidTarget.upstreamUrl || androidTarget.downloadUrl,
+            fileName: target.fileName,
+            downloadUrl: target.upstreamUrl || target.downloadUrl,
+            isBetaClone: target.id === 'android_beta_apk',
+            packageName:
+              target.id === 'android_beta_apk' ? 'com.xeno.kova.beta' : 'com.xeno.kova',
           };
         }
       }
-      if (androidVersion && !androidTarget.versionLabel) {
-        androidTarget.versionLabel = `v${androidVersion.versionName}`;
+      if (resolved && !target.versionLabel) {
+        target.versionLabel = `v${resolved.versionName}`;
       }
-    }
+      return resolved;
+    };
+
+    const [androidVersion, androidBetaVersion] = await Promise.all([
+      resolveAndroidManifest(
+        resolvedTargets.find((t) => t.id === 'android_apk'),
+        'android-version.json',
+      ),
+      resolveAndroidManifest(
+        resolvedTargets.find((t) => t.id === 'android_beta_apk'),
+        'android-beta-version.json',
+      ),
+    ]);
 
     return {
       tagName: primaryRelease.tag_name || 'latest',
@@ -537,6 +588,7 @@ async function fetchDirectGitHubReleaseFallback(repo = 'harshthakur750556/KOVA')
       repoUrl: `https://github.com/${repo}`,
       actionsUrl: primaryRelease.html_url || buildGitHubReleasesPageUrl(repo),
       androidVersion,
+      androidBetaVersion,
       targets: resolvedTargets,
     };
   } catch {
@@ -569,7 +621,11 @@ export async function fetchClientLatestReleaseInfo(options?: {
           ok?: boolean;
           release?: GitHubReleaseInfo;
         } | null;
-        if (json?.ok && json.release && (json.release.liveFromGitHub || json.release.androidVersion)) {
+        if (
+          json?.ok &&
+          json.release &&
+          (json.release.liveFromGitHub || json.release.androidVersion || json.release.androidBetaVersion)
+        ) {
           cachedClientRelease = { atMs: Date.now(), release: json.release };
           return json.release;
         }

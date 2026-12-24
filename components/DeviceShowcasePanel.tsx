@@ -19,6 +19,7 @@ import {
   Cloud,
   Sparkles,
   AlertTriangle,
+  Bug,
 } from 'lucide-react';
 import type { GitHubReleaseInfo, GitHubReleaseTarget, ReleaseTargetId } from '@/lib/types';
 import {
@@ -48,6 +49,7 @@ const TARGET_ICONS: Record<ReleaseTargetId, React.ComponentType<{ className?: st
   windows_exe: Monitor,
   linux_deb: Terminal,
   android_apk: Smartphone,
+  android_beta_apk: Bug,
 };
 
 const HOST_ICONS: Record<HostingServiceId, React.ComponentType<{ className?: string }>> = {
@@ -235,7 +237,9 @@ export function DeviceShowcasePanel({
                         {target.versionLabel ||
                           (target.id === 'android_apk' && release?.androidVersion?.versionName
                             ? `v${release.androidVersion.versionName}`
-                            : release?.tagName || 'latest')}
+                            : target.id === 'android_beta_apk' && release?.androidBetaVersion?.versionName
+                              ? `v${release.androidBetaVersion.versionName}`
+                              : release?.tagName || 'latest')}
                       </div>
                     </div>
                   </div>

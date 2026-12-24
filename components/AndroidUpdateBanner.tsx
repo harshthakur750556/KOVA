@@ -132,9 +132,12 @@ export function AndroidUpdateBanner() {
       lastCheckAtRef.current = now;
       try {
         const release = await fetchClientLatestReleaseInfo({ bypassCache: force });
-        if (cancelled || !release?.androidVersion) return;
-        const latest = release.androidVersion;
-        if (!latest.downloadUrl) return;
+        if (cancelled || !release) return;
+        const isBetaInstall = Boolean(
+          current.isBetaClone || current.packageName === 'com.xeno.kova.beta',
+        );
+        const latest = isBetaInstall ? release.androidBetaVersion : release.androidVersion;
+        if (!latest?.downloadUrl) return;
         const newer = isNewerAndroidRelease(current, latest);
         logBetaEvent(
           'UPDATER',

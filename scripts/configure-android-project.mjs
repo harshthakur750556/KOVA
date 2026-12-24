@@ -1328,7 +1328,7 @@ public final class KovaBetaLogger {
     }
 
     public static void log(Context ctx, String level, String tag, String message) {
-        if (ctx == null) return;
+        if (!BETA_BUILD || ctx == null) return;
         try {
             String lvl = (level == null || level.isEmpty()) ? "INFO" : level.toUpperCase(Locale.US);
             String tg = (tag == null || tag.isEmpty()) ? "NATIVE" : tag.toUpperCase(Locale.US);
@@ -1374,7 +1374,7 @@ public final class KovaBetaLogger {
     }
 
     public static String readAll(Context ctx) {
-        if (ctx == null) return "";
+        if (!BETA_BUILD || ctx == null) return "";
         synchronized (LOCK) {
             File f = getLogFile(ctx.getApplicationContext());
             if (!f.exists() || f.length() == 0L) return "";
@@ -1393,7 +1393,7 @@ public final class KovaBetaLogger {
         JSONObject obj = new JSONObject();
         int lines = 0;
         long bytes = 0L;
-        if (ctx != null) {
+        if (BETA_BUILD && ctx != null) {
             synchronized (LOCK) {
                 File f = getLogFile(ctx.getApplicationContext());
                 if (f.exists()) {
@@ -1416,7 +1416,7 @@ public final class KovaBetaLogger {
     }
 
     public static void clear(Context ctx) {
-        if (ctx == null) return;
+        if (!BETA_BUILD || ctx == null) return;
         synchronized (LOCK) {
             File f = getLogFile(ctx.getApplicationContext());
             if (f.exists()) {
@@ -1428,6 +1428,11 @@ public final class KovaBetaLogger {
     public static String saveToDownloads(Context ctx, String rawName, String content) {
         JSONObject res = new JSONObject();
         try {
+            if (!BETA_BUILD) {
+                res.put("ok", false);
+                res.put("error", "Diagnostic log export is only available in KOVA Beta developer builds");
+                return res.toString();
+            }
             if (ctx == null || content == null) {
                 res.put("ok", false);
                 res.put("error", "Missing log content or Android context");

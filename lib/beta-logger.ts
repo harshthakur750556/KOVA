@@ -1,5 +1,6 @@
 import { getApiOrigin } from './api-url';
 import { getAppRuntimeKind, readBrowserPlatformSignals } from './platform-env';
+import { evaluateFeatureRegistry, formatFeatureRegistryReport } from './feature-registry';
 
 export type BetaLogLevel = 'info' | 'warn' | 'error' | 'action';
 
@@ -73,6 +74,20 @@ export function isBetaBuildMode(): boolean {
   }
   const native = getNativeStatsSafe();
   return Boolean(native?.isBetaClone);
+}
+
+/**
+ * Diagnostic logging is active in Developer Beta builds (`com.xeno.kova.beta`)
+ * and local dev/test environments, and disabled strictly in Stable consumer builds
+ * compiled with `NEXT_PUBLIC_KOVA_BETA_BUILD === '0'`.
+ */
+export function isDiagnosticLoggingEnabled(): boolean {
+  const native = getNativeStatsSafe();
+  if (native?.isBetaClone) return true;
+  if (typeof process !== 'undefined' && process.env?.NEXT_PUBLIC_KOVA_BETA_BUILD === '0') {
+    return false;
+  }
+  return true;
 }
 
 export function getNativeBetaLoggerBridge(): KovaNativeBetaLoggerBridge | null {
@@ -297,6 +312,7 @@ export function initBetaLogger(): void {
 
 export function installGlobalBetaErrorHooks(): void {
   if (typeof window === 'undefined' || globalHooksInstalled) return;
+  if (!isDiagnosticLoggingEnabled()) return;
   globalHooksInstalled = true;
   initBetaLogger();
 
@@ -400,9 +416,6 @@ export function logBetaEvent(
   details?: Record<string, unknown>,
   level: BetaLogLevel = 'info',
 ): BetaLogEntry {
-  if (typeof window !== 'undefined' && !initialized) {
-    initBetaLogger();
-  }
   const entry: BetaLogEntry = {
     id: nextSeqId++,
     ts: new Date().toISOString(),
@@ -413,6 +426,14 @@ export function logBetaEvent(
       ? { details: sanitizeLogValue(details) as Record<string, unknown> }
       : {}),
   };
+
+  if (!isDiagnosticLoggingEnabled()) {
+    return entry;
+  }
+
+  if (typeof window !== 'undefined' && !initialized) {
+    initBetaLogger();
+  }
 
   logEntries.push(entry);
   if (logEntries.length > MAX_IN_MEMORY_ENTRIES) {
@@ -556,6 +577,16 @@ export function buildBetaDiagnosticReport(context?: BetaDiagnosticReportContext)
     .map(([k, v]) => `${k}=${v}`)
     .join(' ');
 
+  const featureRegistryReport = formatFeatureRegistryReport(
+    evaluateFeatureRegistry({
+      isBetaBuild: summary.isBetaClone || isDiagnosticLoggingEnabled(),
+      packageName: summary.packageName || undefined,
+      offlineCount: context?.offlineCount,
+      totalTracks: context?.totalTracks,
+      cloudUserUid: context?.cloudUserUid,
+    }),
+  );
+
   const lines: string[] = [
     '============================================================',
     'KOVA BETA DIAGNOSTIC REPORT',
@@ -574,6 +605,11 @@ export function buildBetaDiagnosticReport(context?: BetaDiagnosticReportContext)
     `AppState          : nav=${context?.activeNav || '?'} playing=${String(Boolean(context?.isPlaying))} track="${context?.currentTrackTitle || 'None'}" artist="${context?.currentTrackArtist || ''}" source="${context?.activeSourceLabel || 'None'}" offline=${context?.offlineCount ?? '?'}/${context?.totalTracks ?? '?'}`,
     `Counts            : appLogs=${summary.totalAppLogs} errors=${summary.errorCount} warnings=${summary.warnCount} nativeLines=${summary.nativeLines} nativeBytes=${summary.nativeBytes}`,
     `Categories        : ${categoryLine || 'none'}`,
+    '',
+    '------------------------------------------------------------',
+    'FEATURE REGISTRY SNAPSHOT',
+    '------------------------------------------------------------',
+    featureRegistryReport,
     '',
     '------------------------------------------------------------',
     `HIGHLIGHTED ERRORS & WARNINGS (${issues.length} most recent)`,

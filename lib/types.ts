@@ -233,7 +233,7 @@ export interface ListeningEvent {
   playedAt: string;
 }
 
-export type ReleaseTargetId = 'windows_exe' | 'linux_deb' | 'android_apk';
+export type ReleaseTargetId = 'windows_exe' | 'linux_deb' | 'android_apk' | 'android_beta_apk';
 
 export interface RankedArtistEntry {
   rank: number;
@@ -278,6 +278,7 @@ export interface GitHubReleaseInfo {
   repoUrl?: string;
   actionsUrl?: string;
   androidVersion?: AndroidReleaseVersionInfo | null;
+  androidBetaVersion?: AndroidReleaseVersionInfo | null;
   targets: GitHubReleaseTarget[];
 }
 

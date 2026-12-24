@@ -224,16 +224,22 @@ export async function GET(req: NextRequest) {
     canonicalReachable,
   });
 
-  const androidTarget = resolvedTargets.find((t) => t.id === 'android_apk');
-  let androidVersion: AndroidReleaseVersionInfo | null = null;
-  if (androidTarget?.available) {
+  const resolveAndroidVersion = async (
+    target: (typeof resolvedTargets)[number] | undefined,
+    manifestFileName: string,
+    defaultBeta: boolean,
+  ): Promise<AndroidReleaseVersionInfo | null> => {
+    if (!target?.available) return null;
+    let resolved: AndroidReleaseVersionInfo | null = null;
     const manifestAsset =
       (primaryRelease?.assets || []).find(
-        (a) => a.name.toLowerCase() === 'android-version.json' && a.browser_download_url,
+        (a) => a.name.toLowerCase() === manifestFileName.toLowerCase() && a.browser_download_url,
       ) ||
       allReleases
         .flatMap((rel) => rel.assets || [])
-        .find((a) => a.name.toLowerCase() === 'android-version.json' && a.browser_download_url);
+        .find(
+          (a) => a.name.toLowerCase() === manifestFileName.toLowerCase() && a.browser_download_url,
+        );
     if (manifestAsset?.browser_download_url) {
       try {
         const parsedManifestUrl = new URL(manifestAsset.browser_download_url);
@@ -261,7 +267,7 @@ export async function GET(req: NextRequest) {
               isBetaClone?: boolean;
             } | null;
             if (mJson?.versionName) {
-              androidVersion = {
+              resolved = {
                 versionName: String(mJson.versionName),
                 versionCode:
                   typeof mJson.versionCode === 'number' && Number.isFinite(mJson.versionCode)
@@ -271,11 +277,17 @@ export async function GET(req: NextRequest) {
                 fileName:
                   typeof mJson.fileName === 'string' && mJson.fileName
                     ? mJson.fileName
-                    : androidTarget.fileName,
-                downloadUrl: androidTarget.upstreamUrl || androidTarget.downloadUrl,
+                    : target.fileName,
+                downloadUrl: target.upstreamUrl || target.downloadUrl,
                 persistentKeystore: Boolean(mJson.persistentKeystore),
-                packageName: typeof mJson.packageName === 'string' ? mJson.packageName : null,
-                isBetaClone: Boolean(mJson.isBetaClone),
+                packageName:
+                  typeof mJson.packageName === 'string'
+                    ? mJson.packageName
+                    : defaultBeta
+                      ? 'com.xeno.kova.beta'
+                      : 'com.xeno.kova',
+                isBetaClone:
+                  typeof mJson.isBetaClone === 'boolean' ? mJson.isBetaClone : defaultBeta,
               };
             }
           }
@@ -284,22 +296,38 @@ export async function GET(req: NextRequest) {
         /* fallback to filename parsing */
       }
     }
-    if (!androidVersion) {
-      const parsedFromName = parseAndroidVersionFromAssetName(androidTarget.fileName);
+    if (!resolved) {
+      const parsedFromName = parseAndroidVersionFromAssetName(target.fileName);
       if (parsedFromName) {
-        androidVersion = {
+        resolved = {
           versionName: parsedFromName.versionName,
           versionCode: parsedFromName.versionCode,
           buildDate: parsedFromName.buildDate,
-          fileName: androidTarget.fileName,
-          downloadUrl: androidTarget.upstreamUrl || androidTarget.downloadUrl,
+          fileName: target.fileName,
+          downloadUrl: target.upstreamUrl || target.downloadUrl,
+          packageName: defaultBeta ? 'com.xeno.kova.beta' : 'com.xeno.kova',
+          isBetaClone: defaultBeta,
         };
       }
     }
-    if (androidVersion && !androidTarget.versionLabel) {
-      androidTarget.versionLabel = `v${androidVersion.versionName}`;
+    if (resolved && !target.versionLabel) {
+      target.versionLabel = `v${resolved.versionName}`;
     }
-  }
+    return resolved;
+  };
+
+  const [androidVersion, androidBetaVersion] = await Promise.all([
+    resolveAndroidVersion(
+      resolvedTargets.find((t) => t.id === 'android_apk'),
+      'android-version.json',
+      false,
+    ),
+    resolveAndroidVersion(
+      resolvedTargets.find((t) => t.id === 'android_beta_apk'),
+      'android-beta-version.json',
+      true,
+    ),
+  ]);
 
   const info: GitHubReleaseInfo = {
     tagName: primaryRelease?.tag_name || 'latest',
@@ -309,6 +337,7 @@ export async function GET(req: NextRequest) {
     repoUrl,
     actionsUrl: primaryRelease?.html_url || releasesUrl,
     androidVersion,
+    androidBetaVersion,
     targets: resolvedTargets,
   };
 

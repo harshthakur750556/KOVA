@@ -32,15 +32,15 @@ on:
         required: false
         default: true
       build_apk:
-        description: 'Build signed versioned Android APK'
+        description: 'Build signed stable Android APK (com.xeno.kova)'
         type: boolean
         required: false
         default: true
-      beta_clone:
-        description: 'Build side-by-side KOVA Beta Testing APK clone (com.xeno.kova.beta) with deep diagnostic logging'
+      build_beta_apk:
+        description: 'Build signed developer Beta APK (com.xeno.kova.beta) with logs & feature registry'
         type: boolean
         required: false
-        default: false
+        default: true
       publish_release:
         description: 'Publish built installers & media tools to a GitHub Release'
         type: boolean
@@ -92,6 +92,7 @@ jobs:
       should_build_desktop: ${{ steps.meta.outputs.should_build_desktop }}
       should_build_tools: ${{ steps.meta.outputs.should_build_tools }}
       should_build_apk: ${{ steps.meta.outputs.should_build_apk }}
+      should_build_beta_apk: ${{ steps.meta.outputs.should_build_beta_apk }}
       should_publish_release: ${{ steps.meta.outputs.should_publish_release }}
       release_tag: ${{ steps.meta.outputs.release_tag }}
       apk_version_name: ${{ steps.meta.outputs.apk_version_name }}
@@ -100,7 +101,9 @@ jobs:
       apk_file_name: ${{ steps.meta.outputs.apk_file_name }}
       apk_latest_alias: ${{ steps.meta.outputs.apk_latest_alias }}
       apk_package_name: ${{ steps.meta.outputs.apk_package_name }}
-      is_beta_clone: ${{ steps.meta.outputs.is_beta_clone }}
+      apk_beta_file_name: ${{ steps.meta.outputs.apk_beta_file_name }}
+      apk_beta_latest_alias: ${{ steps.meta.outputs.apk_beta_latest_alias }}
+      apk_beta_package_name: ${{ steps.meta.outputs.apk_beta_package_name }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -161,7 +164,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_DESKTOP: ${{ inputs.build_desktop }}
           INPUT_APK: ${{ inputs.build_apk }}
-          INPUT_BETA_CLONE: ${{ inputs.beta_clone }}
+          INPUT_BETA_APK: ${{ inputs.build_beta_apk }}
           INPUT_RELEASE: ${{ inputs.publish_release }}
           INPUT_TAG: ${{ inputs.release_tag }}
           EVENT_RELEASE_TAG: ${{ github.event.release.tag_name }}
@@ -176,12 +179,12 @@ jobs:
           BUILD_DESKTOP="true"
           BUILD_TOOLS="true"
           BUILD_APK="true"
-          IS_BETA_CLONE="false"
+          BUILD_BETA_APK="true"
           PUBLISH_RELEASE="true"
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             BUILD_DESKTOP="${INPUT_DESKTOP:-true}"
             BUILD_APK="${INPUT_APK:-true}"
-            IS_BETA_CLONE="${INPUT_BETA_CLONE:-false}"
+            BUILD_BETA_APK="${INPUT_BETA_APK:-true}"
             PUBLISH_RELEASE="${INPUT_RELEASE:-true}"
           fi
 
@@ -200,21 +203,21 @@ jobs:
           BUILD_DATE=$(date -u +%Y.%m.%d)
           APK_VERSION_NAME="${BASE_VER}.${RUN_NUMBER}-${BUILD_DATE}"
           APK_VERSION_CODE=$((1000 + RUN_NUMBER))
-          if [ "$IS_BETA_CLONE" = "true" ]; then
-            APK_FILE_NAME="KOVA-beta-android-v${APK_VERSION_NAME}.apk"
-            APK_LATEST_ALIAS="KOVA-beta-android-latest.apk"
-            APK_PACKAGE_NAME="com.xeno.kova.beta"
-          else
-            APK_FILE_NAME="KOVA-android-v${APK_VERSION_NAME}.apk"
-            APK_LATEST_ALIAS="KOVA-android-latest.apk"
-            APK_PACKAGE_NAME="com.xeno.kova"
-          fi
+
+          APK_FILE_NAME="KOVA-android-v${APK_VERSION_NAME}.apk"
+          APK_LATEST_ALIAS="KOVA-android-latest.apk"
+          APK_PACKAGE_NAME="com.xeno.kova"
+
+          APK_BETA_FILE_NAME="KOVA-beta-android-v${APK_VERSION_NAME}.apk"
+          APK_BETA_LATEST_ALIAS="KOVA-beta-android-latest.apk"
+          APK_BETA_PACKAGE_NAME="com.xeno.kova.beta"
 
           echo "checkout_ref=${SHA}" >> "$GITHUB_OUTPUT"
           echo "lock_updated=${UPDATED}" >> "$GITHUB_OUTPUT"
           echo "should_build_desktop=${BUILD_DESKTOP}" >> "$GITHUB_OUTPUT"
           echo "should_build_tools=${BUILD_TOOLS}" >> "$GITHUB_OUTPUT"
           echo "should_build_apk=${BUILD_APK}" >> "$GITHUB_OUTPUT"
+          echo "should_build_beta_apk=${BUILD_BETA_APK}" >> "$GITHUB_OUTPUT"
           echo "should_publish_release=${PUBLISH_RELEASE}" >> "$GITHUB_OUTPUT"
           echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "apk_version_name=${APK_VERSION_NAME}" >> "$GITHUB_OUTPUT"
@@ -223,12 +226,15 @@ jobs:
           echo "apk_file_name=${APK_FILE_NAME}" >> "$GITHUB_OUTPUT"
           echo "apk_latest_alias=${APK_LATEST_ALIAS}" >> "$GITHUB_OUTPUT"
           echo "apk_package_name=${APK_PACKAGE_NAME}" >> "$GITHUB_OUTPUT"
-          echo "is_beta_clone=${IS_BETA_CLONE}" >> "$GITHUB_OUTPUT"
+          echo "apk_beta_file_name=${APK_BETA_FILE_NAME}" >> "$GITHUB_OUTPUT"
+          echo "apk_beta_latest_alias=${APK_BETA_LATEST_ALIAS}" >> "$GITHUB_OUTPUT"
+          echo "apk_beta_package_name=${APK_BETA_PACKAGE_NAME}" >> "$GITHUB_OUTPUT"
 
           {
             echo "### KOVA Pipeline Plan"
             echo "- Commit: \`${SHA:0:7}\`"
-            echo "- Android APK version: \`v${APK_VERSION_NAME}\` (versionCode \`${APK_VERSION_CODE}\`, package \`${APK_PACKAGE_NAME}\`, beta \`${IS_BETA_CLONE}\`)"
+            echo "- Stable Android APK: \`${BUILD_APK}\` · \`v${APK_VERSION_NAME}\` (code \`${APK_VERSION_CODE}\`, \`${APK_PACKAGE_NAME}\`)"
+            echo "- Developer Beta APK: \`${BUILD_BETA_APK}\` · \`v${APK_VERSION_NAME}\` (code \`${APK_VERSION_CODE}\`, \`${APK_BETA_PACKAGE_NAME}\`, logs + feature registry)"
             echo "- Release tag: \`${TAG}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -253,7 +259,7 @@ jobs:
           npm install --no-audit --no-fund
           ./node_modules/.bin/tsc --noEmit
           bun test lib/
-          ./node_modules/.bin/eslint lib/ytdlp-engine.ts lib/ytdlp-engine.test.ts app/api/ytdlp-audio/route.ts lib/audio-engine.ts lib/background-daemon.ts lib/release-links.ts lib/release-links.test.ts lib/beta-logger.ts lib/beta-logger.test.ts scripts/setup-media-tools.mjs scripts/configure-android-project.mjs scripts/setup-android-keystore.mjs scripts/prepare-app-icons.mjs scripts/prepare-android-web.mjs
+          ./node_modules/.bin/eslint lib/ytdlp-engine.ts lib/ytdlp-engine.test.ts app/api/ytdlp-audio/route.ts lib/audio-engine.ts lib/background-daemon.ts lib/release-links.ts lib/release-links.test.ts lib/beta-logger.ts lib/beta-logger.test.ts lib/feature-registry.ts lib/feature-registry.test.ts scripts/setup-media-tools.mjs scripts/configure-android-project.mjs scripts/setup-android-keystore.mjs scripts/prepare-app-icons.mjs scripts/prepare-android-web.mjs
 
   setup-media-tools-linux:
     name: Stage 2 · Package yt-dlp + aria2c (Linux)
@@ -413,7 +419,7 @@ jobs:
           if-no-files-found: error
 
   build-android-apk:
-    name: Stage 2 · Build Signed Android APK
+    name: Stage 2 · Build Stable Android APK (com.xeno.kova)
     needs: [reset-bun-lock, verify-quality]
     if: ${{ needs.reset-bun-lock.outputs.should_build_apk == 'true' }}
     runs-on: ubuntu-latest
@@ -433,11 +439,11 @@ jobs:
           set -euo pipefail
           npm install --no-audit --no-fund
           npm install --no-save --no-audit --no-fund "@capacitor/core@${CAPACITOR_VERSION}" "@capacitor/cli@${CAPACITOR_VERSION}" "@capacitor/android@${CAPACITOR_VERSION}"
-      - name: Build locally bundled KOVA mobile web bundle
+      - name: Build locally bundled KOVA stable mobile web bundle
         env:
           NEXT_PUBLIC_KOVA_API_ORIGIN: ${{ inputs.api_origin || vars.KOVA_APP_URL || 'https://kova.harshthakur750556.workers.dev' }}
-          KOVA_BETA_CLONE: ${{ needs.reset-bun-lock.outputs.is_beta_clone }}
-          NEXT_PUBLIC_KOVA_BETA_BUILD: ${{ needs.reset-bun-lock.outputs.is_beta_clone == 'true' && '1' || '0' }}
+          KOVA_BETA_CLONE: 'false'
+          NEXT_PUBLIC_KOVA_BETA_BUILD: '0'
         run: |
           set -euo pipefail
           node scripts/prepare-android-web.mjs
@@ -447,7 +453,7 @@ jobs:
           KOVA_ANDROID_VERSION_CODE: ${{ needs.reset-bun-lock.outputs.apk_version_code }}
           KOVA_ANDROID_VERSION_NAME: ${{ needs.reset-bun-lock.outputs.apk_version_name }}
           KOVA_API_ORIGIN: ${{ inputs.api_origin || vars.KOVA_APP_URL || 'https://kova.harshthakur750556.workers.dev' }}
-          KOVA_BETA_CLONE: ${{ needs.reset-bun-lock.outputs.is_beta_clone }}
+          KOVA_BETA_CLONE: 'false'
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           SECRET_STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           SECRET_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -496,7 +502,7 @@ jobs:
 
           echo "Android Release Keystore Fingerprint:"
           keytool -list -v -keystore android/app/kova-release.keystore -alias "$KEY_ALIAS" -storepass "$STORE_PASS" | grep -E "SHA1:|SHA256:" || true
-      - name: Assemble Signed Versioned Android Release APK
+      - name: Assemble Signed Stable Android Release APK
         env:
           KOVA_KEYSTORE_PATH: kova-release.keystore
           KOVA_KEYSTORE_PASSWORD: ${{ env.KOVA_RESOLVED_STORE_PASS }}
@@ -508,7 +514,7 @@ jobs:
           APK_FILE_NAME: ${{ needs.reset-bun-lock.outputs.apk_file_name }}
           APK_LATEST_ALIAS: ${{ needs.reset-bun-lock.outputs.apk_latest_alias }}
           APK_PACKAGE_NAME: ${{ needs.reset-bun-lock.outputs.apk_package_name }}
-          IS_BETA_CLONE: ${{ needs.reset-bun-lock.outputs.is_beta_clone }}
+          IS_BETA_CLONE: 'false'
           PERSISTENT_KEYSTORE: ${{ steps.signing.outputs.persistent }}
         run: |
           set -euo pipefail
@@ -565,7 +571,8 @@ jobs:
               fileName: process.env.APK_FILE_NAME,
               latestAlias: process.env.APK_LATEST_ALIAS,
               packageName: process.env.APK_PACKAGE_NAME,
-              isBetaClone: process.env.IS_BETA_CLONE === 'true',
+              isBetaClone: false,
+              channel: 'stable',
               persistentKeystore: process.env.PERSISTENT_KEYSTORE === 'true',
               publishedAt: new Date().toISOString()
             }, null, 2));
@@ -577,17 +584,164 @@ jobs:
           path: dist-android/*
           if-no-files-found: error
 
-  # Stage 3: Publish GitHub Release with versioned APK, canonical alias, version manifest & desktop/tools
+  build-android-apk-beta:
+    name: Stage 2 · Build Developer Beta APK (com.xeno.kova.beta)
+    needs: [reset-bun-lock, verify-quality]
+    if: ${{ needs.reset-bun-lock.outputs.should_build_beta_apk == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.reset-bun-lock.outputs.checkout_ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install dependencies & Capacitor Android toolchain
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund
+          npm install --no-save --no-audit --no-fund "@capacitor/core@${CAPACITOR_VERSION}" "@capacitor/cli@${CAPACITOR_VERSION}" "@capacitor/android@${CAPACITOR_VERSION}"
+      - name: Build locally bundled KOVA developer beta web bundle
+        env:
+          NEXT_PUBLIC_KOVA_API_ORIGIN: ${{ inputs.api_origin || vars.KOVA_APP_URL || 'https://kova.harshthakur750556.workers.dev' }}
+          KOVA_BETA_CLONE: 'true'
+          NEXT_PUBLIC_KOVA_BETA_BUILD: '1'
+        run: |
+          set -euo pipefail
+          node scripts/prepare-android-web.mjs
+      - name: Configure Beta Android project, keystore check & in-place updater
+        id: signing
+        env:
+          KOVA_ANDROID_VERSION_CODE: ${{ needs.reset-bun-lock.outputs.apk_version_code }}
+          KOVA_ANDROID_VERSION_NAME: ${{ needs.reset-bun-lock.outputs.apk_version_name }}
+          KOVA_API_ORIGIN: ${{ inputs.api_origin || vars.KOVA_APP_URL || 'https://kova.harshthakur750556.workers.dev' }}
+          KOVA_BETA_CLONE: 'true'
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SECRET_STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SECRET_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          rm -rf android
+          rm -f capacitor.config.ts
+          node scripts/prepare-app-icons.mjs
+          npx cap add android
+          npx cap sync android
+          node scripts/configure-android-project.mjs
+          rm -f android/app/kova-release.keystore
+
+          KEY_ALIAS="${SECRET_KEY_ALIAS:-kova}"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASS" ]; then
+            KEY_PASS="${SECRET_KEY_PASS:-$SECRET_STORE_PASS}"
+            STORE_PASS="$SECRET_STORE_PASS"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > android/app/kova-release.keystore
+            echo "persistent=true" >> "$GITHUB_OUTPUT"
+            echo "Using persistent GitHub Secrets keystore — in-place Beta upgrades enabled!"
+          else
+            STORE_PASS="$(openssl rand -hex 20)"
+            KEY_PASS="$STORE_PASS"
+            keytool -genkeypair -noprompt -storetype PKCS12 \
+              -keystore android/app/kova-release.keystore \
+              -alias "$KEY_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$STORE_PASS" \
+              -keypass "$KEY_PASS" \
+              -dname "CN=KOVA Beta, OU=Developer, O=xeno, L=Global, S=Global, C=US"
+            echo "persistent=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          echo "::add-mask::$STORE_PASS"
+          echo "::add-mask::$KEY_PASS"
+          echo "KOVA_RESOLVED_STORE_PASS=$STORE_PASS" >> "$GITHUB_ENV"
+          echo "KOVA_RESOLVED_KEY_PASS=$KEY_PASS" >> "$GITHUB_ENV"
+          echo "KOVA_RESOLVED_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+      - name: Assemble Signed Developer Beta Android Release APK
+        env:
+          KOVA_KEYSTORE_PATH: kova-release.keystore
+          KOVA_KEYSTORE_PASSWORD: ${{ env.KOVA_RESOLVED_STORE_PASS }}
+          KOVA_KEY_ALIAS: ${{ env.KOVA_RESOLVED_KEY_ALIAS }}
+          KOVA_KEY_PASSWORD: ${{ env.KOVA_RESOLVED_KEY_PASS }}
+          APK_VERSION_NAME: ${{ needs.reset-bun-lock.outputs.apk_version_name }}
+          APK_VERSION_CODE: ${{ needs.reset-bun-lock.outputs.apk_version_code }}
+          APK_BUILD_DATE: ${{ needs.reset-bun-lock.outputs.apk_build_date }}
+          APK_FILE_NAME: ${{ needs.reset-bun-lock.outputs.apk_beta_file_name }}
+          APK_LATEST_ALIAS: ${{ needs.reset-bun-lock.outputs.apk_beta_latest_alias }}
+          APK_PACKAGE_NAME: ${{ needs.reset-bun-lock.outputs.apk_beta_package_name }}
+          IS_BETA_CLONE: 'true'
+          PERSISTENT_KEYSTORE: ${{ steps.signing.outputs.persistent }}
+        run: |
+          set -euo pipefail
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+          APK_FILE=$(find app/build/outputs/apk/release -name "*.apk" ! -name "*-unsigned.apk" | head -n 1)
+          if [ -z "$APK_FILE" ]; then
+            echo "Error: Signed Beta release APK was not produced in app/build/outputs/apk/release"
+            ls -la app/build/outputs/apk/release || true
+            exit 1
+          fi
+          BUILD_TOOLS_DIR=$(find "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1 || true)
+          if [ -n "$BUILD_TOOLS_DIR" ] && [ -x "$BUILD_TOOLS_DIR/apksigner" ]; then
+            if [ -f "app/${KOVA_KEYSTORE_PATH}" ]; then
+              if ! "$BUILD_TOOLS_DIR/zipalign" -c 4 "$APK_FILE" >/dev/null 2>&1; then
+                "$BUILD_TOOLS_DIR/zipalign" -f -p 4 "$APK_FILE" "${APK_FILE}.aligned"
+                mv "${APK_FILE}.aligned" "$APK_FILE"
+              fi
+              "$BUILD_TOOLS_DIR/apksigner" sign \
+                --ks "app/${KOVA_KEYSTORE_PATH}" \
+                --ks-key-alias "$KOVA_KEY_ALIAS" \
+                --ks-pass "env:KOVA_KEYSTORE_PASSWORD" \
+                --key-pass "env:KOVA_KEY_PASSWORD" \
+                --v1-signing-enabled true \
+                --v2-signing-enabled true \
+                --v3-signing-enabled true \
+                "$APK_FILE"
+            fi
+            "$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 24 --verbose --print-certs "$APK_FILE"
+            "$BUILD_TOOLS_DIR/zipalign" -c 4 "$APK_FILE"
+            "$BUILD_TOOLS_DIR/aapt2" dump badging "$APK_FILE" | grep -E "^(package:|sdkVersion:|targetSdkVersion:|minSdkVersion:)" || true
+          fi
+          mkdir -p ../dist-android-beta
+          cp "$APK_FILE" "../dist-android-beta/${APK_FILE_NAME}"
+          cp "$APK_FILE" "../dist-android-beta/${APK_LATEST_ALIAS}"
+          node -e "
+            const fs = require('node:fs');
+            fs.writeFileSync('../dist-android-beta/android-beta-version.json', JSON.stringify({
+              versionName: process.env.APK_VERSION_NAME,
+              versionCode: Number(process.env.APK_VERSION_CODE),
+              buildDate: process.env.APK_BUILD_DATE,
+              fileName: process.env.APK_FILE_NAME,
+              latestAlias: process.env.APK_LATEST_ALIAS,
+              packageName: process.env.APK_PACKAGE_NAME,
+              isBetaClone: true,
+              channel: 'beta_dev',
+              features: ['diagnostic_logging', 'native_log_vault', 'feature_registry'],
+              persistentKeystore: process.env.PERSISTENT_KEYSTORE === 'true',
+              publishedAt: new Date().toISOString()
+            }, null, 2));
+          "
+          ls -lh ../dist-android-beta/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kova-android-apk-beta
+          path: dist-android-beta/*
+          if-no-files-found: error
+
+  # Stage 3: Publish GitHub Release with BOTH Stable & Developer Beta APKs, manifests, desktop & tools
   publish-release:
     name: Stage 3 · Publish GitHub Release Assets
-    needs: [reset-bun-lock, setup-media-tools-linux, setup-media-tools-windows, build-windows-exe, build-linux-deb, build-android-apk]
-    if: ${{ always() && needs.reset-bun-lock.outputs.should_publish_release == 'true' && (needs.build-windows-exe.result == 'success' || needs.build-linux-deb.result == 'success' || needs.build-android-apk.result == 'success') }}
+    needs: [reset-bun-lock, setup-media-tools-linux, setup-media-tools-windows, build-windows-exe, build-linux-deb, build-android-apk, build-android-apk-beta]
+    if: ${{ always() && needs.reset-bun-lock.outputs.should_publish_release == 'true' && (needs.build-windows-exe.result == 'success' || needs.build-linux-deb.result == 'success' || needs.build-android-apk.result == 'success' || needs.build-android-apk-beta.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: release-assets
-      - name: Prepare installers, versioned APK & media tool archives
+      - name: Prepare installers, stable + beta APKs & media tool archives
         run: |
           set -euo pipefail
           mkdir -p out
@@ -602,6 +756,9 @@ jobs:
           fi
           if [ -d release-assets/kova-android-apk ]; then
             cp release-assets/kova-android-apk/* out/
+          fi
+          if [ -d release-assets/kova-android-apk-beta ]; then
+            cp release-assets/kova-android-apk-beta/* out/
           fi
           if [ -d release-assets/kova-media-tools-linux ]; then
             tar -czf out/kova-media-tools-linux.tar.gz -C release-assets/kova-media-tools-linux .
@@ -618,6 +775,9 @@ jobs:
           APK_VERSION_NAME: ${{ needs.reset-bun-lock.outputs.apk_version_name }}
           APK_VERSION_CODE: ${{ needs.reset-bun-lock.outputs.apk_version_code }}
           APK_FILE_NAME: ${{ needs.reset-bun-lock.outputs.apk_file_name }}
+          APK_BETA_FILE_NAME: ${{ needs.reset-bun-lock.outputs.apk_beta_file_name }}
+          STABLE_RESULT: ${{ needs.build-android-apk.result }}
+          BETA_RESULT: ${{ needs.build-android-apk-beta.result }}
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -626,8 +786,18 @@ jobs:
             echo "Error: No release assets found in out/"
             exit 1
           fi
-          TITLE="KOVA ${RELEASE_TAG} · Android v${APK_VERSION_NAME}"
-          NOTES="Android APK: **v${APK_VERSION_NAME}** (build code \`${APK_VERSION_CODE}\`, file \`${APK_FILE_NAME}\`)"
+          TITLE="KOVA ${RELEASE_TAG} · Android v${APK_VERSION_NAME} (Stable + Beta)"
+          NOTES_LINES=()
+          if [ "$STABLE_RESULT" = "success" ]; then
+            NOTES_LINES+=("- **Stable APK (\`com.xeno.kova\`)**: **v${APK_VERSION_NAME}** (code \`${APK_VERSION_CODE}\`, file \`${APK_FILE_NAME}\`)")
+          fi
+          if [ "$BETA_RESULT" = "success" ]; then
+            NOTES_LINES+=("- **Developer Beta APK (\`com.xeno.kova.beta\`)**: **v${APK_VERSION_NAME}** (code \`${APK_VERSION_CODE}\`, file \`${APK_BETA_FILE_NAME}\`) — includes log creation, native crash log vault & live Feature Registry")
+          fi
+          NOTES="$(printf '%s\n' "${NOTES_LINES[@]}")"
+          if [ -z "$NOTES" ]; then
+            NOTES="KOVA ${RELEASE_TAG} installers"
+          fi
           if [ "$RELEASE_TAG" = "latest" ]; then
             gh release delete "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
             gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${RELEASE_TAG}" >/dev/null 2>&1 || true
@@ -642,8 +812,8 @@ jobs:
   # Stage 4: Deploy Hosting (Cloudflare / Vercel) strictly AFTER Stage 2 & Stage 3 finish
   deploy-hosting:
     name: Stage 4 · Deploy Hosting (Cloudflare / Vercel)
-    needs: [reset-bun-lock, verify-quality, setup-media-tools-linux, setup-media-tools-windows, build-windows-exe, build-linux-deb, build-android-apk, publish-release]
-    if: ${{ always() && (inputs.hosting_target || 'auto') != 'none' && needs.verify-quality.result == 'success' && (needs.setup-media-tools-linux.result == 'success' || needs.setup-media-tools-linux.result == 'skipped') && (needs.setup-media-tools-windows.result == 'success' || needs.setup-media-tools-windows.result == 'skipped') && (needs.build-windows-exe.result == 'success' || needs.build-windows-exe.result == 'skipped') && (needs.build-linux-deb.result == 'success' || needs.build-linux-deb.result == 'skipped') && (needs.build-android-apk.result == 'success' || needs.build-android-apk.result == 'skipped') && (needs.publish-release.result == 'success' || needs.publish-release.result == 'skipped') }}
+    needs: [reset-bun-lock, verify-quality, setup-media-tools-linux, setup-media-tools-windows, build-windows-exe, build-linux-deb, build-android-apk, build-android-apk-beta, publish-release]
+    if: ${{ always() && (inputs.hosting_target || 'auto') != 'none' && needs.verify-quality.result == 'success' && (needs.setup-media-tools-linux.result == 'success' || needs.setup-media-tools-linux.result == 'skipped') && (needs.setup-media-tools-windows.result == 'success' || needs.setup-media-tools-windows.result == 'skipped') && (needs.build-windows-exe.result == 'success' || needs.build-windows-exe.result == 'skipped') && (needs.build-linux-deb.result == 'success' || needs.build-linux-deb.result == 'skipped') && (needs.build-android-apk.result == 'success' || needs.build-android-apk.result == 'skipped') && (needs.build-android-apk-beta.result == 'success' || needs.build-android-apk-beta.result == 'skipped') && (needs.publish-release.result == 'success' || needs.publish-release.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

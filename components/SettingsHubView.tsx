@@ -47,7 +47,7 @@ import {
   isNewerAndroidRelease,
 } from '@/lib/release-links';
 import { canAccessAdmin, canAccessChosenSpace, type UserRole } from '@/lib/rbac';
-import type { BetaDiagnosticReportContext } from '@/lib/beta-logger';
+import { isBetaBuildMode, type BetaDiagnosticReportContext } from '@/lib/beta-logger';
 import { useHostingStatus } from '@/hooks/use-hosting-status';
 import { CreatorProfileCard } from './CreatorProfileCard';
 import { FeedbackSectionCard } from './FeedbackSectionCard';
@@ -290,8 +290,14 @@ export function SettingsHubView({
   const offlinePct =
     totalTracks > 0 ? Math.min(100, Math.round((offlineCount / totalTracks) * 100)) : 0;
 
-  const androidVersionInfo: AndroidReleaseVersionInfo | null =
-    latestRelease?.androidVersion || null;
+  const isInstalledBeta = Boolean(
+    installedApk?.isBetaClone || installedApk?.packageName === 'com.xeno.kova.beta',
+  );
+  const showDeveloperTools = isBetaBuildMode() || isInstalledBeta;
+
+  const androidVersionInfo: AndroidReleaseVersionInfo | null = isInstalledBeta
+    ? latestRelease?.androidBetaVersion || null
+    : latestRelease?.androidVersion || null;
   const hasNewerAndroidApk = Boolean(
     installedApk &&
       androidVersionInfo?.downloadUrl &&
@@ -340,15 +346,18 @@ export function SettingsHubView({
         icon: Cloud,
         keywords: ['cloud', 'sync', 'storage', 'offline', 'cache', 'import', 'spotify', 'm3u', 'download', 'apps', 'apk'],
       },
-      {
+    ];
+
+    if (showDeveloperTools) {
+      list.push({
         id: 'diagnostics',
-        label: 'Beta Diagnostics',
-        subtitle: 'App, widget & native bug logs',
+        label: 'Developer Tools',
+        subtitle: 'Logs, crash traces & feature registry',
         group: 'Library & Data',
         icon: Bug,
-        keywords: ['beta', 'log', 'logs', 'diagnostics', 'bug', 'debug', 'report', 'export', 'widget', 'trace'],
-      },
-    ];
+        keywords: ['beta', 'developer', 'log', 'logs', 'diagnostics', 'registry', 'features', 'bug', 'debug', 'report', 'export', 'widget', 'trace'],
+      });
+    }
 
     if (showChosenSpace || showAdminAccess) {
       list.push({
@@ -378,6 +387,7 @@ export function SettingsHubView({
     enabledSourcesCount,
     offlineCount,
     usedBytes,
+    showDeveloperTools,
     showChosenSpace,
     showAdminAccess,
     githubHandle,
@@ -649,15 +659,17 @@ export function SettingsHubView({
           {/* SECTION 1: GENERAL */}
           {effectiveTab === 'general' && (
             <div className="space-y-5">
-              <BetaDiagnosticsPanel
-                compact
-                diagContext={{
-                  ...diagContext,
-                  installedVersionName: installedApk?.versionName ?? diagContext?.installedVersionName,
-                  installedVersionCode: installedApk?.versionCode ?? diagContext?.installedVersionCode,
-                }}
-                onOpenFullTab={() => setActiveTab('diagnostics')}
-              />
+              {showDeveloperTools && (
+                <BetaDiagnosticsPanel
+                  compact
+                  diagContext={{
+                    ...diagContext,
+                    installedVersionName: installedApk?.versionName ?? diagContext?.installedVersionName,
+                    installedVersionCode: installedApk?.versionCode ?? diagContext?.installedVersionCode,
+                  }}
+                  onOpenFullTab={() => setActiveTab('diagnostics')}
+                />
+              )}
 
               {/* Background Playback & Explicit Widget Guidance Box */}
               <section className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] overflow-hidden divide-y divide-[var(--kova-line)]">
@@ -1104,8 +1116,8 @@ export function SettingsHubView({
             </div>
           )}
 
-          {/* SECTION 4B: BETA DIAGNOSTICS */}
-          {effectiveTab === 'diagnostics' && (
+          {/* SECTION 4B: DEVELOPER TOOLS (BETA ONLY) */}
+          {effectiveTab === 'diagnostics' && showDeveloperTools && (
             <BetaDiagnosticsPanel
               diagContext={{
                 ...diagContext,

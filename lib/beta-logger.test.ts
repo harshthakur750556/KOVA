@@ -6,6 +6,7 @@ import {
   formatBetaLogLine,
   getBetaDiagnosticSummary,
   getBetaLogEntries,
+  isDiagnosticLoggingEnabled,
   logBetaEvent,
   redactSensitiveString,
   sanitizeLogValue,
@@ -66,6 +67,8 @@ test('beta-logger records structured logs, summary counters, and formats chronol
     totalTracks: 12,
   });
   assert.ok(report.includes('KOVA BETA DIAGNOSTIC REPORT'));
+  assert.ok(report.includes('FEATURE REGISTRY SNAPSHOT'));
+  assert.ok(report.includes('dev_feature_registry'));
   assert.ok(report.includes('HIGHLIGHTED ERRORS & WARNINGS (2 most recent)'));
   assert.ok(report.includes('switch_failed'));
   assert.ok(report.includes('download_failed'));
@@ -79,4 +82,22 @@ test('beta-logger clears all stored entries cleanly', async () => {
   await clearAllBetaDiagnosticLogs();
   assert.equal(getBetaLogEntries().length, 0);
   assert.equal(getBetaDiagnosticSummary().totalAppLogs, 0);
+});
+
+test('beta-logger disables persistence strictly when NEXT_PUBLIC_KOVA_BETA_BUILD is 0', async () => {
+  await clearAllBetaDiagnosticLogs();
+  const prev = process.env.NEXT_PUBLIC_KOVA_BETA_BUILD;
+  process.env.NEXT_PUBLIC_KOVA_BETA_BUILD = '0';
+  try {
+    assert.equal(isDiagnosticLoggingEnabled(), false);
+    logBetaEvent('AUDIO', 'should_not_persist', { title: 'Test' });
+    assert.equal(getBetaLogEntries().length, 0);
+  } finally {
+    if (prev === undefined) {
+      delete process.env.NEXT_PUBLIC_KOVA_BETA_BUILD;
+    } else {
+      process.env.NEXT_PUBLIC_KOVA_BETA_BUILD = prev;
+    }
+  }
+  assert.equal(isDiagnosticLoggingEnabled(), true);
 });
