@@ -98,7 +98,23 @@ export interface FirestoreErrorInfo {
 let cachedApp: FirebaseApp | null = null;
 let cachedAuth: Auth | null = null;
 let cachedDb: Firestore | null = null;
+let cachedDbMeta: {
+  branch: string;
+  transport: string;
+  databaseId: string;
+  isAndroidWebView: boolean;
+} | null = null;
 let cachedGoogleProvider: GoogleAuthProvider | null = null;
+
+export interface FirestoreConnectionCheckResult {
+  ok: boolean;
+  code?: string;
+  message?: string;
+  transport?: string;
+  databaseId?: string;
+  isAndroidWebView?: boolean;
+  permissionDeniedReachable?: boolean;
+}
 
 export function getFirebaseApp(): FirebaseApp {
   if (!cachedApp) {
@@ -125,10 +141,11 @@ export function getFirebaseDb(): Firestore {
         origin === 'https://localhost' ||
         origin === 'capacitor://localhost' ||
         Boolean((window as unknown as { KovaAndroidAuth?: unknown }).KovaAndroidAuth);
+      const transportOpts = isAndroidWebView
+        ? { experimentalForceLongPolling: true }
+        : { experimentalAutoDetectLongPolling: true };
+      const transport = isAndroidWebView ? 'force_long_polling' : 'auto_detect_long_polling';
       try {
-        const transportOpts = isAndroidWebView
-          ? { experimentalForceLongPolling: true }
-          : { experimentalAutoDetectLongPolling: true };
         cachedDb = initializeFirestore(
           app,
           {
@@ -139,24 +156,47 @@ export function getFirebaseDb(): Firestore {
           },
           firebaseConfig.firestoreDatabaseId,
         );
+        cachedDbMeta = {
+          branch: 'persistent_multi_tab',
+          transport,
+          databaseId: firebaseConfig.firestoreDatabaseId,
+          isAndroidWebView,
+        };
       } catch {
         try {
           cachedDb = initializeFirestore(
             app,
             {
-              ...(isAndroidWebView
-                ? { experimentalForceLongPolling: true }
-                : { experimentalAutoDetectLongPolling: true }),
+              ...transportOpts,
               localCache: persistentLocalCache(),
             },
             firebaseConfig.firestoreDatabaseId,
           );
+          cachedDbMeta = {
+            branch: 'persistent_single_tab',
+            transport,
+            databaseId: firebaseConfig.firestoreDatabaseId,
+            isAndroidWebView,
+          };
         } catch {
           cachedDb = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+          cachedDbMeta = {
+            branch: 'get_firestore_existing',
+            transport: 'existing_instance',
+            databaseId: firebaseConfig.firestoreDatabaseId,
+            isAndroidWebView,
+          };
         }
       }
+      logBetaEvent('AUTH_SYNC', 'firestore_db_init', cachedDbMeta, 'info');
     } else {
       cachedDb = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+      cachedDbMeta = {
+        branch: 'ssr_get_firestore',
+        transport: 'default',
+        databaseId: firebaseConfig.firestoreDatabaseId,
+        isAndroidWebView: false,
+      };
     }
   }
   return cachedDb;
@@ -205,15 +245,51 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   );
 }
 
-export async function verifyFirestoreConnection(): Promise<boolean> {
-  if (typeof window === 'undefined') return false;
-  try {
-    await getDocFromServer(doc(getFirebaseDb(), 'test', 'connection'));
-    return true;
-  } catch (err) {
-    const m = err instanceof Error ? err.message : String(err);
-    return m.toLowerCase().includes('permission') || m.toLowerCase().includes('insufficient');
+export async function verifyFirestoreConnectionDetailed(): Promise<FirestoreConnectionCheckResult> {
+  const databaseId = firebaseConfig.firestoreDatabaseId;
+  if (typeof window === 'undefined') {
+    return {
+      ok: false,
+      code: 'ssr',
+      message: 'Cannot verify Firestore connection outside browser runtime.',
+      databaseId,
+      isAndroidWebView: false,
+    };
   }
+  try {
+    const db = getFirebaseDb();
+    await getDocFromServer(doc(db, 'test', 'connection'));
+    return {
+      ok: true,
+      transport: cachedDbMeta?.transport,
+      databaseId: cachedDbMeta?.databaseId || databaseId,
+      isAndroidWebView: cachedDbMeta?.isAndroidWebView,
+    };
+  } catch (err) {
+    const rawCode =
+      err && typeof err === 'object' && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    const message = err instanceof Error ? err.message : String(err);
+    const lowerMsg = message.toLowerCase();
+    const permissionDeniedReachable =
+      rawCode === 'permission-denied' ||
+      lowerMsg.includes('permission') ||
+      lowerMsg.includes('insufficient');
+    return {
+      ok: permissionDeniedReachable,
+      ...(rawCode ? { code: rawCode } : {}),
+      message: message.slice(0, 500),
+      transport: cachedDbMeta?.transport,
+      databaseId: cachedDbMeta?.databaseId || databaseId,
+      isAndroidWebView: cachedDbMeta?.isAndroidWebView,
+      ...(permissionDeniedReachable ? { permissionDeniedReachable: true } : {}),
+    };
+  }
+}
+
+export async function verifyFirestoreConnection(): Promise<boolean> {
+  return (await verifyFirestoreConnectionDetailed()).ok;
 }
 
 export function subscribeAuth(cb: (user: User | null) => void): Unsubscribe {
@@ -782,6 +858,8 @@ export function subscribeUserProfile(
             savedAt: playbackState.savedAt,
             isPlaying: playbackState.isPlaying,
             posSec: Math.round(playbackState.currentTime),
+            fromCache: snap.metadata.fromCache,
+            hasPendingWrites: snap.metadata.hasPendingWrites,
           },
           'info',
         );
@@ -869,7 +947,16 @@ export function subscribeUserTracks(uid: string, onTracks: (tracks: Track[]) => 
   return onSnapshot(
     collection(getFirebaseDb(), 'users', uid, 'tracks'),
     (snap) => {
-      logBetaEvent('AUTH_SYNC', 'cloud_tracks_snapshot', { count: snap.docs.length }, 'info');
+      logBetaEvent(
+        'AUTH_SYNC',
+        'cloud_tracks_snapshot',
+        {
+          count: snap.docs.length,
+          fromCache: snap.metadata.fromCache,
+          hasPendingWrites: snap.metadata.hasPendingWrites,
+        },
+        'info',
+      );
       onTracks(
         snap.docs.map((d) => {
           const data = d.data();
@@ -914,7 +1001,16 @@ export function subscribeUserPlaylists(uid: string, onPlaylists: (playlists: Pla
   return onSnapshot(
     collection(getFirebaseDb(), 'users', uid, 'playlists'),
     (snap) => {
-      logBetaEvent('AUTH_SYNC', 'cloud_playlists_snapshot', { count: snap.docs.length }, 'info');
+      logBetaEvent(
+        'AUTH_SYNC',
+        'cloud_playlists_snapshot',
+        {
+          count: snap.docs.length,
+          fromCache: snap.metadata.fromCache,
+          hasPendingWrites: snap.metadata.hasPendingWrites,
+        },
+        'info',
+      );
       onPlaylists(
         snap.docs.map((d) => {
           const data = d.data();

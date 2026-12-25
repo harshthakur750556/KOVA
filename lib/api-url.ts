@@ -32,11 +32,11 @@ export function isPackagedAppRuntime(): boolean {
   const w = window as typeof window & {
     Capacitor?: { isNativePlatform?: () => boolean };
     KovaAndroidAuth?: unknown;
-    KovaAndroidMedia?: unknown;
-    KovaAndroidUpdates?: unknown;
+    KovaAndroidBackground?: unknown;
+    KovaAndroidUpdater?: unknown;
   };
   if (w.Capacitor?.isNativePlatform?.()) return true;
-  if (w.KovaAndroidAuth || w.KovaAndroidMedia || w.KovaAndroidUpdates) return true;
+  if (w.KovaAndroidAuth || w.KovaAndroidBackground || w.KovaAndroidUpdater) return true;
   return false;
 }
 

@@ -73,3 +73,81 @@ test('evaluateFeatureRegistry separates beta_dev tools from stable channel clean
   assert.ok(formatted.includes('dev_feature_registry'));
   assert.ok(formatted.includes('android_native_ytdlp'));
 });
+
+test('evaluateFeatureRegistry reflects firestoreReachable accurately for firestore_cloud_sync', () => {
+  const unreachable = evaluateFeatureRegistry({
+    isBetaBuild: true,
+    cloudUserUid: 'uid-abc123456',
+    firestoreReachable: false,
+  });
+  const unreachableEntry = unreachable.entries.find((e) => e.id === 'firestore_cloud_sync');
+  assert.ok(unreachableEntry);
+  assert.notEqual(unreachableEntry.status, 'active');
+  assert.equal(unreachableEntry.status, 'inactive');
+  assert.ok(unreachableEntry.detail.toLowerCase().includes('unreachable'));
+
+  const reachable = evaluateFeatureRegistry({
+    isBetaBuild: true,
+    cloudUserUid: 'uid-abc123456',
+    firestoreReachable: true,
+  });
+  const reachableEntry = reachable.entries.find((e) => e.id === 'firestore_cloud_sync');
+  assert.equal(reachableEntry?.status, 'active');
+  assert.ok(reachableEntry?.detail.toLowerCase().includes('reachable'));
+
+  const nullState = evaluateFeatureRegistry({
+    isBetaBuild: true,
+    firestoreReachable: null,
+  });
+  assert.equal(
+    nullState.entries.find((e) => e.id === 'firestore_cloud_sync')?.status,
+    'active',
+  );
+
+  const omitted = evaluateFeatureRegistry({
+    isBetaBuild: true,
+  });
+  assert.equal(
+    omitted.entries.find((e) => e.id === 'firestore_cloud_sync')?.status,
+    'active',
+  );
+});
+
+test('evaluateFeatureRegistry avoids contradictory Offline detail when navigator.onLine is false and firestoreReachable is true', () => {
+  const hadOwnNavigator = Object.prototype.hasOwnProperty.call(globalThis, 'navigator');
+  const prevNavigatorDesc = hadOwnNavigator
+    ? Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+    : undefined;
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { onLine: false },
+    configurable: true,
+    writable: true,
+  });
+  try {
+    const reachableOffline = evaluateFeatureRegistry({
+      isBetaBuild: true,
+      cloudUserUid: null,
+      firestoreReachable: true,
+    });
+    const entry = reachableOffline.entries.find((e) => e.id === 'firestore_cloud_sync');
+    assert.equal(entry?.status, 'active');
+    assert.ok(entry?.detail.includes('Ready (signed out)'));
+    assert.ok(entry?.detail.includes('reachable'));
+    assert.ok(!entry?.detail.toLowerCase().includes('offline'));
+
+    const unknownOffline = evaluateFeatureRegistry({
+      isBetaBuild: true,
+      cloudUserUid: null,
+      firestoreReachable: null,
+    });
+    const unknownEntry = unknownOffline.entries.find((e) => e.id === 'firestore_cloud_sync');
+    assert.equal(unknownEntry?.status, 'inactive');
+    assert.equal(unknownEntry?.detail, 'Offline — queued locally');
+  } finally {
+    if (hadOwnNavigator && prevNavigatorDesc) {
+      Object.defineProperty(globalThis, 'navigator', prevNavigatorDesc);
+    } else {
+      delete (globalThis as { navigator?: unknown }).navigator;
+    }
+  }
+});

@@ -50,6 +50,8 @@ export interface BetaLogEntry {
 export interface BetaNativeStats {
   bytes: number;
   lineCount: number;
+  nativeLogLines?: number;
+  nativeJsonlLines?: number;
   droppedCount?: number;
   maxBytes?: number;
   isBetaClone: boolean;
@@ -79,6 +81,8 @@ export interface BetaDiagnosticSummary {
   droppedCount: number;
   nativeBytes: number;
   nativeLines: number;
+  nativeLogLines?: number;
+  nativeJsonlLines?: number;
   nativeDroppedCount: number;
   isBetaClone: boolean;
   packageName: string;
@@ -89,13 +93,14 @@ export interface BetaDiagnosticSummary {
 export interface GroupedErrorSummaryItem {
   key: string;
   level: BetaLogLevel;
-  category: BetaLogCategory;
+  category: BetaLogCategory | 'NATIVE';
   event: string;
   error: string | null;
   count: number;
   firstTs: string;
   lastTs: string;
   sampleTraceId: string | null;
+  source?: 'js' | 'native' | 'worker';
 }
 
 export interface BetaAnomalyTrackerState {
@@ -220,6 +225,12 @@ export function getNativeStatsSafe(): BetaNativeStats | null {
     return {
       bytes: Number(parsed.bytes || 0),
       lineCount: Number(parsed.lineCount || 0),
+      ...(typeof parsed.nativeLogLines === 'number'
+        ? { nativeLogLines: parsed.nativeLogLines }
+        : {}),
+      ...(typeof parsed.nativeJsonlLines === 'number'
+        ? { nativeJsonlLines: parsed.nativeJsonlLines }
+        : {}),
       droppedCount: Number(parsed.droppedCount || 0),
       maxBytes: Number(parsed.maxBytes || 0),
       isBetaClone: Boolean(parsed.isBetaClone),
@@ -310,6 +321,9 @@ export function sanitizeLogValue(value: unknown, keyName = '', depth = 0): unkno
       return redactUidForLog(value);
     }
     if (SENSITIVE_KEY_RE.test(keyName)) {
+      if (typeof value === 'boolean' && /^has(?:_[A-Za-z]|[A-Z])/.test(keyName)) {
+        return value;
+      }
       return '[REDACTED]';
     }
     if (/url$/i.test(keyName) && typeof value === 'string' && /^https?:\/\//i.test(value)) {
@@ -322,12 +336,13 @@ export function sanitizeLogValue(value: unknown, keyName = '', depth = 0): unkno
   }
   if (typeof value === 'string') {
     const cleaned = redactSensitiveString(value);
-    return cleaned.length > 520 ? `${cleaned.slice(0, 517)}...` : cleaned;
+    const maxLen = keyName === 'message' || keyName === 'error' ? 900 : 520;
+    return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen - 3)}...` : cleaned;
   }
   if (value instanceof Error) {
     return {
       name: value.name,
-      message: redactSensitiveString(value.message || String(value)).slice(0, 360),
+      message: redactSensitiveString(value.message || String(value)).slice(0, 900),
       ...(value.stack ? { stack: redactSensitiveString(value.stack).slice(0, 1200) } : {}),
     };
   }
@@ -703,7 +718,7 @@ export function installGlobalBetaErrorHooks(): void {
               : JSON.stringify(sanitizeLogValue(a)),
         )
         .join(' ')
-        .slice(0, 420);
+        .slice(0, 900);
       if (msg && !msg.includes('[BetaDiag]')) {
         logBetaEvent('APP', 'console_error', { message: msg }, 'error');
       }
@@ -724,7 +739,7 @@ export function installGlobalBetaErrorHooks(): void {
               : JSON.stringify(sanitizeLogValue(a)),
         )
         .join(' ')
-        .slice(0, 360);
+        .slice(0, 600);
       if (
         msg &&
         !msg.includes('[BetaDiag]') &&
@@ -769,14 +784,14 @@ export function logBetaEvent(
 
   const candidateErr = options?.error ?? details?.error ?? details?.err;
   if (candidateErr instanceof Error) {
-    errorStr = redactSensitiveString(`${candidateErr.name}: ${candidateErr.message}`).slice(0, 360);
+    errorStr = redactSensitiveString(`${candidateErr.name}: ${candidateErr.message}`).slice(0, 900);
     if (!stackStr && candidateErr.stack) {
       stackStr = redactSensitiveString(candidateErr.stack).slice(0, 1400);
     }
   } else if (typeof candidateErr === 'string' && candidateErr.trim()) {
-    errorStr = redactSensitiveString(candidateErr).slice(0, 360);
+    errorStr = redactSensitiveString(candidateErr).slice(0, 900);
   } else if (candidateErr && typeof candidateErr === 'object' && 'message' in (candidateErr as Record<string, unknown>)) {
-    errorStr = redactSensitiveString(String((candidateErr as Record<string, unknown>).message)).slice(0, 360);
+    errorStr = redactSensitiveString(String((candidateErr as Record<string, unknown>).message)).slice(0, 900);
     if (!stackStr && 'stack' in (candidateErr as Record<string, unknown>)) {
       stackStr = redactSensitiveString(String((candidateErr as Record<string, unknown>).stack)).slice(0, 1400);
     }
@@ -1138,6 +1153,12 @@ export function getBetaDiagnosticSummary(): BetaDiagnosticSummary {
     droppedCount,
     nativeBytes: native?.bytes || 0,
     nativeLines: native?.lineCount || 0,
+    ...(typeof native?.nativeLogLines === 'number'
+      ? { nativeLogLines: native.nativeLogLines }
+      : {}),
+    ...(typeof native?.nativeJsonlLines === 'number'
+      ? { nativeJsonlLines: native.nativeJsonlLines }
+      : {}),
     nativeDroppedCount: native?.droppedCount || 0,
     isBetaClone: isBetaBuildMode(),
     packageName: native?.packageName || '',
@@ -1146,11 +1167,89 @@ export function getBetaDiagnosticSummary(): BetaDiagnosticSummary {
   };
 }
 
-export function buildGroupedErrorSummary(entries = getBetaLogEntries()): GroupedErrorSummaryItem[] {
+export function normalizeDiagnosticMessageSignature(raw: string): string {
+  const cleaned = redactSensitiveString(raw)
+    .trim()
+    .replace(/^\[\d{4}-\d{2}-\d{2}T[\d:.]+Z\]\s*/i, '')
+    .replace(/\b0x[0-9a-f]+\b/gi, '0x<id>')
+    .replace(/Connection failed \d+ times/gi, 'Connection failed <n> times')
+    .replace(/\belapsedMs=\d+/gi, 'elapsedMs=<ms>')
+    .replace(/\bvideoId=[A-Za-z0-9_-]{11}(?=$|[\s,;.)\]])/g, 'videoId=<id>')
+    .replace(/\bprocId=\S+/g, 'procId=<id>')
+    .replace(/\bafter \d+ms\b/gi, 'after <ms>ms')
+    .replace(/\bName:\s*Message:\s*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned.length > 200 ? `${cleaned.slice(0, 197)}...` : cleaned;
+}
+
+const NATIVE_ISSUE_LINE_RE =
+  /^\[([^\]]+)\]\s+\[(ERROR|WARN|ANOMALY)\]\s+\[([^\]]+)\](?:\s+\[trace=([^\]]+)\])?\s*(.*)$/i;
+
+export function parseNativeIssueLines(nativeLogs: string): GroupedErrorSummaryItem[] {
+  if (!nativeLogs || !nativeLogs.trim()) return [];
+  const map = new Map<string, GroupedErrorSummaryItem>();
+  for (const rawLine of nativeLogs.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const match = NATIVE_ISSUE_LINE_RE.exec(line);
+    if (!match) continue;
+    const ts = match[1];
+    const level = match[2].toLowerCase() as BetaLogLevel;
+    const tag = match[3].trim();
+    const traceId = match[4]?.trim() || null;
+    const msg = normalizeDiagnosticMessageSignature(match[5] || '');
+    const key = `NATIVE|${level}|${tag}|${msg}`;
+    const existing = map.get(key);
+    if (existing) {
+      existing.count += 1;
+      existing.lastTs = ts;
+      if (!existing.sampleTraceId && traceId) existing.sampleTraceId = traceId;
+    } else {
+      map.set(key, {
+        key,
+        level,
+        category: 'NATIVE',
+        event: tag,
+        error: msg || null,
+        count: 1,
+        firstTs: ts,
+        lastTs: ts,
+        sampleTraceId: traceId,
+        source: 'native',
+      });
+    }
+  }
+  return Array.from(map.values());
+}
+
+function deriveFirestoreReachableFromEntries(entries: BetaLogEntry[]): boolean | null {
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    const e = entries[i];
+    if (e.category === 'AUTH_SYNC' && e.event === 'firestore_connectivity_check') {
+      const ok = e.details?.ok ?? e.data?.ok;
+      if (typeof ok === 'boolean') return ok;
+    }
+  }
+  return null;
+}
+
+function buildGroupedErrorSummaryWithIssues(
+  entries: BetaLogEntry[],
+  nativeIssues: GroupedErrorSummaryItem[],
+): GroupedErrorSummaryItem[] {
   const map = new Map<string, GroupedErrorSummaryItem>();
   for (const e of entries) {
     if (e.level !== 'error' && e.level !== 'warn' && e.level !== 'anomaly') continue;
-    const key = `${e.category}|${e.event}|${e.error || ''}`;
+    const rawDetailMsg =
+      typeof e.details?.message === 'string' && e.details.message.trim()
+        ? e.details.message
+        : typeof e.data?.message === 'string' && e.data.message.trim()
+          ? e.data.message
+          : '';
+    const rawSig = e.error || rawDetailMsg || '';
+    const normalizedSig = rawSig ? normalizeDiagnosticMessageSignature(rawSig) : '';
+    const key = `${e.category}|${e.level}|${e.event}|${normalizedSig}`;
     const existing = map.get(key);
     if (existing) {
       existing.count += 1;
@@ -1161,15 +1260,30 @@ export function buildGroupedErrorSummary(entries = getBetaLogEntries()): Grouped
         level: e.level,
         category: e.category,
         event: e.event,
-        error: e.error ?? null,
+        error: normalizedSig || null,
         count: 1,
         firstTs: e.ts,
         lastTs: e.ts,
         sampleTraceId: e.traceId,
+        source: e.source,
       });
     }
   }
-  return Array.from(map.values()).sort((a, b) => b.count - a.count);
+  for (const nativeItem of nativeIssues) {
+    map.set(nativeItem.key, nativeItem);
+  }
+  const severityRank = (lvl: BetaLogLevel) =>
+    lvl === 'anomaly' ? 3 : lvl === 'error' ? 2 : lvl === 'warn' ? 1 : 0;
+  return Array.from(map.values()).sort(
+    (a, b) => b.count - a.count || severityRank(b.level) - severityRank(a.level),
+  );
+}
+
+export function buildGroupedErrorSummary(
+  entries = getBetaLogEntries(),
+  nativeLogs = '',
+): GroupedErrorSummaryItem[] {
+  return buildGroupedErrorSummaryWithIssues(entries, parseNativeIssueLines(nativeLogs));
 }
 
 export async function clearAllBetaDiagnosticLogs(): Promise<void> {
@@ -1241,6 +1355,7 @@ export interface BetaDiagnosticReportContext {
   isPlaying?: boolean;
   offlineCount?: number;
   totalTracks?: number;
+  firestoreReachable?: boolean | null;
 }
 
 export function buildBetaDiagnosticReport(context?: BetaDiagnosticReportContext): string {
@@ -1271,13 +1386,23 @@ export function buildBetaDiagnosticReport(context?: BetaDiagnosticReportContext)
   const runtime =
     typeof window !== 'undefined' ? getAppRuntimeKind(readBrowserPlatformSignals()) : 'server';
 
-  const issues = entries
-    .filter((e) => e.level === 'error' || e.level === 'warn' || e.level === 'anomaly')
+  const allErrorsAndAnomalies = entries.filter(
+    (e) => e.level === 'error' || e.level === 'anomaly',
+  );
+  const recentWarnings = entries
+    .filter((e) => e.level === 'warn')
     .slice(-40);
-  const groupedIssues = buildGroupedErrorSummary(entries);
+  const issues = [...allErrorsAndAnomalies, ...recentWarnings].sort((a, b) => a.seq - b.seq);
+  const nativeIssues = parseNativeIssueLines(nativeLogs);
+  const groupedIssues = buildGroupedErrorSummaryWithIssues(entries, nativeIssues);
   const categoryLine = Object.entries(summary.byCategory)
     .map(([k, v]) => `${k}=${v}`)
     .join(' ');
+
+  const firestoreReachable =
+    context?.firestoreReachable !== undefined
+      ? context.firestoreReachable
+      : deriveFirestoreReachableFromEntries(entries);
 
   const featureRegistryReport = formatFeatureRegistryReport(
     evaluateFeatureRegistry({
@@ -1286,12 +1411,24 @@ export function buildBetaDiagnosticReport(context?: BetaDiagnosticReportContext)
       offlineCount: context?.offlineCount,
       totalTracks: context?.totalTracks,
       cloudUserUid: context?.cloudUserUid,
+      firestoreReachable,
     }),
   );
 
-  const nativeAnomalyCount = nativeLogs
-    ? (nativeLogs.match(/\[ANOMALY\]/g) || []).length
+  let nativeAnomalyCount = 0;
+  let nativeErrorCount = 0;
+  let nativeWarnCount = 0;
+  for (const item of nativeIssues) {
+    if (item.level === 'anomaly') nativeAnomalyCount += item.count;
+    else if (item.level === 'error') nativeErrorCount += item.count;
+    else if (item.level === 'warn') nativeWarnCount += item.count;
+  }
+  const parsedNativeLogLines = nativeLogs.trim()
+    ? nativeLogs.trim().split(/\r?\n/).length
     : 0;
+  const nativeLogLinesCount = summary.nativeLogLines ?? parsedNativeLogLines;
+  const nativeJsonlLinesCount = summary.nativeJsonlLines ?? summary.nativeLines;
+
   const lines: string[] = [
     '============================================================',
     'KOVA BETA DIAGNOSTIC REPORT',
@@ -1309,7 +1446,7 @@ export function buildBetaDiagnosticReport(context?: BetaDiagnosticReportContext)
     `UserAgent         : ${typeof navigator !== 'undefined' ? navigator.userAgent : 'N/A'}`,
     `CloudUser         : ${context?.cloudUserUid ? `${redactUidForLog(context.cloudUserUid)} (${redactEmailForLog(context.cloudUserEmail)})` : 'SignedOut'}`,
     `AppState          : nav=${context?.activeNav || '?'} playing=${String(Boolean(context?.isPlaying))} track="${context?.currentTrackTitle || 'None'}" artist="${context?.currentTrackArtist || ''}" source="${context?.activeSourceLabel || 'None'}" offline=${context?.offlineCount ?? '?'}/${context?.totalTracks ?? '?'}`,
-    `Counts            : appLogs=${summary.totalAppLogs} errors=${summary.errorCount} warnings=${summary.warnCount} anomalies=${summary.anomalyCount + nativeAnomalyCount} (app=${summary.anomalyCount}, native=${nativeAnomalyCount}) dropped=${summary.droppedCount} nativeLines=${summary.nativeLines} nativeBytes=${summary.nativeBytes} nativeDropped=${summary.nativeDroppedCount}`,
+    `Counts            : appLogs=${summary.totalAppLogs} errors=${summary.errorCount} warnings=${summary.warnCount} anomalies=${summary.anomalyCount + nativeAnomalyCount} (app=${summary.anomalyCount}, native=${nativeAnomalyCount}) nativeErrors=${nativeErrorCount} nativeWarnings=${nativeWarnCount} dropped=${summary.droppedCount} nativeLogLines=${nativeLogLinesCount} nativeJsonlLines=${nativeJsonlLinesCount} nativeLines=${summary.nativeLines} nativeBytes=${summary.nativeBytes} nativeDropped=${summary.nativeDroppedCount}`,
     `Categories        : ${categoryLine || 'none'}`,
     '',
     '------------------------------------------------------------',
@@ -1328,7 +1465,7 @@ export function buildBetaDiagnosticReport(context?: BetaDiagnosticReportContext)
     featureRegistryReport,
     '',
     '------------------------------------------------------------',
-    `HIGHLIGHTED ERRORS & WARNINGS (${issues.length} most recent)`,
+    `HIGHLIGHTED ERRORS & WARNINGS (${issues.length} entries: ${allErrorsAndAnomalies.length} errors/anomalies, ${recentWarnings.length} recent warnings)`,
     '------------------------------------------------------------',
     ...(issues.length > 0 ? issues.map(formatBetaLogLine) : ['(No warnings or errors recorded)']),
     '',
@@ -1353,7 +1490,14 @@ export function buildBetaDiagnosticBundleFiles(
 ): Record<string, string> {
   const entries = getBetaLogEntries();
   const summary = getBetaDiagnosticSummary();
-  const grouped = buildGroupedErrorSummary(entries);
+  const bridge = getNativeBetaLoggerBridge();
+  let nativeLogs = '';
+  try {
+    nativeLogs = bridge?.getNativeLogs?.() || '';
+  } catch {
+    nativeLogs = '';
+  }
+  const grouped = buildGroupedErrorSummary(entries, nativeLogs);
   const crashes = entries.filter(
     (e) =>
       e.category === 'CRASH' ||
@@ -1361,12 +1505,17 @@ export function buildBetaDiagnosticBundleFiles(
       e.event === 'window_error' ||
       e.event === 'unhandled_rejection',
   );
+  const firestoreReachable =
+    context?.firestoreReachable !== undefined
+      ? context.firestoreReachable
+      : deriveFirestoreReachableFromEntries(entries);
   const registry = evaluateFeatureRegistry({
     isBetaBuild: summary.isBetaClone || isDiagnosticLoggingEnabled(),
     packageName: summary.packageName || undefined,
     offlineCount: context?.offlineCount,
     totalTracks: context?.totalTracks,
     cloudUserUid: context?.cloudUserUid,
+    firestoreReachable,
   });
 
   const device = {

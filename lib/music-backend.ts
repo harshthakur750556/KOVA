@@ -176,7 +176,81 @@ function normalizeDeezerTrack(raw: DeezerTrackRaw, genreOverride?: string): Trac
   };
 }
 
-async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 4500): Promise<T | null> {
+export interface FullAudioUpstreamStatus {
+  source: string;
+  outcome:
+    | 'hit'
+    | 'no_match'
+    | 'http_error'
+    | 'timeout'
+    | 'network_error'
+    | 'circuit_open'
+    | 'deduped_same_host'
+    | 'unverified';
+  status?: number;
+  error?: string;
+  host?: string;
+}
+
+export interface FullAudioDiagnostics {
+  directAttempted: number;
+  directFailed: number;
+  directEmpty: number;
+  directCircuitOpen: number;
+  upstreams: FullAudioUpstreamStatus[];
+}
+
+const UPSTREAM_HOST_COOLDOWN_MS = 1000 * 60 * 5;
+const UPSTREAM_HOST_FORBIDDEN_COOLDOWN_MS = 1000 * 60 * 10;
+const upstreamHostCooldowns = new Map<string, { until: number; reason: string; status?: number }>();
+
+function getHostFromUrl(url: string): string {
+  try {
+    return new URL(url).host.toLowerCase() || 'invalid_url';
+  } catch {
+    return 'invalid_url';
+  }
+}
+
+function isUpstreamHostCoolingDown(hostOrUrl: string): boolean {
+  const host = getHostFromUrl(hostOrUrl);
+  const entry = upstreamHostCooldowns.get(host);
+  if (!entry) return false;
+  if (entry.until <= Date.now()) {
+    upstreamHostCooldowns.delete(host);
+    return false;
+  }
+  return true;
+}
+
+function recordUpstreamHostFailure(hostOrUrl: string, status: number | null, error?: string): void {
+  const host = getHostFromUrl(hostOrUrl);
+  const ttl =
+    status === 401 || status === 403
+      ? UPSTREAM_HOST_FORBIDDEN_COOLDOWN_MS
+      : UPSTREAM_HOST_COOLDOWN_MS;
+  upstreamHostCooldowns.set(host, {
+    until: Date.now() + ttl,
+    reason: error || (status !== null ? `http_${status}` : 'network_error'),
+    ...(status !== null ? { status } : {}),
+  });
+}
+
+function recordUpstreamHostSuccess(hostOrUrl: string): void {
+  upstreamHostCooldowns.delete(getHostFromUrl(hostOrUrl));
+}
+
+async function fetchJsonWithStatus<T>(
+  url: string,
+  timeoutMs = 4500,
+): Promise<{
+  data: T | null;
+  status: number | null;
+  outcome: 'ok' | 'http_error' | 'timeout' | 'network_error';
+  error?: string;
+  host: string;
+}> {
+  const host = getHostFromUrl(url);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -185,13 +259,43 @@ async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 4500): Promise<T
       headers: { Accept: 'application/json' },
       next: { revalidate: 300 },
     });
-    if (!res.ok) return null;
-    return (await res.json()) as T;
-  } catch {
-    return null;
+    if (!res.ok) {
+      try {
+        await res.body?.cancel();
+      } catch {
+        /* ignore */
+      }
+      return {
+        data: null,
+        status: res.status,
+        outcome: 'http_error',
+        error: `HTTP ${res.status}`,
+        host,
+      };
+    }
+    return {
+      data: (await res.json()) as T,
+      status: res.status,
+      outcome: 'ok',
+      host,
+    };
+  } catch (err) {
+    const isAbort =
+      (err instanceof Error && err.name === 'AbortError') || controller.signal.aborted;
+    return {
+      data: null,
+      status: null,
+      outcome: isAbort ? 'timeout' : 'network_error',
+      error: isAbort ? `timeout_${timeoutMs}ms` : err instanceof Error ? err.name : 'fetch_error',
+      host,
+    };
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 4500): Promise<T | null> {
+  return (await fetchJsonWithStatus<T>(url, timeoutMs)).data;
 }
 
 async function fetchTextWithTimeout(url: string, timeoutMs = 5500, noStore = false): Promise<string | null> {
@@ -266,6 +370,7 @@ interface FullAudioResolution {
   sourceLabel: string | null;
   videoIds: string[];
   durationSec: number | null;
+  diagnostics?: FullAudioDiagnostics;
 }
 
 const fullAudioCache = new Map<string, { expiresAt: number } & FullAudioResolution>();
@@ -751,14 +856,33 @@ type ProbeResult = 'verified' | 'unprobed' | 'rejected';
  * 2) Rejects explicit error pages (HTML/JSON) or small byte sizes (< 650 KB)
  * 3) Distinguishes confirmed 200/206 audio payloads ('verified') from edge probe blocks/timeouts ('unprobed')
  */
+async function fetchHeadProbeResponse(url: string, timeoutMs = 1400): Promise<Response | null> {
+  const headController = new AbortController();
+  const headTimer = setTimeout(() => headController.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      method: 'HEAD',
+      signal: headController.signal,
+      redirect: 'follow',
+      cache: 'no-store',
+      headers: { 'User-Agent': 'Mozilla/5.0 KOVA-Verifier/2.2' },
+    });
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(headTimer);
+  }
+}
+
 async function probeFullAudioStreamUrl(url: string): Promise<ProbeResult> {
   if (!url || !url.startsWith('https://') || isKnownPreviewClipUrl(url)) return 'rejected';
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 2200);
+  let res: Response | null = null;
+  const getController = new AbortController();
+  const getTimer = setTimeout(() => getController.abort(), 2200);
   try {
-    let res = await fetch(url, {
+    res = await fetch(url, {
       method: 'GET',
-      signal: controller.signal,
+      signal: getController.signal,
       redirect: 'follow',
       cache: 'no-store',
       headers: {
@@ -766,16 +890,31 @@ async function probeFullAudioStreamUrl(url: string): Promise<ProbeResult> {
         'User-Agent': 'Mozilla/5.0 KOVA-Verifier/2.2',
       },
     });
-    if (!res.ok && res.status !== 206) {
-      res = await fetch(url, {
-        method: 'HEAD',
-        signal: controller.signal,
-        redirect: 'follow',
-        cache: 'no-store',
-        headers: { 'User-Agent': 'Mozilla/5.0 KOVA-Verifier/2.2' },
-      });
+  } catch {
+    res = null;
+  } finally {
+    clearTimeout(getTimer);
+  }
+  if (res && (res.status === 404 || res.status === 410 || res.status === 451)) {
+    try {
+      await res.body?.cancel();
+    } catch {
+      /* ignore */
     }
-    clearTimeout(timer);
+    return 'rejected';
+  }
+  if (!res || (!res.ok && res.status !== 206)) {
+    if (res) {
+      try {
+        await res.body?.cancel();
+      } catch {
+        /* ignore */
+      }
+    }
+    res = await fetchHeadProbeResponse(url, 1400);
+    if (!res) return 'unprobed';
+  }
+  try {
     if (res.status === 404 || res.status === 410 || res.status === 451) return 'rejected';
     if (!res.ok && res.status !== 206) return 'unprobed';
     if (isKnownPreviewClipUrl(res.url)) return 'rejected';
@@ -818,7 +957,6 @@ async function probeFullAudioStreamUrl(url: string): Promise<ProbeResult> {
     if (totalBytes === null) return 'unprobed';
     return 'verified';
   } catch {
-    clearTimeout(timer);
     return 'unprobed';
   }
 }
@@ -885,6 +1023,7 @@ export async function resolveDirectFullAudioStream(
   expectedDurationSec?: number,
   broad = false,
   quality?: string,
+  diagnostics?: FullAudioUpstreamStatus[],
 ): Promise<{ directAudioUrl: string | null; durationSec: number | null; bitrateTag?: string }> {
   const cleanTitle =
     cleanSpaces(
@@ -907,15 +1046,31 @@ export async function resolveDirectFullAudioStream(
 
   const responses = await Promise.all(
     endpoints.map((ep) =>
-      fetchJsonWithTimeout<{ data?: { results?: JioSaavnSongRaw[] } }>(ep, 4500),
+      fetchJsonWithStatus<{ data?: { results?: JioSaavnSongRaw[] } }>(ep, 4500),
     ),
   );
 
   const results: JioSaavnSongRaw[] = [];
+  let firstFailure: (typeof responses)[number] | null = null;
   for (const r of responses) {
-    if (Array.isArray(r?.data?.results)) results.push(...r.data.results);
+    if (r.outcome !== 'ok') {
+      if (!firstFailure) firstFailure = r;
+      continue;
+    }
+    if (Array.isArray(r.data?.data?.results)) results.push(...r.data.data.results);
   }
   if (results.length === 0) {
+    if (firstFailure && firstFailure.outcome !== 'ok') {
+      diagnostics?.push({
+        source: 'jiosaavn',
+        outcome: firstFailure.outcome,
+        host: firstFailure.host,
+        ...(firstFailure.status !== null ? { status: firstFailure.status } : {}),
+        ...(firstFailure.error ? { error: firstFailure.error } : {}),
+      });
+    } else {
+      diagnostics?.push({ source: 'jiosaavn', outcome: 'no_match', host: 'saavn.sumit.co' });
+    }
     return { directAudioUrl: null, durationSec: null };
   }
 
@@ -959,6 +1114,7 @@ export async function resolveDirectFullAudioStream(
   for (const cand of ranked.slice(0, 3)) {
     const probe = await probeFullAudioStreamUrl(cand.url);
     if (probe === 'verified') {
+      diagnostics?.push({ source: 'jiosaavn', outcome: 'hit', host: 'saavn.sumit.co' });
       return { directAudioUrl: cand.url, durationSec: cand.durationSec, bitrateTag: cand.bitrateTag };
     }
     if (probe === 'unprobed' && !unprobedFallback) {
@@ -971,8 +1127,10 @@ export async function resolveDirectFullAudioStream(
   }
 
   if (unprobedFallback) {
+    diagnostics?.push({ source: 'jiosaavn', outcome: 'hit', host: 'saavn.sumit.co' });
     return unprobedFallback;
   }
+  diagnostics?.push({ source: 'jiosaavn', outcome: 'no_match', host: 'saavn.sumit.co' });
   return { directAudioUrl: null, durationSec: null };
 }
 
@@ -991,15 +1149,29 @@ async function resolveAudiusFullAudio(
   primaryArtist: string,
   expectedDurationSec?: number,
   broad = false,
+  diagnostics?: FullAudioUpstreamStatus[],
 ): Promise<VerifiedDirectCandidate | null> {
   const query = cleanSpaces(`${cleanTitle} ${primaryArtist}`);
   if (!query) return null;
-  const data = await fetchJsonWithTimeout<{ data?: AudiusTrackRaw[] }>(
+  const searchRes = await fetchJsonWithStatus<{ data?: AudiusTrackRaw[] }>(
     `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=KOVA`,
     3200,
   );
-  const items = Array.isArray(data?.data) ? data.data : [];
-  if (items.length === 0) return null;
+  if (searchRes.outcome !== 'ok') {
+    diagnostics?.push({
+      source: 'audius',
+      outcome: searchRes.outcome,
+      host: searchRes.host,
+      ...(searchRes.status !== null ? { status: searchRes.status } : {}),
+      ...(searchRes.error ? { error: searchRes.error } : {}),
+    });
+    return null;
+  }
+  const items = Array.isArray(searchRes.data?.data) ? searchRes.data.data : [];
+  if (items.length === 0) {
+    diagnostics?.push({ source: 'audius', outcome: 'no_match', host: searchRes.host });
+    return null;
+  }
 
   const ranked: Array<{ score: number; id: string; durationSec: number }> = [];
   const minScore = broad ? 70 : 75;
@@ -1048,6 +1220,7 @@ async function resolveAudiusFullAudio(
     const streamUrl = `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(cand.id)}/stream?app_name=KOVA`;
     const probe = await probeFullAudioStreamUrl(streamUrl);
     if (probe === 'verified') {
+      diagnostics?.push({ source: 'audius', outcome: 'hit', host: searchRes.host });
       return {
         url: streamUrl,
         sourceId: 'audius',
@@ -1064,7 +1237,12 @@ async function resolveAudiusFullAudio(
       };
     }
   }
-  return unprobedFallback;
+  if (unprobedFallback) {
+    diagnostics?.push({ source: 'audius', outcome: 'hit', host: searchRes.host });
+    return unprobedFallback;
+  }
+  diagnostics?.push({ source: 'audius', outcome: 'no_match', host: searchRes.host });
+  return null;
 }
 
 interface PipedSearchItemRaw {
@@ -1085,17 +1263,43 @@ async function resolvePipedFullAudio(
   primaryArtist: string,
   expectedDurationSec?: number,
   quality?: string,
+  diagnostics?: FullAudioUpstreamStatus[],
 ): Promise<VerifiedDirectCandidate | null> {
   const query = cleanSpaces(`${primaryArtist} ${cleanTitle} official audio`);
   if (!query) return null;
   const instances = ['https://api.piped.private.coffee'];
 
   for (const host of instances) {
-    const search = await fetchJsonWithTimeout<{ items?: PipedSearchItemRaw[] }>(
+    const hostName = getHostFromUrl(host);
+    if (isUpstreamHostCoolingDown(host)) {
+      diagnostics?.push({ source: 'piped', outcome: 'circuit_open', host: hostName });
+      continue;
+    }
+    const searchRes = await fetchJsonWithStatus<{ items?: PipedSearchItemRaw[] }>(
       `${host}/search?q=${encodeURIComponent(query)}&filter=music_songs`,
       2800,
     );
-    const items = Array.isArray(search?.items) ? search.items : [];
+    if (searchRes.outcome !== 'ok') {
+      if (
+        searchRes.outcome === 'timeout' ||
+        searchRes.outcome === 'network_error' ||
+        searchRes.status === 401 ||
+        searchRes.status === 403 ||
+        searchRes.status === 429 ||
+        (searchRes.status !== null && searchRes.status >= 500)
+      ) {
+        recordUpstreamHostFailure(host, searchRes.status, searchRes.error);
+      }
+      diagnostics?.push({
+        source: 'piped',
+        outcome: searchRes.outcome,
+        host: hostName,
+        ...(searchRes.status !== null ? { status: searchRes.status } : {}),
+        ...(searchRes.error ? { error: searchRes.error } : {}),
+      });
+      continue;
+    }
+    const items = Array.isArray(searchRes.data?.items) ? searchRes.data.items : [];
     let bestId: string | null = null;
     let bestScore = -Infinity;
     let bestDur: number | null = null;
@@ -1118,10 +1322,37 @@ async function resolvePipedFullAudio(
       }
     }
 
-    if (!bestId) continue;
-    const streamRes = await fetchJsonWithTimeout<PipedStreamResponseRaw>(`${host}/streams/${bestId}`, 2800);
+    if (!bestId) {
+      diagnostics?.push({ source: 'piped', outcome: 'no_match', host: hostName });
+      continue;
+    }
+    const streamRes = await fetchJsonWithStatus<PipedStreamResponseRaw>(
+      `${host}/streams/${bestId}`,
+      2800,
+    );
+    if (streamRes.outcome !== 'ok') {
+      if (
+        streamRes.outcome === 'timeout' ||
+        streamRes.outcome === 'network_error' ||
+        streamRes.status === 401 ||
+        streamRes.status === 403 ||
+        streamRes.status === 429 ||
+        (streamRes.status !== null && streamRes.status >= 500)
+      ) {
+        recordUpstreamHostFailure(host, streamRes.status, streamRes.error);
+      }
+      diagnostics?.push({
+        source: 'piped',
+        outcome: streamRes.outcome,
+        host: hostName,
+        ...(streamRes.status !== null ? { status: streamRes.status } : {}),
+        ...(streamRes.error ? { error: `streams:${streamRes.error}` } : {}),
+      });
+      continue;
+    }
+    recordUpstreamHostSuccess(host);
     const audioStreams = sortBitrateByQuality(
-      (streamRes?.audioStreams || []).filter((s) => Boolean(s.url && s.url.startsWith('https://'))),
+      (streamRes.data?.audioStreams || []).filter((s) => Boolean(s.url && s.url.startsWith('https://'))),
       (s) => s.bitrate || 0,
       quality,
     );
@@ -1132,13 +1363,20 @@ async function resolvePipedFullAudio(
       const ok = await verifyFullAudioStreamUrl(preferred.url);
       if (ok) {
         const kbps = preferred.bitrate ? Math.round(preferred.bitrate / 1000) : null;
+        diagnostics?.push({ source: 'piped', outcome: 'hit', host: hostName });
         return {
           url: preferred.url,
           sourceId: 'piped',
           sourceLabel: kbps ? `Piped ${kbps}K Full` : 'Piped Direct Full Audio',
-          durationSec: streamRes?.duration && streamRes.duration >= 65 ? Math.round(streamRes.duration) : bestDur,
+          durationSec:
+            streamRes.data?.duration && streamRes.data.duration >= 65
+              ? Math.round(streamRes.data.duration)
+              : bestDur,
         };
       }
+      diagnostics?.push({ source: 'piped', outcome: 'unverified', host: hostName });
+    } else {
+      diagnostics?.push({ source: 'piped', outcome: 'no_match', host: hostName });
     }
   }
   return null;
@@ -1185,6 +1423,7 @@ async function resolveSaavnMirrorFullAudio(
   expectedDurationSec?: number,
   broad = false,
   quality?: string,
+  diagnostics?: FullAudioUpstreamStatus[],
 ): Promise<VerifiedDirectCandidate | null> {
   const query = cleanSpaces(`${cleanTitle} ${primaryArtist}`);
   if (!query) return null;
@@ -1193,10 +1432,33 @@ async function resolveSaavnMirrorFullAudio(
     `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(`${primaryArtist} ${cleanTitle}`)}&limit=10`,
   ];
 
+  let firstFailure: {
+    outcome: 'http_error' | 'timeout' | 'network_error';
+    status: number | null;
+    error?: string;
+    host: string;
+  } | null = null;
+  let sawResults = false;
+
   for (const endpoint of endpoints) {
-    const data = await fetchJsonWithTimeout<{ data?: { results?: JioSaavnSearchSong[] } }>(endpoint, 3200);
-    const results = data?.data?.results || [];
+    const searchRes = await fetchJsonWithStatus<{ data?: { results?: JioSaavnSearchSong[] } }>(
+      endpoint,
+      3200,
+    );
+    if (searchRes.outcome !== 'ok') {
+      if (!firstFailure) {
+        firstFailure = {
+          outcome: searchRes.outcome,
+          status: searchRes.status,
+          error: searchRes.error,
+          host: searchRes.host,
+        };
+      }
+      continue;
+    }
+    const results = searchRes.data?.data?.results || [];
     if (results.length === 0) continue;
+    sawResults = true;
 
     const ranked: Array<{ score: number; url: string; durationSec: number; bitrateTag: string }> = [];
     for (const s of results) {
@@ -1233,6 +1495,7 @@ async function resolveSaavnMirrorFullAudio(
     for (const pick of ranked.slice(0, 2)) {
       const probe = await probeFullAudioStreamUrl(pick.url);
       if (probe === 'verified') {
+        diagnostics?.push({ source: 'saavn_mirror', outcome: 'hit', host: searchRes.host });
         return {
           url: pick.url,
           sourceId: 'saavn_mirror',
@@ -1255,7 +1518,21 @@ async function resolveSaavnMirrorFullAudio(
         };
       }
     }
-    if (unprobedFallback) return unprobedFallback;
+    if (unprobedFallback) {
+      diagnostics?.push({ source: 'saavn_mirror', outcome: 'hit', host: searchRes.host });
+      return unprobedFallback;
+    }
+  }
+  if (firstFailure && !sawResults) {
+    diagnostics?.push({
+      source: 'saavn_mirror',
+      outcome: firstFailure.outcome,
+      host: firstFailure.host,
+      ...(firstFailure.status !== null ? { status: firstFailure.status } : {}),
+      ...(firstFailure.error ? { error: firstFailure.error } : {}),
+    });
+  } else {
+    diagnostics?.push({ source: 'saavn_mirror', outcome: 'no_match', host: 'saavn.sumit.co' });
   }
   return null;
 }
@@ -1278,17 +1555,47 @@ async function resolveInvidiousFullAudio(
   primaryArtist: string,
   expectedDurationSec?: number,
   quality?: string,
+  diagnostics?: FullAudioUpstreamStatus[],
 ): Promise<VerifiedDirectCandidate | null> {
   const query = cleanSpaces(`${primaryArtist} ${cleanTitle} audio`);
   if (!query) return null;
   const instances = ['https://invidious.nerdvpn.de', 'https://invidious.tiekoetter.com'];
 
   for (const host of instances) {
-    const items = await fetchJsonWithTimeout<InvidiousSearchItemRaw[]>(
+    const hostName = getHostFromUrl(host);
+    if (isUpstreamHostCoolingDown(host)) {
+      diagnostics?.push({ source: 'invidious', outcome: 'circuit_open', host: hostName });
+      continue;
+    }
+    const searchRes = await fetchJsonWithStatus<InvidiousSearchItemRaw[]>(
       `${host}/api/v1/search?q=${encodeURIComponent(query)}&type=video`,
       2800,
     );
-    if (!Array.isArray(items) || items.length === 0) continue;
+    if (searchRes.outcome !== 'ok') {
+      if (
+        searchRes.outcome === 'timeout' ||
+        searchRes.outcome === 'network_error' ||
+        searchRes.status === 401 ||
+        searchRes.status === 403 ||
+        searchRes.status === 429 ||
+        (searchRes.status !== null && searchRes.status >= 500)
+      ) {
+        recordUpstreamHostFailure(host, searchRes.status, searchRes.error);
+      }
+      diagnostics?.push({
+        source: 'invidious',
+        outcome: searchRes.outcome,
+        host: hostName,
+        ...(searchRes.status !== null ? { status: searchRes.status } : {}),
+        ...(searchRes.error ? { error: searchRes.error } : {}),
+      });
+      continue;
+    }
+    const items = searchRes.data;
+    if (!Array.isArray(items) || items.length === 0) {
+      diagnostics?.push({ source: 'invidious', outcome: 'no_match', host: hostName });
+      continue;
+    }
 
     let bestId: string | null = null;
     let bestScore = -Infinity;
@@ -1310,11 +1617,36 @@ async function resolveInvidiousFullAudio(
       }
     }
 
-    if (!bestId) continue;
-    const vid = await fetchJsonWithTimeout<InvidiousVideoResponseRaw>(
+    if (!bestId) {
+      diagnostics?.push({ source: 'invidious', outcome: 'no_match', host: hostName });
+      continue;
+    }
+    const vidRes = await fetchJsonWithStatus<InvidiousVideoResponseRaw>(
       `${host}/api/v1/videos/${encodeURIComponent(bestId)}?fields=lengthSeconds,adaptiveFormats`,
       2800,
     );
+    if (vidRes.outcome !== 'ok') {
+      if (
+        vidRes.outcome === 'timeout' ||
+        vidRes.outcome === 'network_error' ||
+        vidRes.status === 401 ||
+        vidRes.status === 403 ||
+        vidRes.status === 429 ||
+        (vidRes.status !== null && vidRes.status >= 500)
+      ) {
+        recordUpstreamHostFailure(host, vidRes.status, vidRes.error);
+      }
+      diagnostics?.push({
+        source: 'invidious',
+        outcome: vidRes.outcome,
+        host: hostName,
+        ...(vidRes.status !== null ? { status: vidRes.status } : {}),
+        ...(vidRes.error ? { error: `videos:${vidRes.error}` } : {}),
+      });
+      continue;
+    }
+    recordUpstreamHostSuccess(host);
+    const vid = vidRes.data;
     const formats = sortBitrateByQuality(
       (vid?.adaptiveFormats || []).filter((f) =>
         Boolean(f.url && f.url.startsWith('https://') && /^audio\//i.test(f.type || '')),
@@ -1327,13 +1659,18 @@ async function resolveInvidiousFullAudio(
       const ok = await verifyFullAudioStreamUrl(preferred.url);
       if (ok) {
         const kbps = preferred.bitrate ? Math.round(Number(preferred.bitrate) / 1000) : null;
+        diagnostics?.push({ source: 'invidious', outcome: 'hit', host: hostName });
         return {
           url: preferred.url,
           sourceId: 'invidious',
           sourceLabel: kbps ? `Invidious ${kbps}K M4A` : 'Invidious Direct M4A',
-          durationSec: vid?.lengthSeconds && vid.lengthSeconds >= 65 ? Math.round(vid.lengthSeconds) : bestDur,
+          durationSec:
+            vid?.lengthSeconds && vid.lengthSeconds >= 65 ? Math.round(vid.lengthSeconds) : bestDur,
         };
       }
+      diagnostics?.push({ source: 'invidious', outcome: 'unverified', host: hostName });
+    } else {
+      diagnostics?.push({ source: 'invidious', outcome: 'no_match', host: hostName });
     }
   }
   return null;
@@ -1351,14 +1688,25 @@ async function resolveJamendoFullAudio(
   cleanTitle: string,
   primaryArtist: string,
   expectedDurationSec?: number,
+  diagnostics?: FullAudioUpstreamStatus[],
 ): Promise<VerifiedDirectCandidate | null> {
   const query = cleanSpaces(`${cleanTitle} ${primaryArtist}`);
   if (!query) return null;
-  const data = await fetchJsonWithTimeout<{ results?: JamendoTrackRaw[] }>(
+  const searchRes = await fetchJsonWithStatus<{ results?: JamendoTrackRaw[] }>(
     `https://api.jamendo.com/v3.0/tracks/?client_id=56d30c95&format=json&limit=8&namesearch=${encodeURIComponent(cleanTitle)}&audioformat=mp32`,
     2500,
   );
-  const items = Array.isArray(data?.results) ? data.results : [];
+  if (searchRes.outcome !== 'ok') {
+    diagnostics?.push({
+      source: 'jamendo',
+      outcome: searchRes.outcome,
+      host: searchRes.host,
+      ...(searchRes.status !== null ? { status: searchRes.status } : {}),
+      ...(searchRes.error ? { error: searchRes.error } : {}),
+    });
+    return null;
+  }
+  const items = Array.isArray(searchRes.data?.results) ? searchRes.data.results : [];
   for (const item of items) {
     if (!item.audio || !item.audio.startsWith('https://') || !item.name) continue;
     const dur = Number(item.duration || 0);
@@ -1370,6 +1718,7 @@ async function resolveJamendoFullAudio(
     if (!match.accepted || match.score < 58) continue;
     const ok = await verifyFullAudioStreamUrl(item.audio);
     if (ok) {
+      diagnostics?.push({ source: 'jamendo', outcome: 'hit', host: searchRes.host });
       return {
         url: item.audio,
         sourceId: 'jamendo',
@@ -1378,6 +1727,7 @@ async function resolveJamendoFullAudio(
       };
     }
   }
+  diagnostics?.push({ source: 'jamendo', outcome: 'no_match', host: searchRes.host });
   return null;
 }
 
@@ -1440,6 +1790,13 @@ export async function resolveFullAudioCandidates(
   // or within a 260ms grace window after a direct hit (hard cap 4800ms) so slower networks still match cleanly.
   const wantJio = sourceOrder.includes('jiosaavn');
   const wantSaavnMirror = sourceOrder.includes('saavn_mirror');
+  // jiosaavn and saavn_mirror currently hit the identical saavn.sumit.co host;
+  // only query whichever appears first in sourceOrder to avoid duplicate upstream load.
+  const firstSaavnSource =
+    sourceOrder.find((id) => id === 'jiosaavn' || id === 'saavn_mirror') ?? null;
+  const runJio = wantJio && (!wantSaavnMirror || firstSaavnSource === 'jiosaavn');
+  const runSaavnMirror =
+    wantSaavnMirror && (!wantJio || firstSaavnSource === 'saavn_mirror');
   const wantAudius = sourceOrder.includes('audius');
   const wantInvidious = sourceOrder.includes('invidious');
   const wantPiped = sourceOrder.includes('piped');
@@ -1459,6 +1816,14 @@ export async function resolveFullAudioCandidates(
 
   const directBySource = new Map<AudioSourceId, VerifiedDirectCandidate>();
   const addonResults: VerifiedDirectCandidate[] = [];
+  const upstreams: FullAudioUpstreamStatus[] = [];
+  if (wantJio && wantSaavnMirror) {
+    upstreams.push({
+      source: runJio ? 'saavn_mirror' : 'jiosaavn',
+      outcome: 'deduped_same_host',
+      host: 'saavn.sumit.co',
+    });
+  }
   let audioHtml: string | null = null;
   let lyricsHtml: string | null = null;
 
@@ -1494,14 +1859,22 @@ export async function resolveFullAudioCandidates(
       }
     };
 
-    const trackTask = <T,>(promise: Promise<T>, onValue: (val: T) => void) => {
+    const trackTask = <T,>(
+      sourceName: string,
+      promise: Promise<T>,
+      onValue: (val: T) => void,
+    ) => {
       remaining += 1;
       promise
         .then((val) => {
           onValue(val);
         })
-        .catch(() => {
-          /* ignore individual source failure */
+        .catch((err) => {
+          upstreams.push({
+            source: sourceName,
+            outcome: 'network_error',
+            error: err instanceof Error ? err.name : 'task_error',
+          });
         })
         .finally(() => {
           remaining -= 1;
@@ -1509,9 +1882,17 @@ export async function resolveFullAudioCandidates(
         });
     };
 
-    if (wantJio) {
+    if (runJio) {
       trackTask(
-        resolveDirectFullAudioStream(cleanTitle, primaryArtist, expectedDurationSec, broad, quality),
+        'jiosaavn',
+        resolveDirectFullAudioStream(
+          cleanTitle,
+          primaryArtist,
+          expectedDurationSec,
+          broad,
+          quality,
+          upstreams,
+        ),
         (jioRes) => {
           if (jioRes?.directAudioUrl) {
             const tag = jioRes.bitrateTag || 'HD';
@@ -1526,9 +1907,17 @@ export async function resolveFullAudioCandidates(
         },
       );
     }
-    if (wantSaavnMirror) {
+    if (runSaavnMirror) {
       trackTask(
-        resolveSaavnMirrorFullAudio(cleanTitle, primaryArtist, expectedDurationSec, broad, quality),
+        'saavn_mirror',
+        resolveSaavnMirrorFullAudio(
+          cleanTitle,
+          primaryArtist,
+          expectedDurationSec,
+          broad,
+          quality,
+          upstreams,
+        ),
         (hit) => {
           if (hit) {
             directBySource.set('saavn_mirror', hit);
@@ -1539,7 +1928,8 @@ export async function resolveFullAudioCandidates(
     }
     if (wantAudius) {
       trackTask(
-        resolveAudiusFullAudio(cleanTitle, primaryArtist, expectedDurationSec, broad),
+        'audius',
+        resolveAudiusFullAudio(cleanTitle, primaryArtist, expectedDurationSec, broad, upstreams),
         (hit) => {
           if (hit) {
             directBySource.set('audius', hit);
@@ -1550,7 +1940,14 @@ export async function resolveFullAudioCandidates(
     }
     if (wantInvidious) {
       trackTask(
-        resolveInvidiousFullAudio(cleanTitle, primaryArtist, expectedDurationSec, quality),
+        'invidious',
+        resolveInvidiousFullAudio(
+          cleanTitle,
+          primaryArtist,
+          expectedDurationSec,
+          quality,
+          upstreams,
+        ),
         (hit) => {
           if (hit) {
             directBySource.set('invidious', hit);
@@ -1561,7 +1958,8 @@ export async function resolveFullAudioCandidates(
     }
     if (wantPiped) {
       trackTask(
-        resolvePipedFullAudio(cleanTitle, primaryArtist, expectedDurationSec, quality),
+        'piped',
+        resolvePipedFullAudio(cleanTitle, primaryArtist, expectedDurationSec, quality, upstreams),
         (hit) => {
           if (hit) {
             directBySource.set('piped', hit);
@@ -1572,7 +1970,8 @@ export async function resolveFullAudioCandidates(
     }
     if (wantJamendo) {
       trackTask(
-        resolveJamendoFullAudio(cleanTitle, primaryArtist, expectedDurationSec),
+        'jamendo',
+        resolveJamendoFullAudio(cleanTitle, primaryArtist, expectedDurationSec, upstreams),
         (hit) => {
           if (hit) {
             directBySource.set('jamendo', hit);
@@ -1583,11 +1982,15 @@ export async function resolveFullAudioCandidates(
     }
     for (const u of addonUrls) {
       trackTask(
+        'addon',
         resolveCustomAddonFullAudio(u, cleanTitle, primaryArtist, expectedDurationSec),
         (hit) => {
           if (hit) {
             addonResults.push(hit);
+            upstreams.push({ source: 'addon', outcome: 'hit', host: getHostFromUrl(u) });
             onDirectHit(null);
+          } else {
+            upstreams.push({ source: 'addon', outcome: 'no_match', host: getHostFromUrl(u) });
           }
         },
       );
@@ -1595,6 +1998,7 @@ export async function resolveFullAudioCandidates(
 
     if (wantYouTube) {
       trackTask(
+        'youtube_search_a',
         fetchTextWithTimeout(
           `https://www.youtube.com/results?search_query=${encodeURIComponent(ytQueryA)}&hl=en&gl=US`,
           2600,
@@ -1605,6 +2009,7 @@ export async function resolveFullAudioCandidates(
         },
       );
       trackTask(
+        'youtube_search_b',
         fetchTextWithTimeout(
           `https://www.youtube.com/results?search_query=${encodeURIComponent(ytQueryB)}&hl=en&gl=US`,
           2500,
@@ -1653,6 +2058,25 @@ export async function resolveFullAudioCandidates(
     verifiedYt.find((v) => isFullLengthDuration(v.durationSec, expectedDurationSec))?.durationSec ??
     null;
 
+  const upstreamsSnapshot = [...upstreams];
+  const directUpstreams = upstreamsSnapshot.filter(
+    (u) => u.outcome !== 'deduped_same_host' && !u.source.startsWith('youtube_'),
+  );
+  const diagnostics: FullAudioDiagnostics = {
+    directAttempted: directUpstreams.filter((u) => u.outcome !== 'circuit_open').length,
+    directFailed: directUpstreams.filter(
+      (u) =>
+        u.outcome === 'http_error' ||
+        u.outcome === 'timeout' ||
+        u.outcome === 'network_error',
+    ).length,
+    directEmpty: directUpstreams.filter(
+      (u) => u.outcome === 'no_match' || u.outcome === 'unverified',
+    ).length,
+    directCircuitOpen: directUpstreams.filter((u) => u.outcome === 'circuit_open').length,
+    upstreams: upstreamsSnapshot,
+  };
+
   const result: FullAudioResolution = {
     directAudioUrl: topDirect?.url || null,
     directAudioCandidates: orderedDirectCandidates,
@@ -1660,10 +2084,14 @@ export async function resolveFullAudioCandidates(
     sourceLabel: topDirect?.sourceLabel || (videoIds.length > 0 ? 'YouTube Music Full' : null),
     videoIds,
     durationSec: matchedDur,
+    diagnostics,
   };
 
   if (orderedDirectCandidates.length > 0 || videoIds.length > 0) {
-    fullAudioCache.set(cacheKey, { expiresAt: Date.now() + 1000 * 60 * 45, ...result });
+    // Use short 2-minute TTL when no direct HTTPS candidate landed so transient upstream outages recover quickly.
+    const ttlMs =
+      orderedDirectCandidates.length > 0 ? 1000 * 60 * 45 : 1000 * 60 * 2;
+    fullAudioCache.set(cacheKey, { expiresAt: Date.now() + ttlMs, ...result });
   }
   return result;
 }

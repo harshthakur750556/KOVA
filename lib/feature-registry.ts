@@ -342,6 +342,7 @@ export interface FeatureRegistryEvalContext {
   offlineCount?: number;
   totalTracks?: number;
   cloudUserUid?: string | null;
+  firestoreReachable?: boolean | null;
 }
 
 function readWindowProp<T = unknown>(name: string): T | undefined {
@@ -370,7 +371,10 @@ export function evaluateFeatureRegistry(
   const hasIndexedDb = isBrowser && 'indexedDB' in window;
   const hasServiceWorker = typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
   const hasMediaSession = typeof navigator !== 'undefined' && 'mediaSession' in navigator;
-  const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+  const isOnline =
+    typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean'
+      ? navigator.onLine
+      : true;
 
   let nativeIsBeta = false;
   let nativePkg = '';
@@ -462,14 +466,25 @@ export function evaluateFeatureRegistry(
         status = hasServiceWorker ? 'active' : 'unavailable';
         detail = hasServiceWorker ? 'ServiceWorker API supported' : 'ServiceWorker unavailable';
         break;
-      case 'firestore_cloud_sync':
-        status = isOnline ? 'active' : 'inactive';
-        detail = context?.cloudUserUid
-          ? `Signed in (${context.cloudUserUid.slice(0, 8)}...)${runtimeKind === 'mobile_app' ? ' · WebView long-polling' : ''}`
-          : isOnline
-            ? 'Ready (signed out)'
-            : 'Offline — queued locally';
+      case 'firestore_cloud_sync': {
+        const reachability = context?.firestoreReachable;
+        if (reachability === false) {
+          status = 'inactive';
+          detail = context?.cloudUserUid
+            ? `Signed in (${context.cloudUserUid.slice(0, 8)}...) · backend unreachable (using local cache)`
+            : 'Backend unreachable (Firestore connectivity check failed) — operating from local cache';
+        } else {
+          status = isOnline || reachability === true ? 'active' : 'inactive';
+          const transportNote = runtimeKind === 'mobile_app' ? ' · WebView long-polling' : '';
+          const verifiedNote = reachability === true ? ' · reachable' : '';
+          detail = context?.cloudUserUid
+            ? `Signed in (${context.cloudUserUid.slice(0, 8)}...)${transportNote}${verifiedNote}`
+            : isOnline || reachability === true
+              ? `Ready (signed out)${verifiedNote}`
+              : 'Offline — queued locally';
+        }
         break;
+      }
       case 'dev_native_log_file':
         status = nativeLogger && nativeIsBeta ? 'active' : isBetaBuild ? 'web_only' : 'beta_only';
         detail =

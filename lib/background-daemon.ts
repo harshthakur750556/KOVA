@@ -125,6 +125,8 @@ export class KovaBackgroundDaemon {
   private onForegroundResume: (() => void) | null = null;
   private enabled = true;
   private isPlaying = false;
+  private handedOffToNative = false;
+  private handedOffTrackId: string | null = null;
   private lastTrack: Track | null = null;
   private lastStreamUrl: string | null = null;
   private lastPositionSec = 0;
@@ -142,14 +144,22 @@ export class KovaBackgroundDaemon {
     if (typeof document !== 'undefined') {
       this.boundVisibilityHandler = () => {
         if (!this.enabled) return;
-        const activeOrTransitioning = this.isPlaying || Boolean(this.androidStopTimer || this.workerStopTimer);
+        const wasHandedOff = this.handedOffToNative;
+        if (document.visibilityState === 'visible' && wasHandedOff) {
+          this.clearNativeHandoff();
+        }
+        const activeOrTransitioning =
+          this.isPlaying || wasHandedOff || Boolean(this.androidStopTimer || this.workerStopTimer);
         if (!activeOrTransitioning) return;
         if (document.visibilityState === 'visible') {
           this.clearRecoveryBurst();
           this.stopKeepAlive();
           this.onForegroundResume?.();
-          void this.requestWakeLock();
+          if (this.isPlaying) {
+            void this.requestWakeLock();
+          }
         } else {
+          if (this.handedOffToNative) return;
           this.syncNativeBridges();
           this.syncKeepAliveForEnvironment();
           this.startWorkerHeartbeat();
@@ -160,7 +170,7 @@ export class KovaBackgroundDaemon {
       document.addEventListener('visibilitychange', this.boundVisibilityHandler);
 
       this.boundFreezeHandler = () => {
-        if (!this.enabled || !(this.isPlaying || this.androidStopTimer || this.workerStopTimer)) return;
+        if (!this.enabled || this.handedOffToNative || !(this.isPlaying || this.androidStopTimer || this.workerStopTimer)) return;
         this.syncNativeBridges();
         this.syncKeepAliveForEnvironment();
         this.startWorkerHeartbeat();
@@ -171,7 +181,7 @@ export class KovaBackgroundDaemon {
     }
     if (typeof window !== 'undefined') {
       this.boundBlurHandler = () => {
-        if (!this.enabled || !this.isPlaying) return;
+        if (!this.enabled || !this.isPlaying || this.handedOffToNative) return;
         // On Android/mobile WebViews, visibilitychange/onPause already handle app backgrounding;
         // firing extra blur recovery bursts only interrupts active streams.
         const hasNativeAndroidBridge = Boolean(
@@ -191,7 +201,7 @@ export class KovaBackgroundDaemon {
       window.addEventListener('blur', this.boundBlurHandler);
 
       this.boundPageHideHandler = () => {
-        if (!this.enabled || !(this.isPlaying || this.androidStopTimer || this.workerStopTimer)) return;
+        if (!this.enabled || this.handedOffToNative || !(this.isPlaying || this.androidStopTimer || this.workerStopTimer)) return;
         this.syncNativeBridges();
         this.syncKeepAliveForEnvironment();
         this.startWorkerHeartbeat();
@@ -210,9 +220,14 @@ export class KovaBackgroundDaemon {
   public prepareForUserGesture(optimisticTrack?: Track | null) {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
     if (optimisticTrack !== undefined) {
-      this.lastTrack = optimisticTrack;
-      this.isPlaying = true;
-      this.syncNativeBridges();
+      if ((optimisticTrack?.id ?? null) !== (this.lastTrack?.id ?? null)) {
+        this.lastStreamUrl = null;
+      }
+      if (!this.handedOffToNative) {
+        this.lastTrack = optimisticTrack;
+        this.isPlaying = true;
+        this.syncNativeBridges();
+      }
     }
     if (this.keepAliveUnlocked) return;
     const hasNativeAndroidBridge = Boolean(
@@ -251,7 +266,7 @@ export class KovaBackgroundDaemon {
       this.stopKeepAlive();
       this.stopWorkerHeartbeat();
       void this.releaseWakeLock();
-    } else if (this.isPlaying) {
+    } else if (this.isPlaying && !this.handedOffToNative) {
       this.syncKeepAliveForEnvironment();
       this.startWorkerHeartbeat();
       void this.requestWakeLock();
@@ -262,6 +277,40 @@ export class KovaBackgroundDaemon {
     return this.enabled;
   }
 
+  public cancelPendingAndroidStop(): void {
+    if (this.androidStopTimer) {
+      clearTimeout(this.androidStopTimer);
+      this.androidStopTimer = null;
+    }
+  }
+
+  public markHandedOffToNative(trackId?: string | null): void {
+    this.cancelPendingAndroidStop();
+    this.handedOffToNative = true;
+    this.handedOffTrackId = trackId ?? this.lastTrack?.id ?? null;
+    this.clearRecoveryBurst();
+    this.stopKeepAlive();
+    if (this.workerStopTimer) {
+      clearTimeout(this.workerStopTimer);
+      this.workerStopTimer = null;
+    }
+    this.stopWorkerHeartbeat();
+    void this.releaseWakeLock();
+  }
+
+  public clearNativeHandoff(): void {
+    this.handedOffToNative = false;
+    this.handedOffTrackId = null;
+  }
+
+  public isHandedOffToNative(): boolean {
+    return this.handedOffToNative;
+  }
+
+  public getLastStreamUrl(): string | null {
+    return this.lastStreamUrl;
+  }
+
   public async onPlaybackStateChange(
     isPlaying: boolean,
     track: Track | null,
@@ -270,15 +319,32 @@ export class KovaBackgroundDaemon {
     streamUrl?: string | null,
   ) {
     if (typeof window === 'undefined') return;
+    const prevTrackId = this.lastTrack?.id ?? null;
+    const nextTrackId = track?.id ?? null;
     this.isPlaying = isPlaying;
     this.lastTrack = track;
     if (streamUrl !== undefined) {
       this.lastStreamUrl = streamUrl && streamUrl.startsWith('https://') ? streamUrl : null;
-    } else if (track?.id !== this.lastTrack?.id) {
+    } else if (nextTrackId !== prevTrackId) {
       this.lastStreamUrl = null;
     }
     this.lastPositionSec = Number.isFinite(currentTime) && currentTime >= 0 ? currentTime : 0;
     this.lastPlaybackRate = playbackRate;
+
+    if (this.handedOffToNative) {
+      // Keep native Android headless/widget playback undisturbed until foreground takeover or explicit stop.
+      this.cancelPendingAndroidStop();
+      this.clearRecoveryBurst();
+      this.stopKeepAlive();
+      if (this.workerStopTimer) {
+        clearTimeout(this.workerStopTimer);
+        this.workerStopTimer = null;
+      }
+      this.stopWorkerHeartbeat();
+      await this.releaseWakeLock();
+      return;
+    }
+
     this.syncNativeBridges();
 
     if (isPlaying && this.enabled) {
@@ -397,11 +463,19 @@ export class KovaBackgroundDaemon {
   }
 
   private syncAndroidNativeState(immediateStop = false) {
+    if (immediateStop && this.handedOffToNative) {
+      this.clearNativeHandoff();
+    }
     if (typeof window === 'undefined') return;
     try {
       const androidBg = (window as unknown as { KovaAndroidBackground?: AndroidBackgroundBridge })
         .KovaAndroidBackground;
       if (!androidBg?.syncPlayback && !androidBg?.syncPlaybackWithStream) return;
+
+      if (this.handedOffToNative && !immediateStop) {
+        this.cancelPendingAndroidStop();
+        return;
+      }
 
       const pushSync = (enabled: boolean, playing: boolean, title: string, artist: string, album: string) => {
         if (androidBg.syncPlaybackWithStream) {
@@ -421,10 +495,7 @@ export class KovaBackgroundDaemon {
       };
 
       if (this.enabled && this.isPlaying) {
-        if (this.androidStopTimer) {
-          clearTimeout(this.androidStopTimer);
-          this.androidStopTimer = null;
-        }
+        this.cancelPendingAndroidStop();
         pushSync(
           true,
           true,
@@ -436,10 +507,7 @@ export class KovaBackgroundDaemon {
       }
 
       if (!this.enabled || immediateStop) {
-        if (this.androidStopTimer) {
-          clearTimeout(this.androidStopTimer);
-          this.androidStopTimer = null;
-        }
+        this.cancelPendingAndroidStop();
         pushSync(
           this.enabled,
           false,
@@ -454,7 +522,7 @@ export class KovaBackgroundDaemon {
       if (!this.androidStopTimer) {
         this.androidStopTimer = setTimeout(() => {
           this.androidStopTimer = null;
-          if (this.enabled && this.isPlaying) return;
+          if ((this.enabled && this.isPlaying) || this.handedOffToNative) return;
           try {
             const bridge = (window as unknown as { KovaAndroidBackground?: AndroidBackgroundBridge })
               .KovaAndroidBackground;
@@ -489,7 +557,7 @@ export class KovaBackgroundDaemon {
   }
 
   public syncStreamPosition(streamUrl: string | null | undefined, positionSec: number) {
-    if (typeof window === 'undefined' || !this.enabled || !this.isPlaying) return;
+    if (typeof window === 'undefined' || !this.enabled || !this.isPlaying || this.handedOffToNative) return;
     const cleanUrl = streamUrl && streamUrl.startsWith('https://') ? streamUrl : null;
     const urlChanged = Boolean(cleanUrl && cleanUrl !== this.lastStreamUrl);
     if (cleanUrl) {
@@ -670,13 +738,11 @@ export class KovaBackgroundDaemon {
           (window as unknown as { KovaAndroidBackground?: AndroidBackgroundBridge })
             .KovaAndroidBackground?.syncPlaybackWithStream,
       );
-    const keepAndroidHandoffAlive = hasNativeAndroidBridge && this.enabled && this.isPlaying;
-    if (this.androidStopTimer) {
-      clearTimeout(this.androidStopTimer);
-      this.androidStopTimer = null;
-    }
+    const keepAndroidHandoffAlive =
+      hasNativeAndroidBridge && this.enabled && (this.isPlaying || this.handedOffToNative);
+    this.cancelPendingAndroidStop();
     if (keepAndroidHandoffAlive) {
-      // Do NOT send ACTION_STOP when Activity/WebView is tearing down during active background playback;
+      // Do NOT send ACTION_STOP when Activity/WebView is tearing down during active background/native playback;
       // MainActivity.onDestroy() hands off to KovaMediaPlaybackService headless MediaPlayer seamlessly.
       this.syncDesktopNativeState();
     } else {

@@ -131,7 +131,7 @@ import {
   subscribeUserTracks,
   syncUserProfileToCloud,
   upsertChosenMemberProfile,
-  verifyFirestoreConnection,
+  verifyFirestoreConnectionDetailed,
 } from '@/lib/firebase';
 import { canAccessChosenSpace, type UserRole } from '@/lib/rbac';
 import { trackKovaAnalyticsEvent } from '@/lib/kova-analytics-client';
@@ -164,6 +164,7 @@ import {
   handoffPlaybackToAndroidWidget,
   parseWidgetDeepLinkExpand,
   publishWidgetState,
+  shouldApplyWidgetSyncSnapshot,
   stopAndroidHeadlessPlayback,
   subscribeWidgetCommands,
   type AndroidWidgetPlaybackSnapshot,
@@ -447,6 +448,7 @@ export function KovaApp() {
 
   const engineRef = useRef<KovaAudioEngine | null>(null);
   const daemonRef = useRef<KovaBackgroundDaemon | null>(null);
+  const lastAppPlaybackActionAtRef = useRef<number>(0);
   const historyClearedAtRef = useRef<number>(0);
   const deviceIdRef = useRef<string>('');
   const localPlaybackSavedAtRef = useRef<number>(0);
@@ -2768,10 +2770,86 @@ export function KovaApp() {
   // Firebase Auth & Real-Time Firestore Sync (Tracks, Playlists, AND Listening Insights!)
   useEffect(() => {
     installGlobalBetaErrorHooks();
-    void verifyFirestoreConnection().then((ok) => {
-      setFirestoreReachable(ok);
-      logBetaEvent('AUTH_SYNC', 'firestore_connectivity_check', { ok }, ok ? 'info' : 'warn');
-    });
+    let disposed = false;
+    let checkInFlight = false;
+    let queuedRecheck: { trigger: 'boot' | 'auth_change' | 'online'; minIntervalMs: number } | null = null;
+    let lastCheckAtMs = 0;
+    let recheckTimer: number | null = null;
+    let lastAuthUid: string | null | undefined = undefined;
+
+    const runFirestoreConnectivityCheck = (
+      trigger: 'boot' | 'auth_change' | 'online',
+      minIntervalMs = 2500,
+    ) => {
+      if (disposed) return;
+      if (checkInFlight) {
+        if (trigger !== 'boot') {
+          queuedRecheck = { trigger, minIntervalMs };
+        }
+        return;
+      }
+      const now = Date.now();
+      if (trigger !== 'boot' && now - lastCheckAtMs < minIntervalMs) {
+        if (recheckTimer === null) {
+          const waitMs = Math.max(250, minIntervalMs - (now - lastCheckAtMs));
+          recheckTimer = window.setTimeout(() => {
+            recheckTimer = null;
+            runFirestoreConnectivityCheck(trigger, minIntervalMs);
+          }, waitMs);
+        }
+        return;
+      }
+      checkInFlight = true;
+      lastCheckAtMs = now;
+      void verifyFirestoreConnectionDetailed()
+        .then((res) => {
+          if (disposed) return;
+          setFirestoreReachable(res.ok);
+          logBetaEvent(
+            'AUTH_SYNC',
+            'firestore_connectivity_check',
+            {
+              trigger,
+              ok: res.ok,
+              code: res.code ?? null,
+              message: res.message ?? null,
+              transport: res.transport ?? null,
+              databaseId: res.databaseId ?? null,
+              isAndroidWebView: res.isAndroidWebView ?? null,
+              permissionDeniedReachable: res.permissionDeniedReachable ?? null,
+            },
+            res.ok ? 'info' : 'warn',
+          );
+        })
+        .catch((err) => {
+          if (disposed) return;
+          setFirestoreReachable(false);
+          logBetaEvent(
+            'AUTH_SYNC',
+            'firestore_connectivity_check',
+            {
+              trigger,
+              ok: false,
+              code: (err as { code?: string })?.code ?? null,
+              message: err instanceof Error ? err.message : String(err),
+            },
+            'warn',
+          );
+        })
+        .finally(() => {
+          checkInFlight = false;
+          if (disposed || !queuedRecheck) return;
+          const pending = queuedRecheck;
+          queuedRecheck = null;
+          runFirestoreConnectivityCheck(pending.trigger, pending.minIntervalMs);
+        });
+    };
+
+    runFirestoreConnectivityCheck('boot', 0);
+    const onBrowserOnline = () => {
+      runFirestoreConnectivityCheck('online', 4000);
+    };
+    window.addEventListener('online', onBrowserOnline);
     void processAuthRedirectResult();
     let unsubTracks: (() => void) | null = null;
     let unsubPlaylists: (() => void) | null = null;
@@ -2802,6 +2880,12 @@ export function KovaApp() {
     document.addEventListener('visibilitychange', onVisibilitySync);
 
     const unsubAuth = subscribeAuth((user) => {
+      const nextUid = user?.uid ?? null;
+      const prevUid = lastAuthUid;
+      lastAuthUid = nextUid;
+      if (prevUid !== undefined && prevUid !== nextUid) {
+        runFirestoreConnectivityCheck('auth_change', 2500);
+      }
       setCloudUser(user);
       if (unsubRole) {
         unsubRole();
@@ -3015,6 +3099,13 @@ export function KovaApp() {
     });
 
     return () => {
+      disposed = true;
+      queuedRecheck = null;
+      if (recheckTimer !== null) {
+        window.clearTimeout(recheckTimer);
+        recheckTimer = null;
+      }
+      window.removeEventListener('online', onBrowserOnline);
       window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onVisibilitySync);
       unsubAuth();
@@ -3256,6 +3347,15 @@ export function KovaApp() {
     };
   }, [currentTrackKey, currentTrackTitle, currentTrackArtist, currentTrackAlbum, currentTrackLrc, lyricsRetryTick]);
 
+  const clearNativeHandoffAndStopHeadless = useCallback((onlyIfHandedOff = false) => {
+    const handedOff = Boolean(
+      daemonRef.current?.isHandedOffToNative() || engineRef.current?.isNativeStreamHandedOff(),
+    );
+    if (onlyIfHandedOff && !handedOff) return;
+    daemonRef.current?.clearNativeHandoff();
+    stopAndroidHeadlessPlayback();
+  }, []);
+
   const playTrack = useCallback(
     async (track: Track, queueOverride?: Track[], sourceOverride?: QueueSourceInfo) => {
       // Unlock AudioContext, HTMLAudioElement, and sync native background service inside click gesture!
@@ -3270,6 +3370,7 @@ export function KovaApp() {
         if (engineRef.current.isTrackResolving()) {
           return;
         }
+        clearNativeHandoffAndStopHeadless(true);
         if (isPlayingRef.current) {
           engineRef.current.pause();
           setIsPlaying(false);
@@ -3398,7 +3499,7 @@ export function KovaApp() {
       recordListeningEvent(track);
       persistLastPlayback({ track, currentTime: 0, durationSec: track.durationSec, syncCloudNow: true, isPlayingOverride: true });
       if (engineRef.current) {
-        stopAndroidHeadlessPlayback();
+        clearNativeHandoffAndStopHeadless();
         await engineRef.current.loadTrack(track, true);
         // Prefetch the next song in queue for instant zero-delay skip
         const qList = activeQueueRef.current;
@@ -3407,7 +3508,7 @@ export function KovaApp() {
         if (upcoming) void engineRef.current.prefetchTrack(upcoming);
       }
     },
-    [recordListeningEvent, requestSmartAutoplay, persistLastPlayback],
+    [clearNativeHandoffAndStopHeadless, recordListeningEvent, requestSmartAutoplay, persistLastPlayback],
   );
 
   // Toggling Random/Shuffle immediately updates the visible active queue without interrupting playback
@@ -3515,6 +3616,7 @@ export function KovaApp() {
         const current = list[curIdx];
         setCurrentTime(0);
         setIsPlaying(true);
+        clearNativeHandoffAndStopHeadless();
         void engineRef.current?.loadTrack(current, true);
         return;
       }
@@ -3534,6 +3636,7 @@ export function KovaApp() {
         setIsPlaying(true);
         recordListeningEvent(nextPriority);
         persistLastPlayback({ track: nextPriority, currentTime: 0, durationSec: nextPriority.durationSec, syncCloudNow: true, isPlayingOverride: true });
+        clearNativeHandoffAndStopHeadless();
         void engineRef.current?.loadTrack(nextPriority, true);
         if (restPriority[0]) {
           void engineRef.current?.prefetchTrack(restPriority[0]);
@@ -3570,6 +3673,7 @@ export function KovaApp() {
             setIsPlaying(true);
             recordListeningEvent(target);
             persistLastPlayback({ track: target, currentTime: 0, durationSec: target.durationSec, syncCloudNow: true, isPlayingOverride: true });
+            clearNativeHandoffAndStopHeadless();
             void engineRef.current?.loadTrack(target, true);
             if (added[1]) void engineRef.current?.prefetchTrack(added[1]);
           });
@@ -3608,6 +3712,7 @@ export function KovaApp() {
         setActiveSourceLabel(null);
         setIsPlaying(true);
         recordListeningEvent(firstAuto);
+        clearNativeHandoffAndStopHeadless();
         void engineRef.current?.loadTrack(firstAuto, true);
         return;
       }
@@ -3624,13 +3729,14 @@ export function KovaApp() {
       setIsPlaying(true);
       recordListeningEvent(nextTrack);
       persistLastPlayback({ track: nextTrack, currentTime: 0, durationSec: nextTrack.durationSec, syncCloudNow: true, isPlayingOverride: true });
+      clearNativeHandoffAndStopHeadless();
       void engineRef.current?.loadTrack(nextTrack, true);
       const afterNext = list[(nextIdx + 1) % list.length];
       if (afterNext && afterNext.id !== nextTrack.id) {
         void engineRef.current?.prefetchTrack(afterNext);
       }
     },
-    [recordListeningEvent, persistLastPlayback],
+    [clearNativeHandoffAndStopHeadless, recordListeningEvent, persistLastPlayback],
   );
 
   const stepTrackRef = useRef(stepTrack);
@@ -3745,6 +3851,17 @@ export function KovaApp() {
     });
     engine.setOnBuffering((buffering) => {
       setIsBuffering(buffering);
+    });
+    engine.setOnNativeHandoff((trackId, positionSec) => {
+      // Mark handed off BEFORE setIsPlaying(true) so KovaBackgroundDaemon does not send ACTION_UPDATE
+      // and kill the native stream that was just started.
+      daemonRef.current?.markHandedOffToNative(trackId);
+      lastAppPlaybackActionAtRef.current = Date.now();
+      consecutiveErrorCountRef.current = 0;
+      if (positionSec > 0) {
+        setCurrentTime(positionSec);
+      }
+      setIsPlaying(true);
     });
     engine.setOnPlayState((playing) => {
       setIsPlaying(playing);
@@ -3913,6 +4030,9 @@ export function KovaApp() {
       setSwitchingSource(true);
       try {
         const res = await engineRef.current.switchTrackSource(target);
+        if (res.ok && engineRef.current && !engineRef.current.isNativeStreamHandedOff()) {
+          clearNativeHandoffAndStopHeadless(true);
+        }
         logBetaEvent(
           'SOURCE_SWITCH',
           'ui_switch_source_result',
@@ -3932,7 +4052,7 @@ export function KovaApp() {
         setSwitchingSource(false);
       }
     },
-    [showToast],
+    [clearNativeHandoffAndStopHeadless, showToast],
   );
 
   const handleDownloadTrackFile = useCallback(
@@ -4098,6 +4218,7 @@ export function KovaApp() {
           engineRef.current?.prepareForUserGesture();
           setIsPlaying(true);
           if (engineRef.current) {
+            clearNativeHandoffAndStopHeadless(true);
             if (engineRef.current.getCurrentTrackId() !== currentTrack.id) {
               const resumeAt = currentTimeRef.current > 1 ? currentTimeRef.current : 0;
               void engineRef.current.loadTrack(currentTrack, true, resumeAt);
@@ -4116,6 +4237,7 @@ export function KovaApp() {
           ) {
             return;
           }
+          clearNativeHandoffAndStopHeadless(true);
           engineRef.current?.pause();
           setIsPlaying(false);
           persistLastPlayback({ syncCloudNow: true, isPlayingOverride: false });
@@ -4141,7 +4263,7 @@ export function KovaApp() {
       playbackRate,
       engineRef.current?.getActiveStreamUrl() ?? null,
     );
-  }, [backgroundRunning, isPlaying, currentTrack, currentTrackTitle, currentTrackArtist, qualityMode, playbackRate, stepTrack, persistLastPlayback]);
+  }, [backgroundRunning, clearNativeHandoffAndStopHeadless, isPlaying, currentTrack, currentTrackTitle, currentTrackArtist, qualityMode, playbackRate, stepTrack, persistLastPlayback]);
 
   // Sleep Timer countdown
   useEffect(() => {
@@ -4163,6 +4285,7 @@ export function KovaApp() {
 
   const handleExplicitPlay = useCallback(async () => {
     if (!currentTrack || isPlayingRef.current) return;
+    clearNativeHandoffAndStopHeadless(true);
     engineRef.current?.prepareForUserGesture();
     daemonRef.current?.prepareForUserGesture(currentTrack);
     setIsPlaying(true);
@@ -4175,14 +4298,15 @@ export function KovaApp() {
         await engineRef.current.play();
       }
     }
-  }, [currentTrack, recordListeningEvent]);
+  }, [clearNativeHandoffAndStopHeadless, currentTrack, recordListeningEvent]);
 
   const handleExplicitPause = useCallback(() => {
     if (!isPlayingRef.current) return;
+    clearNativeHandoffAndStopHeadless(true);
     engineRef.current?.pause();
     setIsPlaying(false);
     persistLastPlayback({ syncCloudNow: true, isPlayingOverride: false });
-  }, [persistLastPlayback]);
+  }, [clearNativeHandoffAndStopHeadless, persistLastPlayback]);
 
   const handleTogglePlay = useCallback(async () => {
     if (!currentTrack) return;
@@ -4250,26 +4374,43 @@ export function KovaApp() {
     }
   }, [defaultPlaylist?.id, playTrack, showToast]);
 
-  const lastAppPlaybackActionAtRef = useRef<number>(0);
-
   const applyWidgetSyncSnapshot = useCallback(
     (snap: AndroidWidgetPlaybackSnapshot | null) => {
-      // App is authoritative! Only pull from the native widget when headless widget playback
-      // is genuinely active AND strictly newer than the user's last action inside the app.
-      if (!snap || !snap.headlessActive) return;
-      if (snap.updatedAt > 0 && snap.updatedAt <= lastAppPlaybackActionAtRef.current + 1200) {
+      // App is authoritative! First run pure gate to reject inactive/stale/empty snapshots.
+      const preDecision = shouldApplyWidgetSyncSnapshot({
+        snapshot: snap,
+        currentTrackId: currentTrackIdRef.current,
+        lastAppPlaybackActionAtMs: lastAppPlaybackActionAtRef.current,
+      });
+      if (!snap || !preDecision.apply) {
+        if (
+          snap &&
+          (preDecision.reason === 'paused_different_track_ignored' ||
+            preDecision.reason === 'stopped_different_track_ignored')
+        ) {
+          logBetaEvent(
+            'WIDGET',
+            'ignore_widget_sync_snapshot',
+            {
+              reason: preDecision.reason,
+              snapTrackId: snap.currentTrackId || null,
+              snapTitle: snap.title || null,
+              snapIsPlaying: snap.isPlaying,
+              snapSeekSec: Math.round(snap.positionSec || 0),
+              stoppedOnResume: Boolean(snap.stoppedOnResume),
+              currentTrackId: currentTrackIdRef.current || null,
+            },
+            'info',
+          );
+        }
         return;
       }
-      if (!snap.currentTrackId && !snap.title) return;
 
       const pl =
         (snap.playlistId && playlistsRef.current.find((p) => p.id === snap.playlistId)) ||
         playlistsRef.current.find((p) => p.isDefaultSet) ||
         playlistsRef.current[0] ||
         null;
-      if (pl) {
-        setActivePlaylistId((prev) => (prev === pl.id ? prev : pl.id));
-      }
 
       const map = new Map(tracksRef.current.map((t) => [t.id, t]));
       const ordered = pl
@@ -4289,20 +4430,60 @@ export function KovaApp() {
         ordered[snap.currentIndex] ||
         null;
 
-      if (!matched) return;
+      const decision = shouldApplyWidgetSyncSnapshot({
+        snapshot: snap,
+        currentTrackId: currentTrackIdRef.current,
+        lastAppPlaybackActionAtMs: lastAppPlaybackActionAtRef.current,
+        matchedTrackId: matched?.id ?? null,
+        matchedTrackDurationSec: matched?.durationSec,
+      });
+      if (!decision.apply || !matched) {
+        if (
+          decision.reason === 'paused_different_track_ignored' ||
+          decision.reason === 'stopped_different_track_ignored'
+        ) {
+          logBetaEvent(
+            'WIDGET',
+            'ignore_widget_sync_snapshot',
+            {
+              reason: decision.reason,
+              snapTrackId: snap.currentTrackId || null,
+              matchedTrackId: matched?.id ?? null,
+              snapIsPlaying: snap.isPlaying,
+              snapSeekSec: Math.round(snap.positionSec || 0),
+              stoppedOnResume: Boolean(snap.stoppedOnResume),
+              currentTrackId: currentTrackIdRef.current || null,
+            },
+            'info',
+          );
+        }
+        return;
+      }
+
       const seekSec = Math.max(0, snap.positionSec || 0);
-      setCurrentTrackId(matched.id);
-      currentTrackIdRef.current = matched.id;
-      if (ordered.length > 0) {
-        setActiveQueue(ordered);
-        activeQueueRef.current = ordered;
+      if (decision.switchTrack) {
         if (pl) {
-          setQueueSource({ type: 'playlist', playlistId: pl.id, label: pl.name });
+          setActivePlaylistId((prev) => (prev === pl.id ? prev : pl.id));
+        }
+        setCurrentTrackId(matched.id);
+        currentTrackIdRef.current = matched.id;
+        if (ordered.length > 0) {
+          setActiveQueue(ordered);
+          activeQueueRef.current = ordered;
+          if (pl) {
+            setQueueSource({ type: 'playlist', playlistId: pl.id, label: pl.name });
+          }
         }
       }
-      setIsPlaying(snap.isPlaying);
-      if (seekSec > 0) setCurrentTime(seekSec);
-      if (snap.durationSec > 0) setTrackDurationSec(snap.durationSec);
+      if (decision.applyPlayState) {
+        setIsPlaying(snap.isPlaying);
+      }
+      if (decision.applySeek) {
+        setCurrentTime(seekSec);
+      }
+      if (snap.durationSec > 0 && (decision.switchTrack || matched.id === currentTrackIdRef.current)) {
+        setTrackDurationSec(snap.durationSec);
+      }
       logBetaEvent(
         'WIDGET',
         'apply_widget_sync_snapshot',
@@ -4311,17 +4492,24 @@ export function KovaApp() {
           title: matched.title,
           isPlaying: snap.isPlaying,
           seekSec: Math.round(seekSec),
+          appliedSeek: decision.applySeek,
+          switchedTrack: decision.switchTrack,
+          stoppedOnResume: Boolean(snap.stoppedOnResume),
           headlessActive: snap.headlessActive,
+          reason: decision.reason,
         },
         'info',
       );
 
-      if (snap.headlessActive && snap.isPlaying && engineRef.current) {
+      if (decision.takeoverWebView && engineRef.current) {
         const enginePlaying = engineRef.current.getAudioWaveFrame(1).isPlaying;
         const engineTrackId = engineRef.current.getCurrentTrackId();
         if (!enginePlaying || engineTrackId !== matched.id) {
-          stopAndroidHeadlessPlayback();
-          void engineRef.current.loadTrack(matched, true, seekSec);
+          daemonRef.current?.clearNativeHandoff();
+          if (snap.headlessActive) {
+            stopAndroidHeadlessPlayback();
+          }
+          void engineRef.current.loadTrack(matched, true, decision.applySeek ? seekSec : 0);
         }
       }
     },
@@ -4334,6 +4522,7 @@ export function KovaApp() {
       engineRef.current?.recoverPlaybackOnVisibility();
     };
     const onBgForeground = () => {
+      daemonRef.current?.clearNativeHandoff();
       engineRef.current?.onForegroundResume();
       applyWidgetSyncSnapshot(getAndroidWidgetPlaybackSnapshot());
     };
@@ -4852,8 +5041,17 @@ export function KovaApp() {
   // Publish live cross-platform widget snapshot (Android native layer deduplicates metadata-only changes in widget-bridge)
   const lastWidgetMetaSigRef = useRef<string>('');
   useEffect(() => {
+    if (daemonRef.current?.isHandedOffToNative()) {
+      return;
+    }
     const activePlId = queueSource.type === 'playlist' ? queueSource.playlistId : defaultPlaylist?.id || null;
-    const metaSig = `${theme}|${isPlaying ? 1 : 0}|${isBuffering ? 1 : 0}|${qualityMode}|${repeat}|${shuffle ? 1 : 0}|${activeSourceLabel || ''}|${currentTrack?.id || ''}|${activePlId || ''}|${playlists.length}|${tracks.length}|${activeLyricText}`;
+    const engineYtId =
+      currentTrack && engineRef.current?.getCurrentTrackId() === currentTrack.id
+        ? engineRef.current.getActiveYouTubeVideoId()
+        : null;
+    const activeYtId =
+      engineYtId || currentTrack?.youtubeVideoId || currentTrack?.youtubeVideoIds?.[0] || null;
+    const metaSig = `${theme}|${isPlaying ? 1 : 0}|${isBuffering ? 1 : 0}|${qualityMode}|${repeat}|${shuffle ? 1 : 0}|${activeSourceLabel || ''}|${currentTrack?.id || ''}|${activeYtId || ''}|${activePlId || ''}|${playlists.length}|${tracks.length}|${activeLyricText}`;
     const metaChanged = metaSig !== lastWidgetMetaSigRef.current;
     const now = Date.now();
     if (!metaChanged) {
@@ -4887,6 +5085,7 @@ export function KovaApp() {
         shuffle,
         activeSourceLabel,
         directUrlMap: directUrlByTrackIdRef.current,
+        currentYouTubeVideoId: activeYtId,
         spectrum: engineRef.current?.getSpectrumLevels(14) || [],
       }),
     );
@@ -4917,6 +5116,12 @@ export function KovaApp() {
     const mergedQueueTracks = Array.from(
       new Map([...activeQueueRef.current, ...tracksRef.current].map((t) => [t.id, t])).values(),
     );
+    const engineYtId =
+      engineRef.current?.getCurrentTrackId() === currentTrack.id
+        ? engineRef.current.getActiveYouTubeVideoId()
+        : null;
+    const activeYtId =
+      engineYtId || currentTrack.youtubeVideoId || currentTrack.youtubeVideoIds?.[0] || null;
     const snap = buildWidgetStateSnapshot({
       theme: themeRef.current,
       isPlaying: true,
@@ -4933,6 +5138,7 @@ export function KovaApp() {
       shuffle: shuffleRef.current,
       activeSourceLabel,
       directUrlMap: directUrlByTrackIdRef.current,
+      currentYouTubeVideoId: activeYtId,
       spectrum: engineRef.current?.getSpectrumLevels(14) || [],
     });
     lastAppPlaybackActionAtRef.current = Date.now();
@@ -4948,11 +5154,14 @@ export function KovaApp() {
         handedOffAndroid,
         queueLength: snap.tracks.length,
         hasDirectUrl: Boolean(snap.currentTrack?.directUrl),
+        hasYoutubeVideoId: Boolean(snap.currentTrack?.youtubeVideoId),
       },
       'action',
     );
     if (handedOffAndroid) {
-      engineRef.current?.pause();
+      // Cancel any pending 3s ACTION_BG_STOP and guard daemon/publish effects BEFORE pausing WebView outputs.
+      daemonRef.current?.markHandedOffToNative(currentTrack.id);
+      engineRef.current?.pauseForNativeHandoff();
       showToast(`Playing "${currentTrack.title}" & queue in background widget.`);
       return;
     }
@@ -5088,9 +5297,10 @@ export function KovaApp() {
       setIsPlaying(true);
       recordListeningEvent(track);
       persistLastPlayback({ track, currentTime: 0, durationSec: track.durationSec, syncCloudNow: true, isPlayingOverride: true });
+      clearNativeHandoffAndStopHeadless();
       void engineRef.current?.loadTrack(track, true);
     },
-    [persistLastPlayback, recordListeningEvent],
+    [clearNativeHandoffAndStopHeadless, persistLastPlayback, recordListeningEvent],
   );
 
   const handleRemoveFromUserQueue = useCallback(
@@ -5173,13 +5383,14 @@ export function KovaApp() {
       persistLastPlayback({ track, currentTime: 0, durationSec: track.durationSec, syncCloudNow: true, isPlayingOverride: true });
 
       if (engineRef.current) {
+        clearNativeHandoffAndStopHeadless();
         await engineRef.current.loadTrack(track, true);
         const idx = preservedQueue.findIndex((t) => t.id === track.id);
         const upcoming = idx >= 0 && preservedQueue[idx + 1] ? preservedQueue[idx + 1] : null;
         if (upcoming) void engineRef.current.prefetchTrack(upcoming);
       }
     },
-    [effectiveQueue, persistLastPlayback, playTrack, recordListeningEvent],
+    [clearNativeHandoffAndStopHeadless, effectiveQueue, persistLastPlayback, playTrack, recordListeningEvent],
   );
 
   const handleOpenQueue = useCallback(() => {
@@ -7061,6 +7272,7 @@ export function KovaApp() {
                   isPlaying,
                   offlineCount,
                   totalTracks: tracks.length,
+                  firestoreReachable,
                 }}
               />
             ) : activeNav === 'creator' ? (

@@ -15,6 +15,7 @@ export interface WidgetTrackSnapshot {
   coverUrl: string;
   durationSec: number;
   directUrl?: string;
+  youtubeVideoId?: string;
   offlineCached?: boolean;
 }
 
@@ -70,6 +71,7 @@ export interface AndroidWidgetPlaybackSnapshot {
   album: string;
   isPlaying: boolean;
   headlessActive: boolean;
+  stoppedOnResume?: boolean;
   positionSec: number;
   durationSec: number;
   updatedAt: number;
@@ -115,10 +117,20 @@ export function sanitizeDirectHttpsUrl(raw?: string | null): string | undefined 
   return s.slice(0, 1024);
 }
 
+export function sanitizeYouTubeVideoId(raw?: string | null): string | undefined {
+  const s = (raw || '').trim();
+  if (!s || !/^[A-Za-z0-9_-]{11}$/.test(s)) return undefined;
+  return s;
+}
+
 export function toWidgetTrackSnapshot(
   track: Track,
   directUrlOverride?: string | null,
+  youtubeVideoIdOverride?: string | null,
 ): WidgetTrackSnapshot {
+  const youtubeVideoId = sanitizeYouTubeVideoId(
+    youtubeVideoIdOverride || track.youtubeVideoId || track.youtubeVideoIds?.[0],
+  );
   return {
     id: track.id,
     title: (track.title || 'Untitled').slice(0, 120),
@@ -127,6 +139,7 @@ export function toWidgetTrackSnapshot(
     coverUrl: (track.coverUrl || '').slice(0, 512),
     durationSec: Number.isFinite(track.durationSec) && track.durationSec > 0 ? Math.round(track.durationSec) : 0,
     directUrl: sanitizeDirectHttpsUrl(directUrlOverride || track.directFullAudioUrl || track.streamUrl),
+    ...(youtubeVideoId ? { youtubeVideoId } : {}),
     offlineCached: Boolean(track.offlineCached),
   };
 }
@@ -147,6 +160,7 @@ export function buildWidgetStateSnapshot(params: {
   shuffle?: boolean;
   activeSourceLabel?: string | null;
   directUrlMap?: Map<string, string>;
+  currentYouTubeVideoId?: string | null;
   spectrum: number[];
 }): WidgetStateSnapshot {
   const trackMap = new Map(params.allTracks.map((t) => [t.id, t]));
@@ -192,13 +206,25 @@ export function buildWidgetStateSnapshot(params: {
     pushTrackId(t.id);
   }
 
+  const currentYtOverride = sanitizeYouTubeVideoId(params.currentYouTubeVideoId);
+  const currentId = params.currentTrack?.id || null;
   const tracks = orderedIds
     .map((id) => trackMap.get(id))
     .filter((t): t is Track => Boolean(t))
-    .map((t) => toWidgetTrackSnapshot(t, params.directUrlMap?.get(t.id)));
+    .map((t) =>
+      toWidgetTrackSnapshot(
+        t,
+        params.directUrlMap?.get(t.id),
+        t.id === currentId ? currentYtOverride : undefined,
+      ),
+    );
 
   const currentTrack = params.currentTrack
-    ? toWidgetTrackSnapshot(params.currentTrack, params.directUrlMap?.get(params.currentTrack.id))
+    ? toWidgetTrackSnapshot(
+        params.currentTrack,
+        params.directUrlMap?.get(params.currentTrack.id),
+        currentYtOverride,
+      )
     : null;
 
   return {
@@ -243,6 +269,7 @@ export function buildAndroidWidgetPayloadJson(snapshot: WidgetStateSnapshot): st
         artist: t.artist,
         durationSec: t.durationSec,
         directUrl: t.directUrl || '',
+        youtubeVideoId: t.youtubeVideoId || '',
       })),
   }));
 
@@ -261,12 +288,14 @@ export function buildAndroidWidgetPayloadJson(snapshot: WidgetStateSnapshot): st
     currentTimeSec: Math.max(0, Number(snapshot.currentTimeSec || 0)),
     durationSec: Math.round(snapshot.durationSec || 0),
     activeSourceLabel: snapshot.activeSourceLabel || '',
+    youtubeVideoId: snapshot.currentTrack?.youtubeVideoId || '',
     tracks: snapshot.tracks.slice(0, MAX_WIDGET_TRACKS_PER_SNAPSHOT).map((t) => ({
       id: t.id,
       title: t.title,
       artist: t.artist,
       durationSec: t.durationSec,
       directUrl: t.directUrl || '',
+      youtubeVideoId: t.youtubeVideoId || '',
     })),
     playlists,
   });
@@ -320,6 +349,86 @@ export function stopAndroidHeadlessPlayback(): void {
   }
 }
 
+export interface WidgetSyncDecision {
+  apply: boolean;
+  switchTrack: boolean;
+  applySeek: boolean;
+  applyPlayState: boolean;
+  takeoverWebView: boolean;
+  reason: string;
+}
+
+/**
+ * Pure decision helper: determines whether an incoming Android widget/headless snapshot
+ * may update WebView playback state. Prevents stale failed/stopped/auto-skipped snapshots
+ * (e.g. isPlaying:false with leaked seekSec from a previous failing track) from hijacking
+ * the active UI track or seek position.
+ */
+export function shouldApplyWidgetSyncSnapshot(params: {
+  snapshot: AndroidWidgetPlaybackSnapshot | null;
+  currentTrackId: string | null;
+  lastAppPlaybackActionAtMs: number;
+  matchedTrackId?: string | null;
+  matchedTrackDurationSec?: number;
+}): WidgetSyncDecision {
+  const noop = (reason: string): WidgetSyncDecision => ({
+    apply: false,
+    switchTrack: false,
+    applySeek: false,
+    applyPlayState: false,
+    takeoverWebView: false,
+    reason,
+  });
+
+  const snap = params.snapshot;
+  if (!snap) return noop('missing_snapshot');
+  if (!snap.headlessActive && !snap.stoppedOnResume) return noop('headless_inactive');
+  if (snap.updatedAt > 0 && snap.updatedAt <= params.lastAppPlaybackActionAtMs + 1200) {
+    return noop('stale_before_app_action');
+  }
+  if (!snap.currentTrackId && !snap.title) return noop('missing_track_identity');
+  if (params.matchedTrackId === null) return noop('track_not_found');
+
+  const targetTrackId = params.matchedTrackId || snap.currentTrackId || '';
+  const isSameTrack = Boolean(params.currentTrackId && targetTrackId && params.currentTrackId === targetTrackId);
+  const seekSec = Number.isFinite(snap.positionSec) ? Math.max(0, snap.positionSec) : 0;
+  const snapDurationSec =
+    Number.isFinite(snap.durationSec) && snap.durationSec > 0 ? snap.durationSec : 0;
+  const matchedDurationSec =
+    typeof params.matchedTrackDurationSec === 'number' &&
+    Number.isFinite(params.matchedTrackDurationSec) &&
+    params.matchedTrackDurationSec > 0
+      ? params.matchedTrackDurationSec
+      : 0;
+  const maxDur = Math.max(snapDurationSec, matchedDurationSec);
+  const hasValidSeek = seekSec > 0 && (maxDur <= 0 || seekSec < maxDur - 0.5);
+
+  if (snap.isPlaying) {
+    return {
+      apply: true,
+      switchTrack: !isSameTrack,
+      applySeek: hasValidSeek,
+      applyPlayState: true,
+      takeoverWebView: Boolean(snap.headlessActive || snap.stoppedOnResume),
+      reason: snap.headlessActive ? 'active_headless_playing' : 'stopped_on_resume_playing',
+    };
+  }
+
+  // Never hijack track, duration, or seek position from a non-playing snapshot targeting a different track.
+  if (!isSameTrack) {
+    return noop(snap.stoppedOnResume ? 'stopped_different_track_ignored' : 'paused_different_track_ignored');
+  }
+
+  return {
+    apply: true,
+    switchTrack: false,
+    applySeek: hasValidSeek,
+    applyPlayState: true,
+    takeoverWebView: false,
+    reason: snap.stoppedOnResume ? 'stopped_same_track' : 'paused_same_track',
+  };
+}
+
 export function getAndroidWidgetPlaybackSnapshot(): AndroidWidgetPlaybackSnapshot | null {
   const android = getWidgetAndroidBridge();
   if (!android?.getWidgetPlaybackSnapshot) return null;
@@ -338,6 +447,9 @@ export function getAndroidWidgetPlaybackSnapshot(): AndroidWidgetPlaybackSnapsho
         : typeof parsed.positionMs === 'number' && Number.isFinite(parsed.positionMs)
           ? Math.max(0, parsed.positionMs / 1000)
           : 0;
+    const rawDurationSec = Number(parsed.durationSec);
+    const resolvedDurationSec =
+      Number.isFinite(rawDurationSec) && rawDurationSec > 0 ? rawDurationSec : 0;
     return {
       playlistId: String(parsed.playlistId || ''),
       playlistName: String(parsed.playlistName || 'Library'),
@@ -348,8 +460,9 @@ export function getAndroidWidgetPlaybackSnapshot(): AndroidWidgetPlaybackSnapsho
       album: String(parsed.album || ''),
       isPlaying: Boolean(parsed.isPlaying),
       headlessActive: Boolean(parsed.headlessActive),
+      ...(parsed.stoppedOnResume !== undefined ? { stoppedOnResume: Boolean(parsed.stoppedOnResume) } : {}),
       positionSec: resolvedPosSec,
-      durationSec: Number(parsed.durationSec || 0),
+      durationSec: resolvedDurationSec,
       updatedAt: Number(parsed.updatedAt || 0),
     };
   } catch {
@@ -384,6 +497,7 @@ export function handoffPlaybackToAndroidWidget(snapshot: WidgetStateSnapshot): b
         trackId: cur?.id || null,
         title: cur?.title || null,
         hasDirectUrl: Boolean(cur?.directUrl),
+        hasYoutubeVideoId: Boolean(cur?.youtubeVideoId),
         queueLength: snapshot.tracks.length,
         posSec: Math.round(snapshot.currentTimeSec || 0),
       },
@@ -421,6 +535,7 @@ function buildAndroidWidgetStateSignature(snapshot: WidgetStateSnapshot): string
     .map((t) => `${t.id}:${t.directUrl ? '1' : '0'}`)
     .join(',');
   const activeUrl = snapshot.currentTrack?.directUrl || '';
+  const activeYtId = snapshot.currentTrack?.youtubeVideoId || '';
   return [
     snapshot.isPlaying ? '1' : '0',
     snapshot.activePlaylistId || '',
@@ -432,6 +547,7 @@ function buildAndroidWidgetStateSignature(snapshot: WidgetStateSnapshot): string
     snapshot.playlists.length,
     allTrackIds,
     activeUrl,
+    activeYtId,
   ].join('|');
 }
 

@@ -3,8 +3,12 @@ import assert from 'node:assert/strict';
 import {
   buildAndroidWidgetPayloadJson,
   buildWidgetStateSnapshot,
+  getAndroidWidgetPlaybackSnapshot,
   parseWidgetDeepLinkExpand,
   sanitizeDirectHttpsUrl,
+  sanitizeYouTubeVideoId,
+  shouldApplyWidgetSyncSnapshot,
+  type AndroidWidgetPlaybackSnapshot,
 } from './widget-bridge';
 import type { Playlist, Track } from './types';
 
@@ -133,4 +137,359 @@ test('parseWidgetDeepLinkExpand detects Android widget deep links and web query 
   assert.equal(parseWidgetDeepLinkExpand('kova://widget?expand=playlist'), true);
   assert.equal(parseWidgetDeepLinkExpand('?widget=playlist'), true);
   assert.equal(parseWidgetDeepLinkExpand('kova://auth?code=123'), false);
+});
+
+test('sanitizeYouTubeVideoId validates 11-char IDs and rejects invalid inputs', () => {
+  assert.equal(sanitizeYouTubeVideoId('NEWGwxKKzFU'), 'NEWGwxKKzFU');
+  assert.equal(sanitizeYouTubeVideoId('  t3zqFusFXis  '), 't3zqFusFXis');
+  assert.equal(sanitizeYouTubeVideoId('too-short'), undefined);
+  assert.equal(sanitizeYouTubeVideoId('way_too_long_id'), undefined);
+  assert.equal(sanitizeYouTubeVideoId('bad!char$12'), undefined);
+  assert.equal(sanitizeYouTubeVideoId(''), undefined);
+  assert.equal(sanitizeYouTubeVideoId(null), undefined);
+});
+
+test('buildWidgetStateSnapshot and Android payload include valid youtubeVideoId only for matching tracks', () => {
+  const tracksWithYt: Track[] = [
+    sampleTracks[0],
+    { ...sampleTracks[1], youtubeVideoIds: ['XsZZQPKLChY'] },
+  ];
+  const snap = buildWidgetStateSnapshot({
+    theme: 'dark',
+    isPlaying: true,
+    isBuffering: false,
+    currentTimeSec: 59,
+    durationSec: 215,
+    qualityMode: 'original',
+    activeLyric: '',
+    currentTrack: tracksWithYt[0],
+    playlists: samplePlaylists,
+    allTracks: tracksWithYt,
+    activePlaylistId: 'pl-1',
+    currentYouTubeVideoId: 'NEWGwxKKzFU',
+    spectrum: [],
+  });
+  assert.equal(snap.currentTrack?.youtubeVideoId, 'NEWGwxKKzFU');
+  assert.equal(snap.tracks[0].youtubeVideoId, 'NEWGwxKKzFU');
+  assert.equal(snap.tracks[1].youtubeVideoId, 'XsZZQPKLChY');
+
+  const payload = JSON.parse(buildAndroidWidgetPayloadJson(snap)) as {
+    youtubeVideoId: string;
+    tracks: Array<{ id: string; youtubeVideoId: string }>;
+  };
+  assert.equal(payload.youtubeVideoId, 'NEWGwxKKzFU');
+  assert.equal(payload.tracks[0].youtubeVideoId, 'NEWGwxKKzFU');
+  assert.equal(payload.tracks[1].youtubeVideoId, 'XsZZQPKLChY');
+
+  const invalidSnap = buildWidgetStateSnapshot({
+    theme: 'dark',
+    isPlaying: true,
+    isBuffering: false,
+    currentTimeSec: 0,
+    durationSec: 215,
+    qualityMode: 'original',
+    activeLyric: '',
+    currentTrack: sampleTracks[0],
+    playlists: samplePlaylists,
+    allTracks: sampleTracks,
+    activePlaylistId: 'pl-1',
+    currentYouTubeVideoId: 'invalid-id',
+    spectrum: [],
+  });
+  assert.equal(invalidSnap.currentTrack?.youtubeVideoId, undefined);
+  assert.equal(invalidSnap.tracks[0].youtubeVideoId, undefined);
+});
+
+test('getAndroidWidgetPlaybackSnapshot parses stoppedOnResume when present', () => {
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  try {
+    (globalThis as { window?: unknown }).window = {
+      KovaAndroidBackground: {
+        getWidgetPlaybackSnapshot: () =>
+          JSON.stringify({
+            playlistId: 'pl-1',
+            playlistName: 'XenoSong',
+            currentIndex: 1,
+            currentTrackId: 't2',
+            title: 'Dawn Pulse',
+            artist: 'Kaito',
+            isPlaying: false,
+            headlessActive: false,
+            stoppedOnResume: true,
+            positionMs: 42_000,
+            durationSec: 184,
+            updatedAt: 5000,
+          }),
+      },
+    };
+    const snap = getAndroidWidgetPlaybackSnapshot();
+    assert.ok(snap);
+    assert.equal(snap.stoppedOnResume, true);
+    assert.equal(snap.headlessActive, false);
+    assert.equal(snap.positionSec, 42);
+    assert.equal(snap.currentTrackId, 't2');
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  }
+});
+
+function makeAndroidSnap(overrides: Partial<AndroidWidgetPlaybackSnapshot> = {}): AndroidWidgetPlaybackSnapshot {
+  return {
+    playlistId: 'pl-1',
+    playlistName: 'XenoSong',
+    currentIndex: 1,
+    currentTrackId: 'on-and-on',
+    title: 'On & On',
+    artist: 'Cartoon',
+    album: 'NCS',
+    isPlaying: false,
+    headlessActive: true,
+    positionSec: 60,
+    durationSec: 207,
+    updatedAt: 10_000,
+    ...overrides,
+  };
+}
+
+test('shouldApplyWidgetSyncSnapshot blocks stale paused/stopped different-track hijacks (ISS-04)', () => {
+  // Exact v0.1.26 regression: A Nonsense Christmas failed & skipped to On & On with stale seekSec=60
+  const pausedDiff = shouldApplyWidgetSyncSnapshot({
+    snapshot: makeAndroidSnap({ isPlaying: false, headlessActive: true, positionSec: 60 }),
+    currentTrackId: 'a-nonsense-christmas',
+    lastAppPlaybackActionAtMs: 1_000,
+    matchedTrackId: 'on-and-on',
+    matchedTrackDurationSec: 207,
+  });
+  assert.deepEqual(pausedDiff, {
+    apply: false,
+    switchTrack: false,
+    applySeek: false,
+    applyPlayState: false,
+    takeoverWebView: false,
+    reason: 'paused_different_track_ignored',
+  });
+
+  const stoppedDiff = shouldApplyWidgetSyncSnapshot({
+    snapshot: makeAndroidSnap({
+      isPlaying: false,
+      headlessActive: false,
+      stoppedOnResume: true,
+      positionSec: 60,
+    }),
+    currentTrackId: 'a-nonsense-christmas',
+    lastAppPlaybackActionAtMs: 1_000,
+    matchedTrackId: 'on-and-on',
+    matchedTrackDurationSec: 207,
+  });
+  assert.deepEqual(stoppedDiff, {
+    apply: false,
+    switchTrack: false,
+    applySeek: false,
+    applyPlayState: false,
+    takeoverWebView: false,
+    reason: 'stopped_different_track_ignored',
+  });
+});
+
+test('shouldApplyWidgetSyncSnapshot handles active playing, same-track resume, and guard edge cases', () => {
+  assert.equal(
+    shouldApplyWidgetSyncSnapshot({
+      snapshot: null,
+      currentTrackId: 't1',
+      lastAppPlaybackActionAtMs: 0,
+    }).apply,
+    false,
+  );
+
+  assert.equal(
+    shouldApplyWidgetSyncSnapshot({
+      snapshot: makeAndroidSnap({ headlessActive: false, stoppedOnResume: false, isPlaying: true }),
+      currentTrackId: 't1',
+      lastAppPlaybackActionAtMs: 0,
+    }).reason,
+    'headless_inactive',
+  );
+
+  assert.equal(
+    shouldApplyWidgetSyncSnapshot({
+      snapshot: makeAndroidSnap({ isPlaying: true, updatedAt: 2_000 }),
+      currentTrackId: 't1',
+      lastAppPlaybackActionAtMs: 1_000,
+    }).reason,
+    'stale_before_app_action',
+  );
+
+  assert.equal(
+    shouldApplyWidgetSyncSnapshot({
+      snapshot: makeAndroidSnap({ isPlaying: true, currentTrackId: '', title: '' }),
+      currentTrackId: 't1',
+      lastAppPlaybackActionAtMs: 0,
+    }).reason,
+    'missing_track_identity',
+  );
+
+  assert.equal(
+    shouldApplyWidgetSyncSnapshot({
+      snapshot: makeAndroidSnap({ isPlaying: true }),
+      currentTrackId: 't1',
+      lastAppPlaybackActionAtMs: 0,
+      matchedTrackId: null,
+    }).reason,
+    'track_not_found',
+  );
+
+  const activePlaying = shouldApplyWidgetSyncSnapshot({
+    snapshot: makeAndroidSnap({ isPlaying: true, headlessActive: true, positionSec: 42 }),
+    currentTrackId: 'a-nonsense-christmas',
+    lastAppPlaybackActionAtMs: 1_000,
+    matchedTrackId: 'on-and-on',
+    matchedTrackDurationSec: 207,
+  });
+  assert.deepEqual(activePlaying, {
+    apply: true,
+    switchTrack: true,
+    applySeek: true,
+    applyPlayState: true,
+    takeoverWebView: true,
+    reason: 'active_headless_playing',
+  });
+
+  const stoppedSameTrack = shouldApplyWidgetSyncSnapshot({
+    snapshot: makeAndroidSnap({
+      currentTrackId: 'a-nonsense-christmas',
+      isPlaying: false,
+      headlessActive: false,
+      stoppedOnResume: true,
+      positionSec: 92,
+      durationSec: 153,
+    }),
+    currentTrackId: 'a-nonsense-christmas',
+    lastAppPlaybackActionAtMs: 1_000,
+    matchedTrackId: 'a-nonsense-christmas',
+    matchedTrackDurationSec: 153,
+  });
+  assert.deepEqual(stoppedSameTrack, {
+    apply: true,
+    switchTrack: false,
+    applySeek: true,
+    applyPlayState: true,
+    takeoverWebView: false,
+    reason: 'stopped_same_track',
+  });
+
+  const stoppedSameZeroPos = shouldApplyWidgetSyncSnapshot({
+    snapshot: makeAndroidSnap({
+      currentTrackId: 'a-nonsense-christmas',
+      isPlaying: false,
+      headlessActive: false,
+      stoppedOnResume: true,
+      positionSec: 0,
+      durationSec: 153,
+    }),
+    currentTrackId: 'a-nonsense-christmas',
+    lastAppPlaybackActionAtMs: 1_000,
+    matchedTrackId: 'a-nonsense-christmas',
+    matchedTrackDurationSec: 153,
+  });
+  assert.equal(stoppedSameZeroPos.apply, true);
+  assert.equal(stoppedSameZeroPos.applySeek, false);
+  assert.equal(stoppedSameZeroPos.applyPlayState, true);
+
+  const outOfRangeSeek = shouldApplyWidgetSyncSnapshot({
+    snapshot: makeAndroidSnap({
+      currentTrackId: 't1',
+      isPlaying: false,
+      headlessActive: true,
+      positionSec: 215,
+      durationSec: 215,
+    }),
+    currentTrackId: 't1',
+    lastAppPlaybackActionAtMs: 0,
+    matchedTrackId: 't1',
+    matchedTrackDurationSec: 215,
+  });
+  assert.equal(outOfRangeSeek.apply, true);
+  assert.equal(outOfRangeSeek.applySeek, false);
+
+  const alreadyStoppedPlayingSnap = shouldApplyWidgetSyncSnapshot({
+    snapshot: makeAndroidSnap({
+      isPlaying: true,
+      headlessActive: false,
+      stoppedOnResume: true,
+      positionSec: 45,
+    }),
+    currentTrackId: 'a-nonsense-christmas',
+    lastAppPlaybackActionAtMs: 0,
+    matchedTrackId: 'on-and-on',
+    matchedTrackDurationSec: 207,
+  });
+  assert.equal(alreadyStoppedPlayingSnap.apply, true);
+  assert.equal(alreadyStoppedPlayingSnap.switchTrack, true);
+  assert.equal(alreadyStoppedPlayingSnap.takeoverWebView, true);
+  assert.equal(alreadyStoppedPlayingSnap.reason, 'stopped_on_resume_playing');
+
+  const alreadyStoppedPausedSameTrack = shouldApplyWidgetSyncSnapshot({
+    snapshot: makeAndroidSnap({
+      isPlaying: false,
+      headlessActive: false,
+      stoppedOnResume: true,
+      positionSec: 45,
+    }),
+    currentTrackId: 'on-and-on',
+    lastAppPlaybackActionAtMs: 0,
+    matchedTrackId: 'on-and-on',
+    matchedTrackDurationSec: 207,
+  });
+  assert.equal(alreadyStoppedPausedSameTrack.apply, true);
+  assert.equal(alreadyStoppedPausedSameTrack.takeoverWebView, false);
+
+  const negativeDurationSeek = shouldApplyWidgetSyncSnapshot({
+    snapshot: makeAndroidSnap({
+      currentTrackId: 't1',
+      isPlaying: false,
+      headlessActive: true,
+      positionSec: 99_999,
+      durationSec: -10,
+    }),
+    currentTrackId: 't1',
+    lastAppPlaybackActionAtMs: 0,
+    matchedTrackId: 't1',
+    matchedTrackDurationSec: 120,
+  });
+  assert.equal(negativeDurationSeek.apply, true);
+  assert.equal(negativeDurationSeek.applySeek, false);
+});
+
+test('getAndroidWidgetPlaybackSnapshot clamps negative durationSec to zero', () => {
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  try {
+    (globalThis as { window?: unknown }).window = {
+      KovaAndroidBackground: {
+        getWidgetPlaybackSnapshot: () =>
+          JSON.stringify({
+            currentTrackId: 't1',
+            title: 'Test',
+            isPlaying: false,
+            headlessActive: false,
+            stoppedOnResume: true,
+            positionSec: 10,
+            durationSec: -25,
+            updatedAt: 5000,
+          }),
+      },
+    };
+    const snap = getAndroidWidgetPlaybackSnapshot();
+    assert.ok(snap);
+    assert.equal(snap.durationSec, 0);
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  }
 });

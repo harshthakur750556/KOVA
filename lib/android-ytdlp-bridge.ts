@@ -1,6 +1,7 @@
 export interface AndroidYtDlpBridge {
   isAvailable?: () => boolean;
   resolveAudioUrl?: (videoId: string, query: string, requestId: string) => void;
+  cancelResolve?: (requestId: string) => boolean;
   downloadAudioToCache?: (videoId: string, query: string, trackId: string, requestId: string) => void;
   hasCachedAudio?: (trackId: string) => boolean;
   getCachedAudioBase64?: (trackId: string) => string;
@@ -15,6 +16,16 @@ export function getAndroidYtDlpBridge(): AndroidYtDlpBridge | null {
 export function isAndroidYtDlpAvailable(): boolean {
   try {
     return Boolean(getAndroidYtDlpBridge()?.isAvailable?.());
+  } catch {
+    return false;
+  }
+}
+
+export function cancelAndroidYtDlpResolve(requestId?: string): boolean {
+  const bridge = getAndroidYtDlpBridge();
+  if (!bridge?.cancelResolve) return false;
+  try {
+    return Boolean(bridge.cancelResolve((requestId || '').trim()));
   } catch {
     return false;
   }
@@ -44,6 +55,16 @@ export function encodeAndroidYtDlpQuery(params: {
   })}`;
 }
 
+function isValidHttpsStreamUrl(raw: string): boolean {
+  if (!raw || !/^https:\/\/[^/?#\\\s]/i.test(raw)) return false;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'https:' && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
 export function resolveAndroidYtDlpAudioUrl(params: {
   videoId?: string | null;
   query: string;
@@ -51,11 +72,16 @@ export function resolveAndroidYtDlpAudioUrl(params: {
   artist?: string;
   durationSec?: number;
   timeoutMs?: number;
+  requestId?: string;
+  owner?: 'webview' | 'service';
 }): Promise<string | null> {
   const bridge = getAndroidYtDlpBridge();
   if (!bridge?.resolveAudioUrl) return Promise.resolve(null);
 
-  const requestId = `ytres_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const providedRequestId = (params.requestId || '').trim();
+  const ownerPrefix = params.owner === 'service' ? 'svc' : 'wv';
+  const requestId =
+    providedRequestId || `ytres_${ownerPrefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const timeoutMs = params.timeoutMs ?? 28_000;
 
   return new Promise((resolve) => {
@@ -72,10 +98,13 @@ export function resolveAndroidYtDlpAudioUrl(params: {
       const detail = (ev as CustomEvent<{ requestId?: string; url?: string; ok?: boolean }>).detail;
       if (!detail || detail.requestId !== requestId) return;
       const clean = (detail.url || '').trim();
-      finish(detail.ok && /^https:\/\//i.test(clean) ? clean : null);
+      finish(detail.ok && isValidHttpsStreamUrl(clean) ? clean : null);
     };
 
-    const timer = window.setTimeout(() => finish(null), timeoutMs);
+    const timer = window.setTimeout(() => {
+      cancelAndroidYtDlpResolve(requestId);
+      finish(null);
+    }, timeoutMs);
     window.addEventListener('kova-android-ytdlp-result', handler as EventListener);
     try {
       bridge.resolveAudioUrl?.(

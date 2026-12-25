@@ -1351,7 +1351,7 @@ public final class KovaBetaLogger {
         if (raw == null) return "";
         String cleaned = raw.replace('\\r', ' ').replace('\\n', ' ');
         cleaned = cleaned.replaceAll("(?i)Bearer\\\\s+[A-Za-z0-9._\\\\-~+/=]+", "Bearer [REDACTED]");
-        cleaned = cleaned.replaceAll("(?i)(token|id_token|idToken|access_token|accessToken|refresh_token|refreshToken|password|secret|apikey|api_key|apiKey|key|cookie|sig|signature|lsig)=[^&\\\\s\\\"']+", "$1=[REDACTED]");
+        cleaned = cleaned.replaceAll("(?i)((?:^|[?&\\\\s\\\"'])(?:idToken|id_token|accessToken|access_token|refreshToken|refresh_token|token|auth|apikey|apiKey|api_key|key|secret|password|cookie|sig|signature|lsig|n|s)=)[^&#\\\\s\\\"']+", "$1[REDACTED]");
         cleaned = cleaned.replaceAll("\\\\b([A-Za-z0-9._%+-]{1,2})[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\\\\.[A-Za-z]{2,})\\\\b", "$1***@$2");
         if (cleaned.length() > 1400) {
             cleaned = cleaned.substring(0, 1400) + "...(truncated)";
@@ -1628,7 +1628,8 @@ public final class KovaBetaLogger {
 
     public static String getStatsJson(Context ctx) {
         JSONObject obj = new JSONObject();
-        int lines = 0;
+        int jsonlLines = 0;
+        int txtLines = 0;
         long bytes = 0L;
         if (BETA_BUILD && ctx != null) {
             synchronized (LOCK) {
@@ -1636,20 +1637,31 @@ public final class KovaBetaLogger {
                 if (f.exists()) {
                     bytes = f.length();
                     try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
-                        while (br.readLine() != null) lines++;
+                        while (br.readLine() != null) jsonlLines++;
                     } catch (Throwable err) {
                         System.err.println("[KovaBetaLogger] getStatsJson line count error: " + err.getMessage());
+                    }
+                }
+                File txtFile = getLogFile(ctx.getApplicationContext());
+                if (txtFile.exists()) {
+                    try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(txtFile), StandardCharsets.UTF_8))) {
+                        while (br.readLine() != null) txtLines++;
+                    } catch (Throwable err) {
+                        System.err.println("[KovaBetaLogger] getStatsJson txt line count error: " + err.getMessage());
                     }
                 }
             }
         }
         try {
             obj.put("bytes", bytes);
-            obj.put("lineCount", lines);
+            obj.put("lineCount", jsonlLines);
             obj.put("droppedCount", DROPPED.get());
             obj.put("maxBytes", MAX_JSONL_BYTES);
             obj.put("nativeFileBytes", bytes);
-            obj.put("nativeLineCount", lines);
+            obj.put("nativeLineCount", jsonlLines);
+            obj.put("nativeLines", jsonlLines);
+            obj.put("nativeLogLines", txtLines);
+            obj.put("nativeJsonlLines", jsonlLines);
             obj.put("isBetaClone", BETA_BUILD);
             obj.put("packageName", ctx != null ? ctx.getPackageName() : "");
         } catch (Exception err) {
@@ -1807,8 +1819,10 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import android.net.Uri;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -1824,13 +1838,40 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 public final class KovaYtDlpEngine {
-    private static final long RESOLVE_TIMEOUT_MS = 12_000L;
+    private static final long RESOLVE_TIMEOUT_MS = 45_000L;
+    private static final long SEARCH_TIMEOUT_MS = 15_000L;
+    private static final String SOCKET_TIMEOUT_SEC = "12";
     private static final long DEFAULT_CACHE_TTL_MS = 15L * 60L * 1000L;
+    private static final int MAX_CANCELLED_REQUEST_IDS = 128;
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final ExecutorService UPDATE_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "kova-ytdlp-updater");
+        t.setDaemon(true);
+        return t;
+    });
     private static final ScheduledExecutorService TIMEOUT_SCHED = Executors.newSingleThreadScheduledExecutor();
-    private static final AtomicReference<String> ACTIVE_PROCESS_ID = new AtomicReference<>(null);
+    private static final Object CANCEL_LOCK = new Object();
+    private static final ConcurrentHashMap<String, ActiveResolve> ACTIVE_BY_OWNER = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, ActiveResolve> ACTIVE_BY_REQUEST_ID = new ConcurrentHashMap<>();
+    private static final LinkedHashMap<String, Boolean> CANCELLED_REQUEST_IDS = new LinkedHashMap<String, Boolean>(16, 0.75f, false) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
+            return size() > MAX_CANCELLED_REQUEST_IDS;
+        }
+    };
     private static final ConcurrentHashMap<String, CachedResolve> RESOLVE_CACHE = new ConcurrentHashMap<>();
     private static final Pattern YT_ID_URL_RE = Pattern.compile("(?:v=|youtu\\\\.be/|/embed/|/shorts/)([a-zA-Z0-9_-]{11})");
+
+    private static final class ActiveResolve {
+        final String owner;
+        final String requestId;
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+        final AtomicReference<String> procId = new AtomicReference<>(null);
+        ActiveResolve(String owner, String requestId) {
+            this.owner = normalizeOwner(owner);
+            this.requestId = requestId != null ? requestId.trim() : "";
+        }
+    }
 
     private static final class CachedResolve {
         final String url;
@@ -1838,6 +1879,32 @@ public final class KovaYtDlpEngine {
         CachedResolve(String url, long expiresAtMs) {
             this.url = url;
             this.expiresAtMs = expiresAtMs;
+        }
+    }
+
+    private static String normalizeOwner(String owner) {
+        if (owner == null || owner.trim().isEmpty()) return "default";
+        return owner.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static String makeCancelKey(String safeOwner, String cleanReqId) {
+        return safeOwner + "\\u0000" + cleanReqId;
+    }
+
+    private static void destroyActiveResolve(ActiveResolve active) {
+        if (active == null) return;
+        active.cancelled.set(true);
+        synchronized (CANCEL_LOCK) {
+            ACTIVE_BY_OWNER.remove(active.owner, active);
+            if (!active.requestId.isEmpty()) {
+                ACTIVE_BY_REQUEST_ID.remove(makeCancelKey(active.owner, active.requestId), active);
+            }
+        }
+        String pid = active.procId.getAndSet(null);
+        if (pid != null && !pid.isEmpty()) {
+            try {
+                YoutubeDL.getInstance().destroyProcessById(pid);
+            } catch (Throwable ignored) {}
         }
     }
 
@@ -1900,7 +1967,7 @@ public final class KovaYtDlpEngine {
         }
         if (!updateAttempted) {
             updateAttempted = true;
-            EXECUTOR.execute(() -> {
+            UPDATE_EXECUTOR.execute(() -> {
                 try {
                     Object status = invokeRuntimeYtDlpUpdate(appContext);
                     KovaBetaLogger.log(appContext, "INFO", "YTDLP_INIT", "yt-dlp runtime update status=" + String.valueOf(status));
@@ -1946,12 +2013,65 @@ public final class KovaYtDlpEngine {
     }
 
     public static void cancelActiveResolve() {
-        String pid = ACTIVE_PROCESS_ID.getAndSet(null);
-        if (pid != null && !pid.isEmpty()) {
-            try {
-                YoutubeDL.getInstance().destroyProcessById(pid);
-            } catch (Throwable ignored) {}
+        List<ActiveResolve> toDestroy = new ArrayList<>();
+        synchronized (CANCEL_LOCK) {
+            toDestroy.addAll(ACTIVE_BY_OWNER.values());
+            toDestroy.addAll(ACTIVE_BY_REQUEST_ID.values());
+            for (ActiveResolve active : toDestroy) {
+                active.cancelled.set(true);
+            }
         }
+        for (ActiveResolve active : toDestroy) {
+            destroyActiveResolve(active);
+        }
+    }
+
+    public static boolean cancelActiveResolve(String owner) {
+        String safeOwner = normalizeOwner(owner);
+        ActiveResolve active;
+        synchronized (CANCEL_LOCK) {
+            active = ACTIVE_BY_OWNER.remove(safeOwner);
+            if (active != null) {
+                active.cancelled.set(true);
+            }
+        }
+        if (active == null) return false;
+        destroyActiveResolve(active);
+        return true;
+    }
+
+    public static boolean cancelResolveForOwner(String owner, String requestId) {
+        String safeOwner = normalizeOwner(owner);
+        String cleanReqId = requestId != null ? requestId.trim() : "";
+        if (!cleanReqId.isEmpty()) {
+            String cancelKey = makeCancelKey(safeOwner, cleanReqId);
+            List<ActiveResolve> matched = new ArrayList<>();
+            synchronized (CANCEL_LOCK) {
+                ActiveResolve byReq = ACTIVE_BY_REQUEST_ID.get(cancelKey);
+                if (byReq != null) {
+                    matched.add(byReq);
+                } else if (safeOwner.equals("default")) {
+                    for (ActiveResolve candidate : ACTIVE_BY_REQUEST_ID.values()) {
+                        if (cleanReqId.equals(candidate.requestId)) {
+                            matched.add(candidate);
+                        }
+                    }
+                }
+                if (matched.isEmpty()) {
+                    CANCELLED_REQUEST_IDS.remove(cancelKey);
+                    CANCELLED_REQUEST_IDS.put(cancelKey, Boolean.TRUE);
+                    return false;
+                }
+                for (ActiveResolve active : matched) {
+                    active.cancelled.set(true);
+                }
+            }
+            for (ActiveResolve active : matched) {
+                destroyActiveResolve(active);
+            }
+            return true;
+        }
+        return cancelActiveResolve(safeOwner);
     }
 
     private static String extractVideoIdFromTarget(String videoId, String targetUrl) {
@@ -1971,16 +2091,26 @@ public final class KovaYtDlpEngine {
             String stderr = res.getErr();
             if (stderr != null && !stderr.trim().isEmpty()) {
                 sb.append(" stderr=").append(stderr.trim().replaceAll("\\\\s+", " "));
+            } else {
+                String stdout = res.getOut();
+                if (stdout != null && !stdout.trim().isEmpty()) {
+                    String rawOut = stdout.trim();
+                    if (rawOut.length() > 1200) rawOut = rawOut.substring(0, 1200);
+                    String clippedOut = KovaBetaLogger.sanitize(rawOut).replaceAll("\\\\s+", " ").trim();
+                    if (clippedOut.length() > 300) clippedOut = clippedOut.substring(0, 300) + "...";
+                    sb.append(" stdout=").append(clippedOut);
+                }
             }
         }
         if (err != null) {
+            if (sb.length() > 0) sb.append(" ");
+            sb.append("errClass=").append(err.getClass().getSimpleName());
             String msg = err.getMessage();
             if (msg != null && !msg.trim().isEmpty()) {
-                if (sb.length() > 0) sb.append(" ");
-                sb.append("err=").append(msg.trim().replaceAll("\\\\s+", " "));
+                sb.append(" err=").append(msg.trim().replaceAll("\\\\s+", " "));
             }
         }
-        String out = sb.toString();
+        String out = sb.toString().trim();
         return out.length() > 1600 ? out.substring(0, 1600) : out;
     }
 
@@ -2077,6 +2207,10 @@ public final class KovaYtDlpEngine {
     }
 
     private static String resolveVerifiedTargetUrl(String videoId, String rawQuery) {
+        return resolveVerifiedTargetUrl(null, videoId, rawQuery, null, null);
+    }
+
+    private static String resolveVerifiedTargetUrl(Context ctx, String videoId, String rawQuery, String traceId, ActiveResolve active) {
         if (videoId != null && videoId.matches("^[a-zA-Z0-9_-]{11}$")) {
             return "https://www.youtube.com/watch?v=" + videoId;
         }
@@ -2089,6 +2223,37 @@ public final class KovaYtDlpEngine {
 
         String[] searchPrefixes = new String[]{"ytsearch5:", "scsearch5:"};
         for (String prefix : searchPrefixes) {
+            if (active != null && active.cancelled.get()) return null;
+            final String probeProcId = "kova_srch_" + System.nanoTime();
+            final AtomicBoolean searchTimedOut = new AtomicBoolean(false);
+            final long searchStartMs = System.currentTimeMillis();
+            if (active != null) {
+                active.procId.set(probeProcId);
+                if (active.cancelled.get()) {
+                    active.procId.compareAndSet(probeProcId, null);
+                    return null;
+                }
+            }
+            ScheduledFuture<?> searchWatchdog = TIMEOUT_SCHED.schedule(() -> {
+                if (active != null && active.cancelled.get()) return;
+                searchTimedOut.set(true);
+                try {
+                    YoutubeDL.getInstance().destroyProcessById(probeProcId);
+                } catch (Throwable ignored) {}
+                if (ctx != null) {
+                    KovaBetaLogger.logWithTrace(
+                        ctx,
+                        "ANOMALY",
+                        "YTDLP_TIMEOUT",
+                        "search_timeout",
+                        "Destroyed hung yt-dlp search after " + SEARCH_TIMEOUT_MS + "ms prefix=" + prefix + " procId=" + probeProcId,
+                        traceId,
+                        null,
+                        false
+                    );
+                }
+            }, SEARCH_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            YoutubeDLResponse res = null;
             try {
                 String probeQuery = prefix + pq.searchPhrase + " official audio";
                 YoutubeDLRequest probeReq = new YoutubeDLRequest(probeQuery);
@@ -2096,7 +2261,9 @@ public final class KovaYtDlpEngine {
                 probeReq.addOption("--flat-playlist");
                 probeReq.addOption("--no-warnings");
                 probeReq.addOption("--no-playlist");
-                YoutubeDLResponse res = YoutubeDL.getInstance().execute(probeReq);
+                probeReq.addOption("--socket-timeout", SOCKET_TIMEOUT_SEC);
+                res = YoutubeDL.getInstance().execute(probeReq, probeProcId, null);
+                if (active != null && active.cancelled.get()) return null;
                 String out = res != null ? res.getOut() : null;
                 if (out == null || out.trim().isEmpty()) continue;
 
@@ -2168,163 +2335,321 @@ public final class KovaYtDlpEngine {
                     }
                 }
                 if (bestUrl != null) return bestUrl;
-            } catch (Throwable ignored) {}
+            } catch (Throwable err) {
+                if (active != null && active.cancelled.get()) return null;
+                if (ctx != null) {
+                    long elapsedMs = System.currentTimeMillis() - searchStartMs;
+                    String errDetail = formatFullError(res, err);
+                    KovaBetaLogger.logWithTrace(
+                        ctx,
+                        "WARN",
+                        "YTDLP_SEARCH",
+                        searchTimedOut.get() ? "search_aborted_timeout" : "search_failed",
+                        "Search failed prefix=" + prefix + " timedOut=" + searchTimedOut.get() + " elapsedMs=" + elapsedMs
+                            + (errDetail.isEmpty() ? "" : " " + errDetail),
+                        traceId,
+                        null,
+                        false
+                    );
+                }
+            } finally {
+                searchWatchdog.cancel(false);
+                if (active != null) {
+                    active.procId.compareAndSet(probeProcId, null);
+                }
+            }
         }
         return null;
     }
 
     public static String resolveDirectStreamUrl(Context ctx, String videoId, String query) {
-        return resolveDirectStreamUrl(ctx, videoId, query, null);
+        return resolveDirectStreamUrl(ctx, videoId, query, null, "default", null);
     }
 
     public static String resolveDirectStreamUrl(Context ctx, String videoId, String query, String traceId) {
-        cancelActiveResolve();
-        if (!ensureInitBlocking(ctx)) return null;
-        final long startedAtMs = System.currentTimeMillis();
-        String target = resolveVerifiedTargetUrl(videoId, query);
-        String resolvedVid = extractVideoIdFromTarget(videoId, target);
-        String cacheKey = !resolvedVid.isEmpty()
-            ? ("vid:" + resolvedVid)
-            : ("q:" + (query != null ? query.toLowerCase(Locale.ROOT).trim() : ""));
-        if (!cacheKey.equals("q:")) {
-            CachedResolve cached = RESOLVE_CACHE.get(cacheKey);
-            if (cached != null) {
-                if (System.currentTimeMillis() < cached.expiresAtMs) {
-                    KovaBetaLogger.logWithTrace(
-                        ctx,
-                        "INFO",
-                        "YTDLP_RESOLVE",
-                        "cache_hit",
-                        "Cache hit videoId=" + (resolvedVid.isEmpty() ? "NONE" : resolvedVid)
-                            + " urlHost=" + extractUrlHostSafe(cached.url)
-                            + " elapsedMs=" + (System.currentTimeMillis() - startedAtMs),
-                        traceId,
-                        null,
-                        false
-                    );
-                    return cached.url;
+        return resolveDirectStreamUrl(ctx, videoId, query, traceId, "default", null);
+    }
+
+    public static String resolveDirectStreamUrl(Context ctx, String videoId, String query, String traceId, String owner, String requestId) {
+        final String safeOwner = normalizeOwner(owner);
+        final String safeReqId = requestId != null ? requestId.trim() : "";
+        final String cancelKey = !safeReqId.isEmpty() ? makeCancelKey(safeOwner, safeReqId) : "";
+        final ActiveResolve active = new ActiveResolve(safeOwner, safeReqId);
+        ActiveResolve prevOwner = null;
+        boolean preCancelled = false;
+        synchronized (CANCEL_LOCK) {
+            if (!cancelKey.isEmpty() && CANCELLED_REQUEST_IDS.remove(cancelKey) != null) {
+                preCancelled = true;
+            } else {
+                prevOwner = ACTIVE_BY_OWNER.put(safeOwner, active);
+                if (prevOwner != null && prevOwner != active) {
+                    prevOwner.cancelled.set(true);
                 }
-                RESOLVE_CACHE.remove(cacheKey);
+                if (!cancelKey.isEmpty()) {
+                    ACTIVE_BY_REQUEST_ID.put(cancelKey, active);
+                }
             }
         }
-        KovaBetaLogger.logWithTrace(
-            ctx,
-            target != null ? "INFO" : "WARN",
-            "YTDLP_RESOLVE",
-            "resolve_start",
-            "videoId=" + (resolvedVid.isEmpty() ? "NONE" : resolvedVid)
-                + " target=" + (target != null ? target : "NONE"),
-            traceId,
-            null,
-            false
-        );
-        if (target == null) return null;
-        final String procId = "kova_res_" + (resolvedVid.isEmpty() ? "q" : resolvedVid) + "_" + System.nanoTime();
-        ACTIVE_PROCESS_ID.set(procId);
-        final AtomicBoolean timedOut = new AtomicBoolean(false);
-        ScheduledFuture<?> watchdog = TIMEOUT_SCHED.schedule(() -> {
-            timedOut.set(true);
-            try {
-                YoutubeDL.getInstance().destroyProcessById(procId);
-            } catch (Throwable ignored) {}
+        if (prevOwner != null && prevOwner != active) {
+            destroyActiveResolve(prevOwner);
+        }
+        if (preCancelled) {
+            String preVid = extractVideoIdFromTarget(videoId, null);
             KovaBetaLogger.logWithTrace(
                 ctx,
-                "ANOMALY",
-                "YTDLP_TIMEOUT",
-                "resolve_timeout",
-                "Destroyed hung yt-dlp process after " + RESOLVE_TIMEOUT_MS + "ms videoId="
-                    + (resolvedVid.isEmpty() ? "NONE" : resolvedVid) + " procId=" + procId,
+                "INFO",
+                "YTDLP_RESOLVE",
+                "resolve_cancelled",
+                "Stream resolve skipped (pre-cancelled) owner=" + safeOwner
+                    + " requestId=" + safeReqId
+                    + " videoId=" + (preVid.isEmpty() ? "NONE" : preVid),
                 traceId,
                 null,
                 false
             );
-        }, RESOLVE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            return null;
+        }
+        final long startedAtMs = System.currentTimeMillis();
         YoutubeDLResponse res = null;
+        ScheduledFuture<?> watchdog = null;
+        String procId = null;
+        String resolvedVid = extractVideoIdFromTarget(videoId, null);
         try {
-            YoutubeDLRequest req = new YoutubeDLRequest(target);
-            req.addOption("--no-warnings");
-            req.addOption("--no-playlist");
-            req.addOption("--match-filter", "duration >= 65 & !is_live");
-            req.addOption("-f", "bestaudio[ext=m4a][protocol=https]/bestaudio[protocol=https][ext=mp4]/140/bestaudio[ext=m4a]/bestaudio[protocol=https]/bestaudio");
-            req.addOption("-g");
-            res = YoutubeDL.getInstance().execute(req, procId, null);
-            long elapsedMs = System.currentTimeMillis() - startedAtMs;
-            if (elapsedMs > RESOLVE_TIMEOUT_MS) {
+            if (!ensureInitBlocking(ctx)) return null;
+            if (active.cancelled.get()) {
                 KovaBetaLogger.logWithTrace(
                     ctx,
-                    "ANOMALY",
-                    "SLOW_RESOLVE",
-                    "ytdlp_slow",
-                    "Slow yt-dlp resolve elapsedMs=" + elapsedMs + " videoId=" + (resolvedVid.isEmpty() ? "NONE" : resolvedVid),
-                    traceId,
-                    null,
-                    false
-                );
-            }
-            String out = res != null ? res.getOut() : null;
-            if (out == null) {
-                KovaBetaLogger.logWithTrace(
-                    ctx,
-                    "WARN",
+                    "INFO",
                     "YTDLP_RESOLVE",
-                    "empty_stdout",
-                    "Empty stdout elapsedMs=" + elapsedMs + " timedOut=" + timedOut.get()
-                        + " videoId=" + (resolvedVid.isEmpty() ? "NONE" : resolvedVid) + " " + formatFullError(res, null),
+                    "resolve_cancelled",
+                    "Stream resolve cancelled before search owner=" + safeOwner + " elapsedMs=" + (System.currentTimeMillis() - startedAtMs)
+                        + " videoId=" + (resolvedVid.isEmpty() ? "NONE" : resolvedVid),
                     traceId,
                     null,
                     false
                 );
                 return null;
             }
-            for (String line : out.split("\\\\r?\\\\n")) {
-                String trimmed = line.trim();
-                String low = trimmed.toLowerCase(Locale.ROOT);
-                if (trimmed.startsWith("https://") && !low.contains(".m3u8") && !low.contains("/manifest/hls")) {
-                    String urlHost = extractUrlHostSafe(trimmed);
-                    if (!cacheKey.equals("q:")) {
-                        RESOLVE_CACHE.put(cacheKey, new CachedResolve(trimmed, parseExpireMs(trimmed)));
+            String target = resolveVerifiedTargetUrl(ctx, videoId, query, traceId, active);
+            resolvedVid = extractVideoIdFromTarget(videoId, target);
+            if (active.cancelled.get()) {
+                KovaBetaLogger.logWithTrace(
+                    ctx,
+                    "INFO",
+                    "YTDLP_RESOLVE",
+                    "resolve_cancelled",
+                    "Stream resolve cancelled during search owner=" + safeOwner + " elapsedMs=" + (System.currentTimeMillis() - startedAtMs)
+                        + " videoId=" + (resolvedVid.isEmpty() ? "NONE" : resolvedVid),
+                    traceId,
+                    null,
+                    false
+                );
+                return null;
+            }
+            String cacheKey = !resolvedVid.isEmpty()
+                ? ("vid:" + resolvedVid)
+                : ("q:" + (query != null ? query.toLowerCase(Locale.ROOT).trim() : ""));
+            if (!cacheKey.equals("q:")) {
+                CachedResolve cached = RESOLVE_CACHE.get(cacheKey);
+                if (cached != null) {
+                    if (System.currentTimeMillis() < cached.expiresAtMs) {
+                        KovaBetaLogger.logWithTrace(
+                            ctx,
+                            "INFO",
+                            "YTDLP_RESOLVE",
+                            "cache_hit",
+                            "Cache hit owner=" + safeOwner + " videoId=" + (resolvedVid.isEmpty() ? "NONE" : resolvedVid)
+                                + " urlHost=" + extractUrlHostSafe(cached.url)
+                                + " elapsedMs=" + (System.currentTimeMillis() - startedAtMs),
+                            traceId,
+                            null,
+                            false
+                        );
+                        return cached.url;
                     }
-                    KovaBetaLogger.logWithTrace(
-                        ctx,
-                        "INFO",
-                        "YTDLP_RESOLVE",
-                        "resolve_ok",
-                        "Resolved stream URL ok videoId=" + (resolvedVid.isEmpty() ? "NONE" : resolvedVid)
-                            + " urlHost=" + urlHost + " elapsedMs=" + elapsedMs,
-                        traceId,
-                        null,
-                        false
-                    );
-                    return trimmed;
+                    RESOLVE_CACHE.remove(cacheKey);
                 }
             }
             KovaBetaLogger.logWithTrace(
                 ctx,
-                "WARN",
+                target != null ? "INFO" : "WARN",
                 "YTDLP_RESOLVE",
-                "no_progressive_url",
-                "No progressive https stream line elapsedMs=" + elapsedMs + " videoId="
-                    + (resolvedVid.isEmpty() ? "NONE" : resolvedVid) + " " + formatFullError(res, null),
+                "resolve_start",
+                "owner=" + safeOwner + " videoId=" + (resolvedVid.isEmpty() ? "NONE" : resolvedVid)
+                    + " target=" + (target != null ? target : "NONE"),
                 traceId,
                 null,
                 false
             );
-        } catch (Throwable err) {
-            long elapsedMs = System.currentTimeMillis() - startedAtMs;
-            KovaBetaLogger.logWithTrace(
-                ctx,
-                timedOut.get() ? "WARN" : "ERROR",
-                "YTDLP_RESOLVE",
-                timedOut.get() ? "resolve_aborted_timeout" : "resolve_failed",
-                "Stream resolve failed timedOut=" + timedOut.get() + " elapsedMs=" + elapsedMs
-                    + " videoId=" + (resolvedVid.isEmpty() ? "NONE" : resolvedVid) + " " + formatFullError(res, err),
-                traceId,
-                null,
-                false
-            );
+            if (target == null) return null;
+            procId = "kova_res_" + safeOwner + "_" + (resolvedVid.isEmpty() ? "q" : resolvedVid) + "_" + System.nanoTime();
+            final String activeProcId = procId;
+            final String finalResolvedVid = resolvedVid;
+            active.procId.set(activeProcId);
+            if (active.cancelled.get()) {
+                KovaBetaLogger.logWithTrace(
+                    ctx,
+                    "INFO",
+                    "YTDLP_RESOLVE",
+                    "resolve_cancelled",
+                    "Stream resolve cancelled before execute owner=" + safeOwner + " elapsedMs=" + (System.currentTimeMillis() - startedAtMs)
+                        + " videoId=" + (finalResolvedVid.isEmpty() ? "NONE" : finalResolvedVid),
+                    traceId,
+                    null,
+                    false
+                );
+                return null;
+            }
+            final AtomicBoolean timedOut = new AtomicBoolean(false);
+            watchdog = TIMEOUT_SCHED.schedule(() -> {
+                if (active.cancelled.get()) return;
+                timedOut.set(true);
+                try {
+                    YoutubeDL.getInstance().destroyProcessById(activeProcId);
+                } catch (Throwable ignored) {}
+                KovaBetaLogger.logWithTrace(
+                    ctx,
+                    "ANOMALY",
+                    "YTDLP_TIMEOUT",
+                    "resolve_timeout",
+                    "Destroyed hung yt-dlp process after " + RESOLVE_TIMEOUT_MS + "ms owner=" + safeOwner + " videoId="
+                        + (finalResolvedVid.isEmpty() ? "NONE" : finalResolvedVid) + " procId=" + activeProcId,
+                    traceId,
+                    null,
+                    false
+                );
+            }, RESOLVE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            try {
+                YoutubeDLRequest req = new YoutubeDLRequest(target);
+                req.addOption("--no-warnings");
+                req.addOption("--no-playlist");
+                req.addOption("--socket-timeout", SOCKET_TIMEOUT_SEC);
+                req.addOption("--match-filter", "duration >= 65 & !is_live");
+                req.addOption("-f", "bestaudio[ext=m4a][protocol=https]/bestaudio[protocol=https][ext=mp4]/140/bestaudio[ext=m4a]/bestaudio[protocol=https]/bestaudio");
+                req.addOption("-g");
+                res = YoutubeDL.getInstance().execute(req, activeProcId, null);
+                long elapsedMs = System.currentTimeMillis() - startedAtMs;
+                if (active.cancelled.get()) {
+                    String errDetail = formatFullError(res, null);
+                    KovaBetaLogger.logWithTrace(
+                        ctx,
+                        "INFO",
+                        "YTDLP_RESOLVE",
+                        "resolve_cancelled",
+                        "Stream resolve cancelled owner=" + safeOwner + " elapsedMs=" + elapsedMs
+                            + " videoId=" + (finalResolvedVid.isEmpty() ? "NONE" : finalResolvedVid)
+                            + (errDetail.isEmpty() ? "" : " " + errDetail),
+                        traceId,
+                        null,
+                        false
+                    );
+                    return null;
+                }
+                if (elapsedMs > RESOLVE_TIMEOUT_MS) {
+                    KovaBetaLogger.logWithTrace(
+                        ctx,
+                        "ANOMALY",
+                        "SLOW_RESOLVE",
+                        "ytdlp_slow",
+                        "Slow yt-dlp resolve owner=" + safeOwner + " elapsedMs=" + elapsedMs + " videoId=" + (finalResolvedVid.isEmpty() ? "NONE" : finalResolvedVid),
+                        traceId,
+                        null,
+                        false
+                    );
+                }
+                String out = res != null ? res.getOut() : null;
+                if (out == null) {
+                    String errDetail = formatFullError(res, null);
+                    KovaBetaLogger.logWithTrace(
+                        ctx,
+                        "WARN",
+                        "YTDLP_RESOLVE",
+                        "empty_stdout",
+                        "Empty stdout owner=" + safeOwner + " elapsedMs=" + elapsedMs + " timedOut=" + timedOut.get()
+                            + " videoId=" + (finalResolvedVid.isEmpty() ? "NONE" : finalResolvedVid)
+                            + (errDetail.isEmpty() ? "" : " " + errDetail),
+                        traceId,
+                        null,
+                        false
+                    );
+                    return null;
+                }
+                for (String line : out.split("\\\\r?\\\\n")) {
+                    String trimmed = line.trim();
+                    String low = trimmed.toLowerCase(Locale.ROOT);
+                    if (trimmed.startsWith("https://") && !low.contains(".m3u8") && !low.contains("/manifest/hls")) {
+                        String urlHost = extractUrlHostSafe(trimmed);
+                        if (!cacheKey.equals("q:")) {
+                            RESOLVE_CACHE.put(cacheKey, new CachedResolve(trimmed, parseExpireMs(trimmed)));
+                        }
+                        KovaBetaLogger.logWithTrace(
+                            ctx,
+                            "INFO",
+                            "YTDLP_RESOLVE",
+                            "resolve_ok",
+                            "Resolved stream URL ok owner=" + safeOwner + " videoId=" + (finalResolvedVid.isEmpty() ? "NONE" : finalResolvedVid)
+                                + " urlHost=" + urlHost + " elapsedMs=" + elapsedMs,
+                            traceId,
+                            null,
+                            false
+                        );
+                        return trimmed;
+                    }
+                }
+                String errDetail = formatFullError(res, null);
+                KovaBetaLogger.logWithTrace(
+                    ctx,
+                    "WARN",
+                    "YTDLP_RESOLVE",
+                    "no_progressive_url",
+                    "No progressive https stream line owner=" + safeOwner + " elapsedMs=" + elapsedMs + " videoId="
+                        + (finalResolvedVid.isEmpty() ? "NONE" : finalResolvedVid)
+                        + (errDetail.isEmpty() ? "" : " " + errDetail),
+                    traceId,
+                    null,
+                    false
+                );
+            } catch (Throwable err) {
+                long elapsedMs = System.currentTimeMillis() - startedAtMs;
+                boolean wasCancelled = active.cancelled.get();
+                String errDetail = formatFullError(res, err);
+                if (wasCancelled) {
+                    KovaBetaLogger.logWithTrace(
+                        ctx,
+                        "INFO",
+                        "YTDLP_RESOLVE",
+                        "resolve_cancelled",
+                        "Stream resolve cancelled owner=" + safeOwner + " elapsedMs=" + elapsedMs
+                            + " videoId=" + (finalResolvedVid.isEmpty() ? "NONE" : finalResolvedVid)
+                            + (errDetail.isEmpty() ? "" : " " + errDetail),
+                        traceId,
+                        null,
+                        false
+                    );
+                } else {
+                    KovaBetaLogger.logWithTrace(
+                        ctx,
+                        timedOut.get() ? "WARN" : "ERROR",
+                        "YTDLP_RESOLVE",
+                        timedOut.get() ? "resolve_aborted_timeout" : "resolve_failed",
+                        "Stream resolve failed owner=" + safeOwner + " timedOut=" + timedOut.get() + " elapsedMs=" + elapsedMs
+                            + " videoId=" + (finalResolvedVid.isEmpty() ? "NONE" : finalResolvedVid)
+                            + (errDetail.isEmpty() ? "" : " " + errDetail),
+                        traceId,
+                        null,
+                        false
+                    );
+                }
+            }
         } finally {
-            watchdog.cancel(false);
-            ACTIVE_PROCESS_ID.compareAndSet(procId, null);
+            if (watchdog != null) watchdog.cancel(false);
+            if (procId != null) active.procId.compareAndSet(procId, null);
+            synchronized (CANCEL_LOCK) {
+                ACTIVE_BY_OWNER.remove(safeOwner, active);
+                if (!cancelKey.isEmpty()) {
+                    ACTIVE_BY_REQUEST_ID.remove(cancelKey, active);
+                }
+            }
         }
         return null;
     }
@@ -2551,9 +2876,13 @@ public final class KovaWidgetStore {
             lastNotifiedIndex = nextIndex;
             long posMs = Math.round(obj.optDouble("currentTimeSec", 0.0) * 1000.0);
             int durSec = obj.optInt("durationSec", 0);
+            String prevTrackId = sp.getString(KEY_TRACK_ID, "");
+            int prevIdx = sp.getInt(KEY_INDEX, -1);
             String tid = obj.optString("trackId", obj.optString("currentTrackId", ""));
+            boolean trackChanged = (!tid.isEmpty() && !prevTrackId.isEmpty() && !tid.equals(prevTrackId))
+                || (tid.isEmpty() && prevIdx >= 0 && nextIndex != prevIdx);
             String cleanJson = scrubbed > 0 ? obj.toString() : json;
-            sp.edit()
+            SharedPreferences.Editor ed = sp.edit()
                 .putString(KEY_JSON, cleanJson)
                 .putBoolean(KEY_PLAYING, obj.optBoolean("isPlaying", false))
                 .putInt(KEY_INDEX, nextIndex)
@@ -2565,8 +2894,11 @@ public final class KovaWidgetStore {
                 .putLong(KEY_POSITION_MS, Math.max(0L, posMs))
                 .putInt(KEY_DURATION_SEC, Math.max(0, durSec))
                 .putString(KEY_SOURCE_LABEL, obj.optString("activeSourceLabel", ""))
-                .putLong(KEY_UPDATED_AT, System.currentTimeMillis())
-                .apply();
+                .putLong(KEY_UPDATED_AT, System.currentTimeMillis());
+            if (trackChanged) {
+                ed.remove(KEY_STREAM_URL);
+            }
+            ed.apply();
             if (listChanged) {
                 KovaBetaLogger.log(
                     ctx,
@@ -2586,11 +2918,18 @@ public final class KovaWidgetStore {
     }
 
     public static void updateState(Context ctx, boolean playing, int index, String title, String artist) {
+        updateState(ctx, playing, index, title, artist, -1L);
+    }
+
+    public static void updateState(Context ctx, boolean playing, int index, String title, String artist, long explicitPositionMs) {
         SharedPreferences sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+        String prevTrackId = sp.getString(KEY_TRACK_ID, "");
+        int prevIdx = sp.getInt(KEY_INDEX, -1);
         SharedPreferences.Editor ed = sp.edit()
             .putBoolean(KEY_PLAYING, playing)
             .putLong(KEY_UPDATED_AT, System.currentTimeMillis());
         boolean indexChanged = index >= 0 && index != lastNotifiedIndex;
+        boolean trackChanged = false;
         if (index >= 0) {
             ed.putInt(KEY_INDEX, index);
             lastNotifiedIndex = index;
@@ -2603,12 +2942,27 @@ public final class KovaWidgetStore {
             if (t != null) {
                 String tid = t.optString("id", "");
                 int tdur = t.optInt("durationSec", 0);
-                if (!tid.isEmpty()) ed.putString(KEY_TRACK_ID, tid);
+                if (!tid.isEmpty()) {
+                    trackChanged = !prevTrackId.isEmpty() && !tid.equals(prevTrackId);
+                    ed.putString(KEY_TRACK_ID, tid);
+                } else if (prevIdx >= 0 && index != prevIdx) {
+                    trackChanged = true;
+                    ed.putString(KEY_TRACK_ID, "");
+                }
                 if (tdur > 0) ed.putInt(KEY_DURATION_SEC, tdur);
             }
         }
+        if (explicitPositionMs >= 0L) {
+            ed.putLong(KEY_POSITION_MS, explicitPositionMs);
+            if (trackChanged) {
+                ed.remove(KEY_STREAM_URL);
+            }
+        } else if (trackChanged) {
+            ed.putLong(KEY_POSITION_MS, 0L);
+            ed.remove(KEY_STREAM_URL);
+        }
         ed.apply();
-        notifyWidgets(ctx, indexChanged);
+        notifyWidgets(ctx, indexChanged || trackChanged);
     }
 
     public static void updateStreamContext(
@@ -2620,13 +2974,15 @@ public final class KovaWidgetStore {
         long positionMs
     ) {
         SharedPreferences sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+        String prevTrackId = sp.getString(KEY_TRACK_ID, "");
+        boolean trackChanged = trackId != null && !trackId.isEmpty() && !prevTrackId.isEmpty() && !trackId.equals(prevTrackId);
         SharedPreferences.Editor ed = sp.edit().putLong(KEY_UPDATED_AT, System.currentTimeMillis());
         if (trackId != null && !trackId.isEmpty()) ed.putString(KEY_TRACK_ID, trackId);
         if (title != null && !title.isEmpty()) ed.putString(KEY_TITLE, title);
         if (artist != null) ed.putString(KEY_ARTIST, artist);
         if (streamUrl != null && streamUrl.startsWith("https://") && !streamUrl.contains("://localhost") && !isKnownPreviewUrl(streamUrl)) {
             ed.putString(KEY_STREAM_URL, streamUrl);
-        } else if (isKnownPreviewUrl(streamUrl)) {
+        } else if (trackChanged || isKnownPreviewUrl(streamUrl)) {
             ed.remove(KEY_STREAM_URL);
         }
         if (positionMs >= 0L) ed.putLong(KEY_POSITION_MS, positionMs);
@@ -3207,6 +3563,8 @@ public class KovaMediaPlaybackService extends Service {
     private volatile long lastWidgetToggleAtMs = 0L;
     private volatile String activeTraceId = "";
     private volatile String playerState = "IDLE";
+    private volatile String activeNativeStreamTrackId = "";
+    private volatile long activeNativeStreamStartedAtMs = 0L;
 
     private String nextTraceId(String prefix) {
         return prefix + "_" + System.currentTimeMillis() + "_" + (activeRequestSeq + 1);
@@ -3387,12 +3745,14 @@ public class KovaMediaPlaybackService extends Service {
     private void stopHeadlessPlayer() {
         cancelHeadlessWatchdogs();
         stopProgressTick();
-        KovaYtDlpEngine.cancelActiveResolve();
+        KovaYtDlpEngine.cancelActiveResolve("svc");
         boolean wasActive = headlessActive || headlessPreparing || headlessPlayer != null;
         headlessActive = false;
         headlessPreparing = false;
         headlessPrepared = false;
         pendingPauseWhilePreparing = false;
+        activeNativeStreamTrackId = "";
+        activeNativeStreamStartedAtMs = 0L;
         KovaWidgetStore.setHeadlessActive(getApplicationContext(), false);
         if (headlessPlayer != null) {
             try { headlessPlayer.stop(); } catch (Exception ignored) {}
@@ -3427,12 +3787,58 @@ public class KovaMediaPlaybackService extends Service {
         return cleaned;
     }
 
+    private static boolean isValidYoutubeVideoId(String raw) {
+        return raw != null && raw.matches("^[a-zA-Z0-9_-]{11}$");
+    }
+
+    private static String extractFirstYoutubeVideoId(JSONObject obj) {
+        if (obj == null) return "";
+        String primary = obj.optString("primaryVideoId", "").trim();
+        if (isValidYoutubeVideoId(primary)) return primary;
+        JSONArray arr = obj.optJSONArray("videoIds");
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                String cand = arr.optString(i, "").trim();
+                if (isValidYoutubeVideoId(cand)) return cand;
+            }
+        }
+        return "";
+    }
+
+    private static String extractTrackYoutubeVideoId(JSONObject track) {
+        if (track == null) return "";
+        String vid = track.optString("youtubeVideoId", "").trim();
+        return isValidYoutubeVideoId(vid) ? vid : "";
+    }
+
+    public static String findYoutubeVideoIdForTrack(Context ctx, String trackId) {
+        if (ctx == null || trackId == null || trackId.isEmpty()) return "";
+        try {
+            JSONArray tracks = KovaWidgetStore.getTracks(ctx);
+            for (int i = 0; i < tracks.length(); i++) {
+                JSONObject item = tracks.optJSONObject(i);
+                if (item != null && trackId.equals(item.optString("id", ""))) {
+                    return extractTrackYoutubeVideoId(item);
+                }
+            }
+        } catch (Throwable ignored) {}
+        return "";
+    }
+
     private String httpGetString(String urlStr, int timeoutMs) {
+        return httpGetString(urlStr, timeoutMs, "http", null);
+    }
+
+    private String httpGetString(String urlStr, int timeoutMs, String label, String traceId) {
         HttpURLConnection conn = null;
         BufferedReader br = null;
+        long startedAtMs = SystemClock.elapsedRealtime();
         try {
             URL u = new URL(urlStr);
-            if (!"https".equalsIgnoreCase(u.getProtocol())) return null;
+            if (!"https".equalsIgnoreCase(u.getProtocol())) {
+                KovaBetaLogger.logWithTrace(getApplicationContext(), "WARN", "SVC_RESOLVE", "http_skip", label + " skipped non-https", traceId, null, false);
+                return null;
+            }
             conn = (HttpURLConnection) u.openConnection();
             conn.setRequestMethod("GET");
             conn.setConnectTimeout(timeoutMs);
@@ -3440,7 +3846,12 @@ public class KovaMediaPlaybackService extends Service {
             conn.setInstanceFollowRedirects(true);
             conn.setRequestProperty("Accept", "application/json");
             conn.setRequestProperty("User-Agent", "KOVA-Android/1.0");
-            if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) return null;
+            int code = conn.getResponseCode();
+            if (code != HttpURLConnection.HTTP_OK) {
+                long elapsedMs = SystemClock.elapsedRealtime() - startedAtMs;
+                KovaBetaLogger.logWithTrace(getApplicationContext(), "WARN", "SVC_RESOLVE", "http_status", label + " http=" + code + " elapsedMs=" + elapsedMs, traceId, null, false);
+                return null;
+            }
             br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
             StringBuilder sb = new StringBuilder();
             char[] buf = new char[4096];
@@ -3450,7 +3861,19 @@ public class KovaMediaPlaybackService extends Service {
                 if (sb.length() > 512000) break;
             }
             return sb.toString();
-        } catch (Exception ignored) {
+        } catch (Exception err) {
+            long elapsedMs = SystemClock.elapsedRealtime() - startedAtMs;
+            String msg = err.getMessage() != null ? err.getMessage().trim() : "";
+            KovaBetaLogger.logWithTrace(
+                getApplicationContext(),
+                "WARN",
+                "SVC_RESOLVE",
+                "http_error",
+                label + " err=" + err.getClass().getSimpleName() + (msg.isEmpty() ? "" : ":" + msg) + " elapsedMs=" + elapsedMs,
+                traceId,
+                null,
+                false
+            );
             return null;
         } finally {
             try { if (br != null) br.close(); } catch (Exception ignored) {}
@@ -3503,19 +3926,32 @@ public class KovaMediaPlaybackService extends Service {
         return false;
     }
 
-    private String pickBestSaavnUrl(String jsonBody, String expectedTitle, String expectedArtist, int expectedDurSec) {
-        if (jsonBody == null || jsonBody.isEmpty()) return null;
+    private String pickBestSaavnUrl(String jsonBody, String expectedTitle, String expectedArtist, int expectedDurSec, StringBuilder diagOut) {
+        if (jsonBody == null || jsonBody.isEmpty()) {
+            if (diagOut != null) diagOut.append("empty_body");
+            return null;
+        }
+        int rejDur = 0;
+        int rejVar = 0;
+        int rejMatch = 0;
+        int rejNoUrl = 0;
         try {
             JSONObject root = new JSONObject(jsonBody);
             JSONObject data = root.optJSONObject("data");
             JSONArray results = data != null ? data.optJSONArray("results") : null;
-            if (results == null || results.length() == 0) return null;
-            for (int i = 0; i < Math.min(results.length(), 8); i++) {
+            if (results == null || results.length() == 0) {
+                if (diagOut != null) diagOut.append("results=0");
+                return null;
+            }
+            int checked = Math.min(results.length(), 8);
+            for (int i = 0; i < checked; i++) {
                 JSONObject item = results.optJSONObject(i);
                 if (item == null) continue;
                 int dur = item.optInt("duration", 0);
-                if (dur < 65) continue;
-                if (expectedDurSec >= 90 && dur < Math.max(65, (int) Math.round(expectedDurSec * 0.65))) continue;
+                if (dur < 65 || (expectedDurSec >= 90 && dur < Math.max(65, (int) Math.round(expectedDurSec * 0.65)))) {
+                    rejDur++;
+                    continue;
+                }
                 String name = item.optString("name", item.optString("title", ""));
                 String lang = item.optString("language", "");
                 String label = item.optString("label", "");
@@ -3530,8 +3966,14 @@ public class KovaMediaPlaybackService extends Service {
                         }
                     }
                 }
-                if (isBlockedOfficialVariant(name, expectedTitle, lang, label)) continue;
-                if (!matchesOfficialTrack(name, artistBuf.toString(), expectedTitle, expectedArtist)) continue;
+                if (isBlockedOfficialVariant(name, expectedTitle, lang, label)) {
+                    rejVar++;
+                    continue;
+                }
+                if (!matchesOfficialTrack(name, artistBuf.toString(), expectedTitle, expectedArtist)) {
+                    rejMatch++;
+                    continue;
+                }
                 JSONArray dl = item.optJSONArray("downloadUrl");
                 if (dl != null && dl.length() > 0) {
                     String best = null;
@@ -3547,38 +3989,81 @@ public class KovaMediaPlaybackService extends Service {
                     }
                     if (best != null) return best;
                 }
+                rejNoUrl++;
             }
-        } catch (Exception ignored) {}
+            if (diagOut != null) {
+                diagOut.append("results=").append(results.length())
+                    .append(" rej(dur=").append(rejDur)
+                    .append(",var=").append(rejVar)
+                    .append(",match=").append(rejMatch)
+                    .append(",noUrl=").append(rejNoUrl).append(")");
+            }
+        } catch (Exception err) {
+            if (diagOut != null) diagOut.append("parse_err=").append(err.getClass().getSimpleName());
+        }
         return null;
     }
 
-    private String pickBestAudiusUrl(String jsonBody, String expectedTitle, String expectedArtist, int expectedDurSec) {
-        if (jsonBody == null || jsonBody.isEmpty()) return null;
+    private String pickBestAudiusUrl(String jsonBody, String expectedTitle, String expectedArtist, int expectedDurSec, StringBuilder diagOut) {
+        if (jsonBody == null || jsonBody.isEmpty()) {
+            if (diagOut != null) diagOut.append("empty_body");
+            return null;
+        }
+        int rejDur = 0;
+        int rejVar = 0;
+        int rejMatch = 0;
+        int rejOther = 0;
         try {
             JSONObject root = new JSONObject(jsonBody);
             JSONArray data = root.optJSONArray("data");
-            if (data == null || data.length() == 0) return null;
-            for (int i = 0; i < Math.min(data.length(), 8); i++) {
+            if (data == null || data.length() == 0) {
+                if (diagOut != null) diagOut.append("results=0");
+                return null;
+            }
+            int checked = Math.min(data.length(), 8);
+            for (int i = 0; i < checked; i++) {
                 JSONObject item = data.optJSONObject(i);
-                if (item == null || !item.optBoolean("is_streamable", true)) continue;
+                if (item == null || !item.optBoolean("is_streamable", true)) {
+                    rejOther++;
+                    continue;
+                }
                 int dur = item.optInt("duration", 0);
-                if (dur < 65) continue;
-                if (expectedDurSec >= 90 && dur < Math.max(65, (int) Math.round(expectedDurSec * 0.65))) continue;
+                if (dur < 65 || (expectedDurSec >= 90 && dur < Math.max(65, (int) Math.round(expectedDurSec * 0.65)))) {
+                    rejDur++;
+                    continue;
+                }
                 String tid = item.optString("id", "");
                 String name = item.optString("title", "");
                 String origFile = item.optString("orig_filename", "");
-                if (origFile.matches(".*\\\\[[a-zA-Z0-9_-]{11}\\\\].*")) continue;
+                if (origFile.matches(".*\\\\[[a-zA-Z0-9_-]{11}\\\\].*")) {
+                    rejVar++;
+                    continue;
+                }
                 JSONObject user = item.optJSONObject("user");
                 String artistName = user != null ? user.optString("name", "") : "";
-                boolean verified = user != null && user.optBoolean("is_verified", false);
-                if (isBlockedOfficialVariant(name, expectedTitle, "", origFile)) continue;
-                if (!verified && !matchesOfficialTrack(name, artistName, expectedTitle, expectedArtist)) continue;
-                if (!matchesOfficialTrack(name, artistName, expectedTitle, expectedArtist)) continue;
+                if (isBlockedOfficialVariant(name, expectedTitle, "", origFile)) {
+                    rejVar++;
+                    continue;
+                }
+                if (!matchesOfficialTrack(name, artistName, expectedTitle, expectedArtist)) {
+                    rejMatch++;
+                    continue;
+                }
                 if (!tid.isEmpty()) {
                     return "https://discoveryprovider.audius.co/v1/tracks/" + URLEncoder.encode(tid, "UTF-8") + "/stream?app_name=KOVA";
                 }
+                rejOther++;
             }
-        } catch (Exception ignored) {}
+            if (diagOut != null) {
+                diagOut.append("results=").append(data.length())
+                    .append(" rej(dur=").append(rejDur)
+                    .append(",var=").append(rejVar)
+                    .append(",match=").append(rejMatch)
+                    .append(",other=").append(rejOther).append(")");
+            }
+        } catch (Exception err) {
+            if (diagOut != null) diagOut.append("parse_err=").append(err.getClass().getSimpleName());
+        }
         return null;
     }
 
@@ -3591,6 +4076,20 @@ public class KovaMediaPlaybackService extends Service {
         String directUrl,
         int expectedDurSec,
         boolean allowDirectUrl
+    ) {
+        return resolveDirectStreamUrlFast(reqSeq, traceId, trackId, title, artist, directUrl, expectedDurSec, allowDirectUrl, "");
+    }
+
+    private String resolveDirectStreamUrlFast(
+        final int reqSeq,
+        final String traceId,
+        String trackId,
+        String title,
+        String artist,
+        String directUrl,
+        int expectedDurSec,
+        boolean allowDirectUrl,
+        String knownYoutubeVideoId
     ) {
         if (reqSeq != activeRequestSeq) return null;
         Context app = getApplicationContext();
@@ -3640,18 +4139,29 @@ public class KovaMediaPlaybackService extends Service {
         }
         int expectedDur = expectedDurSec > 0 ? expectedDurSec : KovaWidgetStore.getDurationSec(app);
         String query = (safeTitle + " " + safeArtist).trim();
+        String resolvedYoutubeVideoId = isValidYoutubeVideoId(knownYoutubeVideoId) ? knownYoutubeVideoId.trim() : "";
         if (!query.isEmpty()) {
             // 1. Primary: Official KOVA /api/full-audio resolver (strict official verification!)
             if (reqSeq != activeRequestSeq) return null;
             try {
+                long t1Start = SystemClock.elapsedRealtime();
                 String tEnc = URLEncoder.encode(safeTitle.isEmpty() ? query : safeTitle, "UTF-8");
                 String aEnc = URLEncoder.encode(safeArtist, "UTF-8");
                 String apiUrl = "https://" + DEFAULT_API_HOST + "/api/full-audio?title=" + tEnc + "&artist=" + aEnc
                     + (expectedDur > 20 ? "&duration=" + expectedDur : "");
-                String body = httpGetString(apiUrl, 6500);
+                String body = httpGetString(apiUrl, 6500, "tier1_full_audio", traceId);
+                long t1Elapsed = SystemClock.elapsedRealtime() - t1Start;
                 if (reqSeq != activeRequestSeq) return null;
+                int ytCount = 0;
+                String tier1Vid = "";
                 if (body != null && !body.isEmpty()) {
                     JSONObject obj = new JSONObject(body);
+                    tier1Vid = extractFirstYoutubeVideoId(obj);
+                    JSONArray ytIds = obj.optJSONArray("videoIds");
+                    ytCount = ytIds != null ? ytIds.length() : (!tier1Vid.isEmpty() ? 1 : 0);
+                    if (resolvedYoutubeVideoId.isEmpty() && !tier1Vid.isEmpty()) {
+                        resolvedYoutubeVideoId = tier1Vid;
+                    }
                     JSONArray candidates = obj.optJSONArray("directAudioCandidates");
                     if (candidates != null && candidates.length() > 0) {
                         for (int ci = 0; ci < candidates.length(); ci++) {
@@ -3672,42 +4182,74 @@ public class KovaMediaPlaybackService extends Service {
                         return single;
                     }
                 }
-                KovaBetaLogger.logWithTrace(app, "WARN", "SVC_RESOLVE", "tier1_empty", "Tier 1 /api/full-audio returned no HTTPS candidate track=" + safeTitle, traceId, null, false);
+                if (ytCount > 0 || !tier1Vid.isEmpty()) {
+                    KovaBetaLogger.logWithTrace(
+                        app,
+                        "INFO",
+                        "SVC_RESOLVE",
+                        "tier1_yt_only",
+                        "Tier 1 /api/full-audio directCount=0 ytCount=" + ytCount + " primaryVideoId=" + (tier1Vid.isEmpty() ? "NONE" : tier1Vid) + " elapsedMs=" + t1Elapsed + " track=" + safeTitle,
+                        traceId,
+                        null,
+                        false
+                    );
+                } else {
+                    KovaBetaLogger.logWithTrace(
+                        app,
+                        "WARN",
+                        "SVC_RESOLVE",
+                        "tier1_empty",
+                        "Tier 1 /api/full-audio returned no HTTPS candidate or videoIds elapsedMs=" + t1Elapsed + " track=" + safeTitle,
+                        traceId,
+                        null,
+                        false
+                    );
+                }
             } catch (Exception err) {
-                KovaBetaLogger.logWithTrace(app, "WARN", "SVC_RESOLVE", "tier1_error", "Tier 1 /api/full-audio error: " + err.getMessage(), traceId, null, false);
+                KovaBetaLogger.logWithTrace(app, "WARN", "SVC_RESOLVE", "tier1_error", "Tier 1 /api/full-audio error: " + err.getClass().getSimpleName() + ":" + err.getMessage(), traceId, null, false);
             }
 
             // 2. Fallback: Direct CORS mirror with strict official title/artist/duration/variant filtering
             if (reqSeq != activeRequestSeq) return null;
             try {
                 String qEnc = URLEncoder.encode(query, "UTF-8");
-                String found = pickBestSaavnUrl(
-                    httpGetString("https://saavn.sumit.co/api/search/songs?query=" + qEnc + "&limit=8", 5000),
-                    safeTitle, safeArtist, expectedDur
-                );
+                long saavnStart = SystemClock.elapsedRealtime();
+                String saavnBody = httpGetString("https://saavn.sumit.co/api/search/songs?query=" + qEnc + "&limit=8", 5000, "tier2_saavn", traceId);
+                StringBuilder saavnDiag = new StringBuilder();
+                String found = pickBestSaavnUrl(saavnBody, safeTitle, safeArtist, expectedDur, saavnDiag);
+                long saavnMs = SystemClock.elapsedRealtime() - saavnStart;
                 if (reqSeq != activeRequestSeq) return null;
                 if (found != null && found.startsWith("https://") && !KovaWidgetStore.isKnownPreviewUrl(found)) {
                     putCachedStreamUrl(streamCacheKey, found);
-                    KovaBetaLogger.logWithTrace(app, "INFO", "SVC_RESOLVE", "tier2_saavn", "Tier 2 Saavn matched track=" + safeTitle + " urlHost=" + KovaYtDlpEngine.extractUrlHostSafe(found), traceId, null, false);
+                    KovaBetaLogger.logWithTrace(app, "INFO", "SVC_RESOLVE", "tier2_saavn", "Tier 2 Saavn matched elapsedMs=" + saavnMs + " track=" + safeTitle + " urlHost=" + KovaYtDlpEngine.extractUrlHostSafe(found), traceId, null, false);
                     return found;
                 }
-                String audiusFound = pickBestAudiusUrl(
-                    httpGetString("https://discoveryprovider.audius.co/v1/tracks/search?query=" + qEnc + "&app_name=KOVA", 4500),
-                    safeTitle, safeArtist, expectedDur
-                );
+                if (saavnBody != null) {
+                    KovaBetaLogger.logWithTrace(app, "INFO", "SVC_RESOLVE", "tier2_saavn_miss", "Tier 2 Saavn miss elapsedMs=" + saavnMs + " " + saavnDiag + " track=" + safeTitle, traceId, null, false);
+                }
+                long audiusStart = SystemClock.elapsedRealtime();
+                String audiusBody = httpGetString("https://discoveryprovider.audius.co/v1/tracks/search?query=" + qEnc + "&app_name=KOVA", 4500, "tier2_audius", traceId);
+                StringBuilder audiusDiag = new StringBuilder();
+                String audiusFound = pickBestAudiusUrl(audiusBody, safeTitle, safeArtist, expectedDur, audiusDiag);
+                long audiusMs = SystemClock.elapsedRealtime() - audiusStart;
                 if (reqSeq != activeRequestSeq) return null;
                 if (audiusFound != null && audiusFound.startsWith("https://") && !KovaWidgetStore.isKnownPreviewUrl(audiusFound)) {
                     putCachedStreamUrl(streamCacheKey, audiusFound);
-                    KovaBetaLogger.logWithTrace(app, "INFO", "SVC_RESOLVE", "tier2_audius", "Tier 2 Audius matched track=" + safeTitle + " urlHost=" + KovaYtDlpEngine.extractUrlHostSafe(audiusFound), traceId, null, false);
+                    KovaBetaLogger.logWithTrace(app, "INFO", "SVC_RESOLVE", "tier2_audius", "Tier 2 Audius matched elapsedMs=" + audiusMs + " track=" + safeTitle + " urlHost=" + KovaYtDlpEngine.extractUrlHostSafe(audiusFound), traceId, null, false);
                     return audiusFound;
                 }
+                if (audiusBody != null) {
+                    KovaBetaLogger.logWithTrace(app, "INFO", "SVC_RESOLVE", "tier2_audius_miss", "Tier 2 Audius miss elapsedMs=" + audiusMs + " " + audiusDiag + " track=" + safeTitle, traceId, null, false);
+                }
             } catch (Exception err) {
-                KovaBetaLogger.logWithTrace(app, "WARN", "SVC_RESOLVE", "tier2_error", "Tier 2 mirror error: " + err.getMessage(), traceId, null, false);
+                KovaBetaLogger.logWithTrace(app, "WARN", "SVC_RESOLVE", "tier2_error", "Tier 2 mirror error: " + err.getClass().getSimpleName() + ":" + err.getMessage(), traceId, null, false);
             }
         }
 
         // 3. On-device yt-dlp official audio extraction (full track, phone IP)
         if (reqSeq != activeRequestSeq) return null;
+        final String targetVid = resolvedYoutubeVideoId.isEmpty() ? null : resolvedYoutubeVideoId;
+        final String svcReqId = "svc_" + reqSeq;
         try {
             JSONObject envelope = new JSONObject();
             envelope.put("title", safeTitle);
@@ -3717,16 +4259,16 @@ public class KovaMediaPlaybackService extends Service {
             envelope.put("a", safeArtist);
             envelope.put("d", expectedDur);
             envelope.put("q", query);
-            String ytdlpUrl = KovaYtDlpEngine.resolveDirectStreamUrl(app, null, "kova_q::" + envelope.toString(), traceId);
+            String ytdlpUrl = KovaYtDlpEngine.resolveDirectStreamUrl(app, targetVid, "kova_q::" + envelope.toString(), traceId, "svc", svcReqId);
             if (reqSeq != activeRequestSeq) return null;
             if (ytdlpUrl != null && ytdlpUrl.startsWith("https://")) {
                 putCachedStreamUrl(streamCacheKey, ytdlpUrl);
             }
-            KovaBetaLogger.logWithTrace(app, ytdlpUrl != null ? "INFO" : "WARN", "SVC_RESOLVE", "tier3_ytdlp", "Tier 3 on-device yt-dlp ok=" + (ytdlpUrl != null) + " track=" + safeTitle + " urlHost=" + KovaYtDlpEngine.extractUrlHostSafe(ytdlpUrl), traceId, null, false);
+            KovaBetaLogger.logWithTrace(app, ytdlpUrl != null ? "INFO" : "WARN", "SVC_RESOLVE", "tier3_ytdlp", "Tier 3 on-device yt-dlp ok=" + (ytdlpUrl != null) + " videoId=" + (targetVid != null ? targetVid : "SEARCH") + " track=" + safeTitle + " urlHost=" + KovaYtDlpEngine.extractUrlHostSafe(ytdlpUrl), traceId, null, false);
             return ytdlpUrl;
         } catch (Exception err) {
             if (reqSeq != activeRequestSeq) return null;
-            String ytdlpUrl = KovaYtDlpEngine.resolveDirectStreamUrl(app, null, query, traceId);
+            String ytdlpUrl = KovaYtDlpEngine.resolveDirectStreamUrl(app, targetVid, query, traceId, "svc", svcReqId);
             if (ytdlpUrl != null && ytdlpUrl.startsWith("https://")) {
                 putCachedStreamUrl(streamCacheKey, ytdlpUrl);
             }
@@ -3760,11 +4302,11 @@ public class KovaMediaPlaybackService extends Service {
                 if (fresh != null && !fresh.isEmpty()) {
                     startHeadlessSource(reqSeq, traceId, idx, trackId, title, artist, fresh, expectedDurSec, posMs, false);
                 } else {
-                    handleTrackFailure(idx, title);
+                    handleTrackFailure(idx, trackId, title);
                 }
             });
         } else {
-            handleTrackFailure(idx, title);
+            handleTrackFailure(idx, trackId, title);
         }
     }
 
@@ -3780,7 +4322,7 @@ public class KovaMediaPlaybackService extends Service {
         final long startPositionMs,
         final boolean allowRetryWithoutDirect
     ) {
-        startHeadlessSourceWithHeaders(reqSeq, traceId, idx, trackId, title, artist, source, expectedDurSec, startPositionMs, allowRetryWithoutDirect, null);
+        startHeadlessSourceWithHeaders(reqSeq, traceId, idx, trackId, title, artist, source, expectedDurSec, startPositionMs, allowRetryWithoutDirect, null, false);
     }
 
     private void startHeadlessSourceWithHeaders(
@@ -3794,13 +4336,18 @@ public class KovaMediaPlaybackService extends Service {
         final int expectedDurSec,
         final long startPositionMs,
         final boolean allowRetryWithoutDirect,
-        final String headersJson
+        final String headersJson,
+        final boolean markNativeStreamHandoff
     ) {
         if (reqSeq != activeRequestSeq) return;
         final String urlHost = KovaYtDlpEngine.extractUrlHostSafe(source);
         final long expectedMs = expectedDurSec > 0 ? expectedDurSec * 1000L : 0L;
         try {
             stopHeadlessPlayer();
+            if (markNativeStreamHandoff) {
+                activeNativeStreamTrackId = trackId != null ? trackId : "";
+                activeNativeStreamStartedAtMs = SystemClock.elapsedRealtime();
+            }
             activeTraceId = traceId != null ? traceId : nextTraceId("svc");
             headlessActive = true;
             headlessPreparing = true;
@@ -3969,13 +4516,25 @@ public class KovaMediaPlaybackService extends Service {
         }
     }
 
-    private void handleTrackFailure(int idx, String title) {
+    private void handleTrackFailure(int idx, String trackId, String title) {
         cancelHeadlessWatchdogs();
         stopProgressTick();
         headlessPreparing = false;
         consecutiveErrors += 1;
-        transitionPlayerState(activeTraceId, KovaWidgetStore.getCurrentTrackId(getApplicationContext()), "ERROR", "handleTrackFailure consecutive=" + consecutiveErrors);
-        KovaBetaLogger.logWithTrace(getApplicationContext(), "ERROR", "SVC_PLAYER", "track_failure", "handleTrackFailure idx=" + idx + " title=" + title + " consecutive=" + consecutiveErrors, activeTraceId, null, false);
+        String safeTrackId = (trackId != null && !trackId.isEmpty())
+            ? trackId
+            : KovaWidgetStore.getCurrentTrackId(getApplicationContext());
+        transitionPlayerState(activeTraceId, safeTrackId, "ERROR", "handleTrackFailure consecutive=" + consecutiveErrors);
+        KovaBetaLogger.logWithTrace(
+            getApplicationContext(),
+            "ERROR",
+            "SVC_PLAYER",
+            "track_failure",
+            "handleTrackFailure idx=" + idx + " trackId=" + safeTrackId + " title=" + title + " consecutive=" + consecutiveErrors,
+            activeTraceId,
+            null,
+            false
+        );
         if (consecutiveErrors < 3) {
             playHeadlessTrackAt(idx + 1, 0L, true);
             return;
@@ -4008,6 +4567,7 @@ public class KovaMediaPlaybackService extends Service {
         final String title = track.optString("title", "KOVA Track");
         final String artist = track.optString("artist", "");
         final int expectedDurSec = track.optInt("durationSec", KovaWidgetStore.getDurationSec(this));
+        final String knownYoutubeVideoId = extractTrackYoutubeVideoId(track);
         String savedDirect = track.optString("directUrl", "");
         if ((savedDirect == null || !savedDirect.startsWith("https://"))
             && id.equals(KovaWidgetStore.getCurrentTrackId(this))) {
@@ -4018,7 +4578,7 @@ public class KovaMediaPlaybackService extends Service {
         final int reqSeq = ++activeRequestSeq;
         final String traceId = nextTraceId("wgt");
         activeTraceId = traceId;
-        KovaYtDlpEngine.cancelActiveResolve();
+        KovaYtDlpEngine.cancelActiveResolve("svc");
 
         isPlayingState = false;
         headlessActive = true;
@@ -4032,10 +4592,10 @@ public class KovaMediaPlaybackService extends Service {
 
         bgExec.execute(() -> {
             if (reqSeq != activeRequestSeq) return;
-            String source = resolveDirectStreamUrlFast(reqSeq, traceId, id, title, artist, finalDirect, expectedDurSec, allowDirect);
+            String source = resolveDirectStreamUrlFast(reqSeq, traceId, id, title, artist, finalDirect, expectedDurSec, allowDirect, knownYoutubeVideoId);
             if (reqSeq != activeRequestSeq) return;
             if (source == null || source.isEmpty()) {
-                handleTrackFailure(idx, title);
+                handleTrackFailure(idx, id, title);
                 return;
             }
             startHeadlessSource(reqSeq, traceId, idx, id, title, artist, source, expectedDurSec, startPositionMs, allowDirect && finalDirect != null && finalDirect.startsWith("https://"));
@@ -4048,6 +4608,8 @@ public class KovaMediaPlaybackService extends Service {
             : KovaWidgetStore.getCurrentTrackId(this);
         int resolvedIdx = KovaWidgetStore.getCurrentIndex(this);
         int expectedDurSec = KovaWidgetStore.getDurationSec(this);
+        String knownYtVid = intent != null ? intent.getStringExtra("youtubeVideoId") : "";
+        if (!isValidYoutubeVideoId(knownYtVid)) knownYtVid = "";
         if (trackId != null && !trackId.isEmpty()) {
             JSONArray tracks = KovaWidgetStore.getTracks(this);
             for (int i = 0; i < tracks.length(); i++) {
@@ -4056,12 +4618,16 @@ public class KovaMediaPlaybackService extends Service {
                     resolvedIdx = i;
                     int tdur = item.optInt("durationSec", 0);
                     if (tdur > 0) expectedDurSec = tdur;
+                    if (knownYtVid.isEmpty()) {
+                        knownYtVid = extractTrackYoutubeVideoId(item);
+                    }
                     break;
                 }
             }
         }
         final int curIdx = resolvedIdx;
         final int finalExpectedDurSec = expectedDurSec;
+        final String finalKnownYtVid = knownYtVid;
         final String title = intent != null && intent.getStringExtra("title") != null && !intent.getStringExtra("title").isEmpty()
             ? intent.getStringExtra("title")
             : KovaWidgetStore.getTitle(this);
@@ -4079,7 +4645,7 @@ public class KovaMediaPlaybackService extends Service {
         final int reqSeq = ++activeRequestSeq;
         final String traceId = nextTraceId("ho");
         activeTraceId = traceId;
-        KovaYtDlpEngine.cancelActiveResolve();
+        KovaYtDlpEngine.cancelActiveResolve("svc");
         boolean hasImmediateStream = streamUrl != null && streamUrl.startsWith("https://");
         isPlayingState = false;
         headlessActive = true;
@@ -4089,14 +4655,14 @@ public class KovaMediaPlaybackService extends Service {
         acquireLocks();
         transitionPlayerState(traceId, trackId, "RESOLVING", "handoff hasImmediate=" + hasImmediateStream + " expectedDurSec=" + finalExpectedDurSec);
         promoteForeground(title, "Loading…", false);
-        KovaWidgetStore.updateState(this, false, curIdx, title, "Loading…");
+        KovaWidgetStore.updateState(this, false, curIdx, title, "Loading…", Math.max(0L, posMs));
 
         bgExec.execute(() -> {
             if (reqSeq != activeRequestSeq) return;
-            String source = resolveDirectStreamUrlFast(reqSeq, traceId, trackId, title, artist, streamUrl, finalExpectedDurSec, true);
+            String source = resolveDirectStreamUrlFast(reqSeq, traceId, trackId, title, artist, streamUrl, finalExpectedDurSec, true, finalKnownYtVid);
             if (reqSeq != activeRequestSeq) return;
             if (source == null || source.isEmpty()) {
-                playHeadlessTrackAt(curIdx, 0L, true);
+                handleTrackFailure(curIdx, trackId, title);
                 return;
             }
             startHeadlessSource(reqSeq, traceId, curIdx, trackId, title, artist, source, finalExpectedDurSec, posMs, hasImmediateStream);
@@ -4364,13 +4930,29 @@ public class KovaMediaPlaybackService extends Service {
             String headersJson = intent != null ? intent.getStringExtra("headersJson") : "";
             long posMs = intent != null ? intent.getLongExtra("positionMs", 0L) : 0L;
             if (streamUrl != null && streamUrl.startsWith("https://")) {
+                int resolvedIdx = KovaWidgetStore.getCurrentIndex(this);
+                int expectedDurSec = KovaWidgetStore.getDurationSec(this);
+                if (trackId != null && !trackId.isEmpty()) {
+                    JSONArray tracks = KovaWidgetStore.getTracks(this);
+                    for (int i = 0; i < tracks.length(); i++) {
+                        JSONObject item = tracks.optJSONObject(i);
+                        if (item != null && trackId.equals(item.optString("id", ""))) {
+                            resolvedIdx = i;
+                            int tdur = item.optInt("durationSec", 0);
+                            if (tdur > 0) expectedDurSec = tdur;
+                            break;
+                        }
+                    }
+                }
                 int reqSeq = ++activeRequestSeq;
                 String traceId = nextTraceId("nat");
                 activeTraceId = traceId;
-                KovaYtDlpEngine.cancelActiveResolve();
+                KovaYtDlpEngine.cancelActiveResolve("svc");
                 promoteForeground(title, "Loading…", false);
-                startHeadlessSourceWithHeaders(reqSeq, traceId, KovaWidgetStore.getCurrentIndex(this), trackId, title, artist, streamUrl, KovaWidgetStore.getDurationSec(this), posMs, true, headersJson);
+                startHeadlessSourceWithHeaders(reqSeq, traceId, resolvedIdx, trackId, title, artist, streamUrl, expectedDurSec, posMs, false, headersJson, true);
             }
+            long launchGen = intent != null ? intent.getLongExtra("launchGen", 0L) : 0L;
+            MainActivity.clearPendingNativeStreamLaunch(launchGen);
             return START_STICKY;
         }
         if (ACTION_WIDGET_PLAY_INDEX.equals(action)) {
@@ -4383,12 +4965,33 @@ public class KovaMediaPlaybackService extends Service {
             || ACTION_NEXT.equals(action) || ACTION_PREV.equals(action)
             || ACTION_WIDGET_PLAY_PAUSE.equals(action) || ACTION_WIDGET_NEXT.equals(action)
             || ACTION_WIDGET_PREV.equals(action) || ACTION_WIDGET_CYCLE_PLAYLIST.equals(action)) {
-            promoteForeground(KovaWidgetStore.getTitle(this), KovaWidgetStore.getArtist(this), isPlayingState || !ACTION_PAUSE.equals(action));
+            boolean showPlayingInNotif = isPlayingState && !ACTION_PAUSE.equals(action);
+            promoteForeground(KovaWidgetStore.getTitle(this), KovaWidgetStore.getArtist(this), showPlayingInNotif);
             handleCommand(action, -1);
             return START_STICKY;
         }
 
-        // App WebView explicitly synced active playback -> cancel any stale headless resolve and stop headless MediaPlayer
+        // App WebView explicitly synced active playback -> preserve recent matching native stream handoff, otherwise take over cleanly
+        String updateTrackId = intent != null ? intent.getStringExtra("trackId") : "";
+        boolean isPlaying = intent == null || intent.getBooleanExtra("isPlaying", true);
+        long nativeAgeMs = SystemClock.elapsedRealtime() - activeNativeStreamStartedAtMs;
+        boolean matchesRecentNativeStream = !activeNativeStreamTrackId.isEmpty()
+            && activeNativeStreamStartedAtMs > 0L
+            && ((updateTrackId != null && !updateTrackId.isEmpty() && activeNativeStreamTrackId.equals(updateTrackId) && nativeAgeMs < 10_000L)
+                || ((updateTrackId == null || updateTrackId.isEmpty()) && nativeAgeMs < 2_500L));
+        if (headlessActive && isPlaying && matchesRecentNativeStream) {
+            KovaBetaLogger.logWithTrace(
+                getApplicationContext(),
+                "INFO",
+                "SVC_STATE",
+                "ignored_update_during_native_stream",
+                "Preserving active native stream trackId=" + activeNativeStreamTrackId + " updateTrackId=" + (updateTrackId != null ? updateTrackId : ""),
+                activeTraceId,
+                null,
+                false
+            );
+            return START_STICKY;
+        }
         activeRequestSeq += 1;
         if (headlessActive || headlessPlayer != null) {
             stopHeadlessPlayer();
@@ -4396,7 +4999,6 @@ public class KovaMediaPlaybackService extends Service {
         String title = intent != null ? intent.getStringExtra("title") : "KOVA Studio";
         String artist = intent != null ? intent.getStringExtra("artist") : "Playing in background";
         String album = intent != null ? intent.getStringExtra("album") : "KOVA";
-        boolean isPlaying = intent == null || intent.getBooleanExtra("isPlaying", true);
         isPlayingState = isPlaying;
         if (isPlaying) acquireLocks();
         else releaseLocks();
@@ -4487,12 +5089,15 @@ import java.net.URL;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
     private static final int RC_GOOGLE_SIGN_IN = 9412;
     private static volatile MainActivity activeInstance = null;
     private static volatile boolean foregroundVisible = false;
+    private static final AtomicLong headlessLaunchGen = new AtomicLong(0L);
+    private static final AtomicLong pendingNativeStreamGen = new AtomicLong(0L);
     private final ExecutorService ytdlpExecutor = Executors.newSingleThreadExecutor();
     private String pendingAuthUrl = null;
     private String pendingWidgetIntent = null;
@@ -4503,6 +5108,12 @@ public class MainActivity extends BridgeActivity {
     private volatile String lastActiveStreamUrl = "";
     private volatile long lastActivePositionMs = 0L;
     private final Handler bgHandler = new Handler(Looper.getMainLooper());
+
+    public static void clearPendingNativeStreamLaunch(long launchGen) {
+        if (launchGen > 0L) {
+            pendingNativeStreamGen.compareAndSet(launchGen, 0L);
+        }
+    }
 
     public static boolean isActiveInstanceAlive() {
         MainActivity inst = activeInstance;
@@ -4605,27 +5216,40 @@ public class MainActivity extends BridgeActivity {
         super.onResume();
         foregroundVisible = true;
         boolean wasHeadless = KovaWidgetStore.isHeadlessActive(getApplicationContext());
+        boolean stoppedOnResume = false;
         KovaBetaLogger.log(getApplicationContext(), "INFO", "APP_LIFE", "MainActivity onResume bgActive=" + backgroundPlaybackActive + " wasHeadless=" + wasHeadless);
-        dispatchWidgetSyncSnapshot();
         if (wasHeadless) {
             try {
                 Intent stopHeadless = new Intent(getApplicationContext(), KovaMediaPlaybackService.class);
                 stopHeadless.setAction(KovaMediaPlaybackService.ACTION_STOP_HEADLESS);
                 startService(stopHeadless);
+                KovaWidgetStore.setHeadlessActive(getApplicationContext(), false);
+                stoppedOnResume = true;
                 KovaBetaLogger.log(getApplicationContext(), "INFO", "SVC_STATE", "Stopped headless player on MainActivity onResume (prevent dual players)");
             } catch (Throwable err) {
                 KovaBetaLogger.log(getApplicationContext(), "WARN", "SVC_STATE", "onResume stopHeadless failed: " + err.getMessage());
             }
         }
+        dispatchWidgetSyncSnapshot(stoppedOnResume);
         if (backgroundPlaybackActive && this.bridge != null && this.bridge.getWebView() != null) {
             dispatchJsMediaEvent("kova-bg-foreground");
         }
     }
 
-    private void dispatchWidgetSyncSnapshot() {
+    private void dispatchWidgetSyncSnapshot(boolean stoppedOnResume) {
         if (this.bridge == null || this.bridge.getWebView() == null) return;
-        final String snapJson = KovaWidgetStore.getSyncSnapshotJson(getApplicationContext());
-        if (snapJson == null || snapJson.isEmpty()) return;
+        final String rawSnapJson = KovaWidgetStore.getSyncSnapshotJson(getApplicationContext());
+        if (rawSnapJson == null || rawSnapJson.isEmpty()) return;
+        String finalSnapJson = rawSnapJson;
+        if (stoppedOnResume) {
+            try {
+                JSONObject obj = new JSONObject(rawSnapJson);
+                obj.put("headlessActive", false);
+                obj.put("stoppedOnResume", true);
+                finalSnapJson = obj.toString();
+            } catch (Exception ignored) {}
+        }
+        final String snapJson = finalSnapJson;
         this.bridge.getWebView().post(() -> {
             String js = "window.dispatchEvent(new CustomEvent('kova-widget-state-sync',{detail:" + snapJson + "}));";
             this.bridge.getWebView().evaluateJavascript(js, null);
@@ -4667,6 +5291,10 @@ public class MainActivity extends BridgeActivity {
                 handoff.putExtra("artist", lastActiveArtist != null ? lastActiveArtist : "");
                 handoff.putExtra("streamUrl", lastActiveStreamUrl != null ? lastActiveStreamUrl : "");
                 handoff.putExtra("positionMs", lastActivePositionMs);
+                String ytVid = KovaMediaPlaybackService.findYoutubeVideoIdForTrack(getApplicationContext(), lastActiveTrackId);
+                if (!ytVid.isEmpty()) {
+                    handoff.putExtra("youtubeVideoId", ytVid);
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     getApplicationContext().startForegroundService(handoff);
                 } else {
@@ -4732,8 +5360,12 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         if (requestCode == RC_GOOGLE_SIGN_IN) {
-            if (resultCode == RESULT_CANCELED) {
-                dispatchNativeGoogleResult(null, 12501, "CANCELLED");
+            if (data == null) {
+                if (resultCode == RESULT_CANCELED) {
+                    dispatchNativeGoogleResult(null, 12501, "CANCELLED");
+                } else {
+                    dispatchNativeGoogleResult(null, 12500, "NO_INTENT_DATA");
+                }
                 return;
             }
             try {
@@ -4742,13 +5374,26 @@ public class MainActivity extends BridgeActivity {
                 String idToken = account != null ? account.getIdToken() : null;
                 if (idToken != null && !idToken.isEmpty()) {
                     dispatchNativeGoogleResult(idToken, 0, null);
+                } else if (resultCode == RESULT_CANCELED) {
+                    dispatchNativeGoogleResult(null, 12501, "CANCELLED");
                 } else {
                     dispatchNativeGoogleResult(null, 12500, "MISSING_ID_TOKEN");
                 }
             } catch (ApiException e) {
-                dispatchNativeGoogleResult(null, e.getStatusCode(), e.getMessage());
+                int statusCode = e.getStatusCode();
+                if (statusCode == 12501) {
+                    dispatchNativeGoogleResult(null, 12501, "CANCELLED");
+                } else {
+                    String errMsg = e.getMessage();
+                    KovaBetaLogger.log(getApplicationContext(), "WARN", "AUTH", "GoogleSignIn ApiException status=" + statusCode + " resultCode=" + resultCode + " msg=" + (errMsg != null ? errMsg : ""));
+                    dispatchNativeGoogleResult(null, statusCode, errMsg != null && !errMsg.isEmpty() ? errMsg : ("API_ERROR_" + statusCode));
+                }
             } catch (Exception e) {
-                dispatchNativeGoogleResult(null, 12500, e.getMessage());
+                if (resultCode == RESULT_CANCELED) {
+                    dispatchNativeGoogleResult(null, 12501, "CANCELLED");
+                } else {
+                    dispatchNativeGoogleResult(null, 12500, e.getMessage());
+                }
             }
             return;
         }
@@ -4771,12 +5416,32 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public boolean cancelResolve(String requestId) {
+            try {
+                String cleanReqId = requestId != null ? requestId.trim() : "";
+                return KovaYtDlpEngine.cancelResolveForOwner("wv", cleanReqId);
+            } catch (Throwable err) {
+                KovaBetaLogger.log(getApplicationContext(), "WARN", "YTDLP_RESOLVE", "cancelResolve bridge error: " + err.getMessage());
+                return false;
+            }
+        }
+
+        @JavascriptInterface
         public void resolveAudioUrl(final String videoId, final String query, final String requestId) {
+            final String outReqId = requestId != null ? requestId : "";
+            final String safeReqId = !outReqId.trim().isEmpty() ? outReqId.trim() : ("wv_" + System.nanoTime());
             ytdlpExecutor.execute(() -> {
-                String url = KovaYtDlpEngine.resolveDirectStreamUrl(getApplicationContext(), videoId, query);
+                String url = KovaYtDlpEngine.resolveDirectStreamUrl(
+                    getApplicationContext(),
+                    videoId,
+                    query,
+                    null,
+                    "wv",
+                    safeReqId
+                );
                 final JSONObject payload = new JSONObject();
                 try {
-                    payload.put("requestId", requestId != null ? requestId : "");
+                    payload.put("requestId", outReqId);
                     payload.put("ok", url != null && !url.isEmpty());
                     if (url != null && !url.isEmpty()) payload.put("url", url);
                 } catch (Exception ignored) {}
@@ -4861,13 +5526,21 @@ public class MainActivity extends BridgeActivity {
             String streamUrl,
             long positionMs
         ) {
-            backgroundPlaybackActive = enabled && isPlaying;
+            boolean headlessNow = KovaWidgetStore.isHeadlessActive(getApplicationContext());
+            if (enabled && isPlaying) {
+                backgroundPlaybackActive = true;
+            } else if (!headlessNow) {
+                backgroundPlaybackActive = false;
+            }
+            boolean trackChanged = trackId != null && !trackId.isEmpty() && !trackId.equals(lastActiveTrackId);
             if (trackId != null && !trackId.isEmpty()) lastActiveTrackId = trackId;
             if (title != null && !title.isEmpty()) lastActiveTitle = title;
             if (artist != null) lastActiveArtist = artist;
             String directStream = KovaMediaPlaybackService.unwrapDirectCdnUrl(streamUrl);
             if (!directStream.isEmpty() && directStream.startsWith("https://")) {
                 lastActiveStreamUrl = directStream;
+            } else if (trackChanged) {
+                lastActiveStreamUrl = "";
             }
             if (positionMs >= 0L) lastActivePositionMs = positionMs;
             if (isPlaying || (!directStream.isEmpty() && directStream.startsWith("https://"))) {
@@ -4880,12 +5553,14 @@ public class MainActivity extends BridgeActivity {
                     lastActivePositionMs
                 );
             }
+            final String finalTrackId = lastActiveTrackId != null ? lastActiveTrackId : "";
             runOnUiThread(() -> {
                 try {
                     Intent svc = new Intent(MainActivity.this, KovaMediaPlaybackService.class);
                     if (enabled && isPlaying) {
                         svc.setAction(KovaMediaPlaybackService.ACTION_UPDATE);
                         svc.putExtra("isPlaying", true);
+                        svc.putExtra("trackId", finalTrackId);
                         svc.putExtra("title", title != null ? title : "");
                         svc.putExtra("artist", artist != null ? artist : "");
                         svc.putExtra("album", album != null ? album : "");
@@ -4894,7 +5569,7 @@ public class MainActivity extends BridgeActivity {
                         } else {
                             startService(svc);
                         }
-                    } else {
+                    } else if (!KovaWidgetStore.isHeadlessActive(getApplicationContext())) {
                         svc.setAction(KovaMediaPlaybackService.ACTION_STOP);
                         svc.putExtra("fromApp", true);
                         startService(svc);
@@ -4905,10 +5580,13 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public void updateStreamPosition(String trackId, String streamUrl, long positionMs) {
+            boolean trackChanged = trackId != null && !trackId.isEmpty() && !trackId.equals(lastActiveTrackId);
             if (trackId != null && !trackId.isEmpty()) lastActiveTrackId = trackId;
             String directStream = KovaMediaPlaybackService.unwrapDirectCdnUrl(streamUrl);
             if (!directStream.isEmpty() && directStream.startsWith("https://")) {
                 lastActiveStreamUrl = directStream;
+            } else if (trackChanged) {
+                lastActiveStreamUrl = "";
             }
             if (positionMs >= 0L) lastActivePositionMs = positionMs;
             KovaWidgetStore.updateStreamContext(
@@ -4973,7 +5651,7 @@ public class MainActivity extends BridgeActivity {
                     safePos
                 );
                 if (lastActiveStreamUrl.isEmpty()) {
-                    KovaWidgetStore.updateState(getApplicationContext(), false, KovaWidgetStore.getCurrentIndex(getApplicationContext()), lastActiveTitle, "Loading stream…");
+                    KovaWidgetStore.updateState(getApplicationContext(), false, KovaWidgetStore.getCurrentIndex(getApplicationContext()), lastActiveTitle, "Loading stream…", safePos);
                 }
                 runOnUiThread(() -> {
                     try {
@@ -5013,28 +5691,41 @@ public class MainActivity extends BridgeActivity {
             if (streamUrl == null || !streamUrl.startsWith("https://")) return false;
             try {
                 KovaBetaLogger.log(getApplicationContext(), "INFO", "NATIVE_PLAY", "Native handoff trackId=" + trackId + " posMs=" + positionMs + " hasHeaders=" + (headersJson != null && !headersJson.isEmpty()));
-                lastActiveTrackId = trackId != null ? trackId : lastActiveTrackId;
-                lastActiveTitle = title != null ? title : lastActiveTitle;
-                lastActiveArtist = artist != null ? artist : lastActiveArtist;
+                final String reqTrackId = trackId != null ? trackId : (lastActiveTrackId != null ? lastActiveTrackId : "");
+                final String reqTitle = title != null ? title : (lastActiveTitle != null ? lastActiveTitle : "");
+                final String reqArtist = artist != null ? artist : (lastActiveArtist != null ? lastActiveArtist : "");
+                final long reqPosMs = Math.max(0L, positionMs);
+                lastActiveTrackId = reqTrackId;
+                lastActiveTitle = reqTitle;
+                lastActiveArtist = reqArtist;
                 lastActiveStreamUrl = streamUrl;
-                lastActivePositionMs = Math.max(0L, positionMs);
+                lastActivePositionMs = reqPosMs;
                 backgroundPlaybackActive = true;
+                final long launchGen = headlessLaunchGen.incrementAndGet();
+                pendingNativeStreamGen.set(launchGen);
                 runOnUiThread(() -> {
+                    if (launchGen != headlessLaunchGen.get()) {
+                        pendingNativeStreamGen.compareAndSet(launchGen, 0L);
+                        KovaBetaLogger.log(getApplicationContext(), "INFO", "NATIVE_PLAY", "Cancelled queued ACTION_PLAY_NATIVE_STREAM gen=" + launchGen);
+                        return;
+                    }
                     try {
                         Intent intent = new Intent(getApplicationContext(), KovaMediaPlaybackService.class);
                         intent.setAction(KovaMediaPlaybackService.ACTION_PLAY_NATIVE_STREAM);
                         intent.putExtra("streamUrl", streamUrl);
-                        intent.putExtra("trackId", lastActiveTrackId != null ? lastActiveTrackId : "");
-                        intent.putExtra("title", lastActiveTitle != null ? lastActiveTitle : "");
-                        intent.putExtra("artist", lastActiveArtist != null ? lastActiveArtist : "");
-                        intent.putExtra("positionMs", lastActivePositionMs);
+                        intent.putExtra("trackId", reqTrackId);
+                        intent.putExtra("title", reqTitle);
+                        intent.putExtra("artist", reqArtist);
+                        intent.putExtra("positionMs", reqPosMs);
                         intent.putExtra("headersJson", headersJson != null ? headersJson : "");
+                        intent.putExtra("launchGen", launchGen);
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             getApplicationContext().startForegroundService(intent);
                         } else {
                             getApplicationContext().startService(intent);
                         }
                     } catch (Exception err) {
+                        pendingNativeStreamGen.compareAndSet(launchGen, 0L);
                         KovaBetaLogger.log(getApplicationContext(), "ERROR", "NATIVE_PLAY", "Native handoff dispatch failed: " + err.getMessage());
                     }
                 });
@@ -5048,10 +5739,21 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void stopHeadlessPlayback() {
             try {
+                headlessLaunchGen.incrementAndGet();
+                boolean wasPending = pendingNativeStreamGen.getAndSet(0L) != 0L;
+                if (!wasPending && !KovaWidgetStore.isHeadlessActive(getApplicationContext())) {
+                    return;
+                }
                 KovaBetaLogger.log(getApplicationContext(), "INFO", "SVC_STATE", "JS bridge stopHeadlessPlayback requested (WebView takeover)");
-                Intent stopIntent = new Intent(getApplicationContext(), KovaMediaPlaybackService.class);
+                final Intent stopIntent = new Intent(getApplicationContext(), KovaMediaPlaybackService.class);
                 stopIntent.setAction(KovaMediaPlaybackService.ACTION_STOP_HEADLESS);
-                startService(stopIntent);
+                runOnUiThread(() -> {
+                    try {
+                        startService(stopIntent);
+                    } catch (Throwable err) {
+                        KovaBetaLogger.log(getApplicationContext(), "WARN", "SVC_STATE", "stopHeadlessPlayback dispatch error: " + err.getMessage());
+                    }
+                });
             } catch (Throwable err) {
                 KovaBetaLogger.log(getApplicationContext(), "WARN", "SVC_STATE", "stopHeadlessPlayback bridge error: " + err.getMessage());
             }

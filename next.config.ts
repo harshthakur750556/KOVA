@@ -48,7 +48,8 @@ const nextConfig: NextConfig = {
               headers: [
                 { key: 'Access-Control-Allow-Origin', value: '*' },
                 { key: 'Access-Control-Allow-Methods', value: 'GET, POST, PUT, DELETE, OPTIONS' },
-                { key: 'Access-Control-Allow-Headers', value: 'Content-Type, Authorization' },
+                { key: 'Access-Control-Allow-Headers', value: 'Content-Type, Authorization, x-trace-id' },
+                { key: 'Access-Control-Expose-Headers', value: 'x-trace-id' },
               ],
             },
           ];

@@ -165,6 +165,9 @@ export async function GET(req: NextRequest) {
         broad,
         coalesced: wasCoalesced,
         quality: quality || 'default',
+        ...(candidates.length === 0 && result.diagnostics
+          ? { upstreamDiagnostics: result.diagnostics }
+          : {}),
       }),
     );
     return NextResponse.json(

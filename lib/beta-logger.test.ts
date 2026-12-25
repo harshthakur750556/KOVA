@@ -15,6 +15,7 @@ import {
   isDiagnosticLoggingEnabled,
   logBetaEvent,
   markBetaBug,
+  normalizeDiagnosticMessageSignature,
   redactEmailForLog,
   redactSensitiveString,
   redactUidForLog,
@@ -243,4 +244,226 @@ test('beta-logger disables persistence strictly when NEXT_PUBLIC_KOVA_BETA_BUILD
     }
   }
   assert.equal(isDiagnosticLoggingEnabled(), true);
+});
+
+test('beta-logger preserves boolean has* flags while redacting string/object secrets', async () => {
+  await clearAllBetaDiagnosticLogs();
+  const sanitized = sanitizeLogValue({
+    hasToken: false,
+    hasAuthToken: true,
+    has_token: true,
+    hasTokenString: 'eyJhbGciOiJIUzI1NiJ9.secret',
+    hasIdToken: 'super-secret-jwt',
+    hasRefreshToken: { raw: 'nope' },
+    token: true,
+    accessToken: 'abc123',
+    authorization: 'Bearer xyz',
+  }) as Record<string, unknown>;
+
+  assert.equal(sanitized.hasToken, false);
+  assert.equal(sanitized.hasAuthToken, true);
+  assert.equal(sanitized.has_token, true);
+  assert.equal(sanitized.hasTokenString, '[REDACTED]');
+  assert.equal(sanitized.hasIdToken, '[REDACTED]');
+  assert.equal(sanitized.hasRefreshToken, '[REDACTED]');
+  assert.equal(sanitized.token, '[REDACTED]');
+  assert.equal(sanitized.accessToken, '[REDACTED]');
+  assert.equal(sanitized.authorization, '[REDACTED]');
+});
+
+test('beta-logger preserves >420-char Firebase error messages and keeps earliest error in highlighted report', async () => {
+  await clearAllBetaDiagnosticLogs();
+  const longFirebaseMsg =
+    '[2026-12-24T15:02:14.965Z]  @firebase/firestore: Firestore (13.5.0): Could not reach Cloud Firestore backend. Connection failed 1 times. Most recent error: FirebaseError: [code=unavailable]: The operation could not be completed\n' +
+    'This typically indicates that your device does not have a healthy Internet connection at the moment. The client will operate in offline mode until it is able to successfully connect to the backend. '.repeat(2) +
+    'END_MARKER_UNAVAILABLE';
+  assert.ok(longFirebaseMsg.length > 520 && longFirebaseMsg.length < 900);
+
+  logBetaEvent('APP', 'console_error', { message: longFirebaseMsg }, 'error');
+  logBetaEvent('AUTH_SYNC', 'firestore_connectivity_check', { ok: false, code: 'unavailable' }, 'warn');
+  for (let i = 0; i < 45; i += 1) {
+    const rpc = i % 2 === 0 ? 'Write' : 'Listen';
+    const hex = (0x61a53f84 + i).toString(16);
+    logBetaEvent(
+      'APP',
+      'console_warn',
+      {
+        message: `[2026-12-24T15:02:${String(i % 60).padStart(2, '0')}.000Z]  @firebase/firestore: Firestore (13.5.0): WebChannelConnection RPC '${rpc}' stream 0x${hex} transport errored. Name:  Message: `,
+      },
+      'warn',
+    );
+  }
+
+  const firstEntry = getBetaLogEntries()[0];
+  assert.ok(String(firstEntry.details?.message).includes('END_MARKER_UNAVAILABLE'));
+  assert.ok(String(firstEntry.details?.message).includes('code=unavailable'));
+
+  const mockNativeLogs = [
+    '[2026-12-24T15:02:53.175Z] [ANOMALY] [YTDLP_TIMEOUT] Destroyed hung yt-dlp process after 12000ms videoId=NEWGwxKKzFU procId=kova_res_1',
+    '[2026-12-24T15:03:25.078Z] [ANOMALY] [YTDLP_TIMEOUT] Destroyed hung yt-dlp process after 12000ms videoId=PzNLMmAOlEU procId=kova_res_2',
+    '[2026-12-24T15:02:38.728Z] [ERROR] [YTDLP_RESOLVE] [trace=wgt_1] Stream resolve failed timedOut=false elapsedMs=9026 videoId=XsZZQPKLChY ',
+    '[2026-12-24T15:08:01.224Z] [ERROR] [YTDLP_RESOLVE] [trace=wgt_2] Stream resolve failed timedOut=false elapsedMs=4760 videoId=XsZZQPKLChY ',
+    '[2026-12-24T15:07:54.404Z] [ERROR] [SVC_PLAYER] [trace=wgt_3] handleTrackFailure idx=0 title=A Nonsense Christmas consecutive=1',
+    '[2026-12-24T15:02:53.194Z] [WARN] [YTDLP_RESOLVE] Stream resolve failed timedOut=true elapsedMs=12108 videoId=NEWGwxKKzFU ',
+  ].join('\n');
+
+  const g = globalThis as unknown as { window?: unknown };
+  const prevWindow = g.window;
+  g.window = {
+    innerWidth: 433,
+    innerHeight: 902,
+    location: { origin: 'https://localhost', protocol: 'https:', hostname: 'localhost' },
+    navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 16; wv)', onLine: true },
+    KovaBetaLogger: {
+      getNativeLogs: () => mockNativeLogs,
+      getNativeLogStats: () =>
+        JSON.stringify({
+          bytes: 1234,
+          lineCount: 53,
+          nativeLogLines: 6,
+          nativeJsonlLines: 47,
+          isBetaClone: true,
+          packageName: 'com.xeno.kova.beta',
+        }),
+    },
+  };
+  try {
+    const grouped = buildGroupedErrorSummary(getBetaLogEntries(), mockNativeLogs);
+    const writeGroup = grouped.find(
+      (x) => x.category === 'APP' && x.event === 'console_warn' && x.error?.includes("RPC 'Write'"),
+    );
+    const listenGroup = grouped.find(
+      (x) => x.category === 'APP' && x.event === 'console_warn' && x.error?.includes("RPC 'Listen'"),
+    );
+    assert.equal(writeGroup?.count, 23);
+    assert.equal(listenGroup?.count, 22);
+    assert.ok(writeGroup?.error?.includes('0x<id>'));
+
+    const nativeTimeoutGroup = grouped.find(
+      (x) => x.category === 'NATIVE' && x.event === 'YTDLP_TIMEOUT' && x.level === 'anomaly',
+    );
+    const nativeResolveErrGroup = grouped.find(
+      (x) => x.category === 'NATIVE' && x.event === 'YTDLP_RESOLVE' && x.level === 'error',
+    );
+    const nativePlayerErrGroup = grouped.find(
+      (x) => x.category === 'NATIVE' && x.event === 'SVC_PLAYER' && x.level === 'error',
+    );
+    assert.equal(nativeTimeoutGroup?.count, 2);
+    assert.equal(nativeResolveErrGroup?.count, 2);
+    assert.equal(nativePlayerErrGroup?.count, 1);
+
+    const report = buildBetaDiagnosticReport({ cloudUserUid: 'uid-abc123456' });
+    assert.ok(report.includes('nativeLogLines=6'));
+    assert.ok(report.includes('nativeJsonlLines=47'));
+    assert.ok(report.includes('nativeErrors=3'));
+    assert.ok(report.includes('nativeWarnings=1'));
+    assert.ok(report.includes('[ANOMALY] NATIVE.YTDLP_TIMEOUT'));
+    assert.ok(report.includes('[ERROR] NATIVE.SVC_PLAYER'));
+    assert.ok(report.includes('firestore_cloud_sync'));
+    assert.ok(report.includes('[INACTIVE   ] [sync_auth     ] [ALL     ] firestore_cloud_sync'));
+
+    const highlightedSection = report.split('HIGHLIGHTED ERRORS & WARNINGS')[1].split('NATIVE ANDROID')[0];
+    assert.ok(highlightedSection.includes('END_MARKER_UNAVAILABLE'));
+    assert.ok(highlightedSection.includes('console_error'));
+  } finally {
+    if (prevWindow === undefined) {
+      delete g.window;
+    } else {
+      g.window = prevWindow;
+    }
+  }
+});
+
+test('beta-logger regression: native header counts ignore markers in INFO and count lowercase [warn]', async () => {
+  await clearAllBetaDiagnosticLogs();
+  const mockNativeLogs = [
+    '[2026-12-24T15:10:00.000Z] [INFO] [YTDLP_RESOLVE] stderr snippet contained [ERROR] and [ANOMALY] text',
+    '[2026-12-24T15:10:01.000Z] [warn] [YTDLP_RESOLVE] retrying after transient stall',
+    '[2026-12-24T15:10:02.000Z] [ERROR] [SVC_PLAYER] genuine error',
+    '[2026-12-24T15:10:03.000Z] [ANOMALY] [YTDLP_TIMEOUT] genuine anomaly',
+  ].join('\n');
+
+  const g = globalThis as unknown as { window?: unknown };
+  const prevWindow = g.window;
+  g.window = {
+    innerWidth: 433,
+    innerHeight: 902,
+    location: { origin: 'https://localhost', protocol: 'https:', hostname: 'localhost' },
+    navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 16; wv)', onLine: true },
+    KovaBetaLogger: {
+      getNativeLogs: () => mockNativeLogs,
+      getNativeLogStats: () =>
+        JSON.stringify({
+          bytes: 512,
+          lineCount: 4,
+          nativeLogLines: 4,
+          nativeJsonlLines: 0,
+          isBetaClone: true,
+          packageName: 'com.xeno.kova.beta',
+        }),
+    },
+  };
+  try {
+    const report = buildBetaDiagnosticReport();
+    assert.ok(report.includes('anomalies=1 (app=0, native=1)'));
+    assert.ok(report.includes('nativeErrors=1'));
+    assert.ok(report.includes('nativeWarnings=1'));
+  } finally {
+    if (prevWindow === undefined) {
+      delete g.window;
+    } else {
+      g.window = prevWindow;
+    }
+  }
+});
+
+test('beta-logger regression: case-sensitive has* allowlist and non-boolean redaction', () => {
+  const sanitized = sanitizeLogValue({
+    hasToken: true,
+    hasTokenFalse: false,
+    has_token: false,
+    hasAuthToken: true,
+    hashToken: true,
+    hasmytoken: true,
+    hastoken: true,
+    hasTokenStr: 'secret',
+    hasTokenNum: 42,
+    hasTokenObj: { nested: 'x' },
+    hasTokenArr: ['secret'],
+    hasTokenNull: null,
+  }) as Record<string, unknown>;
+
+  assert.equal(sanitized.hasToken, true);
+  assert.equal(sanitized.hasTokenFalse, false);
+  assert.equal(sanitized.has_token, false);
+  assert.equal(sanitized.hasAuthToken, true);
+  assert.equal(sanitized.hashToken, '[REDACTED]');
+  assert.equal(sanitized.hasmytoken, '[REDACTED]');
+  assert.equal(sanitized.hastoken, '[REDACTED]');
+  assert.equal(sanitized.hasTokenStr, '[REDACTED]');
+  assert.equal(sanitized.hasTokenNum, '[REDACTED]');
+  assert.equal(sanitized.hasTokenObj, '[REDACTED]');
+  assert.equal(sanitized.hasTokenArr, '[REDACTED]');
+  assert.equal(sanitized.hasTokenNull, '[REDACTED]');
+});
+
+test('beta-logger regression: normalizeDiagnosticMessageSignature trims before timestamp strip and normalizes videoId ending in dash/underscore', () => {
+  assert.equal(
+    normalizeDiagnosticMessageSignature(
+      "   [2026-12-24T15:02:14.965Z] @firebase/firestore: RPC 'Write' stream 0x61a53f84 transport errored.",
+    ),
+    "@firebase/firestore: RPC 'Write' stream 0x<id> transport errored.",
+  );
+  assert.equal(
+    normalizeDiagnosticMessageSignature('Stream resolve failed videoId=abc1234567- elapsedMs=900'),
+    'Stream resolve failed videoId=<id> elapsedMs=<ms>',
+  );
+  assert.equal(
+    normalizeDiagnosticMessageSignature('Stream resolve failed videoId=abc1234567_'),
+    'Stream resolve failed videoId=<id>',
+  );
+  assert.equal(
+    normalizeDiagnosticMessageSignature('Stream resolve failed videoId=abc123456789'),
+    'Stream resolve failed videoId=abc123456789',
+  );
 });

@@ -25,6 +25,7 @@ import {
 } from './playback-sync';
 import { shouldAutoRecoverBackgroundPause } from './background-daemon';
 import {
+  cancelAndroidYtDlpResolve,
   isAndroidYtDlpAvailable,
   resolveAndroidYtDlpAudioUrl,
 } from './android-ytdlp-bridge';
@@ -225,6 +226,7 @@ export class KovaAudioEngine {
   private onDirectStreamResolvedCallback: ((track: Track, proxiedUrl: string, rawDirectUrl?: string) => void) | null = null;
   private onPlaybackErrorCallback: ((message: string, trackId: string) => void) | null = null;
   private onOfflineCacheInvalidatedCallback: ((trackId: string) => void) | null = null;
+  private onNativeHandoffCallback: ((trackId: string, positionSec: number) => void) | null = null;
 
   private sourceConfig: AudioSourcesState = getDefaultSourcesState();
   private backgroundRunning = true;
@@ -247,6 +249,8 @@ export class KovaAudioEngine {
   private triedDirectProxyFallback = new Set<string>();
   private ytdlpInfoCache: { available: boolean; downloader: string; expiresAt: number } | null = null;
   private ytdlpTriedForSeq = -1;
+  private activeYtDlpRequestId: string | null = null;
+  private nativeStreamHandedOff = false;
   private inFlightApiFetches = new Map<string, Promise<FullAudioApiPayload | null>>();
   private prefetchedAudio = new Map<
     string,
@@ -694,6 +698,7 @@ export class KovaAudioEngine {
    */
   public onForegroundResume(): void {
     if (this.disposed) return;
+    this.nativeStreamHandedOff = false;
     const nowMs = Date.now();
     this.lastProgressAtMs = nowMs;
 
@@ -808,6 +813,10 @@ export class KovaAudioEngine {
     this.onOfflineCacheInvalidatedCallback = cb;
   }
 
+  public setOnNativeHandoff(cb: ((trackId: string, positionSec: number) => void) | null): void {
+    this.onNativeHandoffCallback = cb;
+  }
+
   public setOnEnded(cb: () => void): void {
     this.onEndedCallback = cb;
   }
@@ -832,12 +841,80 @@ export class KovaAudioEngine {
     return this.currentTrack?.id || null;
   }
 
+  public getActiveYouTubeVideoId(): string | null {
+    const raw =
+      this.ytCandidates[this.ytCandidateIdx] ||
+      this.ytCandidates[0] ||
+      this.currentTrack?.youtubeVideoId ||
+      this.currentTrack?.youtubeVideoIds?.[0] ||
+      '';
+    const clean = raw.trim();
+    return /^[A-Za-z0-9_-]{11}$/.test(clean) ? clean : null;
+  }
+
+  public isNativeStreamHandedOff(): boolean {
+    return this.nativeStreamHandedOff;
+  }
+
   public getPlaybackMode(): ActivePlaybackMode {
     return this.playbackMode;
   }
 
   public isTrackResolving(): boolean {
     return this.isResolvingTrack;
+  }
+
+  private createYtDlpRequestId(seq: number): string {
+    return `wv_${seq}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  private cancelActiveYtDlpResolve(reason?: string): void {
+    const reqId = this.activeYtDlpRequestId;
+    if (!reqId) return;
+    this.activeYtDlpRequestId = null;
+    cancelAndroidYtDlpResolve(reqId);
+    if (reason) {
+      logBetaEvent('AUDIO', 'cancel_android_ytdlp_resolve', { requestId: reqId, reason }, 'info');
+    }
+  }
+
+  private async resolveAndroidYtDlpWithCancel(
+    params: {
+      videoId?: string | null;
+      query: string;
+      title?: string;
+      artist?: string;
+      durationSec?: number;
+      timeoutMs?: number;
+    },
+    seq: number,
+    isStillCurrent: () => boolean,
+  ): Promise<string | null> {
+    this.cancelActiveYtDlpResolve('superseded_by_new_resolve');
+    const requestId = this.createYtDlpRequestId(seq);
+    const timeoutMs = params.timeoutMs ?? 28_000;
+    const cleanVideoId = params.videoId && /^[A-Za-z0-9_-]{11}$/.test(params.videoId.trim())
+      ? params.videoId.trim()
+      : undefined;
+    this.activeYtDlpRequestId = requestId;
+    try {
+      const url = await resolveAndroidYtDlpAudioUrl({
+        ...params,
+        videoId: cleanVideoId,
+        timeoutMs,
+        requestId,
+        owner: 'webview',
+      });
+      // resolveAndroidYtDlpAudioUrl already cancels on timeout; mid-flight cancels run via cancelActiveYtDlpResolve.
+      if (!isStillCurrent()) {
+        return null;
+      }
+      return url;
+    } finally {
+      if (this.activeYtDlpRequestId === requestId) {
+        this.activeYtDlpRequestId = null;
+      }
+    }
   }
 
   /**
@@ -1212,6 +1289,7 @@ export class KovaAudioEngine {
   private stopAllOutputs(clearHtmlSrc = true): void {
     this.clearAllWatchdogs();
     this.stopProgressTick();
+    this.cancelActiveYtDlpResolve('stop_outputs');
     this.ytAutoPlayPending = false;
 
     if (this.htmlAudio) {
@@ -1314,6 +1392,46 @@ export class KovaAudioEngine {
       } catch {
         /* continue to error handler below */
       }
+    }
+    if (isAndroidYtDlpAvailable() && this.ytdlpTriedForSeq !== seq && this.currentTrack) {
+      void this.tryAndroidYtDlpAfterYouTubeFailure(seq);
+      return;
+    }
+    this.handleFullSongUnavailable(seq);
+  }
+
+  private async tryAndroidYtDlpAfterYouTubeFailure(seq: number): Promise<void> {
+    if (this.disposed || seq !== this.loadSeq || !this.currentTrack) return;
+    const track = this.currentTrack;
+    this.ytdlpTriedForSeq = seq;
+    const shouldPlay = this.ytAutoPlayPending || this.isPlaying;
+    const androidDirectUrl = await this.resolveAndroidYtDlpWithCancel(
+      {
+        videoId: this.ytCandidates[0] || track.youtubeVideoId,
+        query: `${track.artist} ${track.title}`.trim(),
+        title: track.title,
+        artist: track.artist,
+        durationSec: track.durationSec,
+        timeoutMs: 28_000,
+      },
+      seq,
+      () => seq === this.loadSeq && !this.disposed && this.currentTrack?.id === track.id,
+    );
+    if (seq !== this.loadSeq || this.disposed || this.currentTrack?.id !== track.id) return;
+    if (androidDirectUrl) {
+      this.directCandidates = [
+        {
+          url: androidDirectUrl,
+          sourceId: 'android_ytdlp',
+          sourceLabel: 'Android yt-dlp',
+          durationSec: this.ytDurationSec || track.durationSec || null,
+        },
+      ];
+      this.directCandidateIdx = 0;
+      this.activeSourceLabel = 'Android yt-dlp';
+      this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
+      await this.loadHtmlAudioUrl(androidDirectUrl, shouldPlay, seq, true);
+      return;
     }
     this.handleFullSongUnavailable(seq);
   }
@@ -1524,7 +1642,9 @@ export class KovaAudioEngine {
                   }
                   this.isPlaying = false;
                   this.emitBuffering(false);
-                  this.onPlayStateCallback?.(false);
+                  if (!this.nativeStreamHandedOff) {
+                    this.onPlayStateCallback?.(false);
+                  }
                 } else if (ev.data === 0) {
                   if (
                     this.ytAutoPlayPending ||
@@ -1597,6 +1717,7 @@ export class KovaAudioEngine {
     const seq = ++this.loadSeq;
     this.activeAttemptId += 1;
     // Set resolving flag BEFORE pausing prior output so async onpause never resurrects the old song!
+    this.nativeStreamHandedOff = false;
     this.isResolvingTrack = true;
     this.ytdlpTriedForSeq = -1;
     this.stopAllOutputs(!this.backgroundRunning);
@@ -1777,18 +1898,26 @@ export class KovaAudioEngine {
           return;
         }
 
-        // Priority B: On-device Android yt-dlp (+ aria2c) or server yt-dlp native <audio> stream
-        if (this.ytdlpTriedForSeq !== seq) {
+        // Priority B: On-device Android yt-dlp (+ aria2c) or server yt-dlp native <audio> stream.
+        // On Android WebView when verified YouTube IFrame candidates already exist, start IFrame immediately
+        // instead of stalling startup for 7.5s–35s on Python yt-dlp (which stays free for headless background
+        // service playback and serves as a fallback if all YouTube IFrame candidates fail).
+        const skipBlockingAndroidYtDlp = isAndroidYtDlpAvailable() && this.ytCandidates.length > 0;
+        if (this.ytdlpTriedForSeq !== seq && !skipBlockingAndroidYtDlp) {
           if (isAndroidYtDlpAvailable()) {
             this.ytdlpTriedForSeq = seq;
-            const androidDirectUrl = await resolveAndroidYtDlpAudioUrl({
-              videoId: this.ytCandidates[0],
-              query: `${track.artist} ${track.title}`.trim(),
-              title: track.title,
-              artist: track.artist,
-              durationSec: track.durationSec,
-              timeoutMs: this.ytCandidates.length > 0 ? 7500 : 16_000,
-            });
+            const androidDirectUrl = await this.resolveAndroidYtDlpWithCancel(
+              {
+                videoId: this.ytCandidates[0] || track.youtubeVideoId,
+                query: `${track.artist} ${track.title}`.trim(),
+                title: track.title,
+                artist: track.artist,
+                durationSec: track.durationSec,
+                timeoutMs: 16_000,
+              },
+              seq,
+              () => seq === this.loadSeq && !this.disposed && this.currentTrack?.id === track.id,
+            );
             if (seq !== this.loadSeq || this.disposed) return;
             if (androidDirectUrl) {
               this.directCandidates = [
@@ -1963,16 +2092,22 @@ export class KovaAudioEngine {
     }
 
       // 3. Try yt-dlp fallback before dropping to YouTube IFrame if not yet attempted for this track load
-      if (this.ytdlpTriedForSeq !== seq) {
+      //    (On Android WebView with YouTube IFrame candidates, prefer immediate IFrame and keep yt-dlp as fallback on IFrame failure.)
+      const skipBlockingAndroidYtDlpFailover = isAndroidYtDlpAvailable() && this.ytCandidates.length > 0;
+      if (this.ytdlpTriedForSeq !== seq && !skipBlockingAndroidYtDlpFailover) {
         if (isAndroidYtDlpAvailable()) {
           this.ytdlpTriedForSeq = seq;
-          const androidDirectUrl = await resolveAndroidYtDlpAudioUrl({
-            videoId: this.ytCandidates[0],
-            query: `${this.currentTrack.artist} ${this.currentTrack.title}`.trim(),
-            title: this.currentTrack.title,
-            artist: this.currentTrack.artist,
-            durationSec: this.currentTrack.durationSec,
-          });
+          const androidDirectUrl = await this.resolveAndroidYtDlpWithCancel(
+            {
+              videoId: this.ytCandidates[0] || this.currentTrack.youtubeVideoId,
+              query: `${this.currentTrack.artist} ${this.currentTrack.title}`.trim(),
+              title: this.currentTrack.title,
+              artist: this.currentTrack.artist,
+              durationSec: this.currentTrack.durationSec,
+            },
+            seq,
+            () => seq === this.loadSeq && !this.disposed && Boolean(this.currentTrack),
+          );
           if (seq !== this.loadSeq || this.disposed || !this.currentTrack) return;
           if (androidDirectUrl) {
             this.directCandidates = [
@@ -2093,6 +2228,7 @@ export class KovaAudioEngine {
       if (this.playbackMode === 'webaudio_stream' && this.directCandidateIdx + 1 < this.directCandidates.length) {
         const seq = ++this.loadSeq;
         this.activeAttemptId += 1;
+        this.nativeStreamHandedOff = false;
         this.stopAllOutputs(true);
         this.pendingSeekSec = resumeAt > 5 ? resumeAt : 0;
         this.directCandidateIdx += 1;
@@ -2108,6 +2244,7 @@ export class KovaAudioEngine {
       if (this.playbackMode === 'webaudio_stream' && this.ytCandidates.length > 0) {
         const seq = ++this.loadSeq;
         this.activeAttemptId += 1;
+        this.nativeStreamHandedOff = false;
         this.pendingSeekSec = resumeAt > 5 ? resumeAt : 0;
         this.activeSourceLabel = 'YouTube Music · Match #1';
         this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
@@ -2120,6 +2257,7 @@ export class KovaAudioEngine {
         const rotated = [...this.ytCandidates.slice(nextIdx), ...this.ytCandidates.slice(0, nextIdx)];
         const seq = ++this.loadSeq;
         this.activeAttemptId += 1;
+        this.nativeStreamHandedOff = false;
         this.pendingSeekSec = resumeAt > 5 ? resumeAt : 0;
         this.activeSourceLabel = `YouTube Music · Match #${nextIdx + 1}`;
         this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
@@ -2135,7 +2273,8 @@ export class KovaAudioEngine {
     const prevYtId = this.ytCandidates[this.ytCandidateIdx] || null;
     const prevPlaybackMode = this.playbackMode;
     const preferred = target === 'next_match' ? undefined : target;
-    const seq = this.loadSeq + 1;
+    const startLoadSeq = this.loadSeq;
+    const seq = startLoadSeq + 1;
     const switchTrackId = track.id;
     this.isResolvingTrack = true;
 
@@ -2147,7 +2286,7 @@ export class KovaAudioEngine {
         true,
         Boolean(preferred),
       );
-      if (this.disposed || this.currentTrack?.id !== switchTrackId) {
+      if (this.disposed || this.currentTrack?.id !== switchTrackId || this.loadSeq !== startLoadSeq) {
         return { ok: false, sourceLabel: this.activeSourceLabel };
       }
 
@@ -2163,6 +2302,7 @@ export class KovaAudioEngine {
               : ytList;
           this.loadSeq = seq;
           this.activeAttemptId += 1;
+          this.nativeStreamHandedOff = false;
           this.pendingSeekSec = resumeAt > 5 ? resumeAt : 0;
           this.ytCandidates = rotatedYt;
           this.ytCandidateIdx = 0;
@@ -2172,19 +2312,25 @@ export class KovaAudioEngine {
           return { ok: true, sourceLabel: this.activeSourceLabel };
         }
         if (isAndroidYtDlpAvailable()) {
-          const androidDirectUrl = await resolveAndroidYtDlpAudioUrl({
-            query: `${track.artist} ${track.title}`.trim(),
-            title: track.title,
-            artist: track.artist,
-            durationSec: track.durationSec,
-            timeoutMs: 12_000,
-          });
-          if (this.disposed || this.currentTrack?.id !== switchTrackId) {
+          const androidDirectUrl = await this.resolveAndroidYtDlpWithCancel(
+            {
+              videoId: this.ytCandidates[0] || track.youtubeVideoId,
+              query: `${track.artist} ${track.title}`.trim(),
+              title: track.title,
+              artist: track.artist,
+              durationSec: track.durationSec,
+              timeoutMs: 12_000,
+            },
+            seq,
+            () => !this.disposed && this.currentTrack?.id === switchTrackId && this.loadSeq === startLoadSeq,
+          );
+          if (this.disposed || this.currentTrack?.id !== switchTrackId || this.loadSeq !== startLoadSeq) {
             return { ok: false, sourceLabel: prevSourceLabel };
           }
           if (androidDirectUrl) {
             this.loadSeq = seq;
             this.activeAttemptId += 1;
+            this.nativeStreamHandedOff = false;
             this.stopAllOutputs(true);
             this.pendingSeekSec = resumeAt > 5 ? resumeAt : 0;
             this.directCandidates = [
@@ -2204,15 +2350,16 @@ export class KovaAudioEngine {
           }
         }
         const ytdlpInfo = await this.checkYtDlpAvailable();
-        if (this.disposed || this.currentTrack?.id !== switchTrackId) {
+        if (this.disposed || this.currentTrack?.id !== switchTrackId || this.loadSeq !== startLoadSeq) {
           return { ok: false, sourceLabel: prevSourceLabel };
         }
         if (ytdlpInfo.available) {
           this.loadSeq = seq;
           this.activeAttemptId += 1;
+          this.nativeStreamHandedOff = false;
           this.stopAllOutputs(true);
           this.pendingSeekSec = resumeAt > 5 ? resumeAt : 0;
-          const ytdlpUrl = this.buildYtDlpStreamUrl(track, null);
+          const ytdlpUrl = this.buildYtDlpStreamUrl(track, this.getActiveYouTubeVideoId());
           const label = ytdlpInfo.downloader === 'yt-dlp+aria2c' ? 'yt-dlp + aria2c' : 'yt-dlp Stream';
           this.directCandidates = [
             { url: ytdlpUrl, sourceId: 'ytdlp', sourceLabel: label, durationSec: track.durationSec || null },
@@ -2232,12 +2379,13 @@ export class KovaAudioEngine {
           const fallbackHits = await this.resolveClientDirectFallback(track, preferred);
           exactMatch = fallbackHits[0];
         }
-        if (this.disposed || this.currentTrack?.id !== switchTrackId) {
+        if (this.disposed || this.currentTrack?.id !== switchTrackId || this.loadSeq !== startLoadSeq) {
           return { ok: false, sourceLabel: prevSourceLabel };
         }
         if (exactMatch) {
           this.loadSeq = seq;
           this.activeAttemptId += 1;
+          this.nativeStreamHandedOff = false;
           this.stopAllOutputs(true);
           this.pendingSeekSec = resumeAt > 5 ? resumeAt : 0;
           this.directCandidates = [exactMatch, ...this.directCandidates.filter((c) => c.url !== exactMatch.url)];
@@ -2258,6 +2406,7 @@ export class KovaAudioEngine {
       if (alternateDirect) {
         this.loadSeq = seq;
         this.activeAttemptId += 1;
+        this.nativeStreamHandedOff = false;
         this.stopAllOutputs(true);
         this.pendingSeekSec = resumeAt > 5 ? resumeAt : 0;
         this.directCandidates = [alternateDirect, ...directList.filter((c) => c.url !== alternateDirect.url)];
@@ -2280,6 +2429,7 @@ export class KovaAudioEngine {
         if (prevPlaybackMode !== 'youtube_full' || nextYtList[0] !== prevYtId) {
           this.loadSeq = seq;
           this.activeAttemptId += 1;
+          this.nativeStreamHandedOff = false;
           this.pendingSeekSec = resumeAt > 5 ? resumeAt : 0;
           this.ytCandidates = nextYtList;
           this.ytCandidateIdx = 0;
@@ -2314,7 +2464,9 @@ export class KovaAudioEngine {
       );
       return { ok: false, sourceLabel: prevSourceLabel };
     } finally {
-      this.isResolvingTrack = false;
+      if (this.loadSeq === startLoadSeq) {
+        this.isResolvingTrack = false;
+      }
     }
   }
 
@@ -2583,9 +2735,24 @@ export class KovaAudioEngine {
             },
             'info',
           );
-          this.isPlaying = true;
+          this.activeAttemptId += 1;
+          this.clearAllWatchdogs();
+          this.stopProgressTick();
+          this.nativeStreamHandedOff = true;
+          this.playbackMode = 'idle';
+          this.isPlaying = false;
+          this.wantsPlayback = false;
+          this.userPaused = false;
+          this.currentTimeSec = resumeAt || 0;
+          try {
+            audio.pause();
+          } catch {
+            /* ignore */
+          }
           this.emitBuffering(false);
-          this.onPlayStateCallback?.(true);
+          // Do NOT emit onPlayStateCallback(true) here: that triggers KovaBackgroundDaemon ACTION_UPDATE,
+          // which stops the native headless player we just handed off to!
+          this.onNativeHandoffCallback?.(this.currentTrack.id, resumeAt || 0);
           return;
         }
       }
@@ -2695,7 +2862,9 @@ export class KovaAudioEngine {
           this.clearAllWatchdogs();
           this.isPlaying = false;
           this.emitBuffering(false);
-          this.onPlayStateCallback?.(false);
+          if (!this.nativeStreamHandedOff) {
+            this.onPlayStateCallback?.(false);
+          }
           return;
         }
         // Real decode/network error -> atomically claim failover (preventing duplicate failover with onerror!)
@@ -2717,6 +2886,7 @@ export class KovaAudioEngine {
 
   public async play(): Promise<void> {
     if (!this.currentTrack || this.disposed) return;
+    this.nativeStreamHandedOff = false;
     this.enforceSingleActiveEngine();
     this.prepareForUserGesture();
 
@@ -2761,14 +2931,30 @@ export class KovaAudioEngine {
     await this.loadTrack(this.currentTrack, true, this.currentTimeSec);
   }
 
+  /**
+   * Pauses WebView outputs after handing playback to Android native widget/headless player.
+   * Sets nativeStreamHandedOff so async YouTube/HTML5 pause events never emit onPlayStateCallback(false)
+   * and overwrite the active widget snapshot or schedule ACTION_BG_STOP.
+   */
+  public pauseForNativeHandoff(): void {
+    this.nativeStreamHandedOff = true;
+    this.pauseInternal(true);
+  }
+
   public pause(): void {
+    this.nativeStreamHandedOff = false;
+    this.pauseInternal(false);
+  }
+
+  private pauseInternal(forNativeHandoff: boolean): void {
     // Cancel any in-flight track resolution so it cannot auto-start after user paused!
     this.loadSeq += 1;
     this.activeAttemptId += 1;
     this.isResolvingTrack = false;
+    this.cancelActiveYtDlpResolve(forNativeHandoff ? 'native_handoff_pause' : 'pause');
     this.isPlaying = false;
     this.wantsPlayback = false;
-    this.userPaused = true;
+    this.userPaused = !forNativeHandoff;
     this.ytHiddenPausedTicks = 0;
     this.ytAutoPlayPending = false;
     this.emitBuffering(false);
@@ -3066,6 +3252,8 @@ export class KovaAudioEngine {
     this.loadSeq += 1;
     this.activeAttemptId += 1;
     this.isResolvingTrack = false;
+    this.nativeStreamHandedOff = false;
+    this.cancelActiveYtDlpResolve('dispose');
     this.stopAllOutputs(true);
     this.currentTrack = null;
     this.currentTimeSec = 0;

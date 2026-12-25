@@ -169,6 +169,7 @@ export function BetaDiagnosticsPanel({
       offlineCount: diagContext?.offlineCount,
       totalTracks: diagContext?.totalTracks,
       cloudUserUid: diagContext?.cloudUserUid,
+      firestoreReachable: diagContext?.firestoreReachable,
     });
   }, [
     tick,
@@ -177,6 +178,7 @@ export function BetaDiagnosticsPanel({
     diagContext?.offlineCount,
     diagContext?.totalTracks,
     diagContext?.cloudUserUid,
+    diagContext?.firestoreReachable,
   ]);
 
   const filteredRegistryEntries = useMemo(() => {
