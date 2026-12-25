@@ -82,7 +82,7 @@ export function resolveAndroidYtDlpAudioUrl(params: {
   const ownerPrefix = params.owner === 'service' ? 'svc' : 'wv';
   const requestId =
     providedRequestId || `ytres_${ownerPrefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-  const timeoutMs = params.timeoutMs ?? 28_000;
+  const timeoutMs = params.timeoutMs ?? 45_000;
 
   return new Promise((resolve) => {
     let settled = false;

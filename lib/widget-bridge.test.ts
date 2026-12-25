@@ -493,3 +493,93 @@ test('getAndroidWidgetPlaybackSnapshot clamps negative durationSec to zero', () 
     }
   }
 });
+
+test('shouldApplyWidgetSyncSnapshot honors playIntent when stopped on resume while loading a different track', () => {
+  const loadingDifferentTrack = shouldApplyWidgetSyncSnapshot({
+    snapshot: makeAndroidSnap({
+      currentTrackId: 'track-39',
+      title: 'Track 39',
+      isPlaying: false,
+      playIntent: true,
+      headlessActive: false,
+      stoppedOnResume: true,
+      positionSec: 12,
+      updatedAt: 5000,
+    }),
+    currentTrackId: 'espresso',
+    lastAppPlaybackActionAtMs: 4500,
+    matchedTrackId: 'track-39',
+    matchedTrackDurationSec: 200,
+  });
+  assert.equal(loadingDifferentTrack.apply, true);
+  assert.equal(loadingDifferentTrack.switchTrack, true);
+  assert.equal(loadingDifferentTrack.applySeek, true);
+  assert.equal(loadingDifferentTrack.applyPlayState, true);
+  assert.equal(loadingDifferentTrack.takeoverWebView, true);
+  assert.equal(loadingDifferentTrack.reason, 'stopped_on_resume_play_intent');
+
+  const staleBeforeAppAction = shouldApplyWidgetSyncSnapshot({
+    snapshot: makeAndroidSnap({
+      currentTrackId: 'track-39',
+      isPlaying: false,
+      playIntent: true,
+      headlessActive: false,
+      stoppedOnResume: true,
+      updatedAt: 4000,
+    }),
+    currentTrackId: 'espresso',
+    lastAppPlaybackActionAtMs: 4500,
+    matchedTrackId: 'track-39',
+  });
+  assert.equal(staleBeforeAppAction.apply, false);
+  assert.equal(staleBeforeAppAction.reason, 'stale_before_app_action');
+
+  const pausedDifferentTrackNoIntent = shouldApplyWidgetSyncSnapshot({
+    snapshot: makeAndroidSnap({
+      currentTrackId: 'track-39',
+      isPlaying: false,
+      playIntent: false,
+      headlessActive: false,
+      stoppedOnResume: true,
+      updatedAt: 6000,
+    }),
+    currentTrackId: 'espresso',
+    lastAppPlaybackActionAtMs: 4500,
+    matchedTrackId: 'track-39',
+  });
+  assert.equal(pausedDifferentTrackNoIntent.apply, false);
+  assert.equal(pausedDifferentTrackNoIntent.reason, 'stopped_different_track_ignored');
+});
+
+test('getAndroidWidgetPlaybackSnapshot parses playIntent boolean', () => {
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  try {
+    (globalThis as { window?: unknown }).window = {
+      KovaAndroidBackground: {
+        getWidgetPlaybackSnapshot: () =>
+          JSON.stringify({
+            currentTrackId: 'track-39',
+            title: 'Track 39',
+            isPlaying: false,
+            playIntent: true,
+            headlessActive: false,
+            stoppedOnResume: true,
+            positionSec: 12.5,
+            durationSec: 180,
+            updatedAt: 9000,
+          }),
+      },
+    };
+    const snap = getAndroidWidgetPlaybackSnapshot();
+    assert.ok(snap);
+    assert.equal(snap.isPlaying, false);
+    assert.equal(snap.playIntent, true);
+    assert.equal(snap.stoppedOnResume, true);
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  }
+});

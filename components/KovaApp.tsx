@@ -163,6 +163,7 @@ import {
   getWidgetElectronBridge,
   handoffPlaybackToAndroidWidget,
   parseWidgetDeepLinkExpand,
+  prefetchAndroidNativeStream,
   publishWidgetState,
   shouldApplyWidgetSyncSnapshot,
   stopAndroidHeadlessPlayback,
@@ -3500,12 +3501,30 @@ export function KovaApp() {
       persistLastPlayback({ track, currentTime: 0, durationSec: track.durationSec, syncCloudNow: true, isPlayingOverride: true });
       if (engineRef.current) {
         clearNativeHandoffAndStopHeadless();
+        prefetchAndroidNativeStream({
+          trackId: track.id,
+          title: track.title,
+          artist: track.artist,
+          directUrl: track.streamUrl,
+          durationSec: track.durationSec,
+          youtubeVideoId: track.youtubeVideoId,
+        });
         await engineRef.current.loadTrack(track, true);
-        // Prefetch the next song in queue for instant zero-delay skip
+        // Prefetch the next song in queue for instant zero-delay skip and widget handoff
         const qList = activeQueueRef.current;
         const idx = qList.findIndex((t) => t.id === track.id);
         const upcoming = idx >= 0 && qList[idx + 1] ? qList[idx + 1] : null;
-        if (upcoming) void engineRef.current.prefetchTrack(upcoming);
+        if (upcoming) {
+          void engineRef.current.prefetchTrack(upcoming);
+          prefetchAndroidNativeStream({
+            trackId: upcoming.id,
+            title: upcoming.title,
+            artist: upcoming.artist,
+            directUrl: upcoming.streamUrl,
+            durationSec: upcoming.durationSec,
+            youtubeVideoId: upcoming.youtubeVideoId,
+          });
+        }
       }
     },
     [clearNativeHandoffAndStopHeadless, recordListeningEvent, requestSmartAutoplay, persistLastPlayback],
@@ -4461,6 +4480,7 @@ export function KovaApp() {
       }
 
       const seekSec = Math.max(0, snap.positionSec || 0);
+      const wantsPlay = Boolean(snap.isPlaying || (snap.stoppedOnResume && snap.playIntent));
       if (decision.switchTrack) {
         if (pl) {
           setActivePlaylistId((prev) => (prev === pl.id ? prev : pl.id));
@@ -4476,10 +4496,11 @@ export function KovaApp() {
         }
       }
       if (decision.applyPlayState) {
-        setIsPlaying(snap.isPlaying);
+        setIsPlaying(wantsPlay);
       }
       if (decision.applySeek) {
         setCurrentTime(seekSec);
+        currentTimeRef.current = seekSec;
       }
       if (snap.durationSec > 0 && (decision.switchTrack || matched.id === currentTrackIdRef.current)) {
         setTrackDurationSec(snap.durationSec);
@@ -4491,6 +4512,8 @@ export function KovaApp() {
           matchedTrackId: matched.id,
           title: matched.title,
           isPlaying: snap.isPlaying,
+          playIntent: Boolean(snap.playIntent),
+          wantsPlay,
           seekSec: Math.round(seekSec),
           appliedSeek: decision.applySeek,
           switchedTrack: decision.switchTrack,
@@ -4505,6 +4528,7 @@ export function KovaApp() {
         const enginePlaying = engineRef.current.getAudioWaveFrame(1).isPlaying;
         const engineTrackId = engineRef.current.getCurrentTrackId();
         if (!enginePlaying || engineTrackId !== matched.id) {
+          lastAppPlaybackActionAtRef.current = Date.now();
           daemonRef.current?.clearNativeHandoff();
           if (snap.headlessActive) {
             stopAndroidHeadlessPlayback();
@@ -4521,9 +4545,12 @@ export function KovaApp() {
     const onBgRecover = () => {
       engineRef.current?.recoverPlaybackOnVisibility();
     };
-    const onBgForeground = () => {
+    const onBgForeground = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ stoppedOnResume?: boolean } | undefined>).detail;
       daemonRef.current?.clearNativeHandoff();
-      engineRef.current?.onForegroundResume();
+      if (!detail?.stoppedOnResume) {
+        engineRef.current?.onForegroundResume();
+      }
       applyWidgetSyncSnapshot(getAndroidWidgetPlaybackSnapshot());
     };
     const onWidgetStateSync = (ev: Event) => {

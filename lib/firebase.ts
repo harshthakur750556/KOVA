@@ -80,19 +80,6 @@ export interface FirestoreErrorInfo {
   error: string;
   operationType: OperationType;
   path: string | null;
-  authInfo: {
-    userId: string | undefined;
-    email: string | null | undefined;
-    emailVerified: boolean | undefined;
-    isAnonymous: boolean | undefined;
-    tenantId: string | null | undefined;
-    providerInfo: Array<{
-      providerId: string;
-      displayName: string | null;
-      email: string | null;
-      photoUrl: string | null;
-    }>;
-  };
 }
 
 let cachedApp: FirebaseApp | null = null;
@@ -214,20 +201,6 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   const currentUser = typeof window !== 'undefined' && cachedAuth ? cachedAuth.currentUser : null;
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: currentUser?.uid,
-      email: currentUser?.email,
-      emailVerified: currentUser?.emailVerified,
-      isAnonymous: currentUser?.isAnonymous,
-      tenantId: currentUser?.tenantId,
-      providerInfo:
-        currentUser?.providerData.map((provider) => ({
-          providerId: provider.providerId,
-          displayName: provider.displayName,
-          email: provider.email,
-          photoUrl: provider.photoURL,
-        })) || [],
-    },
     operationType,
     path,
   };
@@ -239,7 +212,7 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
       operationType,
       path,
       error: errInfo.error,
-      uid: currentUser?.uid || null,
+      signedIn: Boolean(currentUser),
     },
     'error',
   );
@@ -640,8 +613,8 @@ export async function syncUserProfileToCloud(user: User, theme: ThemeMode, quali
       doc(getFirebaseDb(), 'users', user.uid),
       {
         uid: user.uid,
-        displayName: user.displayName || 'xeno',
-        email: user.email || '',
+        displayName: (user.displayName || 'xeno').slice(0, 64),
+        email: user.emailVerified ? (user.email || '') : '',
         theme,
         qualityMode,
         updatedAt: new Date().toISOString(),
@@ -1284,7 +1257,7 @@ export function subscribeMyEffectiveRole(
     ),
   );
 
-  const emailKey = user.email ? emailToDocKey(user.email) : '';
+  const emailKey = user.emailVerified && user.email ? emailToDocKey(user.email) : '';
   if (emailKey) {
     unsubs.push(
       onSnapshot(

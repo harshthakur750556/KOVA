@@ -72,6 +72,7 @@ export interface AndroidWidgetPlaybackSnapshot {
   isPlaying: boolean;
   headlessActive: boolean;
   stoppedOnResume?: boolean;
+  playIntent?: boolean;
   positionSec: number;
   durationSec: number;
   updatedAt: number;
@@ -107,6 +108,14 @@ interface WidgetAndroidBridge {
     positionMs: number,
     headersJson: string,
   ) => boolean;
+  prefetchNativeStream?: (
+    trackId: string,
+    title: string,
+    artist: string,
+    directUrl: string,
+    durationSec: number,
+    youtubeVideoId: string,
+  ) => void;
   stopHeadlessPlayback?: () => void;
 }
 
@@ -338,6 +347,39 @@ export function handoffNativeStreamPlayback(params: {
   }
 }
 
+export function prefetchAndroidNativeStream(params: {
+  trackId: string;
+  title: string;
+  artist?: string;
+  directUrl?: string;
+  durationSec?: number;
+  youtubeVideoId?: string;
+}): void {
+  const android = getWidgetAndroidBridge();
+  if (!android?.prefetchNativeStream) return;
+  const trackId = (params.trackId || '').trim();
+  const title = (params.title || '').trim();
+  if (!trackId && !title) return;
+  try {
+    const cleanDirect = sanitizeDirectHttpsUrl(params.directUrl) || '';
+    const cleanYtVid = sanitizeYouTubeVideoId(params.youtubeVideoId) || '';
+    const durSec =
+      typeof params.durationSec === 'number' && Number.isFinite(params.durationSec) && params.durationSec > 0
+        ? Math.round(params.durationSec)
+        : 0;
+    android.prefetchNativeStream(
+      trackId,
+      title,
+      (params.artist || '').trim(),
+      cleanDirect,
+      durSec,
+      cleanYtVid,
+    );
+  } catch {
+    /* best-effort prefetch */
+  }
+}
+
 export function stopAndroidHeadlessPlayback(): void {
   const android = getWidgetAndroidBridge();
   if (!android?.stopHeadlessPlayback) return;
@@ -383,7 +425,10 @@ export function shouldApplyWidgetSyncSnapshot(params: {
   const snap = params.snapshot;
   if (!snap) return noop('missing_snapshot');
   if (!snap.headlessActive && !snap.stoppedOnResume) return noop('headless_inactive');
-  if (snap.updatedAt > 0 && snap.updatedAt <= params.lastAppPlaybackActionAtMs + 1200) {
+  const staleCutoffMs = snap.stoppedOnResume
+    ? params.lastAppPlaybackActionAtMs
+    : params.lastAppPlaybackActionAtMs + 1200;
+  if (snap.updatedAt > 0 && (snap.stoppedOnResume ? snap.updatedAt < staleCutoffMs : snap.updatedAt <= staleCutoffMs)) {
     return noop('stale_before_app_action');
   }
   if (!snap.currentTrackId && !snap.title) return noop('missing_track_identity');
@@ -402,15 +447,20 @@ export function shouldApplyWidgetSyncSnapshot(params: {
       : 0;
   const maxDur = Math.max(snapDurationSec, matchedDurationSec);
   const hasValidSeek = seekSec > 0 && (maxDur <= 0 || seekSec < maxDur - 0.5);
+  const wantsPlay = Boolean(snap.isPlaying || (snap.stoppedOnResume && snap.playIntent));
 
-  if (snap.isPlaying) {
+  if (wantsPlay) {
     return {
       apply: true,
       switchTrack: !isSameTrack,
       applySeek: hasValidSeek,
       applyPlayState: true,
       takeoverWebView: Boolean(snap.headlessActive || snap.stoppedOnResume),
-      reason: snap.headlessActive ? 'active_headless_playing' : 'stopped_on_resume_playing',
+      reason: snap.headlessActive
+        ? 'active_headless_playing'
+        : snap.isPlaying
+          ? 'stopped_on_resume_playing'
+          : 'stopped_on_resume_play_intent',
     };
   }
 
@@ -461,6 +511,7 @@ export function getAndroidWidgetPlaybackSnapshot(): AndroidWidgetPlaybackSnapsho
       isPlaying: Boolean(parsed.isPlaying),
       headlessActive: Boolean(parsed.headlessActive),
       ...(parsed.stoppedOnResume !== undefined ? { stoppedOnResume: Boolean(parsed.stoppedOnResume) } : {}),
+      ...(parsed.playIntent !== undefined ? { playIntent: Boolean(parsed.playIntent) } : {}),
       positionSec: resolvedPosSec,
       durationSec: resolvedDurationSec,
       updatedAt: Number(parsed.updatedAt || 0),

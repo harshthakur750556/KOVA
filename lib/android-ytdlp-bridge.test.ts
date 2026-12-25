@@ -250,3 +250,43 @@ test('resolveAndroidYtDlpAudioUrl rejects bare, path-only, and malformed https U
     },
   );
 });
+
+test('resolveAndroidYtDlpAudioUrl defaults timeoutMs to 45000ms', async () => {
+  const prevDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const target = new EventTarget();
+  const capturedDelays: number[] = [];
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    writable: true,
+    value: {
+      KovaAndroidYtDlp: {
+        resolveAudioUrl: (_v: string, _q: string, requestId: string) => {
+          target.dispatchEvent(
+            new CustomEvent('kova-android-ytdlp-result', {
+              detail: { requestId, ok: true, url: 'https://cdn.example/full.m4a' },
+            }),
+          );
+        },
+      },
+      addEventListener: target.addEventListener.bind(target),
+      removeEventListener: target.removeEventListener.bind(target),
+      dispatchEvent: target.dispatchEvent.bind(target),
+      setTimeout: (fn: (...args: unknown[]) => void, ms?: number) => {
+        capturedDelays.push(ms ?? 0);
+        return globalThis.setTimeout(fn, ms);
+      },
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    },
+  });
+  try {
+    const url = await resolveAndroidYtDlpAudioUrl({ query: 'Espresso Sabrina Carpenter' });
+    assert.equal(url, 'https://cdn.example/full.m4a');
+    assert.equal(capturedDelays[0], 45_000);
+  } finally {
+    if (prevDescriptor) {
+      Object.defineProperty(globalThis, 'window', prevDescriptor);
+    } else {
+      delete (globalThis as { window?: unknown }).window;
+    }
+  }
+});

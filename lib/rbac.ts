@@ -114,7 +114,7 @@ export function isValidEmailAddress(email: string | null | undefined): boolean {
  * Matches Firestore rules regex `^[a-zA-Z0-9_\-]+$` and mirrors CEL `.lower().replace('[^a-z0-9]', '_')`.
  */
 export function emailToDocKey(email: string): string {
-  return normalizeEmail(email).replace(/[^a-z0-9]/g, '_').slice(0, 120);
+  return normalizeEmail(email).replace(/[^a-z0-9]/g, '_');
 }
 
 export function isPrimaryAdminEmail(email: string | null | undefined, emailVerified: boolean): boolean {

@@ -892,7 +892,7 @@ export class KovaAudioEngine {
   ): Promise<string | null> {
     this.cancelActiveYtDlpResolve('superseded_by_new_resolve');
     const requestId = this.createYtDlpRequestId(seq);
-    const timeoutMs = params.timeoutMs ?? 28_000;
+    const timeoutMs = params.timeoutMs ?? 45_000;
     const cleanVideoId = params.videoId && /^[A-Za-z0-9_-]{11}$/.test(params.videoId.trim())
       ? params.videoId.trim()
       : undefined;
@@ -1412,7 +1412,7 @@ export class KovaAudioEngine {
         title: track.title,
         artist: track.artist,
         durationSec: track.durationSec,
-        timeoutMs: 28_000,
+        timeoutMs: 45_000,
       },
       seq,
       () => seq === this.loadSeq && !this.disposed && this.currentTrack?.id === track.id,
@@ -1913,7 +1913,7 @@ export class KovaAudioEngine {
                 title: track.title,
                 artist: track.artist,
                 durationSec: track.durationSec,
-                timeoutMs: 16_000,
+                timeoutMs: 45_000,
               },
               seq,
               () => seq === this.loadSeq && !this.disposed && this.currentTrack?.id === track.id,
@@ -2319,7 +2319,7 @@ export class KovaAudioEngine {
               title: track.title,
               artist: track.artist,
               durationSec: track.durationSec,
-              timeoutMs: 12_000,
+              timeoutMs: 45_000,
             },
             seq,
             () => !this.disposed && this.currentTrack?.id === switchTrackId && this.loadSeq === startLoadSeq,
