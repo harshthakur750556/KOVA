@@ -133,7 +133,7 @@ export function SearchStudioView({
                 onClick={() => onModeChange(id)}
                 className={`h-8 px-3.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                   mode === id
-                    ? 'bg-[var(--kova-signal)] text-[#050505] shadow-xs'
+                    ? 'bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-xs'
                     : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
                 }`}
               >
@@ -214,7 +214,7 @@ export function SearchStudioView({
                       <button
                         type="button"
                         onClick={() => onPlayTrack(topTrack, tracks)}
-                        className="flex-1 h-10 px-4 rounded-full bg-[var(--kova-signal)] text-[#050505] text-xs font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 transition cursor-pointer"
+                        className="flex-1 h-10 px-4 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 transition cursor-pointer"
                       >
                         {currentTrackId === topTrack.id && isPlaying ? (
                           <>

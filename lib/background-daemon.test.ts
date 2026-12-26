@@ -358,3 +358,28 @@ test('prepareForUserGesture clears stale streamUrl on track switch without mutat
     daemon.dispose();
   });
 });
+
+test('visibilitychange keeps handedOffToNative while Android headlessActive snapshot is true and clears when false', async () => {
+  await withDaemonTestEnv(async ({ setVisibility }) => {
+    let headlessActive = true;
+    const win = (globalThis as {
+      window?: { KovaAndroidBackground?: Record<string, unknown> };
+    }).window;
+    if (win?.KovaAndroidBackground) {
+      win.KovaAndroidBackground.getWidgetPlaybackSnapshot = () =>
+        JSON.stringify({ headlessActive });
+    }
+
+    const daemon = new KovaBackgroundDaemon();
+    daemon.markHandedOffToNative(trackA.id);
+    setVisibility('visible');
+    assert.equal(daemon.isHandedOffToNative(), true);
+
+    headlessActive = false;
+    setVisibility('visible');
+    assert.equal(daemon.isHandedOffToNative(), false);
+
+    daemon.dispose();
+  });
+});
+

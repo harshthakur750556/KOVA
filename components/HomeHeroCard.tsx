@@ -323,7 +323,7 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
       data-testid="home-hero-card"
-      className={`relative rounded-3xl overflow-visible border transition-colors ${
+      className={`kova-preserve-theme relative rounded-3xl overflow-visible border transition-colors ${
         isAutumn
           ? isLight
             ? 'border-orange-200/80 bg-white/90 shadow-[0_12px_36px_rgba(234,88,12,0.07)]'

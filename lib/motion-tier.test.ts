@@ -10,7 +10,7 @@ test('parseCssColorToRgb parses hex and rgb strings cleanly with safe fallback',
   assert.deepEqual(parseCssColorToRgb('#ff6b35'), [255, 107, 53]);
   assert.deepEqual(parseCssColorToRgb('#f60'), [255, 102, 0]);
   assert.deepEqual(parseCssColorToRgb('rgb(56, 189, 248)'), [56, 189, 248]);
-  assert.deepEqual(parseCssColorToRgb('invalid'), [229, 83, 26]);
+  assert.deepEqual(parseCssColorToRgb('invalid'), [155, 123, 255]);
 });
 
 test('computeSmoothFactor keeps exponential smoothing consistent across 30Hz, 60Hz, and 120Hz', () => {

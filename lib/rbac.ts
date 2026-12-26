@@ -139,6 +139,9 @@ export function resolveEffectiveRole(params: {
   if (isPrimaryAdminEmail(params.email, Boolean(params.emailVerified))) {
     return 'admin';
   }
+  if (!params.emailVerified) {
+    return 'user';
+  }
   if (
     params.uidRole === 'vip' ||
     params.inviteRole === 'vip' ||

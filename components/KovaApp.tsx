@@ -34,6 +34,7 @@ import {
   LogOut,
   KeyRound,
   ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 import type {
   ArtistPageData,
@@ -365,7 +366,7 @@ export function KovaApp() {
   const [muted, setMuted] = useState(false);
   const [shuffle, setShuffle] = useState(false);
   const [repeat, setRepeat] = useState<'off' | 'all' | 'one'>('all');
-  const [theme, setTheme] = useState<ThemeMode>('light');
+  const [theme, setTheme] = useState<ThemeMode>('dark');
   const [uiSkin, setUiSkin] = useState<InterfaceSkinId>('xeno');
   const [userRole, setUserRole] = useState<UserRole>('user');
   const [activeSeason, setActiveSeason] = useState<SeasonId | null>(null);
@@ -580,9 +581,19 @@ export function KovaApp() {
     isPlayingRef.current = isPlaying;
   }, [isPlaying]);
 
+  const toastTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
   const showToast = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3400);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setToast((cur) => (cur === msg ? null : cur));
+    }, 3400);
   }, []);
 
   const currentTrack = useMemo(
@@ -1892,15 +1903,29 @@ export function KovaApp() {
     };
   }, []);
 
-  // Persist tracks & playlists locally
+  // Persist tracks & playlists locally (debounced to prevent blocking main thread on rapid updates)
   useEffect(() => {
     if (tracks.length === 0) return;
-    try {
-      const serializable = tracks.map((t) => ({ ...t, localObjectUrl: undefined }));
-      window.localStorage.setItem(STORAGE_TRACKS_KEY, JSON.stringify(serializable));
-    } catch {
-      /* ignore */
-    }
+    const flush = () => {
+      try {
+        const serializable = tracks.map((t) => ({ ...t, localObjectUrl: undefined }));
+        window.localStorage.setItem(STORAGE_TRACKS_KEY, JSON.stringify(serializable));
+      } catch {
+        /* ignore */
+      }
+    };
+    const timer = window.setTimeout(flush, 600);
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') {
+        window.clearTimeout(timer);
+        flush();
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVis);
+    };
   }, [tracks]);
 
   useEffect(() => {
@@ -3107,6 +3132,7 @@ export function KovaApp() {
         recheckTimer = null;
       }
       window.removeEventListener('online', onBrowserOnline);
+      window.removeEventListener('kova-native-auth', onNativeAuthDeepLink as EventListener);
       window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onVisibilitySync);
       unsubAuth();
@@ -4168,12 +4194,15 @@ export function KovaApp() {
       const nowSec = engineRef.current.getCurrentTime();
       const dur = engineRef.current.getDuration();
       const hidden = typeof document !== 'undefined' && document.hidden;
+      currentTimeRef.current = nowSec;
 
       if (!hidden) {
         setCurrentTime(nowSec);
-        if (dur > 15) setTrackDurationSec(dur);
+        if (dur > 15) {
+          setTrackDurationSec((prev) => (Math.abs(prev - dur) >= 0.5 ? dur : prev));
+        }
         // Mobile canvases read live spectrum directly via getWaveFrame/getSpectrumLevels without root re-renders
-        if (!isCoarseMobile && !batteryDataSaverRef.current) {
+        if (!isCoarseMobile && !batteryDataSaverRef.current && window.innerWidth >= 1024) {
           setSpectrum(engineRef.current.getSpectrumLevels(14));
         }
       }
@@ -5078,7 +5107,9 @@ export function KovaApp() {
         : null;
     const activeYtId =
       engineYtId || currentTrack?.youtubeVideoId || currentTrack?.youtubeVideoIds?.[0] || null;
-    const metaSig = `${theme}|${isPlaying ? 1 : 0}|${isBuffering ? 1 : 0}|${qualityMode}|${repeat}|${shuffle ? 1 : 0}|${activeSourceLabel || ''}|${currentTrack?.id || ''}|${activeYtId || ''}|${activePlId || ''}|${playlists.length}|${tracks.length}|${activeLyricText}`;
+    const actionSig = `${isPlaying ? 1 : 0}|${currentTrack?.id || ''}|${repeat}|${shuffle ? 1 : 0}|${activePlId || ''}`;
+    const metaSig = `${theme}|${isBuffering ? 1 : 0}|${qualityMode}|${activeSourceLabel || ''}|${activeYtId || ''}|${playlists.length}|${tracks.length}|${actionSig}|${activeLyricText}`;
+    const actionChanged = !lastWidgetMetaSigRef.current.includes(`|${actionSig}|`);
     const metaChanged = metaSig !== lastWidgetMetaSigRef.current;
     const now = Date.now();
     if (!metaChanged) {
@@ -5087,7 +5118,7 @@ export function KovaApp() {
     }
     lastWidgetMetaSigRef.current = metaSig;
     lastWidgetPublishRef.current = now;
-    if (metaChanged) {
+    if (actionChanged) {
       lastAppPlaybackActionAtRef.current = now;
     }
     if (tracks.length === 0 && !currentTrack) {
@@ -5674,40 +5705,77 @@ export function KovaApp() {
 
         {/* Center Fluid Stage */}
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
-          {/* Consumer Frosted-Glass Header */}
-          <header className="h-14 px-3.5 sm:px-6 border-b border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl flex items-center justify-between gap-3 shrink-0 z-20">
-            <div className="flex items-center gap-3 min-w-0 flex-1 max-w-xl">
+          {/* Clean Matte Obsidian Header */}
+          <header className="h-15 lg:h-14 px-4 sm:px-6 border-b border-[var(--kova-glass-border)]/70 bg-[var(--kova-bg)] flex items-center justify-between gap-3 shrink-0 z-20">
+            {/* Mobile Left Circular Matte Action Button */}
+            <div className="lg:hidden flex items-center shrink-0">
               <button
                 type="button"
+                data-testid="mobile-search-toggle"
                 onClick={() => {
-                  setActiveNav('home');
-                  setSelectedMixId(null);
-                  setSearchQuery('');
-                  setMobileSearchOpen(false);
+                  if (!inPlaylistDetail && !inMixDetail) {
+                    setMobileSearchOpen((o) => !o);
+                  } else {
+                    setActiveNav('home');
+                    setSelectedMixId(null);
+                  }
                 }}
-                className="lg:hidden flex items-center gap-2 shrink-0 cursor-pointer min-h-[44px] overflow-visible"
-                aria-label="Kova Home"
+                aria-label={mobileSearchOpen ? 'Close search' : 'Search or menu'}
+                className={`w-10 h-10 rounded-full flex items-center justify-center border transition cursor-pointer ${
+                  mobileSearchOpen || searchQuery
+                    ? 'border-[var(--kova-signal)]/60 bg-[var(--kova-signal)]/15 text-[var(--kova-signal)]'
+                    : 'border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)] text-[var(--kova-text)]'
+                }`}
               >
-                <KovaLogo size={22} className="text-[var(--kova-text)] shrink-0" />
+                {mobileSearchOpen ? (
+                  <X className="w-[18px] h-[18px]" />
+                ) : (
+                  <svg viewBox="0 0 24 24" className="w-[18px] h-[18px]" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="4" y="6.5" width="16" height="4.2" rx="2.1" />
+                    <rect x="4" y="13.3" width="16" height="4.2" rx="2.1" />
+                  </svg>
+                )}
+              </button>
+            </div>
+
+            {/* Mobile Centered Bold Uppercase KOVA Spark Wordmark */}
+            <button
+              type="button"
+              onClick={() => {
+                setActiveNav('home');
+                setSelectedMixId(null);
+                setSearchQuery('');
+                setMobileSearchOpen(false);
+              }}
+              className="lg:hidden flex items-start justify-center gap-0.5 cursor-pointer min-h-[44px] items-center"
+              aria-label="KOVA Home"
+            >
+              <span className="inline-flex items-start">
                 <span
                   data-testid="mobile-brand-wordmark"
-                  className="font-calligraphy text-[28px] leading-none pt-1 text-[var(--kova-text)]"
+                  className="font-sans text-[26px] font-extrabold tracking-[0.03em] leading-none text-[var(--kova-text)]"
                 >
-                  Kova
+                  KOVA
                 </span>
-              </button>
+                <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 text-[var(--kova-text)] -mt-1 ml-0.5 shrink-0" fill="currentColor" aria-hidden="true">
+                  <path d="M8 0.5c.45 3.6 1.75 4.9 5.5 5.4-3.75.5-5.05 1.8-5.5 5.4-.45-3.6-1.75-4.9-5.5-5.4 3.75-.5 5.05-1.8 5.5-5.4Z" />
+                </svg>
+              </span>
+            </button>
 
+            {/* Desktop Pill Search Bar */}
+            <div className="hidden lg:flex items-center gap-3 min-w-0 flex-1 max-w-xl">
               {!inPlaylistDetail && !inMixDetail && (
-                <div className="hidden lg:block relative flex-1">
+                <div className="relative flex-1">
                   <Search className="w-4 h-4 text-[var(--kova-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="search"
                     data-testid="library-search"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search songs, artists, or albums..."
+                    placeholder="Search songs, artists, or podcasts"
                     aria-label="Search live music catalog"
-                    className="w-full h-9.5 pl-10 pr-8 rounded-full bg-[var(--kova-glass)] border border-[var(--kova-glass-border)] focus:border-[var(--kova-signal)] focus:bg-[var(--kova-glass-strong)] outline-none text-xs text-[var(--kova-text)] placeholder:text-[var(--kova-muted)] transition"
+                    className="w-full h-9.5 pl-10 pr-8 rounded-full bg-[var(--kova-surface)] border border-[var(--kova-glass-border)] focus:border-[var(--kova-signal)]/60 outline-none text-xs text-[var(--kova-text)] placeholder:text-[var(--kova-muted)] transition"
                   />
                   {searchQuery && (
                     <button
@@ -5724,40 +5792,15 @@ export function KovaApp() {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              {!inPlaylistDetail && !inMixDetail && (
-                <button
-                  type="button"
-                  data-testid="mobile-search-toggle"
-                  onClick={() => setMobileSearchOpen((o) => !o)}
-                  aria-label="Toggle search"
-                  className={`lg:hidden w-10 h-10 rounded-full flex items-center justify-center border transition cursor-pointer ${
-                    mobileSearchOpen || searchQuery
-                      ? 'border-[var(--kova-signal)] bg-[var(--kova-signal)]/15 text-[var(--kova-signal)]'
-                      : 'border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-[var(--kova-text)]'
-                  }`}
-                >
-                  {mobileSearchOpen ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
-                </button>
-              )}
-
               <button
                 type="button"
                 onClick={() => void syncDefaultSpotifyPlaylist(false)}
                 disabled={syncingLive}
                 title="Refresh XenoSong playlist"
-                className="hidden sm:inline-flex h-8.5 px-3.5 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] text-xs font-medium text-[var(--kova-text)] items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                className="hidden sm:inline-flex h-8.5 px-3.5 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:bg-[var(--kova-surface-alt)] text-xs font-medium text-[var(--kova-text)] items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
               >
                 <RefreshCw className={`w-3.5 h-3.5 text-[var(--kova-signal)] ${syncingLive ? 'animate-spin' : ''}`} />
                 Sync
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-                aria-label="Toggle theme"
-                className="lg:hidden w-10 h-10 rounded-full flex items-center justify-center border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-[var(--kova-text)] cursor-pointer"
-              >
-                {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
 
               <div ref={signInMenuRef} className="relative">
@@ -5771,13 +5814,17 @@ export function KovaApp() {
                   aria-expanded={signInMenuOpen}
                   aria-haspopup="menu"
                   aria-label={cloudUser ? 'Account & Sign-In Menu' : 'Open Sign-In Menu'}
-                  className="h-9 lg:h-8.5 px-3.5 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_6px_18px_var(--kova-glow-a)] text-xs font-semibold hover:brightness-105 active:scale-95 transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5"
+                  className="w-10 h-10 lg:w-auto lg:h-8.5 lg:px-3.5 rounded-full bg-[var(--kova-surface-alt)] border border-[var(--kova-glass-border)] text-[var(--kova-text)] hover:border-[var(--kova-glass-border-hover)] text-xs font-semibold active:scale-95 transition cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-1.5"
                 >
-                  {cloudUser ? <Cloud className="w-3.5 h-3.5 shrink-0" /> : <LogIn className="w-3.5 h-3.5 shrink-0" />}
-                  <span className="hidden sm:inline max-w-[110px] truncate">
+                  {cloudUser ? (
+                    <Cloud className="w-[18px] h-[18px] lg:w-3.5 lg:h-3.5 shrink-0 text-[var(--kova-signal)]" />
+                  ) : (
+                    <Music2 className="w-[18px] h-[18px] lg:w-3.5 lg:h-3.5 shrink-0" />
+                  )}
+                  <span className="hidden lg:inline max-w-[110px] truncate">
                     {cloudUser ? cloudUser.displayName?.split(' ')[0] || 'Account' : 'Sign In'}
                   </span>
-                  <ChevronDown className={`w-3 h-3 shrink-0 transition-transform ${signInMenuOpen ? 'rotate-180' : ''}`} />
+                  <ChevronDown className={`hidden lg:inline w-3 h-3 shrink-0 transition-transform ${signInMenuOpen ? 'rotate-180' : ''}`} />
                 </button>
 
                 <AnimatePresence>
@@ -6130,8 +6177,8 @@ export function KovaApp() {
               />
             ) : activeNav === 'home' ? (
               /* REDESIGNED HOME VIEW — Pixel Block Hero Card + Latest Music + Trending + Top Artists + Albums */
-              <div className="space-y-8 max-w-6xl" data-testid="home-view">
-                {/* 1. Frosted Glass Animated Hero Banner Card + Automatic Seasonal Structure */}
+              <div className="space-y-7 max-w-6xl mx-auto" data-testid="home-view">
+                {/* 1. Preserved Home Hero Banner Card */}
                 <HomeHeroCard
                   theme={theme}
                   season={activeSeason}
@@ -6164,39 +6211,89 @@ export function KovaApp() {
                   }}
                 />
 
-                {/* 2. Dedicated Global Home Search Command Bar */}
-                <div className="relative">
-                  <Search className="w-4 h-4 text-[var(--kova-muted)] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                {/* 2. Obsidian Matte Pill Search Bar (mobile + focused quick discovery) */}
+                <div className="relative lg:hidden">
+                  <ListMusic className="w-4 h-4 text-[var(--kova-muted)] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="search"
                     data-testid="home-search-input"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search any song, artist, or album across Spotify & YouTube Music..."
+                    placeholder="Search songs, artists, or podcasts"
                     aria-label="Search songs from Home"
-                    className="w-full h-12 pl-11 pr-4 rounded-2xl bg-[var(--kova-surface)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none text-sm text-[var(--kova-text)] placeholder:text-[var(--kova-muted)] transition"
+                    className="w-full h-12 pl-11 pr-4 rounded-full bg-[var(--kova-surface)] border border-[var(--kova-glass-border)] focus:border-[var(--kova-signal)]/60 outline-none text-[13.5px] text-[var(--kova-text)] placeholder:text-[var(--kova-muted)] transition"
                   />
                 </div>
 
                 {catalogLoading && tracks.length === 0 && homeHub.latestReleases.length === 0 ? (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3.5 animate-pulse">
-                    {Array.from({ length: 10 }, (_, i) => (
-                      <div key={i} className="aspect-[3/4] rounded-2xl bg-[var(--kova-surface)] border border-[var(--kova-line)]" />
+                  <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-3 animate-pulse">
+                    {Array.from({ length: 8 }, (_, i) => (
+                      <div key={i} className="aspect-[3/4] rounded-[16px] bg-[var(--kova-surface)] border border-[var(--kova-glass-border)]" />
                     ))}
                   </div>
                 ) : (
                   <>
-                    {/* 3. Recently Played (Spotify-Style Horizontal Shelf) */}
-                    {recentlyPlayedTracks.length > 0 && (
+                    {/* 3. Recommended for You (first featured shelf matching reference layout) */}
+                    {recommendedHomeTracks.length > 0 && (
                       <HomeCategoryShelf
-                        title="Recently Played"
-                        subtitle="Jump right back into your recent rotation"
-                        icon={<History className="w-4 h-4" />}
-                        testId="home-recently-played-section"
+                        title="Recommended for You"
+                        testId="home-recommended-section"
+                        action={
+                          <button
+                            type="button"
+                            onClick={() => setActiveNav('discover')}
+                            className="inline-flex items-center gap-0.5 text-xs font-medium text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition cursor-pointer whitespace-nowrap"
+                          >
+                            See all
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </button>
+                        }
                       >
-                        {recentlyPlayedTracks.map((track, idx) => (
-                          <div key={`recent-${track.id}`} className="w-[156px] sm:w-[172px] shrink-0 snap-start">
+                        {recommendedHomeTracks.map((track, idx) => (
+                          <TrackCard
+                            key={`rec-${track.id}`}
+                            track={track}
+                            index={idx}
+                            variant="carousel"
+                            season={activeSeason}
+                            active={currentTrackId ? track.id === currentTrackId : idx === 0}
+                            isPlaying={track.id === currentTrackId ? isPlaying : false}
+                            inPlaylist={playlistTrackIdSet.has(track.id)}
+                            onPlay={(t) =>
+                              void playTrack(t, recommendedHomeTracks, {
+                                type: 'autoplay',
+                                label: 'Recommended For You',
+                              })
+                            }
+                            onAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
+                            onAddToQueue={handleAddToUserQueue}
+                            onOpenArtist={(name) => void openArtistPage({ name } as ArtistProfile)}
+                          />
+                        ))}
+                      </HomeCategoryShelf>
+                    )}
+
+                    {/* 4. Today's Top Hits (Trending Now) */}
+                    {(homeHub.trending.length > 0 || trendingTracks.length > 0) && (
+                      <HomeCategoryShelf
+                        title="Today's Top Hits"
+                        testId="home-trending-section"
+                        action={
+                          <button
+                            type="button"
+                            onClick={() => setActiveNav('discover')}
+                            className="inline-flex items-center gap-0.5 text-xs font-medium text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition cursor-pointer whitespace-nowrap"
+                          >
+                            See all
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </button>
+                        }
+                      >
+                        {(homeHub.trending.length > 0 ? homeHub.trending : trendingTracks)
+                          .slice(0, 12)
+                          .map((track, idx) => (
                             <TrackCard
+                              key={`trend-${track.id}`}
                               track={track}
                               index={idx}
                               variant="carousel"
@@ -6205,26 +6302,166 @@ export function KovaApp() {
                               isPlaying={isPlaying}
                               inPlaylist={playlistTrackIdSet.has(track.id)}
                               onPlay={(t) =>
-                                void playTrack(t, recentlyPlayedTracks, {
-                                  type: 'general',
-                                  label: 'Recently Played',
-                                })
+                                void playTrack(
+                                  t,
+                                  homeHub.trending.length > 0 ? homeHub.trending : trendingTracks,
+                                  { type: 'general', label: "Today's Top Hits" },
+                                )
                               }
                               onAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
                               onAddToQueue={handleAddToUserQueue}
                               onOpenArtist={(name) => void openArtistPage({ name } as ArtistProfile)}
                             />
-                          </div>
+                          ))}
+                      </HomeCategoryShelf>
+                    )}
+
+                    {/* 5. Your Favorite Artists — Circular Avatars with Rim Halo & Corner Play Badge */}
+                    {homeHub.topArtists.length > 0 && (
+                      <section className="space-y-3" data-testid="home-artists-section">
+                        <div className="flex items-center justify-between gap-2">
+                          <h2 className="text-[18px] sm:text-[21px] font-bold tracking-tight text-[var(--kova-text)]">
+                            Your Favorite Artists
+                          </h2>
+                          <button
+                            type="button"
+                            onClick={() => setActiveNav('discover')}
+                            className="inline-flex items-center gap-0.5 text-xs font-medium text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition cursor-pointer whitespace-nowrap"
+                          >
+                            See all
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="flex overflow-x-auto snap-x snap-mandatory gap-3.5 -mx-4 px-4 pb-2 no-scrollbar sm:grid sm:grid-cols-4 md:grid-cols-5 xl:grid-cols-6 sm:gap-4 sm:mx-0 sm:px-0 sm:overflow-visible">
+                          {homeHub.topArtists.slice(0, 12).map((artist) => (
+                            <button
+                              key={artist.id}
+                              type="button"
+                              onClick={() => void openArtistPage(artist)}
+                              className="group w-[96px] sm:w-auto shrink-0 snap-start text-center cursor-pointer flex flex-col items-center"
+                            >
+                              <div className="relative w-[84px] h-[84px] sm:w-[98px] sm:h-[98px] rounded-full p-0.5 kova-artist-halo mb-2">
+                                <div className="relative w-full h-full rounded-full overflow-hidden border border-[var(--kova-glass-border)] bg-[var(--kova-surface)]">
+                                  <AlbumArt
+                                    src={artist.imageUrl}
+                                    alt={artist.name}
+                                    sizes="104px"
+                                    className="transition-transform duration-300 group-hover:scale-[1.04]"
+                                  />
+                                </div>
+                                <span
+                                  aria-hidden="true"
+                                  className="absolute bottom-0.5 right-0.5 w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#141418]/85 border border-white/15 text-white flex items-center justify-center shadow"
+                                >
+                                  <Play className="w-2.5 h-2.5 sm:w-3 sm:h-3 fill-current ml-0.5" />
+                                </span>
+                              </div>
+                              <div className="w-full text-[12px] sm:text-[13px] font-semibold text-[var(--kova-text)] truncate">
+                                {artist.name}
+                              </div>
+                              <div className="w-full text-[10.5px] sm:text-[11px] text-[var(--kova-muted)] truncate mt-0.5">
+                                {artist.monthlyLabel || artist.genre || 'Artist'}
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      </section>
+                    )}
+
+                    {/* 6. Recently Played */}
+                    {recentlyPlayedTracks.length > 0 && (
+                      <HomeCategoryShelf
+                        title="Recently Played"
+                        testId="home-recently-played-section"
+                      >
+                        {recentlyPlayedTracks.map((track, idx) => (
+                          <TrackCard
+                            key={`recent-${track.id}`}
+                            track={track}
+                            index={idx}
+                            variant="carousel"
+                            season={activeSeason}
+                            active={track.id === currentTrackId}
+                            isPlaying={isPlaying}
+                            inPlaylist={playlistTrackIdSet.has(track.id)}
+                            onPlay={(t) =>
+                              void playTrack(t, recentlyPlayedTracks, {
+                                type: 'general',
+                                label: 'Recently Played',
+                              })
+                            }
+                            onAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
+                            onAddToQueue={handleAddToUserQueue}
+                            onOpenArtist={(name) => void openArtistPage({ name } as ArtistProfile)}
+                          />
                         ))}
                       </HomeCategoryShelf>
                     )}
 
-                    {/* 4. Made For You · Mixes & Infinite Remixes (Spotify-Style Horizontal Shelf) */}
+                    {/* 7. New Releases */}
+                    {(homeHub.latestReleases.length > 0 || defaultPlaylistTracks.length > 0) && (
+                      <HomeCategoryShelf
+                        title="New Releases"
+                        testId="home-latest-section"
+                        action={
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void refreshHomeHub(true)}
+                              disabled={homeSyncing}
+                              className="h-7 px-2.5 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:border-[var(--kova-glass-border-hover)] text-[11px] font-medium text-[var(--kova-muted)] hover:text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60"
+                            >
+                              <RefreshCw className={`w-3 h-3 ${homeSyncing ? 'animate-spin' : ''}`} />
+                              Sync
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setActiveNav('discover')}
+                              className="inline-flex items-center gap-0.5 text-xs font-medium text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition cursor-pointer whitespace-nowrap"
+                            >
+                              See all
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        }
+                      >
+                        {(homeHub.latestReleases.length > 0
+                          ? homeHub.latestReleases
+                          : defaultPlaylistTracks
+                        )
+                          .slice(0, 12)
+                          .map((track, idx) => (
+                            <TrackCard
+                              key={track.id}
+                              track={track}
+                              index={idx}
+                              variant="carousel"
+                              season={activeSeason}
+                              active={track.id === currentTrackId}
+                              isPlaying={isPlaying}
+                              inPlaylist={playlistTrackIdSet.has(track.id)}
+                              onPlay={(t) =>
+                                void playTrack(
+                                  t,
+                                  homeHub.latestReleases.length > 0
+                                    ? homeHub.latestReleases
+                                    : defaultPlaylistTracks,
+                                  { type: 'general', label: 'New Releases' },
+                                )
+                              }
+                              onAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
+                              onAddToQueue={handleAddToUserQueue}
+                              onOpenArtist={(name) => void openArtistPage({ name } as ArtistProfile)}
+                            />
+                          ))}
+                      </HomeCategoryShelf>
+                    )}
+
+                    {/* 8. Mixes & Infinite Remixes */}
                     {homeMixCards.length > 0 && (
                       <HomeCategoryShelf
                         title="Mixes"
-                        subtitle="Continuous channels & Infinite Remixes built for your taste"
-                        icon={<InfinityIcon className="w-4 h-4" />}
                         testId="home-mixes-section"
                       >
                         {homeMixCards.map((mix) => {
@@ -6242,16 +6479,16 @@ export function KovaApp() {
                                   handleOpenMix(mix);
                                 }
                               }}
-                              className="group relative w-[220px] sm:w-[238px] shrink-0 snap-start rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/70 p-3.5 text-left transition shadow-xs hover:shadow-md cursor-pointer flex flex-col gap-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--kova-signal)]"
+                              className="group relative w-[206px] sm:w-[228px] shrink-0 snap-start rounded-[16px] border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:border-[var(--kova-glass-border-hover)] p-2.5 text-left transition-transform duration-200 hover:-translate-y-0.5 cursor-pointer flex flex-col gap-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--kova-signal)]"
                             >
                               <div
-                                className="relative w-full aspect-[16/10] rounded-xl overflow-hidden p-3 flex items-end justify-between"
+                                className="relative w-full aspect-[16/10] rounded-[12px] overflow-hidden p-2.5 flex items-end justify-between"
                                 style={{
-                                  background: `linear-gradient(135deg, ${mix.accentHex}e6, ${mix.accentHex}75)`,
+                                  background: `linear-gradient(135deg, ${mix.accentHex}d9, #151518)`,
                                 }}
                               >
-                                <div className="relative w-16 h-16 rounded-xl overflow-hidden border border-white/25 shadow-lg shrink-0">
-                                  <AlbumArt src={mixTracks[0]?.coverUrl || mix.coverUrl} alt={mix.title} sizes="64px" />
+                                <div className="relative w-14 h-14 rounded-[10px] overflow-hidden border border-white/20 shadow shrink-0">
+                                  <AlbumArt src={mixTracks[0]?.coverUrl || mix.coverUrl} alt={mix.title} sizes="56px" />
                                 </div>
                                 <button
                                   type="button"
@@ -6261,23 +6498,20 @@ export function KovaApp() {
                                     e.stopPropagation();
                                     void handleStartHomeMix(mix, mixTracks, false);
                                   }}
-                                  className="w-10 h-10 rounded-full bg-white text-black shadow-lg flex items-center justify-center hover:scale-110 active:scale-95 transition cursor-pointer"
+                                  className="w-8 h-8 rounded-full bg-[#141418]/80 border border-white/20 text-white shadow flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
                                 >
-                                  <Play className="w-4 h-4 fill-current ml-0.5" />
+                                  <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
                                 </button>
-                                <span className="absolute top-2.5 left-3 px-2 py-0.5 rounded-md bg-black/35 backdrop-blur-md text-[10px] font-semibold uppercase tracking-wider text-white">
-                                  {mix.mode === 'remix' ? '∞ Infinite Remix' : 'Non-Stop Mix'}
+                                <span className="absolute top-2 left-2.5 px-2 py-0.5 rounded-full bg-black/50 text-[9.5px] font-semibold uppercase tracking-wider text-white">
+                                  {mix.mode === 'remix' ? '∞ Remix' : 'Mix'}
                                 </span>
                               </div>
-                              <div className="min-w-0 space-y-0.5">
-                                <div className="text-sm font-bold text-[var(--kova-text)] truncate group-hover:text-[var(--kova-signal)] transition">
+                              <div className="min-w-0 space-y-0.5 px-0.5">
+                                <div className="text-[13px] font-semibold text-[var(--kova-text)] truncate">
                                   {mix.title}
                                 </div>
-                                <div className="text-xs text-[var(--kova-muted)] line-clamp-2 leading-snug">
-                                  {mix.subtitle}
-                                </div>
-                                <div className="text-[11px] font-medium text-[var(--kova-muted)]/85 tabular-nums pt-0.5">
-                                  {mixTracks.length} {mixTracks.length === 1 ? 'song' : 'songs'} · Open mix
+                                <div className="text-[11px] text-[var(--kova-muted)] truncate">
+                                  {mixTracks.length} {mixTracks.length === 1 ? 'song' : 'songs'} · {mix.subtitle}
                                 </div>
                               </div>
                             </div>
@@ -6286,205 +6520,30 @@ export function KovaApp() {
                       </HomeCategoryShelf>
                     )}
 
-                    {/* 5. New Releases (Spotify-Style Horizontal Shelf + Live Sync) */}
-                    {(homeHub.latestReleases.length > 0 || defaultPlaylistTracks.length > 0) && (
-                      <HomeCategoryShelf
-                        title="New Releases"
-                        subtitle="Fresh drops synced live"
-                        icon={<Sparkles className="w-4 h-4" />}
-                        testId="home-latest-section"
-                        action={
-                          <div className="flex items-center gap-2.5">
-                            <button
-                              type="button"
-                              onClick={() => void refreshHomeHub(true)}
-                              disabled={homeSyncing}
-                              className="h-7 px-2.5 rounded-lg border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)] font-mono text-[10px] uppercase text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60"
-                            >
-                              <RefreshCw className={`w-3 h-3 text-[var(--kova-signal)] ${homeSyncing ? 'animate-spin' : ''}`} />
-                              Sync Live
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setActiveNav('discover')}
-                              className="font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--kova-signal-text)] hover:underline cursor-pointer"
-                            >
-                              Browse All
-                            </button>
-                          </div>
-                        }
-                      >
-                        {(homeHub.latestReleases.length > 0
-                          ? homeHub.latestReleases
-                          : defaultPlaylistTracks
-                        )
-                          .slice(0, 12)
-                          .map((track, idx) => (
-                            <div key={track.id} className="w-[156px] sm:w-[172px] shrink-0 snap-start">
-                              <TrackCard
-                                track={track}
-                                index={idx}
-                                variant="carousel"
-                                season={activeSeason}
-                                active={track.id === currentTrackId}
-                                isPlaying={isPlaying}
-                                inPlaylist={playlistTrackIdSet.has(track.id)}
-                                onPlay={(t) =>
-                                  void playTrack(
-                                    t,
-                                    homeHub.latestReleases.length > 0
-                                      ? homeHub.latestReleases
-                                      : defaultPlaylistTracks,
-                                    { type: 'general', label: 'New Releases' },
-                                  )
-                                }
-                                onAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
-                                onAddToQueue={handleAddToUserQueue}
-                                onOpenArtist={(name) => void openArtistPage({ name } as ArtistProfile)}
-                              />
-                            </div>
-                          ))}
-                      </HomeCategoryShelf>
-                    )}
-
-                    {/* 6. Recommended For You (Spotify-Style Horizontal Shelf) */}
-                    {recommendedHomeTracks.length > 0 && (
-                      <HomeCategoryShelf
-                        title="Recommended"
-                        subtitle="Picked from your taste & listening history"
-                        icon={<Shuffle className="w-4 h-4" />}
-                        testId="home-recommended-section"
-                      >
-                        {recommendedHomeTracks.map((track, idx) => (
-                          <div key={`rec-${track.id}`} className="w-[156px] sm:w-[172px] shrink-0 snap-start">
-                            <TrackCard
-                              track={track}
-                              index={idx}
-                              variant="carousel"
-                              season={activeSeason}
-                              active={track.id === currentTrackId}
-                              isPlaying={isPlaying}
-                              inPlaylist={playlistTrackIdSet.has(track.id)}
-                              onPlay={(t) =>
-                                void playTrack(t, recommendedHomeTracks, {
-                                  type: 'autoplay',
-                                  label: 'Recommended For You',
-                                })
-                              }
-                              onAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
-                              onAddToQueue={handleAddToUserQueue}
-                              onOpenArtist={(name) => void openArtistPage({ name } as ArtistProfile)}
-                            />
-                          </div>
-                        ))}
-                      </HomeCategoryShelf>
-                    )}
-
-                    {/* 7. Trending Now (Spotify-Style Horizontal Shelf) */}
-                    {(homeHub.trending.length > 0 || trendingTracks.length > 0) && (
-                      <HomeCategoryShelf
-                        title="Trending Now"
-                        subtitle="Global chart movers"
-                        icon={<Flame className="w-4 h-4" />}
-                        testId="home-trending-section"
-                        action={
-                          <button
-                            type="button"
-                            onClick={() => setActiveNav('discover')}
-                            className="font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--kova-signal-text)] hover:underline cursor-pointer"
-                          >
-                            Explore Charts
-                          </button>
-                        }
-                      >
-                        {(homeHub.trending.length > 0 ? homeHub.trending : trendingTracks)
-                          .slice(0, 12)
-                          .map((track, idx) => (
-                            <div key={`trend-${track.id}`} className="w-[156px] sm:w-[172px] shrink-0 snap-start">
-                              <TrackCard
-                                track={track}
-                                index={idx}
-                                variant="carousel"
-                                season={activeSeason}
-                                active={track.id === currentTrackId}
-                                isPlaying={isPlaying}
-                                inPlaylist={playlistTrackIdSet.has(track.id)}
-                                onPlay={(t) =>
-                                  void playTrack(
-                                    t,
-                                    homeHub.trending.length > 0 ? homeHub.trending : trendingTracks,
-                                    { type: 'general', label: 'Trending Now' },
-                                  )
-                                }
-                                onAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
-                                onAddToQueue={handleAddToUserQueue}
-                                onOpenArtist={(name) => void openArtistPage({ name } as ArtistProfile)}
-                              />
-                            </div>
-                          ))}
-                      </HomeCategoryShelf>
-                    )}
-
-                    {/* 8. Top Artists (Click to open full synced Individual Artist Page) */}
-                    {homeHub.topArtists.length > 0 && (
-                      <ScrollReveal as="section" y={20} className="space-y-3.5" data-testid="home-artists-section">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <UserRound className="w-4 h-4 text-[var(--kova-signal)]" />
-                            <h2 className="text-lg font-semibold text-[var(--kova-text)]">Top Artists</h2>
-                          </div>
-                          <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--kova-muted)]">
-                            Open artist catalog
-                          </span>
-                        </div>
-
-                        <div className="flex overflow-x-auto snap-x snap-mandatory gap-3 -mx-4 px-4 pb-2 no-scrollbar sm:grid sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 sm:gap-3.5 sm:mx-0 sm:px-0 sm:overflow-visible">
-                          {homeHub.topArtists.slice(0, 12).map((artist) => (
-                            <button
-                              key={artist.id}
-                              type="button"
-                              onClick={() => void openArtistPage(artist)}
-                              className="group w-[136px] sm:w-auto shrink-0 snap-start overflow-hidden rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/70 hover:bg-[var(--kova-surface-alt)]/80 p-3 text-center transition cursor-pointer"
-                            >
-                              <div className="relative w-full max-w-[88px] sm:max-w-[96px] aspect-square mx-auto rounded-full overflow-hidden border border-[var(--kova-line)] bg-[var(--kova-bg)] mb-2.5">
-                                <AlbumArt src={artist.imageUrl} alt={artist.name} sizes="112px" />
-                              </div>
-                              <div className="text-xs sm:text-sm font-semibold text-[var(--kova-text)] truncate group-hover:text-[var(--kova-signal)] transition">
-                                {artist.name}
-                              </div>
-                              <div className="font-mono text-[10px] text-[var(--kova-muted)] uppercase mt-0.5 truncate">
-                                {artist.monthlyLabel || artist.genre || 'Artist'}
-                              </div>
-                            </button>
-                          ))}
-                        </div>
-                      </ScrollReveal>
-                    )}
-
-                    {/* 6. Featured Albums (Click to play full live album tracks) */}
+                    {/* 9. Albums */}
                     {homeHub.featuredAlbums.length > 0 && (
-                      <ScrollReveal as="section" y={20} className="space-y-3.5" data-testid="home-albums-section">
+                      <section className="space-y-3" data-testid="home-albums-section">
                         <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <Disc3 className="w-4 h-4 text-[var(--kova-signal)]" />
-                            <h2 className="text-lg font-semibold text-[var(--kova-text)]">Albums</h2>
-                          </div>
+                          <h2 className="text-[18px] sm:text-[21px] font-bold tracking-tight text-[var(--kova-text)]">
+                            Albums
+                          </h2>
                           <button
                             type="button"
                             onClick={() => setActiveNav('albums')}
-                            className="font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--kova-signal-text)] hover:underline cursor-pointer"
+                            className="inline-flex items-center gap-0.5 text-xs font-medium text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition cursor-pointer whitespace-nowrap"
                           >
-                            Library Albums
+                            See all
+                            <ChevronRight className="w-3.5 h-3.5" />
                           </button>
                         </div>
 
-                        <div className="flex overflow-x-auto snap-x snap-mandatory gap-3 -mx-4 px-4 pb-2 no-scrollbar sm:grid sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 sm:gap-3.5 sm:mx-0 sm:px-0 sm:overflow-visible">
+                        <div className="flex overflow-x-auto snap-x snap-mandatory gap-2.5 sm:gap-3.5 -mx-4 px-4 pb-2 no-scrollbar sm:grid sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 sm:mx-0 sm:px-0 sm:overflow-visible">
                           {homeHub.featuredAlbums.slice(0, 10).map((al) => (
                             <button
                               key={al.id}
                               type="button"
                               onClick={() => void handlePlayLiveAlbum(al)}
-                              className="group w-[152px] sm:w-auto shrink-0 snap-start rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/70 hover:bg-[var(--kova-surface-alt)]/80 p-3 text-left transition cursor-pointer"
+                              className="group w-[124px] sm:w-auto shrink-0 snap-start rounded-[16px] border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:border-[var(--kova-glass-border-hover)] p-1.5 sm:p-2 text-left transition-transform duration-200 hover:-translate-y-0.5 cursor-pointer"
                             >
                               <div className="relative w-full aspect-square rounded-xl overflow-hidden border border-[var(--kova-line)]/70 bg-[var(--kova-bg)] mb-2.5">
                                 <AlbumArt src={al.coverUrl} alt={al.title} sizes="180px" />
@@ -6501,7 +6560,7 @@ export function KovaApp() {
                             </button>
                           ))}
                         </div>
-                      </ScrollReveal>
+                      </section>
                     )}
 
                     {/* 7. Synced Default Playlist Spotlight (XenoSong) */}

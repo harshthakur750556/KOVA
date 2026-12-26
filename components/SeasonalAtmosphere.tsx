@@ -54,17 +54,19 @@ export function KovaAmbientBackdrop({
   skinId?: InterfaceSkinId;
   coverUrl?: string | null;
 }) {
-  const backdropBackground =
-    skinId && skinId !== 'xeno'
+  const isObsidianDefault = (!skinId || skinId === 'xeno') && theme === 'dark';
+  const backdropBackground = isObsidianDefault
+    ? 'radial-gradient(ellipse 68% 42% at 50% 0%, rgba(155, 123, 255, 0.055), transparent 72%), #0c0c0e'
+    : skinId && skinId !== 'xeno'
       ? getSkinBackdropStyle(skinId, theme)
       : getSeasonalBackdropStyle(theme, season);
 
   return (
     <>
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-        {coverUrl && (
+        {coverUrl && !isObsidianDefault && (
           <div
-            className="w-full h-full bg-cover bg-center opacity-[0.07] dark:opacity-[0.11] transition-opacity duration-500"
+            className="w-full h-full bg-cover bg-center opacity-[0.07] dark:opacity-[0.09] transition-opacity duration-500"
             style={{
               backgroundImage: `url(${coverUrl})`,
               transform: 'translateZ(0)',
@@ -78,7 +80,7 @@ export function KovaAmbientBackdrop({
           }}
         />
       </div>
-      <SeasonalViewportOverlay season={season} theme={theme} />
+      {!isObsidianDefault && <SeasonalViewportOverlay season={season} theme={theme} />}
     </>
   );
 }

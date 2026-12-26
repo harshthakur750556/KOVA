@@ -78,21 +78,23 @@ export async function POST(req: NextRequest) {
         country: req.headers.get('x-vercel-ip-country') || req.headers.get('cf-ipcountry'),
       },
       fallbackRegion,
-    );
+    ).slice(0, 80);
 
-    const sessionId =
+    const rawSessionId =
       typeof body.sessionId === 'string' && body.sessionId.trim()
         ? body.sessionId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120)
         : 'ks_anon';
-    const visitorId =
+    const sessionId = rawSessionId.length >= 4 ? rawSessionId : 'ks_anon';
+    const rawVisitorId =
       typeof body.visitorId === 'string' && body.visitorId.trim()
         ? body.visitorId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120)
         : 'kv_anon';
+    const visitorId = rawVisitorId.length >= 4 ? rawVisitorId : 'kv_anon';
 
-    const createdAt =
-      typeof body.createdAt === 'string' && Number.isFinite(Date.parse(body.createdAt))
-        ? body.createdAt
-        : new Date(nowMs).toISOString();
+    const parsedCreatedMs = typeof body.createdAt === 'string' ? Date.parse(body.createdAt) : NaN;
+    const createdAt = Number.isFinite(parsedCreatedMs)
+      ? new Date(Math.min(nowMs + 5 * 60_000, Math.max(nowMs - 30 * 86_400_000, parsedCreatedMs))).toISOString()
+      : new Date(nowMs).toISOString();
 
     const payload: Record<string, unknown> = {
       id: safeId,

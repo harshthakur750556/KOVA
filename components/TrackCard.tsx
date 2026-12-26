@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useRef } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
 import { ListEnd, ListPlus, Pause, Play } from 'lucide-react';
 import type { SeasonId, Track } from '@/lib/types';
 import { AlbumArt } from './AlbumArt';
@@ -35,27 +34,24 @@ function TrackCardInner({
   onOpenArtist,
 }: TrackCardProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
-  const prefersReduced = useReducedMotion();
   const visible = useRevealVisible(cardRef, index < 5);
 
   return (
-    <motion.div
+    <div
       ref={cardRef}
-      initial={prefersReduced ? false : { opacity: 0, y: 12, scale: 0.98 }}
-      animate={visible ? { opacity: 1, y: 0, scale: 1 } : { opacity: 0, y: 12, scale: 0.98 }}
-      transition={{ duration: 0.34, delay: Math.min((index % 5) * 0.03, 0.12), ease: [0.16, 1, 0.3, 1] }}
-      whileHover={prefersReduced ? undefined : { y: -2 }}
       data-testid="music-track-card"
-      className={`group relative rounded-2xl border overflow-hidden transition-all duration-200 ${
-        variant === 'carousel' ? 'w-[164px] sm:w-[178px] shrink-0 snap-start' : 'w-full'
+      className={`group relative rounded-[16px] border overflow-hidden transition-transform duration-200 hover:-translate-y-0.5 ${
+        variant === 'carousel' ? 'w-[116px] sm:w-[152px] md:w-[164px] shrink-0 snap-start' : 'w-full'
+      } ${
+        visible ? 'opacity-100 translate-y-0' : 'opacity-90 translate-y-1'
       } ${
         active
-          ? 'border-[var(--kova-signal)]/65 bg-[var(--kova-surface)] shadow-[0_10px_28px_rgba(15,23,42,0.10)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.34)]'
-          : 'border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-surface)] hover:border-[var(--kova-glass-border-hover)] shadow-[0_2px_10px_rgba(15,23,42,0.04)] hover:shadow-[0_10px_24px_rgba(15,23,42,0.08)] dark:shadow-[0_6px_20px_rgba(0,0,0,0.18)]'
+          ? 'bg-[var(--kova-surface)] kova-active-card-glow'
+          : 'border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:border-[var(--kova-glass-border-hover)]'
       }`}
     >
-      <div className="p-2.5 sm:p-3">
-        <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-[var(--kova-surface-alt)] mb-2.5">
+      <div className="p-1.5 sm:p-2">
+        <div className="relative aspect-square w-full rounded-[12px] overflow-hidden bg-[var(--kova-surface-alt)] mb-1.5 sm:mb-2">
           <button
             type="button"
             onClick={() => onPlay(track)}
@@ -65,33 +61,33 @@ function TrackCardInner({
             <AlbumArt
               src={track.coverUrl}
               alt={`${track.album} cover`}
-              sizes="(max-width: 640px) 164px, 210px"
+              sizes="(max-width: 640px) 128px, 180px"
               priority={index < 2}
-              className="transition-transform duration-300 ease-out group-hover:scale-[1.04]"
+              className="transition-transform duration-300 ease-out group-hover:scale-[1.03]"
             />
           </button>
 
-          {/* Consumer-grade floating Play/Pause orb */}
+          {/* Translucent dark circular corner Play/Pause badge matching matte obsidian reference */}
           <button
             type="button"
             onClick={() => onPlay(track)}
             aria-label={active && isPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
-            className={`absolute bottom-2 right-2 w-10 h-10 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_8px_20px_rgba(15,23,42,0.28)] flex items-center justify-center transition-all duration-200 cursor-pointer ${
+            className={`absolute bottom-1.5 right-1.5 w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-transform duration-150 active:scale-90 cursor-pointer border ${
               active
-                ? 'opacity-100 translate-y-0'
-                : 'opacity-0 translate-y-1.5 group-hover:opacity-100 group-hover:translate-y-0 focus-visible:opacity-100'
+                ? 'bg-[#9b7bff]/90 text-white border-white/25'
+                : 'bg-[#141418]/75 text-white/95 border-white/15 group-hover:bg-[#141418]/90'
             }`}
           >
             {active && isPlaying ? (
-              <Pause className="w-4 h-4 fill-current" />
+              <Pause className="w-3 h-3 sm:w-3.5 sm:h-3.5 fill-current" />
             ) : (
-              <Play className="w-4 h-4 fill-current ml-0.5" />
+              <Play className="w-3 h-3 sm:w-3.5 sm:h-3.5 fill-current ml-0.5" />
             )}
           </button>
 
-          {/* Subtle quick queue/playlist action pills on hover */}
+          {/* Quick queue/playlist action pills on desktop hover */}
           {(onAddToQueue || (!inPlaylist && onAddToPlaylist)) && (
-            <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-150">
+            <div className="hidden sm:flex absolute top-1.5 right-1.5 items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-150">
               {onAddToQueue && (
                 <button
                   type="button"
@@ -102,9 +98,9 @@ function TrackCardInner({
                   aria-label={`Add ${track.title} to queue`}
                   title="Add to Queue"
                   data-testid="card-add-queue-btn"
-                  className="w-7 h-7 rounded-full bg-black/65 hover:bg-black/85 text-white backdrop-blur-md border border-white/15 flex items-center justify-center transition cursor-pointer"
+                  className="w-6 h-6 rounded-full bg-black/75 hover:bg-black/90 text-white border border-white/15 flex items-center justify-center transition cursor-pointer"
                 >
-                  <ListEnd className="w-3.5 h-3.5" />
+                  <ListEnd className="w-3 h-3" />
                 </button>
               )}
               {!inPlaylist && onAddToPlaylist && (
@@ -116,31 +112,29 @@ function TrackCardInner({
                   }}
                   aria-label={`Add ${track.title} to playlist`}
                   title="Add to Playlist"
-                  className="w-7 h-7 rounded-full bg-black/65 hover:bg-black/85 text-white backdrop-blur-md border border-white/15 flex items-center justify-center transition cursor-pointer"
+                  className="w-6 h-6 rounded-full bg-black/75 hover:bg-black/90 text-white border border-white/15 flex items-center justify-center transition cursor-pointer"
                 >
-                  <ListPlus className="w-3.5 h-3.5" />
+                  <ListPlus className="w-3 h-3" />
                 </button>
               )}
             </div>
           )}
         </div>
 
-        <div className="space-y-0.5 min-w-0 px-0.5">
+        <div className="space-y-0.5 min-w-0 px-0.5 pb-0.5">
           <button
             type="button"
             onClick={() => onPlay(track)}
-            className={`w-full text-left text-[13px] sm:text-sm font-semibold truncate leading-snug cursor-pointer block ${
-              active ? 'text-[var(--kova-signal)]' : 'text-[var(--kova-text)]'
-            }`}
+            className="w-full text-left text-[12px] sm:text-[13px] font-semibold truncate leading-tight cursor-pointer block text-[var(--kova-text)]"
           >
             {track.title}
           </button>
-          <div className="text-[11px] sm:text-xs text-[var(--kova-muted)] truncate leading-snug">
+          <div className="text-[10.5px] sm:text-[11.5px] text-[var(--kova-muted)] truncate leading-tight">
             <ArtistLinks artist={track.artist} onOpenArtist={onOpenArtist} />
           </div>
         </div>
       </div>
-    </motion.div>
+    </div>
   );
 }
 
@@ -155,6 +149,9 @@ export const TrackCard = React.memo(TrackCardInner, (prev, next) => {
     (prev.active ? prev.isPlaying === next.isPlaying : true) &&
     prev.inPlaylist === next.inPlaylist &&
     prev.variant === next.variant &&
+    prev.index === next.index &&
+    prev.season === next.season &&
+    Boolean(prev.onAddToPlaylist) === Boolean(next.onAddToPlaylist) &&
     Boolean(prev.onAddToQueue) === Boolean(next.onAddToQueue) &&
     Boolean(prev.onOpenArtist) === Boolean(next.onOpenArtist)
   );

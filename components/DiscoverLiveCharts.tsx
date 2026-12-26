@@ -130,7 +130,7 @@ export function DiscoverLiveCharts({
                 </linearGradient>
                 <linearGradient id="kovaChartLineGrad" x1="0" y1="0" x2="1" y2="0">
                   <stop offset="0%" stopColor="var(--kova-signal)" />
-                  <stop offset="100%" stopColor="#fb923c" />
+                  <stop offset="100%" stopColor="var(--kova-signal-text)" />
                 </linearGradient>
               </defs>
 
@@ -273,7 +273,7 @@ export function DiscoverLiveCharts({
                           ease: [0.16, 1, 0.3, 1],
                         }}
                         style={{ width: `${g.percent}%`, transformOrigin: 'left center' }}
-                        className="h-full rounded-full bg-gradient-to-r from-[var(--kova-signal)] to-amber-400"
+                        className="h-full rounded-full bg-gradient-to-r from-[var(--kova-signal)] to-[var(--kova-signal-text)]"
                       />
                     </div>
                   </div>
@@ -303,7 +303,7 @@ export function DiscoverLiveCharts({
                           ease: [0.16, 1, 0.3, 1],
                         }}
                         style={{ width: `${pt.score}%`, transformOrigin: 'left center' }}
-                        className="h-full rounded-full bg-gradient-to-r from-[var(--kova-signal)] to-amber-400"
+                        className="h-full rounded-full bg-gradient-to-r from-[var(--kova-signal)] to-[var(--kova-signal-text)]"
                       />
                     </div>
                   </button>

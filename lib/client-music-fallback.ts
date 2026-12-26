@@ -20,7 +20,10 @@ const PIPED_INSTANCES = [
 const SAAVN_SEARCH_API = 'https://saavn.sumit.co/api/search/songs';
 
 const LRCLIB_BASE = 'https://lrclib.net/api';
-const GITHUB_RELEASES_API = 'https://api.github.com/repos/xeno-kova/kova/releases/latest';
+import { isKnownPreviewClipUrl } from './sources-config';
+import { parseLrc, parsePlainLyrics } from './lyrics-engine';
+
+const GITHUB_RELEASES_API = 'https://api.github.com/repos/harshthakur750556/KOVA/releases/latest';
 
 function makeJsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -381,7 +384,7 @@ async function resolveDirectFullAudioClient(
       dls.find((d) => d.quality === '160kbps') ||
       dls[dls.length - 1];
     const url = (pick?.url || pick?.link || '').replace(/^http:\/\//i, 'https://');
-    if (url.startsWith('https://')) {
+    if (url.startsWith('https://') && !isKnownPreviewClipUrl(url)) {
       directCandidates.push({
         url,
         sourceId: 'jiosaavn',
@@ -393,7 +396,7 @@ async function resolveDirectFullAudioClient(
 
   const audiusHits = await fetchAudiusSearch(q, 5, nativeFetch);
   for (const hit of audiusHits.slice(0, 2)) {
-    if (hit.directFullAudioUrl) {
+    if (hit.directFullAudioUrl && !isKnownPreviewClipUrl(hit.directFullAudioUrl)) {
       directCandidates.push({
         url: hit.directFullAudioUrl,
         sourceId: 'audius',
@@ -410,7 +413,7 @@ async function resolveDirectFullAudioClient(
     )) as { items?: Array<{ url?: string; title?: string; duration?: number }> } | null;
     const items = Array.isArray(searchJson?.items) ? searchJson.items : [];
     for (const item of items.slice(0, 3)) {
-      const m = (item.url || '').match(/(?:v=|\/watch\?v=)([a-zA-Z0-9_-]{6,})/);
+      const m = (item.url || '').match(/(?:v=|\/watch\?v=)([a-zA-Z0-9_-]{11})(?:[^a-zA-Z0-9_-]|$)/);
       const vid = m?.[1];
       if (vid && !videoIds.includes(vid)) {
         videoIds.push(vid);
@@ -607,25 +610,43 @@ export async function handleClientIndependentApiFallback(
     const title = (parsed.searchParams.get('title') || '').trim();
     const artist = (parsed.searchParams.get('artist') || '').trim();
     if (!title) {
-      return makeJsonResponse({ ok: false, lyrics: '', synced: false });
+      return makeJsonResponse({ found: false, source: 'none', synced: false, lrcText: '', lines: [] });
     }
     const lrcJson = (await fetchJsonDirect(
       `${LRCLIB_BASE}/get?track_name=${encodeURIComponent(title)}&artist_name=${encodeURIComponent(artist)}`,
       nativeFetch,
       3500,
-    )) as { syncedLyrics?: string; plainLyrics?: string } | null;
+    )) as { syncedLyrics?: string; plainLyrics?: string; trackName?: string; artistName?: string; duration?: number } | null;
 
     const syncedLyrics = lrcJson?.syncedLyrics || '';
     const plainLyrics = lrcJson?.plainLyrics || '';
-    if (syncedLyrics || plainLyrics) {
+    if (syncedLyrics) {
+      const lines = parseLrc(syncedLyrics);
+      if (lines.length > 0) {
+        return makeJsonResponse({
+          found: true,
+          source: 'lrclib',
+          synced: true,
+          lrcText: syncedLyrics,
+          lines,
+          matchedTrack: lrcJson?.trackName || title,
+          matchedArtist: lrcJson?.artistName || artist,
+        });
+      }
+    }
+    if (plainLyrics) {
+      const lines = parsePlainLyrics(plainLyrics, lrcJson?.duration || 180);
       return makeJsonResponse({
-        ok: true,
-        lyrics: syncedLyrics || plainLyrics,
-        synced: Boolean(syncedLyrics),
-        source: 'LRCLIB Direct',
+        found: true,
+        source: 'lrclib',
+        synced: false,
+        lrcText: plainLyrics,
+        lines,
+        matchedTrack: lrcJson?.trackName || title,
+        matchedArtist: lrcJson?.artistName || artist,
       });
     }
-    return makeJsonResponse({ ok: false, lyrics: '', synced: false });
+    return makeJsonResponse({ found: false, source: 'none', synced: false, lrcText: '', lines: [] });
   }
 
   if (pathname === '/api/recommendations') {
@@ -682,20 +703,31 @@ export async function handleClientIndependentApiFallback(
   }
 
   if (pathname === '/api/github-release') {
+    const fallbackPage = 'https://github.com/harshthakur750556/KOVA/releases';
     const gh = await fetchJsonDirect(GITHUB_RELEASES_API, nativeFetch, 3500);
     if (gh && typeof gh === 'object') {
       const rec = gh as { tag_name?: string; html_url?: string; assets?: Array<{ name?: string; browser_download_url?: string; size?: number; download_count?: number }> };
+      const assets = Array.isArray(rec.assets) ? rec.assets : [];
+      const firstDownload = assets.find((a) => typeof a.browser_download_url === 'string')?.browser_download_url || fallbackPage;
       return makeJsonResponse({
         ok: true,
+        repo: 'harshthakur750556/KOVA',
         tagName: rec.tag_name || 'latest',
-        releaseUrl: rec.html_url || 'https://github.com/xeno-kova/kova/releases',
-        assets: rec.assets || [],
+        releasesPageUrl: rec.html_url || fallbackPage,
+        downloadUrl: firstDownload,
+        releaseUrl: rec.html_url || fallbackPage,
+        targets: {},
+        assets,
       });
     }
     return makeJsonResponse({
       ok: true,
+      repo: 'harshthakur750556/KOVA',
       tagName: 'latest',
-      releaseUrl: 'https://github.com/xeno-kova/kova/releases',
+      releasesPageUrl: fallbackPage,
+      downloadUrl: fallbackPage,
+      releaseUrl: fallbackPage,
+      targets: {},
       assets: [],
     });
   }

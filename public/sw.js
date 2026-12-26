@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kova-audio-vault-v6';
+const CACHE_NAME = 'kova-audio-vault-v7';
 const APP_SHELL = [
   '/',
   '/manifest.webmanifest',
@@ -13,8 +13,6 @@ const APP_SHELL = [
   '/covers/tape-study.jpg',
 ];
 
-let bgSession = { isPlaying: false, backgroundEnabled: true, trackTitle: null, trackArtist: null };
-
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(APP_SHELL)).catch(() => undefined));
   self.skipWaiting();
@@ -25,21 +23,6 @@ self.addEventListener('activate', (e) => {
     caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))),
   );
   self.clients.claim();
-});
-
-self.addEventListener('message', (event) => {
-  const data = event.data;
-  if (!data) return;
-  if (data.type === 'KOVA_BG_PLAYBACK') {
-    bgSession = {
-      isPlaying: Boolean(data.isPlaying),
-      backgroundEnabled: Boolean(data.backgroundEnabled),
-      trackTitle: data.trackTitle || null,
-      trackArtist: data.trackArtist || null,
-    };
-  } else if (data.type === 'KOVA_BG_PING' && event.ports && event.ports[0]) {
-    event.ports[0].postMessage({ ok: true, bgSession });
-  }
 });
 
 self.addEventListener('fetch', (e) => {

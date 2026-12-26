@@ -182,7 +182,7 @@ export function MobileNowPlayingSheet({
             ...adaptiveBackdrop.surfaceCssVars,
             background: adaptiveBackdrop.panelBackground,
           }}
-          className="fixed inset-0 z-50 flex flex-col text-[var(--kova-text)] overflow-hidden transition-[background] duration-300"
+          className="kova-preserve-theme fixed inset-0 z-50 flex flex-col text-[var(--kova-text)] overflow-hidden transition-[background] duration-300"
         >
           {/* Seamless Top Bar matched to adaptive backdrop tint (zero hard cutoff line) */}
           <div
@@ -518,10 +518,10 @@ export function MobileNowPlayingSheet({
                         ) : liveLyricStage.phase === 'intro' ? (
                           <motion.div
                             key="lyrics-intro"
-                            initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 10, filter: 'blur(3px)' }}
-                            animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -10, filter: 'blur(3px)' }}
-                            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+                            initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 10 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -10 }}
+                            transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
                             className="space-y-1"
                           >
                             <p className="text-base font-semibold text-[var(--kova-text)] leading-snug">
@@ -536,10 +536,10 @@ export function MobileNowPlayingSheet({
                         ) : (
                           <motion.div
                             key={`${track.id}-${liveLyricStage.activeIndex}`}
-                            initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 12, filter: 'blur(3px)' }}
-                            animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -12, filter: 'blur(3px)' }}
-                            transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
+                            initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 12 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -12 }}
+                            transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
                             className="space-y-1"
                           >
                             <p className="text-base sm:text-lg font-bold tracking-tight text-[var(--kova-text)] leading-snug line-clamp-2">
@@ -561,8 +561,8 @@ export function MobileNowPlayingSheet({
                     <div className="relative h-6 flex items-center">
                       <div className="w-full h-1.5 rounded-full bg-[var(--kova-surface-alt)] overflow-hidden">
                         <div
-                          className="h-full bg-[var(--kova-signal)] rounded-full transition-[width] duration-150"
-                          style={{ width: `${progressPct}%` }}
+                          className="h-full w-full bg-[var(--kova-signal)] rounded-full origin-left transition-transform duration-150 will-change-transform"
+                          style={{ transform: `scaleX(${progressPct / 100})` }}
                         />
                       </div>
                       <div

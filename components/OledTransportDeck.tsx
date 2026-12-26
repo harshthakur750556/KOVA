@@ -137,7 +137,7 @@ export function OledTransportDeck({
   return (
     <footer
       data-testid="oled-transport-deck"
-      className="hidden lg:block shrink-0 px-3 pb-3 pt-1 z-30 select-none"
+      className="kova-preserve-theme hidden lg:block shrink-0 px-3 pb-3 pt-1 z-30 select-none"
     >
       <div className="relative rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-deck)] backdrop-blur-2xl shadow-[0_8px_30px_rgba(15,23,42,0.08)] dark:shadow-[0_18px_48px_rgba(0,0,0,0.36)] px-4 py-2.5">
         {/* Live Sound-Synced Flowing Music Wave Background */}
@@ -342,8 +342,8 @@ export function OledTransportDeck({
                 {/* Track rail */}
                 <div className="relative w-full h-1.5 rounded-full bg-[var(--kova-surface-alt)] overflow-hidden">
                   <div
-                    className="h-full bg-[var(--kova-signal)] rounded-full transition-[width] duration-150"
-                    style={{ width: `${progressPct}%` }}
+                    className="h-full w-full bg-[var(--kova-signal)] rounded-full origin-left transition-transform duration-150 will-change-transform"
+                    style={{ transform: `scaleX(${Math.max(0, Math.min(1, progressPct / 100))})` }}
                   />
                 </div>
 

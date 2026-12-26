@@ -228,7 +228,7 @@ const KovaWidgetWaveCanvas = React.memo(function KovaWidgetWaveCanvas({
         const isLight = themeRef.current === 'light';
         const signal =
           getComputedStyle(document.documentElement).getPropertyValue('--kova-signal').trim() ||
-          '#ff6200';
+          '#9b7bff';
 
         const xs: number[] = [];
         const leadUpper: number[] = [];

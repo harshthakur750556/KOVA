@@ -117,6 +117,9 @@ interface WidgetAndroidBridge {
     youtubeVideoId: string,
   ) => void;
   stopHeadlessPlayback?: () => void;
+  consumePendingResumeSnapshot?: () => string;
+  isIgnoringBatteryOptimizations?: () => boolean;
+  requestBatteryOptimizationExemption?: () => boolean;
 }
 
 export function sanitizeDirectHttpsUrl(raw?: string | null): string | undefined {
@@ -602,24 +605,117 @@ function buildAndroidWidgetStateSignature(snapshot: WidgetStateSnapshot): string
   ].join('|');
 }
 
+let lastLocalWidgetSig = '';
+let lastLocalWidgetPublishedAt = 0;
+
+function buildGeneralWidgetStateSignature(snapshot: WidgetStateSnapshot): string {
+  return [
+    snapshot.theme,
+    snapshot.isPlaying ? '1' : '0',
+    snapshot.isBuffering ? '1' : '0',
+    snapshot.activePlaylistId || '',
+    snapshot.activePlaylistName || '',
+    snapshot.repeatMode || '',
+    snapshot.shuffle ? '1' : '0',
+    snapshot.activeSourceLabel || '',
+    snapshot.currentTrack?.id || '',
+    snapshot.currentTrack?.title || '',
+    snapshot.currentTrack?.artist || '',
+    Math.floor((snapshot.currentTimeSec || 0) / 2),
+    Math.round(snapshot.durationSec || 0),
+    snapshot.playlists.length,
+    snapshot.tracks.length,
+    snapshot.activeLyric || '',
+  ].join('|');
+}
+
+export function consumeAndroidPendingResumeSnapshot(): AndroidWidgetPlaybackSnapshot | null {
+  const android = getWidgetAndroidBridge();
+  if (!android?.consumePendingResumeSnapshot) return null;
+  try {
+    const raw = android.consumePendingResumeSnapshot();
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AndroidWidgetPlaybackSnapshot> & {
+      trackId?: string;
+      positionMs?: number;
+    };
+    if (!parsed || typeof parsed !== 'object') return null;
+    const resolvedTrackId = String(parsed.currentTrackId || parsed.trackId || '');
+    const resolvedPosSec =
+      typeof parsed.positionSec === 'number' && Number.isFinite(parsed.positionSec)
+        ? Math.max(0, parsed.positionSec)
+        : typeof parsed.positionMs === 'number' && Number.isFinite(parsed.positionMs)
+          ? Math.max(0, parsed.positionMs / 1000)
+          : 0;
+    const rawDurationSec = Number(parsed.durationSec);
+    return {
+      playlistId: String(parsed.playlistId || ''),
+      playlistName: String(parsed.playlistName || 'Library'),
+      currentIndex: Number(parsed.currentIndex || 0),
+      currentTrackId: resolvedTrackId,
+      title: String(parsed.title || ''),
+      artist: String(parsed.artist || ''),
+      album: String(parsed.album || ''),
+      isPlaying: Boolean(parsed.isPlaying),
+      headlessActive: Boolean(parsed.headlessActive),
+      ...(parsed.stoppedOnResume !== undefined ? { stoppedOnResume: Boolean(parsed.stoppedOnResume) } : {}),
+      ...(parsed.playIntent !== undefined ? { playIntent: Boolean(parsed.playIntent) } : {}),
+      positionSec: resolvedPosSec,
+      durationSec: Number.isFinite(rawDurationSec) && rawDurationSec > 0 ? rawDurationSec : 0,
+      updatedAt: Number(parsed.updatedAt || 0),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function isAndroidIgnoringBatteryOptimizations(): boolean {
+  const android = getWidgetAndroidBridge();
+  if (!android?.isIgnoringBatteryOptimizations) return true;
+  try {
+    return Boolean(android.isIgnoringBatteryOptimizations());
+  } catch {
+    return true;
+  }
+}
+
+export function requestAndroidBatteryOptimizationExemption(): boolean {
+  const android = getWidgetAndroidBridge();
+  if (!android?.requestBatteryOptimizationExemption) return false;
+  try {
+    return Boolean(android.requestBatteryOptimizationExemption());
+  } catch {
+    return false;
+  }
+}
+
 export function publishWidgetState(snapshot: WidgetStateSnapshot): void {
   if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(WIDGET_STORAGE_KEY, JSON.stringify(snapshot));
-  } catch {
-    /* ignore storage quota */
-  }
+  const now = Date.now();
+  const generalSig = buildGeneralWidgetStateSignature(snapshot);
+  const shouldBroadcastLocal =
+    generalSig !== lastLocalWidgetSig || now - lastLocalWidgetPublishedAt >= 4000;
 
-  try {
-    const ch = getWidgetBroadcastChannel();
-    ch?.postMessage({ kind: 'state', payload: snapshot });
-  } catch {
-    /* ignore */
-  }
+  if (shouldBroadcastLocal) {
+    lastLocalWidgetSig = generalSig;
+    lastLocalWidgetPublishedAt = now;
+    try {
+      window.localStorage.setItem(WIDGET_STORAGE_KEY, JSON.stringify(snapshot));
+    } catch {
+      /* ignore storage quota */
+    }
 
-  const desktop = getWidgetElectronBridge();
-  if (desktop?.syncWidgetState) {
-    void desktop.syncWidgetState(snapshot).catch(() => {});
+    try {
+      const ch = getWidgetBroadcastChannel();
+      ch?.postMessage({ kind: 'state', payload: snapshot });
+    } catch {
+      /* ignore */
+    }
+
+    const desktop = getWidgetElectronBridge();
+    if (desktop?.syncWidgetState) {
+      void desktop.syncWidgetState(snapshot).catch(() => {});
+    }
   }
 
   const android = getWidgetAndroidBridge();

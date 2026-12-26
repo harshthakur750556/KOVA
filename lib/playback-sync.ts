@@ -62,9 +62,10 @@ export interface MidStreamStallInput {
  * timer throttling causes false elapsed-time jumps without actual playback failure.
  */
 export function shouldTriggerMidStreamRecovery(input: MidStreamStallInput): boolean {
-  const threshold = input.stallThresholdMs ?? 4800;
+  const threshold = input.documentHidden && !input.hasMediaError
+    ? Math.max(input.stallThresholdMs ?? 0, 25_000)
+    : (input.stallThresholdMs ?? 4800);
   if (!input.isPlaying || input.isResolving || input.paused) return false;
-  if (input.documentHidden && !input.hasMediaError) return false;
   if (!Number.isFinite(input.currentTimeSec) || !Number.isFinite(input.lastProgressSec)) return false;
   // Require at least 0.5s of playback or an active stalled clock
   if (input.currentTimeSec > input.lastProgressSec + 0.08) return false;

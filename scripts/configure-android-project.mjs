@@ -1048,6 +1048,7 @@ if (fs.existsSync(manifestPath)) {
     'android.permission.FOREGROUND_SERVICE',
     'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
     'android.permission.POST_NOTIFICATIONS',
+    'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
     'android.permission.REQUEST_INSTALL_PACKAGES',
   ];
   for (const perm of requiredPermissions) {
@@ -3695,9 +3696,17 @@ public class KovaMediaPlaybackService extends Service {
         STREAM_URL_CACHE.put(cacheKey, new CachedStream(url, parseStreamExpiryMs(url)));
     }
 
+    private volatile boolean pausedByTransientFocus = false;
+
     private final AudioManager.OnAudioFocusChangeListener focusListener = focusChange -> {
         if (focusChange == AudioManager.AUDIOFOCUS_LOSS || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
             if (headlessActive && headlessPlayer != null) {
+                boolean wasPlaying = isPlayingState || headlessPreparing;
+                if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT && wasPlaying) {
+                    pausedByTransientFocus = true;
+                } else {
+                    pausedByTransientFocus = false;
+                }
                 if (headlessPrepared) {
                     try {
                         if (headlessPlayer.isPlaying()) headlessPlayer.pause();
@@ -3712,8 +3721,26 @@ public class KovaMediaPlaybackService extends Service {
                 promoteForeground(KovaWidgetStore.getTitle(getApplicationContext()), KovaWidgetStore.getArtist(getApplicationContext()), false);
             }
         } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
-            if (headlessActive && headlessPlayer != null && headlessPrepared && isPlayingState) {
+            if (headlessActive && headlessPlayer != null && headlessPrepared) {
                 try { headlessPlayer.setVolume(1.0f, 1.0f); } catch (Exception ignored) {}
+                if (pausedByTransientFocus) {
+                    pausedByTransientFocus = false;
+                    try {
+                        headlessPlayer.start();
+                        isPlayingState = true;
+                        KovaWidgetStore.setPlayIntent(getApplicationContext(), true);
+                        acquireLocks();
+                        int curIdx = KovaWidgetStore.getCurrentIndex(getApplicationContext());
+                        String curTitle = KovaWidgetStore.getTitle(getApplicationContext());
+                        String curArtist = KovaWidgetStore.getArtist(getApplicationContext());
+                        KovaWidgetStore.updateState(getApplicationContext(), true, curIdx, null, null);
+                        promoteForeground(curTitle, curArtist, true);
+                        startProgressTick(activeRequestSeq, KovaWidgetStore.getCurrentTrackId(getApplicationContext()), curTitle, curArtist);
+                    } catch (Exception ignored) {}
+                }
+            } else if (pausedByTransientFocus && headlessPreparing) {
+                pausedByTransientFocus = false;
+                pendingPauseWhilePreparing = false;
             }
         } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
             if (headlessActive && headlessPlayer != null && headlessPrepared) {
@@ -3932,6 +3959,7 @@ public class KovaMediaPlaybackService extends Service {
                 try {
                     if (headlessPlayer.isPlaying()) {
                         long pos = Math.max(0L, headlessPlayer.getCurrentPosition());
+                        MainActivity.setLastActivePositionFromService(pos);
                         KovaWidgetStore.updateStreamContext(getApplicationContext(), trackId, title, artist, "", pos);
                         KovaWidgetStore.notifyWidgets(getApplicationContext(), false);
                     }
@@ -3984,11 +4012,12 @@ public class KovaMediaPlaybackService extends Service {
         try {
             mediaSession = new MediaSession(this, "KovaStudioMediaSession");
             mediaSession.setCallback(new MediaSession.Callback() {
-                @Override public void onPlay() { handleCommand(ACTION_WIDGET_PLAY_PAUSE, -1); }
+                @Override public void onPlay() { handleCommand(ACTION_PLAY, -1); }
                 @Override public void onPause() { handleCommand(ACTION_PAUSE, -1); }
                 @Override public void onStop() { handleCommand(ACTION_PAUSE, -1); }
                 @Override public void onSkipToNext() { handleCommand(ACTION_WIDGET_NEXT, -1); }
                 @Override public void onSkipToPrevious() { handleCommand(ACTION_WIDGET_PREV, -1); }
+                @Override public void onSeekTo(long pos) { seekHeadlessTo(pos); }
             });
             mediaSession.setActive(true);
         } catch (Exception ignored) {}
@@ -5002,6 +5031,25 @@ public class KovaMediaPlaybackService extends Service {
         });
     }
 
+    private void seekHeadlessTo(long posMs) {
+        long clamped = Math.max(0L, posMs);
+        if (headlessPlayer != null && headlessPrepared) {
+            try {
+                headlessPlayer.seekTo((int) clamped);
+                String curTid = KovaWidgetStore.getCurrentTrackId(getApplicationContext());
+                if (curTid != null && !curTid.isEmpty()) {
+                    KovaWidgetStore.updateStreamContext(getApplicationContext(), curTid, null, null, "", clamped);
+                }
+                updateMediaSession(
+                    KovaWidgetStore.getTitle(this),
+                    KovaWidgetStore.getArtist(this),
+                    KovaWidgetStore.getPlaylistName(this),
+                    isPlayingState
+                );
+            } catch (Exception ignored) {}
+        }
+    }
+
     private void handleCommand(String action, int explicitIndex) {
         if (ACTION_WIDGET_CYCLE_PLAYLIST.equals(action)) {
             if (MainActivity.isForegroundVisible() && !headlessActive) {
@@ -5016,14 +5064,17 @@ public class KovaMediaPlaybackService extends Service {
             return;
         }
 
-        // Only route commands to WebView when the app UI is genuinely visible on screen
-        if (MainActivity.isForegroundVisible() && !headlessActive) {
+        // Route commands to WebView when it is genuinely alive and owning playback (foreground OR backgrounded WebView session).
+        if (!headlessActive && MainActivity.isActiveInstanceAlive() && (MainActivity.isForegroundVisible() || isPlayingState || ACTION_PAUSE.equals(action))) {
             if (ACTION_WIDGET_PLAY_PAUSE.equals(action) || ACTION_PLAY_PAUSE.equals(action)) {
                 MainActivity.dispatchJsMediaEvent("kova-media-play-pause");
             } else if (ACTION_PLAY.equals(action)) {
                 MainActivity.dispatchJsMediaEvent("kova-media-play");
             } else if (ACTION_PAUSE.equals(action)) {
                 MainActivity.dispatchJsMediaEvent("kova-media-pause");
+                isPlayingState = false;
+                releaseLocks();
+                promoteForeground(KovaWidgetStore.getTitle(this), KovaWidgetStore.getArtist(this), false);
             } else if (ACTION_WIDGET_NEXT.equals(action) || ACTION_NEXT.equals(action)) {
                 MainActivity.dispatchJsMediaEvent("kova-media-next");
             } else if (ACTION_WIDGET_PREV.equals(action) || ACTION_PREV.equals(action)) {
@@ -5044,6 +5095,7 @@ public class KovaMediaPlaybackService extends Service {
         } else if (ACTION_WIDGET_PREV.equals(action) || ACTION_PREV.equals(action)) {
             playHeadlessTrackAt(curIdx - 1, 0L, true);
         } else if (ACTION_PAUSE.equals(action)) {
+            pausedByTransientFocus = false;
             if (headlessPlayer != null && headlessPrepared) {
                 try { if (headlessPlayer.isPlaying()) headlessPlayer.pause(); } catch (Exception ignored) {}
             } else if (headlessPlayer != null || headlessPreparing) {
@@ -5086,11 +5138,12 @@ public class KovaMediaPlaybackService extends Service {
                     false
                 );
                 KovaWidgetStore.updateState(this, false, curIdx, KovaWidgetStore.getTitle(this), statusLabel);
-                promoteForeground(KovaWidgetStore.getTitle(this), statusLabel, false);
+                promoteForeground(KovaWidgetStore.getTitle(this), statusLabel, false, playWhenReady);
             } else if (headlessPlayer != null) {
                 boolean currentlyPlaying = false;
                 try { currentlyPlaying = headlessPlayer.isPlaying(); } catch (Exception ignored) {}
                 if (currentlyPlaying && !ACTION_PLAY.equals(action)) {
+                    pausedByTransientFocus = false;
                     try { headlessPlayer.pause(); } catch (Exception ignored) {}
                     isPlayingState = false;
                     KovaWidgetStore.setPlayIntent(this, false);
@@ -5100,6 +5153,7 @@ public class KovaMediaPlaybackService extends Service {
                     promoteForeground(KovaWidgetStore.getTitle(this), KovaWidgetStore.getArtist(this), false);
                 } else {
                     try {
+                        pausedByTransientFocus = false;
                         requestAudioFocusForPlayback();
                         headlessPlayer.start();
                         isPlayingState = true;
@@ -5121,20 +5175,37 @@ public class KovaMediaPlaybackService extends Service {
     private void updateMediaSession(String title, String artist, String album, boolean isPlaying) {
         if (mediaSession == null) return;
         try {
+            long durMs = Math.max(0L, KovaWidgetStore.getDurationSec(this) * 1000L);
+            long posMs = KovaWidgetStore.getCurrentPositionMs(this);
+            if (headlessPlayer != null && headlessPrepared) {
+                try {
+                    long cur = headlessPlayer.getCurrentPosition();
+                    if (cur >= 0L) posMs = cur;
+                    int d = headlessPlayer.getDuration();
+                    if (d > 0) durMs = d;
+                } catch (Exception ignored) {}
+            }
             MediaMetadata.Builder meta = new MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, title != null && !title.isEmpty() ? title : "KOVA Studio Audio")
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, artist != null && !artist.isEmpty() ? artist : "KOVA")
                 .putString(MediaMetadata.METADATA_KEY_ALBUM, album != null ? album : "KOVA");
+            if (durMs > 0L) {
+                meta.putLong(MediaMetadata.METADATA_KEY_DURATION, durMs);
+            }
             mediaSession.setMetadata(meta.build());
 
             long actions = PlaybackState.ACTION_PLAY
                 | PlaybackState.ACTION_PAUSE
                 | PlaybackState.ACTION_PLAY_PAUSE
                 | PlaybackState.ACTION_SKIP_TO_NEXT
-                | PlaybackState.ACTION_SKIP_TO_PREVIOUS;
+                | PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                | PlaybackState.ACTION_SEEK_TO;
+            int pbState = isPlaying
+                ? PlaybackState.STATE_PLAYING
+                : (headlessPreparing ? PlaybackState.STATE_BUFFERING : PlaybackState.STATE_PAUSED);
             PlaybackState state = new PlaybackState.Builder()
                 .setActions(actions)
-                .setState(isPlaying ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, PlaybackState.PLAYBACK_POSITION_UNKNOWN, isPlaying ? 1.0f : 0.0f)
+                .setState(pbState, posMs >= 0L ? posMs : PlaybackState.PLAYBACK_POSITION_UNKNOWN, isPlaying ? 1.0f : 0.0f)
                 .build();
             mediaSession.setPlaybackState(state);
             if (!mediaSession.isActive()) {
@@ -5167,8 +5238,9 @@ public class KovaMediaPlaybackService extends Service {
                     wakeLock.setReferenceCounted(false);
                 }
             }
-            if (wakeLock != null && !wakeLock.isHeld()) {
-                wakeLock.acquire(30L * 60L * 1000L);
+            if (wakeLock != null) {
+                // Re-acquire with fresh 60-minute lease so long background sessions never silently drop CPU wake lock.
+                wakeLock.acquire(60L * 60L * 1000L);
             }
         } catch (Exception ignored) {}
 
@@ -5176,7 +5248,10 @@ public class KovaMediaPlaybackService extends Service {
             if (wifiLock == null) {
                 WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
                 if (wm != null) {
-                    wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL, "KOVA:MediaWifiLock");
+                    int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                        ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                        : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+                    wifiLock = wm.createWifiLock(mode, "KOVA:MediaWifiLock");
                     wifiLock.setReferenceCounted(false);
                 }
             }
@@ -5202,7 +5277,7 @@ public class KovaMediaPlaybackService extends Service {
         return PendingIntent.getService(this, reqCode, i, flags);
     }
 
-    private Notification buildNotification(String title, String artist, boolean isPlaying) {
+    private Notification buildNotification(String title, String artist, boolean isPlaying, boolean ongoing) {
         Intent openIntent = new Intent(this, MainActivity.class);
         openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         int openFlags = PendingIntent.FLAG_UPDATE_CURRENT;
@@ -5214,10 +5289,10 @@ public class KovaMediaPlaybackService extends Service {
             : new Notification.Builder(this);
 
         builder.setContentTitle(title != null && !title.isEmpty() ? title : "KOVA Studio Audio")
-            .setContentText(artist != null && !artist.isEmpty() ? artist : (isPlaying ? "Playing in background" : "Paused"))
-            .setSmallIcon(getApplicationInfo().icon)
+            .setContentText(artist != null && !artist.isEmpty() ? artist : (isPlaying ? "Playing in background" : (ongoing ? "Loading…" : "Paused")))
+            .setSmallIcon(R.drawable.kova_ic_play)
             .setContentIntent(contentIntent)
-            .setOngoing(isPlaying)
+            .setOngoing(ongoing)
             .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .addAction(new Notification.Action.Builder(R.drawable.kova_ic_prev, "Prev", actionPendingIntent(ACTION_PREV, 101)).build())
@@ -5237,23 +5312,44 @@ public class KovaMediaPlaybackService extends Service {
     }
 
     private void promoteForeground(String title, String artist, boolean isPlaying) {
+        promoteForeground(title, artist, isPlaying, isPlaying || headlessPreparing);
+    }
+
+    private void promoteForeground(String title, String artist, boolean isPlaying, boolean ongoing) {
         updateMediaSession(title, artist, KovaWidgetStore.getPlaylistName(this), isPlaying);
-        Notification notif = buildNotification(title, artist, isPlaying);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-        } else {
-            startForeground(NOTIFICATION_ID, notif);
+        Notification notif = buildNotification(title, artist, isPlaying, ongoing);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } else {
+                startForeground(NOTIFICATION_ID, notif);
+            }
+        } catch (Throwable err) {
+            KovaBetaLogger.log(getApplicationContext(), "WARN", "SVC_STATE", "startForeground failed: " + err.getClass().getSimpleName() + ":" + err.getMessage());
         }
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        String action = intent != null ? intent.getAction() : ACTION_UPDATE;
+        if (intent == null) {
+            boolean shouldResume = KovaWidgetStore.getPlayIntent(this);
+            KovaBetaLogger.log(getApplicationContext(), "INFO", "SVC_CMD", "null intent restart shouldResume=" + shouldResume);
+            if (shouldResume) {
+                promoteForeground(KovaWidgetStore.getTitle(this), "Resuming…", false, true);
+                playHeadlessTrackAt(KovaWidgetStore.getCurrentIndex(this), KovaWidgetStore.getCurrentPositionMs(this), true);
+                return START_STICKY;
+            }
+            releaseLocks();
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        String action = intent.getAction() != null ? intent.getAction() : ACTION_UPDATE;
         KovaBetaLogger.log(getApplicationContext(), "INFO", "SVC_CMD", "action=" + action + " fgVisible=" + MainActivity.isForegroundVisible() + " headless=" + headlessActive);
         if (ACTION_STOP.equals(action)) {
-            boolean fromApp = intent != null && intent.getBooleanExtra("fromApp", false);
-            if (headlessActive || (!fromApp && isPlayingState)) return START_STICKY;
+            boolean fromApp = intent.getBooleanExtra("fromApp", false);
+            if (headlessActive || headlessPreparing || (!fromApp && isPlayingState)) return START_STICKY;
             isPlayingState = false;
+            pausedByTransientFocus = false;
             releaseLocks();
             if (mediaSession != null) {
                 try { mediaSession.setActive(false); } catch (Exception ignored) {}
@@ -5265,25 +5361,29 @@ public class KovaMediaPlaybackService extends Service {
         }
         if (ACTION_STOP_HEADLESS.equals(action)) {
             activeRequestSeq += 1;
+            pausedByTransientFocus = false;
             stopHeadlessPlayer();
             return START_STICKY;
         }
         if (ACTION_HANDOFF_PLAY.equals(action)) {
-            boolean hasStream = intent != null && intent.getStringExtra("streamUrl") != null && intent.getStringExtra("streamUrl").startsWith("https://");
-            promoteForeground(KovaWidgetStore.getTitle(this), hasStream ? KovaWidgetStore.getArtist(this) : "Loading stream…", hasStream);
+            String hTitle = intent.getStringExtra("title");
+            if (hTitle == null || hTitle.isEmpty()) hTitle = KovaWidgetStore.getTitle(this);
+            boolean hasStream = intent.getStringExtra("streamUrl") != null && intent.getStringExtra("streamUrl").startsWith("https://");
+            promoteForeground(hTitle, hasStream ? (intent.getStringExtra("artist") != null ? intent.getStringExtra("artist") : KovaWidgetStore.getArtist(this)) : "Loading stream…", false, true);
             startHandoffPlayback(intent);
             return START_STICKY;
         }
         if (ACTION_PLAY_NATIVE_STREAM.equals(action)) {
-            String streamUrl = intent != null ? intent.getStringExtra("streamUrl") : "";
-            String trackId = intent != null ? intent.getStringExtra("trackId") : "";
-            String title = intent != null && intent.getStringExtra("title") != null ? intent.getStringExtra("title") : KovaWidgetStore.getTitle(this);
-            String artist = intent != null && intent.getStringExtra("artist") != null ? intent.getStringExtra("artist") : KovaWidgetStore.getArtist(this);
-            String headersJson = intent != null ? intent.getStringExtra("headersJson") : "";
-            long posMs = intent != null ? intent.getLongExtra("positionMs", 0L) : 0L;
+            String streamUrl = intent.getStringExtra("streamUrl");
+            String trackId = intent.getStringExtra("trackId");
+            String title = intent.getStringExtra("title") != null ? intent.getStringExtra("title") : KovaWidgetStore.getTitle(this);
+            String artist = intent.getStringExtra("artist") != null ? intent.getStringExtra("artist") : KovaWidgetStore.getArtist(this);
+            String headersJson = intent.getStringExtra("headersJson");
+            long posMs = intent.getLongExtra("positionMs", 0L);
             if (streamUrl != null && streamUrl.startsWith("https://")) {
                 int resolvedIdx = KovaWidgetStore.getCurrentIndex(this);
                 int expectedDurSec = KovaWidgetStore.getDurationSec(this);
+                String knownYtVid = "";
                 if (trackId != null && !trackId.isEmpty()) {
                     JSONArray tracks = KovaWidgetStore.getTracks(this);
                     for (int i = 0; i < tracks.length(); i++) {
@@ -5292,6 +5392,7 @@ public class KovaMediaPlaybackService extends Service {
                             resolvedIdx = i;
                             int tdur = item.optInt("durationSec", 0);
                             if (tdur > 0) expectedDurSec = tdur;
+                            knownYtVid = extractTrackYoutubeVideoId(item);
                             break;
                         }
                     }
@@ -5300,16 +5401,19 @@ public class KovaMediaPlaybackService extends Service {
                 String traceId = nextTraceId("nat");
                 activeTraceId = traceId;
                 KovaYtDlpEngine.cancelActiveResolve("svc");
-                promoteForeground(title, "Loading…", false);
-                startHeadlessSourceWithHeaders(reqSeq, traceId, resolvedIdx, trackId, title, artist, streamUrl, expectedDurSec, posMs, false, headersJson, true);
+                KovaYtDlpEngine.cancelActiveResolve("pf");
+                KovaWidgetStore.setPlayIntent(this, true);
+                acquireLocks();
+                promoteForeground(title, "Loading…", false, true);
+                startHeadlessSourceWithHeaders(reqSeq, traceId, resolvedIdx, trackId, title, artist, streamUrl, expectedDurSec, posMs, true, headersJson, true, knownYtVid);
             }
-            long launchGen = intent != null ? intent.getLongExtra("launchGen", 0L) : 0L;
+            long launchGen = intent.getLongExtra("launchGen", 0L);
             MainActivity.clearPendingNativeStreamLaunch(launchGen);
             return START_STICKY;
         }
         if (ACTION_WIDGET_PLAY_INDEX.equals(action)) {
-            promoteForeground(KovaWidgetStore.getTitle(this), KovaWidgetStore.getArtist(this), true);
-            int idx = intent != null ? intent.getIntExtra("trackIndex", -1) : -1;
+            promoteForeground(KovaWidgetStore.getTitle(this), "Loading…", false, true);
+            int idx = intent.getIntExtra("trackIndex", -1);
             handleCommand(action, idx);
             return START_STICKY;
         }
@@ -5324,8 +5428,8 @@ public class KovaMediaPlaybackService extends Service {
         }
 
         // App WebView explicitly synced active playback -> preserve recent matching native stream handoff, otherwise take over cleanly
-        String updateTrackId = intent != null ? intent.getStringExtra("trackId") : "";
-        boolean isPlaying = intent == null || intent.getBooleanExtra("isPlaying", true);
+        String updateTrackId = intent.getStringExtra("trackId");
+        boolean isPlaying = intent.getBooleanExtra("isPlaying", true);
         long nativeAgeMs = SystemClock.elapsedRealtime() - activeNativeStreamStartedAtMs;
         boolean matchesRecentNativeStream = !activeNativeStreamTrackId.isEmpty()
             && activeNativeStreamStartedAtMs > 0L
@@ -5348,9 +5452,8 @@ public class KovaMediaPlaybackService extends Service {
         if (headlessActive || headlessPlayer != null) {
             stopHeadlessPlayer();
         }
-        String title = intent != null ? intent.getStringExtra("title") : "KOVA Studio";
-        String artist = intent != null ? intent.getStringExtra("artist") : "Playing in background";
-        String album = intent != null ? intent.getStringExtra("album") : "KOVA";
+        String title = intent.getStringExtra("title") != null ? intent.getStringExtra("title") : "KOVA Studio";
+        String artist = intent.getStringExtra("artist") != null ? intent.getStringExtra("artist") : "Playing in background";
         isPlayingState = isPlaying;
         if (isPlaying) acquireLocks();
         else releaseLocks();
@@ -5360,10 +5463,10 @@ public class KovaMediaPlaybackService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        KovaBetaLogger.log(getApplicationContext(), "INFO", "SVC_TASK", "onTaskRemoved isPlayingState=" + isPlayingState + " headlessActive=" + headlessActive);
-        if (isPlayingState && !headlessActive) {
+        KovaBetaLogger.log(getApplicationContext(), "INFO", "SVC_TASK", "onTaskRemoved isPlayingState=" + isPlayingState + " headlessActive=" + headlessActive + " preparing=" + headlessPreparing);
+        if ((isPlayingState || KovaWidgetStore.getPlayIntent(this)) && !headlessActive && !headlessPreparing) {
             startHandoffPlayback(null);
-        } else if (!isPlayingState && !MainActivity.isActiveInstanceAlive()) {
+        } else if (!isPlayingState && !headlessActive && !headlessPreparing && !MainActivity.isActiveInstanceAlive()) {
             releaseLocks();
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(Service.STOP_FOREGROUND_REMOVE);
             else stopForeground(true);
@@ -5498,11 +5601,21 @@ public class MainActivity extends BridgeActivity {
         });
     }
 
+    private static volatile String pendingResumeSnapshotJson = null;
+
+    public static void setLastActivePositionFromService(long posMs) {
+        MainActivity inst = activeInstance;
+        if (inst != null && posMs >= 0L) {
+            inst.lastActivePositionMs = posMs;
+        }
+    }
+
     private void keepWebViewActiveInBackground(boolean notifyRecover) {
         if (!backgroundPlaybackActive || this.bridge == null || this.bridge.getWebView() == null) return;
         WebView webView = this.bridge.getWebView();
         webView.onResume();
         webView.resumeTimers();
+        bgHandler.removeCallbacksAndMessages(null);
         Runnable assertActive = () -> {
             if (!backgroundPlaybackActive || this.bridge == null || this.bridge.getWebView() == null) return;
             WebView wv = this.bridge.getWebView();
@@ -5557,6 +5670,11 @@ public class MainActivity extends BridgeActivity {
         if (this.bridge != null && this.bridge.getWebView() != null) {
             WebView webView = this.bridge.getWebView();
             webView.getSettings().setMediaPlaybackRequiresUserGesture(false);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                try {
+                    webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
+                } catch (Throwable ignored) {}
+            }
             webView.addJavascriptInterface(new KovaAuthBridge(), "KovaAndroidAuth");
             webView.addJavascriptInterface(new KovaBackgroundBridge(), "KovaAndroidBackground");
             webView.addJavascriptInterface(new KovaYtDlpBridge(), "KovaAndroidYtDlp");
@@ -5570,6 +5688,7 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         foregroundVisible = true;
+        bgHandler.removeCallbacksAndMessages(null);
         boolean wasHeadless = KovaWidgetStore.isHeadlessActive(getApplicationContext());
         boolean stoppedOnResume = false;
         String capturedSnapJson = null;
@@ -5577,6 +5696,9 @@ public class MainActivity extends BridgeActivity {
         if (wasHeadless) {
             try {
                 capturedSnapJson = KovaMediaPlaybackService.captureResumeSnapshot(getApplicationContext());
+                if (capturedSnapJson != null && !capturedSnapJson.isEmpty()) {
+                    pendingResumeSnapshotJson = capturedSnapJson;
+                }
                 Intent stopHeadless = new Intent(getApplicationContext(), KovaMediaPlaybackService.class);
                 stopHeadless.setAction(KovaMediaPlaybackService.ACTION_STOP_HEADLESS);
                 startService(stopHeadless);
@@ -5588,7 +5710,7 @@ public class MainActivity extends BridgeActivity {
             }
         }
         dispatchWidgetSyncSnapshot(stoppedOnResume, capturedSnapJson);
-        if (backgroundPlaybackActive && this.bridge != null && this.bridge.getWebView() != null) {
+        if ((backgroundPlaybackActive || stoppedOnResume) && this.bridge != null && this.bridge.getWebView() != null) {
             final boolean fgStopped = stoppedOnResume;
             this.bridge.getWebView().post(() -> {
                 String js = "window.dispatchEvent(new CustomEvent('kova-bg-foreground',{detail:{stoppedOnResume:" + fgStopped + "}}));";
@@ -5644,8 +5766,10 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onDestroy() {
         foregroundVisible = false;
-        KovaBetaLogger.log(getApplicationContext(), "INFO", "APP_LIFE", "MainActivity onDestroy configChange=" + isChangingConfigurations() + " bgActive=" + backgroundPlaybackActive + " track=" + lastActiveTitle);
-        if (!isChangingConfigurations() && backgroundPlaybackActive) {
+        bgHandler.removeCallbacksAndMessages(null);
+        boolean alreadyHeadless = KovaWidgetStore.isHeadlessActive(getApplicationContext());
+        KovaBetaLogger.log(getApplicationContext(), "INFO", "APP_LIFE", "MainActivity onDestroy configChange=" + isChangingConfigurations() + " bgActive=" + backgroundPlaybackActive + " alreadyHeadless=" + alreadyHeadless + " track=" + lastActiveTitle);
+        if (!isChangingConfigurations() && backgroundPlaybackActive && !alreadyHeadless) {
             try {
                 Intent handoff = new Intent(getApplicationContext(), KovaMediaPlaybackService.class);
                 handoff.setAction(KovaMediaPlaybackService.ACTION_HANDOFF_PLAY);
@@ -5999,6 +6123,50 @@ public class MainActivity extends BridgeActivity {
             String out = pendingWidgetIntent;
             pendingWidgetIntent = null;
             return out != null ? out : "";
+        }
+
+        @JavascriptInterface
+        public String consumePendingResumeSnapshot() {
+            String out = pendingResumeSnapshotJson;
+            pendingResumeSnapshotJson = null;
+            return out != null ? out : "";
+        }
+
+        @JavascriptInterface
+        public boolean isIgnoringBatteryOptimizations() {
+            try {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
+                android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+                return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean requestBatteryOptimizationExemption() {
+            try {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
+                android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+                if (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName())) return true;
+                runOnUiThread(() -> {
+                    try {
+                        Intent intent = new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                        intent.setData(Uri.parse("package:" + getPackageName()));
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(intent);
+                    } catch (Throwable ignored) {
+                        try {
+                            Intent fallback = new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                            fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(fallback);
+                        } catch (Throwable ignored2) {}
+                    }
+                });
+                return true;
+            } catch (Throwable ignored) {
+                return false;
+            }
         }
 
         @JavascriptInterface

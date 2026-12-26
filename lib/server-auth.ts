@@ -160,7 +160,7 @@ export async function firestoreListCollection<T = Record<string, unknown>>(
       cache: 'no-store',
     });
     if (!res.ok) {
-      break;
+      throw new Error(`Firestore list failed for ${cleanPath} (${res.status})`);
     }
     const data = (await res.json()) as {
       documents?: FirestoreDocument[];

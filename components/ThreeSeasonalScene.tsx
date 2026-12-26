@@ -620,9 +620,8 @@ export function ThreeSeasonalScene({ season, theme = 'dark' }: ThreeSeasonalScen
     let lastDrawMs = 0;
 
     const tick = () => {
-      if (disposed) return;
-      if (contextLost || document.hidden) {
-        timerId = setTimeout(tick, 320);
+      if (disposed || contextLost || document.hidden) {
+        rafId = 0;
         return;
       }
 
@@ -651,16 +650,31 @@ export function ThreeSeasonalScene({ season, theme = 'dark' }: ThreeSeasonalScen
       rafId = window.requestAnimationFrame(tick);
     };
 
+    const onVisibility = () => {
+      if (disposed || contextLost || reducedMotion || isSoftwareGl) return;
+      if (document.hidden) {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (!rafId) {
+        lastTime = performance.now();
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
     if (isSoftwareGl || probeLowPowerDevice() || reducedMotion) {
       // Render a single crisp static frame on software WebGL / low-power hardware so UI & wave stay 60fps
       renderer.render(scene, camera);
-    } else {
+    } else if (!document.hidden) {
       rafId = window.requestAnimationFrame(tick);
     }
 
     return () => {
       disposed = true;
       rebuildFnRef.current = null;
+      document.removeEventListener('visibilitychange', onVisibility);
       resizeObserver.disconnect();
       if (rafId) window.cancelAnimationFrame(rafId);
       if (timerId) clearTimeout(timerId);

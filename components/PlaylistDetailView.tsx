@@ -170,7 +170,7 @@ export function PlaylistDetailView({
               data-testid="playlist-play-all"
               onClick={() => onPlayAll(visibleTracks.length > 0 ? visibleTracks : tracks)}
               disabled={tracks.length === 0}
-              className="w-11 h-11 rounded-full bg-[var(--kova-signal)] text-[#050505] hover:brightness-110 active:scale-95 transition flex items-center justify-center shadow-lg shrink-0 cursor-pointer disabled:opacity-40"
+              className="w-11 h-11 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] hover:brightness-110 active:scale-95 transition flex items-center justify-center shadow-lg shrink-0 cursor-pointer disabled:opacity-40"
               aria-label={`Play ${playlist.name}`}
             >
               {isPlaylistPlaying ? (
@@ -261,7 +261,7 @@ export function PlaylistDetailView({
                 <Download className="w-4 h-4 text-[var(--kova-signal)]" />
               )}
               {batchDownload?.active ? (
-                <span className="absolute -top-1.5 -right-1.5 min-w-[20px] h-4 px-1 rounded-full bg-[var(--kova-signal)] text-[#050505] font-mono text-[9px] font-bold flex items-center justify-center tabular-nums shadow">
+                <span className="absolute -top-1.5 -right-1.5 min-w-[20px] h-4 px-1 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] font-mono text-[9px] font-bold flex items-center justify-center tabular-nums shadow">
                   {batchDownload.succeeded ?? batchDownload.done}/{batchDownload.total}
                 </span>
               ) : null}
@@ -389,7 +389,7 @@ export function PlaylistDetailView({
                   onClick={() => setActiveFilter(tab.id)}
                   className={`h-8 px-3 rounded-lg font-mono text-[11px] transition cursor-pointer whitespace-nowrap ${
                     activeFilter === tab.id
-                      ? 'bg-[var(--kova-signal)] text-[#050505] font-semibold'
+                      ? 'bg-[var(--kova-signal)] text-[var(--kova-on-signal)] font-semibold'
                       : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
                   }`}
                 >
@@ -481,7 +481,7 @@ export function PlaylistDetailView({
                         onPlayTrack(track, visibleTracks);
                       }
                     }}
-                    className={`group w-full text-left rounded-2xl border transition-all grid grid-cols-[32px_minmax(0,1fr)_54px] md:grid-cols-[44px_minmax(0,2.4fr)_minmax(0,1.4fr)_110px_68px] gap-3 md:gap-4 items-center px-3 md:px-4 py-2.5 cursor-pointer ${
+                    className={`kova-cv-auto group w-full text-left rounded-2xl border transition-all grid grid-cols-[32px_minmax(0,1fr)_54px] md:grid-cols-[44px_minmax(0,2.4fr)_minmax(0,1.4fr)_110px_68px] gap-3 md:gap-4 items-center px-3 md:px-4 py-2.5 cursor-pointer ${
                       active
                         ? 'border-[var(--kova-signal)]/50 bg-[var(--kova-signal)]/[0.07]'
                         : 'border-transparent hover:border-[var(--kova-line)] bg-[var(--kova-surface)]/80 hover:bg-[var(--kova-surface-alt)]/75'

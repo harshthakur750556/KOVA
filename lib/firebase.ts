@@ -603,6 +603,11 @@ export async function signInWithGoogleVault(): Promise<User | null> {
 
 export async function signOutVault(): Promise<void> {
   if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem('kova.analytics.sessionId');
+  } catch {
+    /* ignore */
+  }
   await signOut(getFirebaseAuth());
 }
 
@@ -613,7 +618,7 @@ export async function syncUserProfileToCloud(user: User, theme: ThemeMode, quali
       doc(getFirebaseDb(), 'users', user.uid),
       {
         uid: user.uid,
-        displayName: (user.displayName || 'xeno').slice(0, 64),
+        displayName: (user.displayName || 'Listener').slice(0, 64),
         email: user.emailVerified ? (user.email || '') : '',
         theme,
         qualityMode,
@@ -650,20 +655,30 @@ export interface CloudUserProfile {
   playbackState?: CloudPlaybackState;
 }
 
+function sanitizeFirestoreUrl(raw?: string | null, maxLen = 600): string {
+  const s = String(raw || '').trim();
+  if (!s || s.length > maxLen) return '';
+  if (/\s/.test(s)) return '';
+  if (/^https:\/\/[^\s]+$/i.test(s)) return s;
+  if (/^\/[^/\\\s][^\s]*$/.test(s)) return s;
+  return '';
+}
+
 function sanitizeTrackForCloudPlayback(track: Track): Record<string, unknown> {
+  const safeCover = sanitizeFirestoreUrl(track.coverUrl, 600) || '/pwa-512x512.png';
   const safe: Record<string, unknown> = {
-    id: String(track.id || '').slice(0, 128),
+    id: String(track.id || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128),
     title: String(track.title || 'Untitled').slice(0, 180),
     artist: String(track.artist || 'Unknown').slice(0, 140),
     album: String(track.album || 'Single').slice(0, 160),
     year: Number.isFinite(Number(track.year)) ? Math.round(Number(track.year)) : new Date().getFullYear(),
     durationSec: Number.isFinite(Number(track.durationSec)) ? Math.max(1, Math.round(Number(track.durationSec))) : 180,
     codec: track.codec || 'AAC',
-    bitDepth: Number.isFinite(Number(track.bitDepth)) ? Number(track.bitDepth) : 16,
+    bitDepth: Number.isFinite(Number(track.bitDepth)) ? Math.round(Number(track.bitDepth)) : 16,
     sampleRateKhz: Number.isFinite(Number(track.sampleRateKhz)) ? Number(track.sampleRateKhz) : 44.1,
-    bitrateKbps: Number.isFinite(Number(track.bitrateKbps)) ? Number(track.bitrateKbps) : 320,
+    bitrateKbps: Number.isFinite(Number(track.bitrateKbps)) ? Math.round(Number(track.bitrateKbps)) : 320,
     fileSizeBytes: Number.isFinite(Number(track.fileSizeBytes)) ? Math.max(0, Math.round(Number(track.fileSizeBytes))) : 0,
-    coverUrl: String(track.coverUrl || '').slice(0, 600),
+    coverUrl: safeCover,
     source: track.source || 'external',
     synthPreset: String(track.synthPreset || 'solstice').slice(0, 40),
     liked: Boolean(track.liked),
@@ -671,11 +686,12 @@ function sanitizeTrackForCloudPlayback(track: Track): Record<string, unknown> {
     addedAt: String(track.addedAt || new Date().toISOString()),
   };
   if (track.youtubeVideoId) safe.youtubeVideoId = String(track.youtubeVideoId).slice(0, 40);
-  if (track.streamUrl && !track.streamUrl.startsWith('blob:')) safe.streamUrl = String(track.streamUrl).slice(0, 900);
-  if (track.directFullAudioUrl && !track.directFullAudioUrl.startsWith('blob:')) {
-    safe.directFullAudioUrl = String(track.directFullAudioUrl).slice(0, 900);
-  }
-  if (track.externalUrl) safe.externalUrl = String(track.externalUrl).slice(0, 600);
+  const safeStream = sanitizeFirestoreUrl(track.streamUrl, 900);
+  if (safeStream) safe.streamUrl = safeStream;
+  const safeDirect = sanitizeFirestoreUrl(track.directFullAudioUrl, 900);
+  if (safeDirect) safe.directFullAudioUrl = safeDirect;
+  const safeExternal = sanitizeFirestoreUrl(track.externalUrl, 600);
+  if (safeExternal) safe.externalUrl = safeExternal;
   if (track.genre) safe.genre = String(track.genre).slice(0, 80);
   return safe;
 }
@@ -843,21 +859,24 @@ export function subscribeUserProfile(
 }
 
 export async function saveTrackToCloud(uid: string, track: Track): Promise<void> {
+  const safeId = String(track.id || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  if (!safeId) return;
   try {
+    const safeCover = sanitizeFirestoreUrl(track.coverUrl, 600) || '/pwa-512x512.png';
     const payload: Record<string, unknown> = {
-      id: track.id,
+      id: safeId,
       ownerUid: uid,
       title: track.title.slice(0, 180),
       artist: track.artist.slice(0, 140),
       album: track.album.slice(0, 160),
-      year: track.year,
+      year: Math.round(Number(track.year) || new Date().getFullYear()),
       durationSec: Math.max(1, Math.round(track.durationSec)),
       codec: track.codec,
-      bitDepth: track.bitDepth,
+      bitDepth: Math.round(Number(track.bitDepth) || 16),
       sampleRateKhz: track.sampleRateKhz,
-      bitrateKbps: track.bitrateKbps ?? 1411,
+      bitrateKbps: Math.round(track.bitrateKbps ?? 1411),
       fileSizeBytes: Math.max(0, Math.round(track.fileSizeBytes)),
-      coverUrl: track.coverUrl.slice(0, 600),
+      coverUrl: safeCover,
       source: track.source,
       synthPreset: track.synthPreset,
       liked: Boolean(track.liked),
@@ -865,18 +884,22 @@ export async function saveTrackToCloud(uid: string, track: Track): Promise<void>
       offlineCached: false,
       addedAt: track.addedAt,
     };
-    if (track.streamUrl) payload.streamUrl = track.streamUrl.slice(0, 900);
+    const safeStream = sanitizeFirestoreUrl(track.streamUrl, 900);
+    if (safeStream) payload.streamUrl = safeStream;
     if (track.youtubeVideoId) payload.youtubeVideoId = track.youtubeVideoId.slice(0, 40);
-    if (track.videoStreamUrl) payload.videoStreamUrl = track.videoStreamUrl.slice(0, 900);
-    if (track.videoThumbnailUrl) payload.videoThumbnailUrl = track.videoThumbnailUrl.slice(0, 600);
+    const safeVideoStream = sanitizeFirestoreUrl(track.videoStreamUrl, 900);
+    if (safeVideoStream) payload.videoStreamUrl = safeVideoStream;
+    const safeVideoThumb = sanitizeFirestoreUrl(track.videoThumbnailUrl, 600);
+    if (safeVideoThumb) payload.videoThumbnailUrl = safeVideoThumb;
     if (track.genre) payload.genre = track.genre.slice(0, 80);
     if (typeof track.bpm === 'number') payload.bpm = track.bpm;
     if (typeof track.explicit === 'boolean') payload.explicit = track.explicit;
-    if (track.externalUrl) payload.externalUrl = track.externalUrl.slice(0, 600);
+    const safeExternal = sanitizeFirestoreUrl(track.externalUrl, 600);
+    if (safeExternal) payload.externalUrl = safeExternal;
     if (track.lrcText) payload.lrcText = track.lrcText.slice(0, 12000);
-    await setDoc(doc(getFirebaseDb(), 'users', uid, 'tracks', track.id), payload, { merge: true });
+    await setDoc(doc(getFirebaseDb(), 'users', uid, 'tracks', safeId), payload, { merge: true });
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `users/${uid}/tracks/${track.id}`);
+    handleFirestoreError(err, OperationType.WRITE, `users/${uid}/tracks/${safeId}`);
   }
 }
 
@@ -1028,7 +1051,8 @@ export async function saveListeningEventToCloud(uid: string, event: ListeningEve
       playedAt: String(event.playedAt || new Date().toISOString()),
     };
     if (event.album) payload.album = String(event.album).slice(0, 160);
-    if (event.coverUrl) payload.coverUrl = String(event.coverUrl).slice(0, 600);
+    const safeCover = sanitizeFirestoreUrl(event.coverUrl, 600);
+    if (safeCover) payload.coverUrl = safeCover;
     await setDoc(doc(getFirebaseDb(), 'users', uid, 'listeningEvents', safeId), payload, { merge: true });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `users/${uid}/listeningEvents/${safeId}`);
@@ -1104,7 +1128,7 @@ export function subscribeUserListeningEvents(
       .slice(0, 250);
 
   const orderedQuery = query(colRef, orderBy('playedAt', 'desc'), limit(400));
-  activeUnsub = onSnapshot(
+  const initialUnsub = onSnapshot(
     orderedQuery,
     (snap) => {
       onEvents(mapDocs(snap.docs));
@@ -1112,6 +1136,7 @@ export function subscribeUserListeningEvents(
     (err) => {
       if (!fallbackActive) {
         fallbackActive = true;
+        activeUnsub?.();
         // Fallback unordered listener ensures cross-device history keeps syncing even if ordered index/field fails
         activeUnsub = onSnapshot(
           query(colRef, limit(400)),
@@ -1123,6 +1148,7 @@ export function subscribeUserListeningEvents(
       }
     },
   );
+  activeUnsub = initialUnsub;
 
   return () => {
     if (activeUnsub) activeUnsub();
@@ -1205,6 +1231,7 @@ export function subscribeMyEffectiveRole(
   let active = true;
   let uidRole: UserRole | null = null;
   let inviteRole: UserRole | null = null;
+  let inviteSnapResolved = false;
 
   const emit = () => {
     if (!active) return;
@@ -1230,16 +1257,25 @@ export function subscribeMyEffectiveRole(
 
   // Emit immediate baseline + hydrate from server API for authoritative token check
   emit();
-  void fetchVerifiedUserRole(user).then((serverInfo) => {
-    if (!active || !serverInfo.authenticated) return;
-    if (serverInfo.role === 'vip' && !uidRole && !inviteRole) {
-      inviteRole = 'vip';
-      emit();
-    }
-  });
+  if (user.emailVerified) {
+    void fetchVerifiedUserRole(user).then((serverInfo) => {
+      if (!active || !serverInfo.authenticated || inviteSnapResolved) return;
+      if (serverInfo.role === 'vip' && !uidRole && !inviteRole) {
+        inviteRole = 'vip';
+        emit();
+      } else if (serverInfo.role === 'user' && inviteRole === 'vip') {
+        inviteRole = null;
+        emit();
+      }
+    });
+  }
 
   const unsubs: Unsubscribe[] = [];
-  if (typeof window === 'undefined') return () => {};
+  if (typeof window === 'undefined' || !user.emailVerified) {
+    return () => {
+      active = false;
+    };
+  }
   const dbInstance = getFirebaseDb();
 
   unsubs.push(
@@ -1263,11 +1299,13 @@ export function subscribeMyEffectiveRole(
       onSnapshot(
         doc(dbInstance, 'vipInvites', emailKey),
         (snap) => {
+          inviteSnapResolved = true;
           const rawRole = snap.exists() ? String(snap.data()?.role || '') : '';
           inviteRole = rawRole === 'vip' ? 'vip' : null;
           emit();
         },
         () => {
+          inviteSnapResolved = true;
           inviteRole = null;
           emit();
         },

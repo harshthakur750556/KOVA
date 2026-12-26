@@ -51,7 +51,7 @@ const MORE_ITEMS: Array<{ id: NavSection; label: string; icon: React.ComponentTy
   { id: 'creator', label: 'About xeno', icon: UserRound },
 ];
 
-export function Sidebar({
+export const Sidebar = React.memo(function Sidebar({
   activeNav,
   onSelectNav,
   playlists,
@@ -69,7 +69,7 @@ export function Sidebar({
     : MORE_ITEMS;
 
   return (
-    <aside className="hidden lg:flex lg:flex-col lg:w-[244px] lg:shrink-0 border-r border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl h-full select-none">
+    <aside className="hidden lg:flex lg:flex-col lg:w-[244px] lg:shrink-0 border-r border-[var(--kova-glass-border)] bg-[var(--kova-bg)] h-full select-none">
       {/* Brand Header */}
       <div className="h-14 px-4 border-b border-[var(--kova-glass-border)] flex items-center justify-between gap-2 shrink-0">
         <button
@@ -78,16 +78,16 @@ export function Sidebar({
           className="flex items-center gap-2.5 text-left group cursor-pointer overflow-visible min-w-0"
         >
           <KovaLogo size={24} className="text-[var(--kova-text)] shrink-0" />
-          <div className="leading-none min-w-0">
+          <div className="leading-none min-w-0 flex items-start gap-0.5">
             <span
               data-testid="brand-wordmark"
-              className="block font-calligraphy text-[28px] font-normal leading-[0.9] tracking-wide text-[var(--kova-text)] pt-0.5"
+              className="block font-sans text-[22px] font-bold tracking-[0.04em] leading-none text-[var(--kova-text)]"
             >
-              Kova
+              KOVA
             </span>
-            <span className="block text-[10px] font-medium text-[var(--kova-muted)] mt-0.5 whitespace-nowrap">
-              Music · by xeno
-            </span>
+            <svg viewBox="0 0 16 16" className="w-3 h-3 text-[var(--kova-text)] -mt-0.5 shrink-0" fill="currentColor" aria-hidden="true">
+              <path d="M8 1c.4 3.4 1.6 4.6 5 5-3.4.4-4.6 1.6-5 5-.4-3.4-1.6-4.6-5-5 3.4-.4 4.6-1.6 5-5Z" />
+            </svg>
           </div>
         </button>
 
@@ -96,7 +96,7 @@ export function Sidebar({
           onClick={onToggleTheme}
           aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
           data-testid="theme-toggle"
-          className="w-8 h-8 rounded-xl flex items-center justify-center border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-[var(--kova-text)] hover:bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)]/60 transition cursor-pointer"
+          className="w-8 h-8 rounded-full flex items-center justify-center border border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)] text-[var(--kova-text)] hover:border-[var(--kova-glass-border-hover)] transition cursor-pointer"
           title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
         >
           {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
@@ -258,4 +258,4 @@ export function Sidebar({
       </div>
     </aside>
   );
-}
+});

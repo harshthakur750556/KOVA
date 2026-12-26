@@ -2,6 +2,7 @@ import type { Track } from './types';
 
 interface WakeLockSentinelLike {
   release: () => Promise<void>;
+  addEventListener?: (type: 'release', listener: () => void) => void;
 }
 
 interface AndroidBackgroundBridge {
@@ -146,7 +147,22 @@ export class KovaBackgroundDaemon {
         if (!this.enabled) return;
         const wasHandedOff = this.handedOffToNative;
         if (document.visibilityState === 'visible' && wasHandedOff) {
-          this.clearNativeHandoff();
+          const androidBg = (window as unknown as {
+            KovaAndroidBackground?: AndroidBackgroundBridge & { getWidgetPlaybackSnapshot?: () => string };
+          }).KovaAndroidBackground;
+          if (androidBg?.getWidgetPlaybackSnapshot) {
+            try {
+              const raw = androidBg.getWidgetPlaybackSnapshot();
+              const parsed = raw ? (JSON.parse(raw) as { headlessActive?: boolean }) : null;
+              if (parsed && parsed.headlessActive === false) {
+                this.clearNativeHandoff();
+              }
+            } catch {
+              /* wait for explicit kova-bg-foreground */
+            }
+          } else {
+            this.clearNativeHandoff();
+          }
         }
         const activeOrTransitioning =
           this.isPlaying || wasHandedOff || Boolean(this.androidStopTimer || this.workerStopTimer);
@@ -184,9 +200,10 @@ export class KovaBackgroundDaemon {
         if (!this.enabled || !this.isPlaying || this.handedOffToNative) return;
         // On Android/mobile WebViews, visibilitychange/onPause already handle app backgrounding;
         // firing extra blur recovery bursts only interrupts active streams.
+        const androidBg = (window as unknown as { KovaAndroidBackground?: AndroidBackgroundBridge })
+          .KovaAndroidBackground;
         const hasNativeAndroidBridge = Boolean(
-          (window as unknown as { KovaAndroidBackground?: AndroidBackgroundBridge })
-            .KovaAndroidBackground?.syncPlayback,
+          androidBg?.syncPlayback || androidBg?.syncPlaybackWithStream,
         );
         const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
         if (hasNativeAndroidBridge || /Android|iPhone|iPad|iPod|Mobile|wv|Capacitor/i.test(ua)) {
@@ -218,7 +235,7 @@ export class KovaBackgroundDaemon {
    * <audio> element is unlocked under autoplay policies before the tab/window hides.
    */
   public prepareForUserGesture(optimisticTrack?: Track | null) {
-    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    if (typeof window === 'undefined' || typeof document === 'undefined' || !this.enabled) return;
     if (optimisticTrack !== undefined) {
       if ((optimisticTrack?.id ?? null) !== (this.lastTrack?.id ?? null)) {
         this.lastStreamUrl = null;
@@ -230,9 +247,10 @@ export class KovaBackgroundDaemon {
       }
     }
     if (this.keepAliveUnlocked) return;
+    const androidBg = (window as unknown as { KovaAndroidBackground?: AndroidBackgroundBridge })
+      .KovaAndroidBackground;
     const hasNativeAndroidBridge = Boolean(
-      (window as unknown as { KovaAndroidBackground?: AndroidBackgroundBridge }).KovaAndroidBackground
-        ?.syncPlayback,
+      androidBg?.syncPlayback || androidBg?.syncPlaybackWithStream,
     );
     const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
     const isMobileUa = /Android|iPhone|iPad|iPod|Mobile|wv|Capacitor/i.test(ua);
@@ -319,18 +337,6 @@ export class KovaBackgroundDaemon {
     streamUrl?: string | null,
   ) {
     if (typeof window === 'undefined') return;
-    const prevTrackId = this.lastTrack?.id ?? null;
-    const nextTrackId = track?.id ?? null;
-    this.isPlaying = isPlaying;
-    this.lastTrack = track;
-    if (streamUrl !== undefined) {
-      this.lastStreamUrl = streamUrl && streamUrl.startsWith('https://') ? streamUrl : null;
-    } else if (nextTrackId !== prevTrackId) {
-      this.lastStreamUrl = null;
-    }
-    this.lastPositionSec = Number.isFinite(currentTime) && currentTime >= 0 ? currentTime : 0;
-    this.lastPlaybackRate = playbackRate;
-
     if (this.handedOffToNative) {
       // Keep native Android headless/widget playback undisturbed until foreground takeover or explicit stop.
       this.cancelPendingAndroidStop();
@@ -344,6 +350,18 @@ export class KovaBackgroundDaemon {
       await this.releaseWakeLock();
       return;
     }
+
+    const prevTrackId = this.lastTrack?.id ?? null;
+    const nextTrackId = track?.id ?? null;
+    this.isPlaying = isPlaying;
+    this.lastTrack = track;
+    if (streamUrl !== undefined) {
+      this.lastStreamUrl = streamUrl && streamUrl.startsWith('https://') ? streamUrl : null;
+    } else if (nextTrackId !== prevTrackId) {
+      this.lastStreamUrl = null;
+    }
+    this.lastPositionSec = Number.isFinite(currentTime) && currentTime >= 0 ? currentTime : 0;
+    this.lastPlaybackRate = playbackRate;
 
     this.syncNativeBridges();
 
@@ -367,7 +385,7 @@ export class KovaBackgroundDaemon {
       if (!this.workerStopTimer) {
         this.workerStopTimer = setTimeout(() => {
           this.workerStopTimer = null;
-          if (!this.isPlaying) {
+          if (!this.isPlaying && typeof document !== 'undefined' && document.visibilityState !== 'hidden') {
             this.stopWorkerHeartbeat();
           }
         }, 3200);
@@ -379,16 +397,28 @@ export class KovaBackgroundDaemon {
     if ('mediaSession' in navigator) {
       try {
         navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
-        if (track) {
+      } catch {
+        // ignore unsupported playbackState setter
+      }
+      if (track) {
+        try {
+          const validArtwork =
+            track.coverUrl && /^https?:\/\//i.test(track.coverUrl)
+              ? [
+                  { src: track.coverUrl, sizes: '256x256', type: 'image/jpeg' },
+                  { src: track.coverUrl, sizes: '512x512', type: 'image/jpeg' },
+                ]
+              : undefined;
           navigator.mediaSession.metadata = new MediaMetadata({
             title: track.title,
             artist: track.artist,
             album: `${track.album} · KOVA ${track.codec}`,
-            artwork: [
-              { src: track.coverUrl, sizes: '256x256', type: 'image/jpeg' },
-              { src: track.coverUrl, sizes: '512x512', type: 'image/jpeg' },
-            ],
+            ...(validArtwork ? { artwork: validArtwork } : {}),
           });
+        } catch {
+          // Ignore unsupported MediaMetadata constructor or artwork errors
+        }
+        try {
           if ('setPositionState' in navigator.mediaSession && track.durationSec > 0) {
             navigator.mediaSession.setPositionState({
               duration: track.durationSec,
@@ -396,9 +426,9 @@ export class KovaBackgroundDaemon {
               position: Math.max(0, Math.min(track.durationSec, currentTime)),
             });
           }
+        } catch {
+          // Ignore unsupported setPositionState errors
         }
-      } catch {
-        // Ignore unsupported Media Session calls
       }
     }
 
@@ -427,10 +457,11 @@ export class KovaBackgroundDaemon {
 
   private scheduleRecoveryBurst() {
     this.clearRecoveryBurst();
+    if (this.handedOffToNative) return;
     const delays = [140, 420, 950];
     for (const ms of delays) {
       const id = setTimeout(() => {
-        if (this.enabled && this.isPlaying) {
+        if (this.enabled && this.isPlaying && !this.handedOffToNative) {
           this.onHeartbeatTick?.();
         }
       }, ms);
@@ -591,9 +622,10 @@ export class KovaBackgroundDaemon {
 
   private syncKeepAliveForEnvironment() {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const androidBg = (window as unknown as { KovaAndroidBackground?: AndroidBackgroundBridge })
+      .KovaAndroidBackground;
     const hasNativeAndroidBridge = Boolean(
-      (window as unknown as { KovaAndroidBackground?: AndroidBackgroundBridge }).KovaAndroidBackground
-        ?.syncPlayback,
+      androidBg?.syncPlayback || androidBg?.syncPlaybackWithStream,
     );
     const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
     const isMobileUa = /Android|iPhone|iPad|iPod|Mobile|wv|Capacitor/i.test(ua);
@@ -683,9 +715,10 @@ export class KovaBackgroundDaemon {
   private async requestWakeLock() {
     // Never hold a screen wake lock on mobile/Android audio playback; native PARTIAL_WAKE_LOCK keeps CPU awake with screen off.
     if (typeof window === 'undefined' || typeof navigator === 'undefined') return;
+    const androidBg = (window as unknown as { KovaAndroidBackground?: AndroidBackgroundBridge })
+      .KovaAndroidBackground;
     const hasNativeAndroidBridge = Boolean(
-      (window as unknown as { KovaAndroidBackground?: AndroidBackgroundBridge }).KovaAndroidBackground
-        ?.syncPlayback,
+      androidBg?.syncPlayback || androidBg?.syncPlaybackWithStream,
     );
     const ua = navigator.userAgent || '';
     if (hasNativeAndroidBridge || /Android|iPhone|iPad|iPod|Mobile|wv|Capacitor/i.test(ua)) {
@@ -694,7 +727,13 @@ export class KovaBackgroundDaemon {
     try {
       const nav = navigator as unknown as { wakeLock?: { request: (t: 'screen') => Promise<WakeLockSentinelLike> } };
       if (nav.wakeLock && !this.wakeLock && document.visibilityState === 'visible') {
-        this.wakeLock = await nav.wakeLock.request('screen');
+        const sentinel = await nav.wakeLock.request('screen');
+        sentinel.addEventListener?.('release', () => {
+          if (this.wakeLock === sentinel) {
+            this.wakeLock = null;
+          }
+        });
+        this.wakeLock = sentinel;
       }
     } catch {
       // Wake Lock not available or tab hidden

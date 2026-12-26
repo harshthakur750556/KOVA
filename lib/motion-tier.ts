@@ -1,10 +1,12 @@
 export type MotionTier = 'smooth' | 'lite';
 
 let cachedLowPower: boolean | null = null;
-let cachedSignalColor = '#e5531a';
-let cachedIsDark = false;
-let cachedRgb: [number, number, number] = [229, 83, 26];
+let cachedSignalColor = '#9b7bff';
+let cachedIsDark = true;
+let cachedRgb: [number, number, number] = [155, 123, 255];
 let themeObserverInstalled = false;
+let motionMqInstalled = false;
+let cachedReducedMotion = false;
 const themeListeners = new Set<() => void>();
 
 export function parseCssColorToRgb(color: string): [number, number, number] {
@@ -28,7 +30,7 @@ export function parseCssColorToRgb(color: string): [number, number, number] {
   if (rgbMatch) {
     return [Number(rgbMatch[1]), Number(rgbMatch[2]), Number(rgbMatch[3])];
   }
-  return [229, 83, 26];
+  return [155, 123, 255];
 }
 
 /**
@@ -46,15 +48,23 @@ export function computeSmoothFactor(ratePer60Hz: number, dtSec: number): number 
  */
 export function isLowPowerDevice(): boolean {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
-  if (cachedLowPower !== null) return cachedLowPower;
-  const cores = typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : 8;
-  const mem =
-    typeof (navigator as Navigator & { deviceMemory?: number }).deviceMemory === 'number'
-      ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory!
-      : 8;
-  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-  cachedLowPower = reduced || cores <= 4 || mem <= 4;
-  return cachedLowPower;
+  if (!motionMqInstalled && window.matchMedia) {
+    motionMqInstalled = true;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    cachedReducedMotion = mq.matches;
+    mq.addEventListener?.('change', (ev) => {
+      cachedReducedMotion = ev.matches;
+    });
+  }
+  if (cachedLowPower === null) {
+    const cores = typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : 8;
+    const mem =
+      typeof (navigator as Navigator & { deviceMemory?: number }).deviceMemory === 'number'
+        ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory!
+        : 8;
+    cachedLowPower = cores <= 4 || mem <= 4;
+  }
+  return cachedReducedMotion || cachedLowPower;
 }
 
 export function getInitialMotionTier(): MotionTier {

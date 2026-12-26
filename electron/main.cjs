@@ -35,19 +35,42 @@ let isQuitting = false;
 let backgroundRunningEnabled = true;
 let isCurrentlyPlaying = false;
 let powerSaveId = null;
+let powerSaveStopTimer = null;
+let wakeRecoveryTimers = [];
 let localServerProcess = null;
 let activeAppUrl = null;
 let activeAuthServer = null;
 
+function clearPowerSaveStopTimer() {
+  if (powerSaveStopTimer) {
+    clearTimeout(powerSaveStopTimer);
+    powerSaveStopTimer = null;
+  }
+}
+
+function clearWakeRecoveryTimers() {
+  for (const t of wakeRecoveryTimers) {
+    clearTimeout(t);
+  }
+  wakeRecoveryTimers = [];
+}
+
 function syncPowerSaveBlocker() {
   const shouldPreventSuspend = backgroundRunningEnabled && isCurrentlyPlaying;
-  if (shouldPreventSuspend && (powerSaveId === null || !powerSaveBlocker.isStarted(powerSaveId))) {
-    powerSaveId = powerSaveBlocker.start('prevent-app-suspension');
-  } else if (!shouldPreventSuspend && powerSaveId !== null) {
-    if (powerSaveBlocker.isStarted(powerSaveId)) {
-      powerSaveBlocker.stop(powerSaveId);
+  if (shouldPreventSuspend) {
+    clearPowerSaveStopTimer();
+    if (powerSaveId === null || !powerSaveBlocker.isStarted(powerSaveId)) {
+      powerSaveId = powerSaveBlocker.start('prevent-app-suspension');
     }
-    powerSaveId = null;
+  } else if (powerSaveId !== null && !powerSaveStopTimer) {
+    powerSaveStopTimer = setTimeout(() => {
+      powerSaveStopTimer = null;
+      if (backgroundRunningEnabled && isCurrentlyPlaying) return;
+      if (powerSaveId !== null && powerSaveBlocker.isStarted(powerSaveId)) {
+        powerSaveBlocker.stop(powerSaveId);
+      }
+      powerSaveId = null;
+    }, 8000);
   }
 }
 
@@ -60,8 +83,9 @@ function keepRendererAliveInBackground() {
     /* ignore */
   }
   syncPowerSaveBlocker();
-  for (const delayMs of [0, 200, 650]) {
-    setTimeout(() => {
+  clearWakeRecoveryTimers();
+  for (const delayMs of [0, 500, 2000, 5000, 10000]) {
+    const t = setTimeout(() => {
       if (!mainWindow || mainWindow.isDestroyed() || isQuitting) return;
       try {
         mainWindow.webContents.setBackgroundThrottling(false);
@@ -72,6 +96,7 @@ function keepRendererAliveInBackground() {
         /* ignore */
       }
     }, delayMs);
+    wakeRecoveryTimers.push(t);
   }
 }
 
@@ -144,6 +169,8 @@ function locateStandaloneServer() {
   return null;
 }
 
+let serverRestartAttempts = 0;
+
 async function startStandaloneBackend() {
   if (process.env.KOVA_DESKTOP_URL) {
     return process.env.KOVA_DESKTOP_URL;
@@ -180,9 +207,24 @@ async function startStandaloneBackend() {
 
   localServerProcess.on('exit', () => {
     localServerProcess = null;
+    if (!isQuitting && serverRestartAttempts < 3) {
+      serverRestartAttempts += 1;
+      setTimeout(() => {
+        if (isQuitting) return;
+        startStandaloneBackend()
+          .then((newUrl) => {
+            activeAppUrl = newUrl;
+            if (mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.loadURL(newUrl).catch(() => {});
+            }
+          })
+          .catch(() => {});
+      }, 1500 * serverRestartAttempts);
+    }
   });
 
   await waitForLocalServer(`http://127.0.0.1:${port}`, 28000);
+  serverRestartAttempts = 0;
   return localUrl;
 }
 
@@ -374,8 +416,23 @@ function createMainWindow() {
     if (!isQuitting && backgroundRunningEnabled) {
       event.preventDefault();
       if (!tray) createTray();
-      mainWindow.hide();
+      if (tray) {
+        mainWindow.hide();
+      } else {
+        mainWindow.minimize();
+      }
       keepRendererAliveInBackground();
+    }
+  });
+
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    if (isQuitting || details.reason === 'clean-exit') return;
+    if (mainWindow && !mainWindow.isDestroyed() && activeAppUrl) {
+      setTimeout(() => {
+        if (!isQuitting && mainWindow && !mainWindow.isDestroyed() && activeAppUrl) {
+          mainWindow.loadURL(activeAppUrl).catch(() => {});
+        }
+      }, 1200);
     }
   });
 
@@ -707,14 +764,14 @@ app.whenReady().then(async () => {
       );
     });
     globalShortcut.register('MediaNextTrack', () => {
-      mainWindow?.webContents.executeJavaScript(
-        "window.dispatchEvent(new CustomEvent('kova-media-next'))",
-      );
+      mainWindow?.webContents
+        .executeJavaScript("window.dispatchEvent(new CustomEvent('kova-media-next'))")
+        .catch(() => {});
     });
     globalShortcut.register('MediaPreviousTrack', () => {
-      mainWindow?.webContents.executeJavaScript(
-        "window.dispatchEvent(new CustomEvent('kova-media-prev'))",
-      );
+      mainWindow?.webContents
+        .executeJavaScript("window.dispatchEvent(new CustomEvent('kova-media-prev'))")
+        .catch(() => {});
     });
     globalShortcut.register('CommandOrControl+Shift+W', () => {
       toggleWidgetWindow(false);
@@ -725,6 +782,9 @@ app.whenReady().then(async () => {
 
   try {
     powerMonitor.on('lock-screen', () => {
+      keepRendererAliveInBackground();
+    });
+    powerMonitor.on('unlock-screen', () => {
       keepRendererAliveInBackground();
     });
     powerMonitor.on('resume', () => {
@@ -759,19 +819,27 @@ app.on('window-all-closed', (event) => {
 app.on('before-quit', () => {
   isQuitting = true;
   isCurrentlyPlaying = false;
+  clearPowerSaveStopTimer();
+  clearWakeRecoveryTimers();
   if (widgetWindow && !widgetWindow.isDestroyed()) {
     widgetWindow.destroy();
     widgetWindow = null;
   }
-  syncPowerSaveBlocker();
+  if (powerSaveId !== null && powerSaveBlocker.isStarted(powerSaveId)) {
+    powerSaveBlocker.stop(powerSaveId);
+    powerSaveId = null;
+  }
   closeActiveAuthServer();
   stopStandaloneBackend();
 });
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
+  clearPowerSaveStopTimer();
+  clearWakeRecoveryTimers();
   if (powerSaveId !== null && powerSaveBlocker.isStarted(powerSaveId)) {
     powerSaveBlocker.stop(powerSaveId);
+    powerSaveId = null;
   }
   closeActiveAuthServer();
   stopStandaloneBackend();

@@ -275,7 +275,7 @@ export function ArtistDetailView({
                             sizes="180px"
                             className="group-hover:scale-105 transition-transform duration-300"
                           />
-                          <div className="absolute bottom-2 right-2 w-8 h-8 rounded-lg bg-[var(--kova-signal)] text-[#050505] flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 transition">
+                          <div className="absolute bottom-2 right-2 w-8 h-8 rounded-lg bg-[var(--kova-signal)] text-[var(--kova-on-signal)] flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 transition">
                             {active && isPlaying ? (
                               <Pause className="w-3.5 h-3.5 fill-current" />
                             ) : (
@@ -421,7 +421,7 @@ export function ArtistDetailView({
                         sizes="180px"
                         className="group-hover:scale-105 transition-transform duration-300"
                       />
-                      <div className="absolute bottom-2 right-2 w-8 h-8 rounded-lg bg-[var(--kova-signal)] text-[#050505] flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 transition">
+                      <div className="absolute bottom-2 right-2 w-8 h-8 rounded-lg bg-[var(--kova-signal)] text-[var(--kova-on-signal)] flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 transition">
                         <Play className="w-3.5 h-3.5 fill-current translate-x-[1px]" />
                       </div>
                     </div>

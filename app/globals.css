@@ -6,13 +6,60 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Clean Airy Light Consumer Theme (default) */
+/* Clean Airy Light Theme (opt-in) */
 :root {
   --font-doto: 'Silkscreen', ui-monospace, SFMono-Regular, monospace;
   --font-calligraphy: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif;
   --font-shoulders: 'Oswald', ui-sans-serif, system-ui, sans-serif;
   --font-sans: 'DM Sans', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --kova-bg: #f6f7fb;
+  --kova-surface: #ffffff;
+  --kova-surface-alt: #eef1f7;
+  --kova-glass: rgba(255, 255, 255, 0.90);
+  --kova-glass-strong: rgba(255, 255, 255, 0.97);
+  --kova-glass-panel: rgba(255, 255, 255, 0.94);
+  --kova-glass-deck: rgba(255, 255, 255, 0.96);
+  --kova-glass-border: rgba(15, 23, 42, 0.08);
+  --kova-glass-border-hover: rgba(15, 23, 42, 0.16);
+  --kova-line: rgba(15, 23, 42, 0.08);
+  --kova-text: #111827;
+  --kova-muted: #5a6475;
+  --kova-signal: #6d28d9;
+  --kova-signal-text: #5b21b6;
+  --kova-on-signal: #ffffff;
+  --kova-glow-a: rgba(109, 40, 217, 0.10);
+  --kova-glow-b: rgba(139, 92, 246, 0.08);
+  --kova-disp: #f1f4f9;
+  --kova-radius-card: 1.15rem;
+  --kova-radius-panel: 1rem;
+  --kova-radius-control: 9999px;
+}
+
+/* Matte Obsidian Dark Theme (default — matches uploaded UI design) */
+.dark {
+  --kova-bg: #0c0c0e;
+  --kova-surface: #151518;
+  --kova-surface-alt: #1c1c1f;
+  --kova-glass: rgba(21, 21, 24, 0.92);
+  --kova-glass-strong: rgba(28, 28, 31, 0.97);
+  --kova-glass-panel: rgba(12, 12, 14, 0.96);
+  --kova-glass-deck: rgba(15, 15, 18, 0.97);
+  --kova-glass-border: rgba(255, 255, 255, 0.08);
+  --kova-glass-border-hover: rgba(255, 255, 255, 0.16);
+  --kova-line: rgba(255, 255, 255, 0.08);
+  --kova-text: #f5f5f7;
+  --kova-muted: #9a9aa2;
+  --kova-signal: #9b7bff;
+  --kova-signal-text: #b79eff;
+  --kova-on-signal: #0c0c0e;
+  --kova-glow-a: rgba(155, 123, 255, 0.16);
+  --kova-glow-b: rgba(155, 123, 255, 0.05);
+  --kova-disp: #111114;
+}
+
+/* Strictly preserve original visual theme on Home Hero Banner, Full-Screen Music Control & OLED Deck */
+.kova-preserve-theme {
   --kova-bg: #f6f7fb;
   --kova-surface: #ffffff;
   --kova-surface-alt: #eef1f7;
@@ -36,8 +83,7 @@
   --kova-radius-control: 9999px;
 }
 
-/* Refined Obsidian Dark Theme (toggleable) */
-.dark {
+.dark .kova-preserve-theme {
   --kova-bg: #090b12;
   --kova-surface: #121520;
   --kova-surface-alt: #1a1e2e;
@@ -74,25 +120,25 @@
   --kova-signal-text: rgba(255, 255, 255, 0.90);
 }
 
-/* Global Interface Skin Corner Geometry (excludes miniature skin preview thumbnails) */
-:root[data-skin] .rounded-3xl:not([data-skin-preview]):not([data-skin-preview] *) {
-  border-radius: var(--kova-radius-card) !important;
+/* Global Interface Skin Corner Geometry (excludes miniature previews & preserved hero/player surfaces) */
+:root[data-skin] .rounded-3xl:not([data-skin-preview]):not([data-skin-preview] *):not(.kova-preserve-theme):not(.kova-preserve-theme *) {
+  border-radius: var(--kova-radius-card);
 }
 
-:root[data-skin] .rounded-2xl:not([data-skin-preview]):not([data-skin-preview] *) {
-  border-radius: var(--kova-radius-panel) !important;
+:root[data-skin] .rounded-2xl:not([data-skin-preview]):not([data-skin-preview] *):not(.kova-preserve-theme):not(.kova-preserve-theme *) {
+  border-radius: var(--kova-radius-panel);
 }
 
-:root[data-skin="midnight_hifi"] .rounded-xl:not([data-skin-preview]):not([data-skin-preview] *),
-:root[data-skin="swiss_monolith"] .rounded-xl:not([data-skin-preview]):not([data-skin-preview] *),
-:root[data-skin="nocturne_prism"] .rounded-xl:not([data-skin-preview]):not([data-skin-preview] *) {
-  border-radius: var(--kova-radius-control) !important;
+:root[data-skin="midnight_hifi"] .rounded-xl:not([data-skin-preview]):not([data-skin-preview] *):not(.kova-preserve-theme):not(.kova-preserve-theme *),
+:root[data-skin="swiss_monolith"] .rounded-xl:not([data-skin-preview]):not([data-skin-preview] *):not(.kova-preserve-theme):not(.kova-preserve-theme *),
+:root[data-skin="nocturne_prism"] .rounded-xl:not([data-skin-preview]):not([data-skin-preview] *):not(.kova-preserve-theme):not(.kova-preserve-theme *) {
+  border-radius: var(--kova-radius-control);
 }
 
-:root[data-skin="midnight_hifi"] :is(button, a)[class*="px-"].rounded-full:not([data-skin-preview]):not([data-skin-preview] *),
-:root[data-skin="swiss_monolith"] :is(button, a)[class*="px-"].rounded-full:not([data-skin-preview]):not([data-skin-preview] *),
-:root[data-skin="nocturne_prism"] :is(button, a)[class*="px-"].rounded-full:not([data-skin-preview]):not([data-skin-preview] *) {
-  border-radius: var(--kova-radius-control) !important;
+:root[data-skin="midnight_hifi"] :is(button, a)[class*="px-"].rounded-full:not([data-skin-preview]):not([data-skin-preview] *):not(.kova-preserve-theme):not(.kova-preserve-theme *),
+:root[data-skin="swiss_monolith"] :is(button, a)[class*="px-"].rounded-full:not([data-skin-preview]):not([data-skin-preview] *):not(.kova-preserve-theme):not(.kova-preserve-theme *),
+:root[data-skin="nocturne_prism"] :is(button, a)[class*="px-"].rounded-full:not([data-skin-preview]):not([data-skin-preview] *):not(.kova-preserve-theme):not(.kova-preserve-theme *) {
+  border-radius: var(--kova-radius-control);
 }
 
 @layer base {
@@ -102,12 +148,40 @@
     color: var(--kova-text);
     font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
     overflow-x: hidden;
-    transition: background-color 200ms ease, color 160ms ease;
+    transition: background-color 180ms ease, color 140ms ease;
     -webkit-font-smoothing: antialiased;
   }
 
   * {
     border-color: var(--kova-line);
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148, 163, 184, 0.24) transparent;
+  }
+
+  .dark * {
+    scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.28);
+    border-radius: 9999px;
+  }
+
+  .dark ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.16);
+  }
+
+  .dark ::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.28);
   }
 }
 
@@ -138,6 +212,17 @@
   display: none;
 }
 
+/* Soft active violet outline glow matching reference card design */
+.kova-active-card-glow {
+  border-color: rgba(155, 123, 255, 0.85) !important;
+  box-shadow: 0 0 0 1px rgba(155, 123, 255, 0.25), 0 0 18px -2px rgba(155, 123, 255, 0.34);
+}
+
+/* Subtle matte obsidian artist avatar rim halo */
+.kova-artist-halo {
+  box-shadow: 0 0 22px -6px rgba(155, 123, 255, 0.28);
+}
+
 /* Smooth Compositor Keyframes */
 @keyframes rv-focus {
   0% {
@@ -162,6 +247,20 @@
   }
 }
 
+@keyframes kova-spark-pulse {
+  0%,
+  100% {
+    opacity: 0.92;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.kova-spark-mark {
+  animation: kova-spark-pulse 4s ease-in-out infinite;
+}
+
 .kova-rv-focus {
   animation: rv-focus 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -176,39 +275,52 @@
   contain-intrinsic-size: auto 56px;
 }
 
-/* Cap extreme GPU backdrop blurs globally so older laptops & integrated GPUs stay silky smooth */
+/* Cap extreme GPU backdrop blurs globally so mid-range mobile & integrated GPUs stay silky smooth */
 .backdrop-blur-2xl,
 .backdrop-blur-3xl {
-  --tw-backdrop-blur: blur(8px);
+  --tw-backdrop-blur: blur(6px);
 }
 
 .backdrop-blur-xl {
-  --tw-backdrop-blur: blur(6px);
+  --tw-backdrop-blur: blur(4px);
+}
+
+.backdrop-blur-md {
+  --tw-backdrop-blur: blur(3px);
 }
 
 @media (max-width: 768px) {
   .backdrop-blur-2xl,
   .backdrop-blur-3xl,
-  .backdrop-blur-xl {
-    --tw-backdrop-blur: blur(4px);
+  .backdrop-blur-xl,
+  .backdrop-blur-md {
+    --tw-backdrop-blur: blur(2px);
   }
 }
 
 .kova-perf-lite .backdrop-blur-2xl,
 .kova-perf-lite .backdrop-blur-3xl,
 .kova-perf-lite .backdrop-blur-xl,
-.kova-perf-lite .backdrop-blur-md {
+.kova-perf-lite .backdrop-blur-md,
+.kova-perf-lite .backdrop-blur-sm,
+.kova-perf-lite .backdrop-blur-xs {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
 
-.kova-perf-lite .kova-ice-crystal {
+.kova-perf-lite .kova-ice-crystal,
+.kova-perf-lite .kova-spark-mark {
   animation: none !important;
+}
+
+.kova-perf-lite .kova-active-card-glow {
+  box-shadow: 0 0 0 1px rgba(155, 123, 255, 0.35);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .kova-rv-focus,
-  .kova-ice-crystal {
+  .kova-ice-crystal,
+  .kova-spark-mark {
     animation: none !important;
   }
 }

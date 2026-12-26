@@ -648,6 +648,35 @@ export class KovaAudioEngine {
                   this.activeSourceLabel = upgraded[0].sourceLabel;
                   this.onSourceResolvedCallback?.(this.activeSourceLabel, trackToUpgrade.id);
                   void this.loadHtmlAudioUrl(this.getPreferredStreamUrl(upgraded[0].url), true, seq, true);
+                } else if (isAndroidYtDlpAvailable() && this.ytdlpTriedForSeq !== seq) {
+                  this.ytdlpTriedForSeq = seq;
+                  void this.resolveAndroidYtDlpWithCancel(
+                    {
+                      videoId: this.ytCandidates[0] || trackToUpgrade.youtubeVideoId,
+                      query: `${trackToUpgrade.artist} ${trackToUpgrade.title}`.trim(),
+                      title: trackToUpgrade.title,
+                      artist: trackToUpgrade.artist,
+                      durationSec: trackToUpgrade.durationSec,
+                      timeoutMs: 45_000,
+                    },
+                    seq,
+                    () => !this.disposed && seq === this.loadSeq && this.wantsPlayback && !this.userPaused,
+                  ).then((nativeUrl) => {
+                    if (!nativeUrl || this.disposed || seq !== this.loadSeq || !this.wantsPlayback || this.userPaused) return;
+                    this.directCandidates = [
+                      {
+                        url: nativeUrl,
+                        sourceId: 'android_ytdlp',
+                        sourceLabel: 'Android yt-dlp',
+                        durationSec: this.ytDurationSec || trackToUpgrade.durationSec || null,
+                      },
+                    ];
+                    this.directCandidateIdx = 0;
+                    this.pendingSeekSec = resumeAt > 1 ? resumeAt : null;
+                    this.activeSourceLabel = 'Android yt-dlp';
+                    this.onSourceResolvedCallback?.(this.activeSourceLabel, trackToUpgrade.id);
+                    void this.loadHtmlAudioUrl(nativeUrl, true, seq, true);
+                  });
                 } else {
                   try {
                     this.ytPlayer?.unMute();
@@ -698,9 +727,28 @@ export class KovaAudioEngine {
    */
   public onForegroundResume(): void {
     if (this.disposed) return;
+    if (this.nativeStreamHandedOff && typeof window !== 'undefined') {
+      const bridge = (window as unknown as {
+        KovaAndroidBackground?: { getWidgetPlaybackSnapshot?: () => string };
+      }).KovaAndroidBackground;
+      if (bridge?.getWidgetPlaybackSnapshot) {
+        try {
+          const raw = bridge.getWidgetPlaybackSnapshot();
+          const snap = raw ? (JSON.parse(raw) as { headlessActive?: boolean }) : null;
+          if (snap && snap.headlessActive === true) {
+            return;
+          }
+        } catch {
+          return;
+        }
+      }
+    }
     this.nativeStreamHandedOff = false;
     const nowMs = Date.now();
     this.lastProgressAtMs = nowMs;
+    if (this.ctx && this.ctx.state === 'suspended' && this.wantsPlayback && !this.userPaused) {
+      void this.ctx.resume().catch(() => {});
+    }
 
     if (this.playbackMode === 'webaudio_stream' && this.htmlAudio) {
       const el = this.htmlAudio;
@@ -1231,12 +1279,33 @@ export class KovaAudioEngine {
                 this.htmlAudio.paused &&
                 !this.htmlAudio.ended
               ) {
-                void this.htmlAudio.play().catch(() => {});
-                if (delayMs < 1600) attemptResume(delayMs + 400);
+                const playRes = this.htmlAudio.play();
+                if (delayMs < 1600) {
+                  void playRes?.catch(() => {});
+                  attemptResume(delayMs + 400);
+                } else {
+                  void playRes?.catch(() => {
+                    if (
+                      !this.disposed &&
+                      this.playbackMode === 'webaudio_stream' &&
+                      this.htmlAudio?.paused &&
+                      !this.nativeStreamHandedOff
+                    ) {
+                      this.isPlaying = false;
+                      this.onPlayStateCallback?.(false);
+                    }
+                  });
+                }
               }
             }, delayMs);
           };
           attemptResume(80);
+          return;
+        }
+        this.isPlaying = false;
+        this.emitBuffering(false);
+        if (!this.nativeStreamHandedOff) {
+          this.onPlayStateCallback?.(false);
         }
       };
       this.htmlAudio = el;
@@ -2722,6 +2791,8 @@ export class KovaAudioEngine {
           headers: {
             Referer: 'https://www.youtube.com/',
             Origin: 'https://www.youtube.com',
+            'User-Agent':
+              'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
           },
         });
         if (handedOff) {

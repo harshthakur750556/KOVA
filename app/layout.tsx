@@ -39,8 +39,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#f6f7fb' },
-    { media: '(prefers-color-scheme: dark)', color: '#090b12' },
+    { media: '(prefers-color-scheme: light)', color: '#0c0c0e' },
+    { media: '(prefers-color-scheme: dark)', color: '#0c0c0e' },
   ],
   width: 'device-width',
   initialScale: 1,
@@ -48,15 +48,14 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className="dark" suppressHydrationWarning>
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        {/* eslint-disable-next-line @next/next/no-page-custom-font */}
         <link rel="stylesheet" href={GOOGLE_FONTS_STYLESHEET} />
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem('kova_theme_v2');if(t==='dark'){document.documentElement.classList.add('dark');}else{document.documentElement.classList.remove('dark');}var s=localStorage.getItem('kova_ui_skin_v1');if(s){document.documentElement.setAttribute('data-skin',s);}else{document.documentElement.setAttribute('data-skin','xeno');}var rm=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;var hc=typeof navigator.hardwareConcurrency==='number'?navigator.hardwareConcurrency:8;var dm=typeof navigator.deviceMemory==='number'?navigator.deviceMemory:8;if(rm||hc<=4||dm<=4){document.documentElement.classList.add('kova-perf-lite');}}catch(e){}})();`,
+            __html: `(function(){try{var t=localStorage.getItem('kova_theme_v2');if(t==='light'){document.documentElement.classList.remove('dark');}else{document.documentElement.classList.add('dark');}var s=localStorage.getItem('kova_ui_skin_v1');if(s){document.documentElement.setAttribute('data-skin',s);}else{document.documentElement.setAttribute('data-skin','xeno');}var rm=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;var hc=typeof navigator.hardwareConcurrency==='number'?navigator.hardwareConcurrency:8;var dm=typeof navigator.deviceMemory==='number'?navigator.deviceMemory:8;if(rm||hc<=4||dm<=4){document.documentElement.classList.add('kova-perf-lite');}}catch(e){}})();`,
           }}
         />
       </head>

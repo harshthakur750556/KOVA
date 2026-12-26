@@ -6,6 +6,17 @@ export function isValidClientId(value: string | null | undefined): value is stri
   return typeof value === 'string' && SAFE_ID_RX.test(value);
 }
 
+export function rotateClientSessionId(): string {
+  const created = `ks_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  if (typeof window === 'undefined') return created;
+  try {
+    window.sessionStorage.setItem(SESSION_ID_STORAGE_KEY, created);
+  } catch {
+    /* ignore storage errors */
+  }
+  return created;
+}
+
 export function getOrCreateClientSessionId(): string {
   if (typeof window === 'undefined') return 'server-session';
   try {
@@ -13,9 +24,7 @@ export function getOrCreateClientSessionId(): string {
     if (isValidClientId(existing)) {
       return existing;
     }
-    const created = `ks_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-    window.sessionStorage.setItem(SESSION_ID_STORAGE_KEY, created);
-    return created;
+    return rotateClientSessionId();
   } catch {
     return `ks_${Date.now().toString(36)}`;
   }

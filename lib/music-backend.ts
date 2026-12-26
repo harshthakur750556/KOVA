@@ -243,6 +243,7 @@ function recordUpstreamHostSuccess(hostOrUrl: string): void {
 async function fetchJsonWithStatus<T>(
   url: string,
   timeoutMs = 4500,
+  opts?: { noStore?: boolean },
 ): Promise<{
   data: T | null;
   status: number | null;
@@ -257,7 +258,7 @@ async function fetchJsonWithStatus<T>(
     const res = await fetch(url, {
       signal: controller.signal,
       headers: { Accept: 'application/json' },
-      next: { revalidate: 300 },
+      ...(opts?.noStore ? { cache: 'no-store' as const } : { next: { revalidate: 300 } }),
     });
     if (!res.ok) {
       try {
@@ -580,16 +581,19 @@ async function fetchSpotifyPublicPlaylistUncached(
         allItems.push(...secondItems);
       }
 
-      // Fetch any pages beyond 200 in parallel
+      // Fetch any pages beyond 200 in bounded batches of 3 to avoid upstream throttling
       if (totalCount > 200) {
         const offsets: number[] = [];
         for (let off = 200; off < totalCount; off += 100) offsets.push(off);
-        const remainingPages = await Promise.all(
-          offsets.map((off) => fetchPathfinderPlaylistPage(playlistId, anonymousToken!, off, 100)),
-        );
-        for (const pg of remainingPages) {
-          const items = pg?.data?.playlistV2?.content?.items;
-          if (items && items.length > 0) allItems.push(...items);
+        for (let i = 0; i < offsets.length; i += 3) {
+          const chunk = offsets.slice(i, i + 3);
+          const remainingPages = await Promise.all(
+            chunk.map((off) => fetchPathfinderPlaylistPage(playlistId, anonymousToken!, off, 100)),
+          );
+          for (const pg of remainingPages) {
+            const items = pg?.data?.playlistV2?.content?.items;
+            if (items && items.length > 0) allItems.push(...items);
+          }
         }
       }
 
@@ -1692,9 +1696,11 @@ async function resolveJamendoFullAudio(
 ): Promise<VerifiedDirectCandidate | null> {
   const query = cleanSpaces(`${cleanTitle} ${primaryArtist}`);
   if (!query) return null;
+  const artistParam = primaryArtist ? `&artist_name=${encodeURIComponent(primaryArtist)}` : '';
   const searchRes = await fetchJsonWithStatus<{ results?: JamendoTrackRaw[] }>(
-    `https://api.jamendo.com/v3.0/tracks/?client_id=56d30c95&format=json&limit=8&namesearch=${encodeURIComponent(cleanTitle)}&audioformat=mp32`,
+    `https://api.jamendo.com/v3.0/tracks/?client_id=56d30c95&format=json&limit=8&namesearch=${encodeURIComponent(cleanTitle)}${artistParam}&audioformat=mp32`,
     2500,
+    { noStore: true },
   );
   if (searchRes.outcome !== 'ok') {
     diagnostics?.push({
