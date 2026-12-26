@@ -1,6 +1,7 @@
 import { pickCoverForSeed } from './audio-utils';
 import { buildYearArtistRankings } from './discover-rankings';
 import { isFullLengthByteSize, isFullLengthDuration, isKnownPreviewClipUrl } from './sources-config';
+import { fetchJioSaavnDirectSearch } from './jiosaavn-direct';
 export { isKnownPreviewClipUrl };
 import {
   extractStructuredYouTubeVideos,
@@ -1039,32 +1040,72 @@ export async function resolveDirectFullAudioStream(
   const query = cleanSpaces(`${cleanTitle} ${primaryArtist}`);
   if (!query) return { directAudioUrl: null, durationSec: null };
 
-  const endpoints = [
-    `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(query)}&limit=12`,
-  ];
-  if (broad && cleanTitle.length >= 3 && cleanTitle.toLowerCase() !== query.toLowerCase()) {
-    endpoints.push(
-      `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(cleanTitle)}&limit=10`,
-    );
-  }
-
-  const responses = await Promise.all(
-    endpoints.map((ep) =>
-      fetchJsonWithStatus<{ data?: { results?: JioSaavnSongRaw[] } }>(ep, 4500),
-    ),
-  );
-
   const results: JioSaavnSongRaw[] = [];
-  let firstFailure: (typeof responses)[number] | null = null;
-  for (const r of responses) {
-    if (r.outcome !== 'ok') {
-      if (!firstFailure) firstFailure = r;
-      continue;
-    }
-    if (Array.isArray(r.data?.data?.results)) results.push(...r.data.data.results);
+  let usedHost = 'www.jiosaavn.com';
+  let firstFailure: {
+    outcome: 'http_error' | 'timeout' | 'network_error';
+    status: number | null;
+    error?: string;
+    host: string;
+  } | null = null;
+
+  // Primary: direct official JioSaavn Web API (no third-party Cloudflare Worker quota 1027)
+  const directQueries = [query];
+  if (broad && cleanTitle.length >= 3 && cleanTitle.toLowerCase() !== query.toLowerCase()) {
+    directQueries.push(cleanTitle);
   }
+  const directResList = await Promise.all(
+    directQueries.map((qStr) => fetchJioSaavnDirectSearch(qStr, 12, 4200)),
+  );
+  for (const dr of directResList) {
+    if (dr.ok && dr.results.length > 0) {
+      results.push(...dr.results);
+    } else if (!dr.ok && !firstFailure) {
+      firstFailure = {
+        outcome: dr.status ? 'http_error' : dr.error === 'AbortError' ? 'timeout' : 'network_error',
+        status: dr.status,
+        error: dr.error,
+        host: 'www.jiosaavn.com',
+      };
+    }
+  }
+
+  // Fallback: saavn.sumit.co mirror only if direct JioSaavn returned no results
   if (results.length === 0) {
-    if (firstFailure && firstFailure.outcome !== 'ok') {
+    const endpoints = [
+      `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(query)}&limit=12`,
+    ];
+    if (broad && cleanTitle.length >= 3 && cleanTitle.toLowerCase() !== query.toLowerCase()) {
+      endpoints.push(
+        `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(cleanTitle)}&limit=10`,
+      );
+    }
+    const responses = await Promise.all(
+      endpoints.map((ep) =>
+        fetchJsonWithStatus<{ data?: { results?: JioSaavnSongRaw[] } }>(ep, 3500),
+      ),
+    );
+    for (const r of responses) {
+      if (r.outcome !== 'ok') {
+        if (!firstFailure) {
+          firstFailure = {
+            outcome: r.outcome,
+            status: r.status,
+            error: r.error,
+            host: r.host,
+          };
+        }
+        continue;
+      }
+      if (Array.isArray(r.data?.data?.results) && r.data.data.results.length > 0) {
+        usedHost = 'saavn.sumit.co';
+        results.push(...r.data.data.results);
+      }
+    }
+  }
+
+  if (results.length === 0) {
+    if (firstFailure) {
       diagnostics?.push({
         source: 'jiosaavn',
         outcome: firstFailure.outcome,
@@ -1073,7 +1114,7 @@ export async function resolveDirectFullAudioStream(
         ...(firstFailure.error ? { error: firstFailure.error } : {}),
       });
     } else {
-      diagnostics?.push({ source: 'jiosaavn', outcome: 'no_match', host: 'saavn.sumit.co' });
+      diagnostics?.push({ source: 'jiosaavn', outcome: 'no_match', host: 'www.jiosaavn.com' });
     }
     return { directAudioUrl: null, durationSec: null };
   }
@@ -1118,7 +1159,7 @@ export async function resolveDirectFullAudioStream(
   for (const cand of ranked.slice(0, 3)) {
     const probe = await probeFullAudioStreamUrl(cand.url);
     if (probe === 'verified') {
-      diagnostics?.push({ source: 'jiosaavn', outcome: 'hit', host: 'saavn.sumit.co' });
+      diagnostics?.push({ source: 'jiosaavn', outcome: 'hit', host: usedHost });
       return { directAudioUrl: cand.url, durationSec: cand.durationSec, bitrateTag: cand.bitrateTag };
     }
     if (probe === 'unprobed' && !unprobedFallback) {
@@ -1131,10 +1172,10 @@ export async function resolveDirectFullAudioStream(
   }
 
   if (unprobedFallback) {
-    diagnostics?.push({ source: 'jiosaavn', outcome: 'hit', host: 'saavn.sumit.co' });
+    diagnostics?.push({ source: 'jiosaavn', outcome: 'hit', host: usedHost });
     return unprobedFallback;
   }
-  diagnostics?.push({ source: 'jiosaavn', outcome: 'no_match', host: 'saavn.sumit.co' });
+  diagnostics?.push({ source: 'jiosaavn', outcome: 'no_match', host: usedHost });
   return { directAudioUrl: null, durationSec: null };
 }
 
@@ -1431,10 +1472,6 @@ async function resolveSaavnMirrorFullAudio(
 ): Promise<VerifiedDirectCandidate | null> {
   const query = cleanSpaces(`${cleanTitle} ${primaryArtist}`);
   if (!query) return null;
-  const endpoints = [
-    `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(`${cleanTitle} ${primaryArtist} original`)}&limit=10`,
-    `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(`${primaryArtist} ${cleanTitle}`)}&limit=10`,
-  ];
 
   let firstFailure: {
     outcome: 'http_error' | 'timeout' | 'network_error';
@@ -1444,26 +1481,7 @@ async function resolveSaavnMirrorFullAudio(
   } | null = null;
   let sawResults = false;
 
-  for (const endpoint of endpoints) {
-    const searchRes = await fetchJsonWithStatus<{ data?: { results?: JioSaavnSearchSong[] } }>(
-      endpoint,
-      3200,
-    );
-    if (searchRes.outcome !== 'ok') {
-      if (!firstFailure) {
-        firstFailure = {
-          outcome: searchRes.outcome,
-          status: searchRes.status,
-          error: searchRes.error,
-          host: searchRes.host,
-        };
-      }
-      continue;
-    }
-    const results = searchRes.data?.data?.results || [];
-    if (results.length === 0) continue;
-    sawResults = true;
-
+  const tryCandidates = async (results: JioSaavnSearchSong[], hostLabel: string): Promise<VerifiedDirectCandidate | null> => {
     const ranked: Array<{ score: number; url: string; durationSec: number; bitrateTag: string }> = [];
     for (const s of results) {
       const rawTitle = cleanSpaces(
@@ -1495,11 +1513,10 @@ async function resolveSaavnMirrorFullAudio(
 
     ranked.sort((a, b) => b.score - a.score);
     let unprobedFallback: VerifiedDirectCandidate | null = null;
-    // Always verify highest-scoring official studio vocal copy first
     for (const pick of ranked.slice(0, 2)) {
       const probe = await probeFullAudioStreamUrl(pick.url);
       if (probe === 'verified') {
-        diagnostics?.push({ source: 'saavn_mirror', outcome: 'hit', host: searchRes.host });
+        diagnostics?.push({ source: 'saavn_mirror', outcome: 'hit', host: hostLabel });
         return {
           url: pick.url,
           sourceId: 'saavn_mirror',
@@ -1523,10 +1540,49 @@ async function resolveSaavnMirrorFullAudio(
       }
     }
     if (unprobedFallback) {
-      diagnostics?.push({ source: 'saavn_mirror', outcome: 'hit', host: searchRes.host });
+      diagnostics?.push({ source: 'saavn_mirror', outcome: 'hit', host: hostLabel });
       return unprobedFallback;
     }
+    return null;
+  };
+
+  // 1. Try external mirror host first
+  const mirrorEndpoint = `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(`${cleanTitle} ${primaryArtist} original`)}&limit=10`;
+  const mirrorRes = await fetchJsonWithStatus<{ data?: { results?: JioSaavnSearchSong[] } }>(
+    mirrorEndpoint,
+    2400,
+  );
+  if (mirrorRes.outcome === 'ok') {
+    const list = mirrorRes.data?.data?.results || [];
+    if (list.length > 0) {
+      sawResults = true;
+      const hit = await tryCandidates(list, mirrorRes.host);
+      if (hit) return hit;
+    }
+  } else {
+    firstFailure = {
+      outcome: mirrorRes.outcome,
+      status: mirrorRes.status,
+      error: mirrorRes.error,
+      host: mirrorRes.host,
+    };
   }
+
+  // 2. Alternate direct JioSaavn query so Saavn Mirror stays healthy even if saavn.sumit.co hits Error 1027
+  const altDirect = await fetchJioSaavnDirectSearch(`${primaryArtist} ${cleanTitle}`, 10, 3800);
+  if (altDirect.ok && altDirect.results.length > 0) {
+    sawResults = true;
+    const hit = await tryCandidates(altDirect.results, 'www.jiosaavn.com');
+    if (hit) return hit;
+  } else if (!altDirect.ok && !firstFailure) {
+    firstFailure = {
+      outcome: altDirect.status ? 'http_error' : altDirect.error === 'AbortError' ? 'timeout' : 'network_error',
+      status: altDirect.status,
+      error: altDirect.error,
+      host: 'www.jiosaavn.com',
+    };
+  }
+
   if (firstFailure && !sawResults) {
     diagnostics?.push({
       source: 'saavn_mirror',
@@ -1536,7 +1592,7 @@ async function resolveSaavnMirrorFullAudio(
       ...(firstFailure.error ? { error: firstFailure.error } : {}),
     });
   } else {
-    diagnostics?.push({ source: 'saavn_mirror', outcome: 'no_match', host: 'saavn.sumit.co' });
+    diagnostics?.push({ source: 'saavn_mirror', outcome: 'no_match', host: 'www.jiosaavn.com' });
   }
   return null;
 }
@@ -1697,8 +1753,12 @@ async function resolveJamendoFullAudio(
   const query = cleanSpaces(`${cleanTitle} ${primaryArtist}`);
   if (!query) return null;
   const artistParam = primaryArtist ? `&artist_name=${encodeURIComponent(primaryArtist)}` : '';
-  const searchRes = await fetchJsonWithStatus<{ results?: JamendoTrackRaw[] }>(
-    `https://api.jamendo.com/v3.0/tracks/?client_id=56d30c95&format=json&limit=8&namesearch=${encodeURIComponent(cleanTitle)}${artistParam}&audioformat=mp32`,
+  const clientId = process.env.JAMENDO_CLIENT_ID || '56d30c95';
+  const searchRes = await fetchJsonWithStatus<{
+    headers?: { status?: string; code?: number; error_message?: string };
+    results?: JamendoTrackRaw[];
+  }>(
+    `https://api.jamendo.com/v3.0/tracks/?client_id=${encodeURIComponent(clientId)}&format=json&limit=8&namesearch=${encodeURIComponent(cleanTitle)}${artistParam}&audioformat=mp32`,
     2500,
     { noStore: true },
   );
@@ -1709,6 +1769,17 @@ async function resolveJamendoFullAudio(
       host: searchRes.host,
       ...(searchRes.status !== null ? { status: searchRes.status } : {}),
       ...(searchRes.error ? { error: searchRes.error } : {}),
+    });
+    return null;
+  }
+  const apiStatus = searchRes.data?.headers?.status;
+  const apiCode = Number(searchRes.data?.headers?.code || 0);
+  if (apiStatus === 'failed' || apiCode === 5 || apiCode === 11) {
+    diagnostics?.push({
+      source: 'jamendo',
+      outcome: 'http_error',
+      host: searchRes.host,
+      error: apiCode === 11 ? 'api_suspended' : apiCode === 5 ? 'invalid_client_id' : 'api_failed',
     });
     return null;
   }
@@ -1748,6 +1819,7 @@ export async function resolveFullAudioCandidates(
     preferredSource?: AudioSourceId;
     strictSource?: boolean;
     bypassCache?: boolean;
+    probeAllSources?: boolean;
     quality?: string;
   },
 ): Promise<FullAudioResolution> {
@@ -1761,12 +1833,13 @@ export async function resolveFullAudioCandidates(
   const broad = Boolean(options?.broad);
   const preferredSource = options?.preferredSource;
   const strictSource = Boolean(options?.strictSource && preferredSource);
+  const probeAllSources = Boolean(options?.probeAllSources);
   const quality = (options?.quality || 'original').toLowerCase();
 
   const baseOrder: AudioSourceId[] =
     options?.sourceOrder && options.sourceOrder.length > 0
       ? options.sourceOrder
-      : ['jiosaavn', 'saavn_mirror', 'invidious', 'piped', 'audius', 'jamendo', 'youtube_music'];
+      : ['jiosaavn', 'saavn_mirror', 'audius', 'invidious', 'piped', 'jamendo', 'youtube_music'];
 
   const sourceOrder: AudioSourceId[] = strictSource && preferredSource
     ? [preferredSource]
@@ -1775,7 +1848,7 @@ export async function resolveFullAudioCandidates(
       : baseOrder;
 
   const addonUrls = strictSource ? [] : (options?.addonUrls || []).slice(0, 4);
-  const orderKey = `${sourceOrder.join(',')}::${addonUrls.join(',')}::${broad ? 'broad' : 'strict'}::${preferredSource || 'auto'}::${strictSource ? 'only' : 'mix'}::${quality}`;
+  const orderKey = `${sourceOrder.join(',')}::${addonUrls.join(',')}::${broad ? 'broad' : 'strict'}::${preferredSource || 'auto'}::${strictSource ? 'only' : 'mix'}::${probeAllSources ? 'probe' : 'play'}::${quality}`;
   const cacheKey = `${primaryArtist.toLowerCase()}::${cleanTitle.toLowerCase()}::${expectedDurationSec || 0}::${orderKey}`;
   if (!options?.bypassCache) {
     const cached = fullAudioCache.get(cacheKey);
@@ -1793,16 +1866,11 @@ export async function resolveFullAudioCandidates(
 
   // Fast-first parallel resolution: launch all enabled sources simultaneously,
   // resolve immediately when the top direct source (or any hit in data_saver mode) lands,
-  // or within a 260ms grace window after a direct hit (hard cap 4800ms) so slower networks still match cleanly.
+  // or wait for all enabled sources when probeAllSources is requested.
   const wantJio = sourceOrder.includes('jiosaavn');
   const wantSaavnMirror = sourceOrder.includes('saavn_mirror');
-  // jiosaavn and saavn_mirror currently hit the identical saavn.sumit.co host;
-  // only query whichever appears first in sourceOrder to avoid duplicate upstream load.
-  const firstSaavnSource =
-    sourceOrder.find((id) => id === 'jiosaavn' || id === 'saavn_mirror') ?? null;
-  const runJio = wantJio && (!wantSaavnMirror || firstSaavnSource === 'jiosaavn');
-  const runSaavnMirror =
-    wantSaavnMirror && (!wantJio || firstSaavnSource === 'saavn_mirror');
+  const runJio = wantJio;
+  const runSaavnMirror = wantSaavnMirror;
   const wantAudius = sourceOrder.includes('audius');
   const wantInvidious = sourceOrder.includes('invidious');
   const wantPiped = sourceOrder.includes('piped');
@@ -1823,13 +1891,6 @@ export async function resolveFullAudioCandidates(
   const directBySource = new Map<AudioSourceId, VerifiedDirectCandidate>();
   const addonResults: VerifiedDirectCandidate[] = [];
   const upstreams: FullAudioUpstreamStatus[] = [];
-  if (wantJio && wantSaavnMirror) {
-    upstreams.push({
-      source: runJio ? 'saavn_mirror' : 'jiosaavn',
-      outcome: 'deduped_same_host',
-      host: 'saavn.sumit.co',
-    });
-  }
   let audioHtml: string | null = null;
   let lyricsHtml: string | null = null;
 
@@ -1846,10 +1907,10 @@ export async function resolveFullAudioCandidates(
       resolveRace();
     };
 
-    const hardCapTimer = setTimeout(finish, 4800);
+    const hardCapTimer = setTimeout(finish, probeAllSources ? 6200 : 4800);
 
     const onDirectHit = (sourceId: AudioSourceId | null) => {
-      if (settled || youtubeForcedFirst) return;
+      if (settled || youtubeForcedFirst || probeAllSources) return;
       if (preferredSource) {
         if (sourceId && sourceId === preferredSource) {
           finish();

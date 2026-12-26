@@ -358,15 +358,21 @@ export default function AdminConsolePage() {
       >
         <KovaAmbientBackdrop season={activeSeason} theme={theme} skinId={uiSkin} />
 
-        {/* Clean 3-Zone Frosted Studio Header */}
-        <header className="relative z-20 h-14 px-4 sm:px-8 border-b border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl flex items-center justify-between gap-8">
-          <Link href="/" className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
-            <KovaLogo size={22} className="text-[var(--kova-text)] shrink-0" />
+        {/* Clean Matte Editorial Header */}
+        <header className="relative z-20 h-14 px-4 sm:px-8 border-b border-[var(--kova-line)] bg-[var(--kova-bg)] flex items-center justify-between gap-8">
+          <Link href="/" className="flex items-center gap-2 whitespace-nowrap shrink-0" aria-label="KOVA Home">
+            <KovaLogo size={20} className="text-[var(--kova-text)] shrink-0" />
             <span
               data-testid="admin-brand-wordmark"
-              className="font-calligraphy text-[28px] leading-none pt-0.5 text-[var(--kova-text)]"
+              className="relative inline-flex items-baseline gap-0.5 leading-none"
             >
-              Kova
+              <span className="font-editorial italic text-[24px] tracking-[-0.03em] text-[var(--kova-text)] font-medium">
+                Ko
+              </span>
+              <span className="font-editorial text-[22px] tracking-[0.06em] uppercase text-[var(--kova-text)] font-normal">
+                va
+              </span>
+              <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[var(--kova-signal)] ml-0.5 -translate-y-2.5 shrink-0" />
             </span>
           </Link>
 
@@ -385,13 +391,13 @@ export default function AdminConsolePage() {
               onClick={toggleTheme}
               aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
               data-testid="admin-theme-toggle"
-              className="w-9 h-9 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] flex items-center justify-center text-[var(--kova-text)] transition cursor-pointer shrink-0"
+              className="w-9 h-9 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:bg-[var(--kova-surface-alt)] flex items-center justify-center text-[var(--kova-text)] transition cursor-pointer shrink-0"
             >
-              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              {theme === 'dark' ? <Sun className="w-4 h-4 text-[var(--kova-signal)]" /> : <Moon className="w-4 h-4 text-[var(--kova-signal)]" />}
             </button>
             <Link
               href="/"
-              className="h-9 px-4 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
+              className="h-9 px-4 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:bg-[var(--kova-surface-alt)] text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
             >
               Open Player
               <ArrowUpRight className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
@@ -399,31 +405,31 @@ export default function AdminConsolePage() {
           </div>
         </header>
 
-        {/* Full-Presence Split Studio Gate */}
+        {/* Matte Obsidian Split Creator Gate */}
         <main className="relative z-10 flex-1 flex items-center justify-center px-4 sm:px-8 py-10">
           <ScrollReveal immediate y={16} className="w-full max-w-5xl">
             <div
               data-testid="admin-access-gate"
-              className="w-full rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl overflow-hidden shadow-[0_20px_60px_rgba(15,23,42,0.08)] dark:shadow-[0_28px_72px_rgba(0,0,0,0.45)] grid lg:grid-cols-12 items-stretch"
+              className="w-full rounded-[28px] border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] overflow-hidden shadow-[0_24px_64px_rgba(0,0,0,0.42)] grid lg:grid-cols-12 items-stretch"
             >
               {/* Left Primary Action Column */}
               <div className="lg:col-span-7 p-7 sm:p-10 flex flex-col justify-between gap-8">
                 <div className="space-y-5">
-                  <div className="flex items-center gap-2 text-xs text-[var(--kova-signal-text)] font-medium">
-                    <ShieldCheck className="w-4 h-4 text-[var(--kova-signal)] shrink-0" />
-                    <span>Creator Studio Access</span>
+                  <div className="flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.18em] text-[var(--kova-signal-text)] font-medium">
+                    <ShieldCheck className="w-3.5 h-3.5 text-[var(--kova-signal)] shrink-0" />
+                    <span>Creator Operations</span>
                     <span aria-hidden="true">·</span>
                     <span className="text-[var(--kova-muted)]">{seasonLabel}</span>
                   </div>
 
                   <div className="space-y-3">
-                    <h1 className="font-shoulders text-4xl sm:text-5xl tracking-tight text-[var(--kova-text)] leading-[0.98] text-balance">
-                      {user ? 'Creator Verification Required' : 'Kova Creator Console'}
+                    <h1 className="font-editorial text-4xl sm:text-[50px] tracking-[-0.025em] text-[var(--kova-text)] leading-[0.98] text-balance font-normal">
+                      {user ? 'Creator Verification Required' : 'KOVA Creator Console'}
                     </h1>
                     <p className="text-sm text-[var(--kova-muted)] leading-relaxed max-w-lg">
                       {user
-                        ? `${user.email || 'This account'} does not have creator permissions. Sign in with the verified Kova creator account to manage live Vercel Analytics and Chosen Ones.`
-                        : 'Monitor live real-time Vercel Analytics, Core Web Vitals, active listeners, and manage your exclusive Chosen Ones circle from one studio workspace.'}
+                        ? `${user.email || 'This account'} does not have creator permissions. Sign in with the verified KOVA creator account to manage live analytics and Chosen Ones.`
+                        : 'Monitor live real-time Vercel Analytics, Core Web Vitals, active listeners, and manage your exclusive Chosen Ones circle from one obsidian command deck.'}
                     </p>
                   </div>
 
@@ -434,7 +440,7 @@ export default function AdminConsolePage() {
                         onClick={() => void handleSignIn()}
                         disabled={signingIn}
                         data-testid="admin-signin-btn"
-                        className="h-11 px-6 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_10px_24px_var(--kova-glow-a)] text-xs font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.98] transition cursor-pointer whitespace-nowrap shrink-0"
+                        className="h-11 px-6 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.98] transition cursor-pointer whitespace-nowrap shrink-0"
                       >
                         {signingIn ? (
                           <Loader2 className="w-4 h-4 animate-spin" />
@@ -446,32 +452,32 @@ export default function AdminConsolePage() {
                     )}
                     <Link
                       href="/"
-                      className="h-11 px-6 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)] text-xs font-semibold text-[var(--kova-text)] inline-flex items-center justify-center transition whitespace-nowrap shrink-0"
+                      className="h-11 px-6 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-glass-border-hover)] text-xs font-semibold text-[var(--kova-text)] inline-flex items-center justify-center transition whitespace-nowrap shrink-0"
                     >
                       Return to Player
                     </Link>
                   </div>
                   {authError && (
-                    <div className="rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+                    <div className="rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-400">
                       {authError}
                     </div>
                   )}
                 </div>
 
-                <div className="pt-5 border-t border-[var(--kova-glass-border)] flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[var(--kova-muted)]">
+                <div className="pt-5 border-t border-[var(--kova-line)] flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] font-mono text-[var(--kova-muted)]">
                   <span>Role-Verified Firebase Auth</span>
                   <span aria-hidden="true">·</span>
-                  <span>Live Vercel Analytics Pro</span>
+                  <span>Live Vercel Analytics</span>
                   <span aria-hidden="true">·</span>
                   <span>{moodDef.name}</span>
                 </div>
               </div>
 
-              {/* Right Architectural Studio Preview Column */}
-              <div className="lg:col-span-5 border-t lg:border-t-0 lg:border-l border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)]/55 p-7 sm:p-9 flex flex-col justify-between gap-6">
+              {/* Right Console Modules Column */}
+              <div className="lg:col-span-5 border-t lg:border-t-0 lg:border-l border-[var(--kova-line)] bg-[var(--kova-bg)]/70 p-7 sm:p-9 flex flex-col justify-between gap-6">
                 <div className="flex items-center justify-between text-xs text-[var(--kova-muted)]">
-                  <span className="font-medium text-[var(--kova-text)]">Console Modules</span>
-                  <span className="font-mono text-[11px]">{moodDef.name}</span>
+                  <span className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-[var(--kova-text)]">Console Modules</span>
+                  <span className="font-mono text-[10.5px]">{moodDef.name}</span>
                 </div>
 
                 <div className="divide-y divide-[var(--kova-glass-border)]">

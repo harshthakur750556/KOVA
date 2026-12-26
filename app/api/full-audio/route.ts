@@ -40,6 +40,7 @@ export async function GET(req: NextRequest) {
   const preferredSource = ALLOWED_SOURCE_IDS.has(preferredRaw) ? preferredRaw : undefined;
   const strictSource = req.nextUrl.searchParams.get('strictSource') === '1';
   const bypassCache = req.nextUrl.searchParams.get('bypassCache') === '1';
+  const probeAll = req.nextUrl.searchParams.get('probeAll') === '1';
 
   const addonsRaw = (req.nextUrl.searchParams.get('addons') || '').trim();
   const addonUrls = addonsRaw
@@ -67,6 +68,7 @@ export async function GET(req: NextRequest) {
     preferredSource || '',
     strictSource ? '1' : '0',
     broad ? '1' : '0',
+    probeAll ? '1' : '0',
     quality || '',
     (sourceOrder || []).join(','),
   ].join('|');
@@ -122,6 +124,7 @@ export async function GET(req: NextRequest) {
         preferredSource,
         strictSource,
         bypassCache,
+        probeAllSources: probeAll,
         quality,
       }).finally(() => {
         activeResolveCount = Math.max(0, activeResolveCount - 1);
@@ -163,6 +166,7 @@ export async function GET(req: NextRequest) {
         candidateCount: candidates.length,
         videoIdCount: result.videoIds.length,
         broad,
+        probeAll,
         coalesced: wasCoalesced,
         quality: quality || 'default',
         ...(candidates.length === 0 && result.diagnostics
@@ -181,6 +185,7 @@ export async function GET(req: NextRequest) {
         primaryVideoId: result.videoIds[0] || null,
         durationSec: result.durationSec,
         verifiedFull: Boolean(primaryDirect || result.videoIds.length > 0),
+        diagnostics: result.diagnostics || [],
         traceId,
       },
       { headers: { 'x-trace-id': traceId } },

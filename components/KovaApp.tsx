@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import type { User } from 'firebase/auth';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -39,6 +40,7 @@ import {
   SkipForward,
   BarChart3,
   Settings,
+  ShieldCheck,
   Maximize2,
 } from 'lucide-react';
 import type {
@@ -139,7 +141,7 @@ import {
   upsertChosenMemberProfile,
   verifyFirestoreConnectionDetailed,
 } from '@/lib/firebase';
-import { canAccessChosenSpace, type UserRole } from '@/lib/rbac';
+import { canAccessAdmin, canAccessChosenSpace, type UserRole } from '@/lib/rbac';
 import { trackKovaAnalyticsEvent } from '@/lib/kova-analytics-client';
 import {
   appendUniqueInfiniteTracks,
@@ -7864,6 +7866,18 @@ export function KovaApp() {
                     <Flame className="w-4 h-4 shrink-0" />
                     <span>Discover Charts</span>
                   </button>
+
+                  {canAccessAdmin(userRole) && (
+                    <Link
+                      href="/admin"
+                      onClick={() => setTopNavMenuOpen(false)}
+                      data-testid="menu-item-admin"
+                      className="w-full h-10 px-4 rounded-2xl border border-[var(--kova-signal)]/30 bg-[var(--kova-signal)]/10 hover:bg-[var(--kova-signal)]/18 text-[13px] font-semibold text-[var(--kova-signal-text)] flex items-center gap-3 transition"
+                    >
+                      <ShieldCheck className="w-4 h-4 text-[var(--kova-signal)] shrink-0" />
+                      <span>Admin Console</span>
+                    </Link>
+                  )}
 
                   <button
                     type="button"

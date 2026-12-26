@@ -217,57 +217,60 @@ const HeroFluidWaveCanvas = React.memo(function HeroFluidWaveCanvas({
               ? spectrumRef.current
               : [];
 
-      const targetAmp = playing ? Math.max(0.22, frame ? frame.amplitude : 0.34) : 0;
-      const targetBass = playing ? (frame ? frame.bass : targetAmp * 0.85) : 0;
-      const targetMid = playing ? (frame ? frame.mid : targetAmp * 0.72) : 0;
-      const targetTreble = playing ? (frame ? frame.treble : targetAmp * 0.58) : 0;
+      const targetAmp = playing ? Math.max(0.18, Math.min(1, frame ? frame.amplitude * 1.25 : 0.42)) : 0;
+      const targetBass = playing ? Math.min(1, (frame ? frame.bass : targetAmp * 0.9) * 1.35) : 0;
+      const targetMid = playing ? Math.min(1, (frame ? frame.mid : targetAmp * 0.72) * 1.25) : 0;
+      const targetTreble = playing ? Math.min(1, (frame ? frame.treble : targetAmp * 0.55) * 1.3) : 0;
 
-      const upRate = computeSmoothFactor(0.28, dtSec);
-      const downRate = computeSmoothFactor(0.11, dtSec);
+      // Crisp elastic attack / silky decay so kicks and vocals pop right in sync!
+      const upRate = computeSmoothFactor(0.46, dtSec);
+      const downRate = computeSmoothFactor(0.14, dtSec);
 
       smoothAmp += (targetAmp - smoothAmp) * (targetAmp > smoothAmp ? upRate : downRate);
       smoothBass += (targetBass - smoothBass) * (targetBass > smoothBass ? upRate : downRate);
       smoothMid += (targetMid - smoothMid) * (targetMid > smoothMid ? upRate : downRate);
       smoothTreble += (targetTreble - smoothTreble) * (targetTreble > smoothTreble ? upRate : downRate);
 
-      phase += dtSec * (playing ? 3.1 + smoothAmp * 4.2 + smoothBass * 1.9 : 1.05);
+      // Phase follows live song clock/BPM when playing, gentle ambient breathing when paused
+      phase += dtSec * (playing ? 3.8 + smoothAmp * 6.4 + smoothBass * 3.2 : 0.72);
+      const liveWave = playing && frame?.waveform ? frame.waveform : [];
 
       for (let i = 0; i < WAVE_SAMPLES; i++) {
         const srcIdx = spec.length > 0 ? Math.min(spec.length - 1, Math.floor((i / WAVE_SAMPLES) * spec.length)) : 0;
         const raw = playing && spec.length > 0 ? Math.max(0, Math.min(1, spec[srcIdx] ?? 0)) : 0;
-        const shaped = Math.pow(raw, 0.82) * (0.45 + targetAmp * 0.95);
+        const shaped = Math.pow(raw, 0.76) * (0.65 + smoothAmp * 0.85);
         const rate = shaped > smoothBands[i] ? upRate : downRate;
         smoothBands[i] += (shaped - smoothBands[i]) * rate;
       }
 
       ctx.clearRect(0, 0, cssW, cssH);
 
-      const centerY = cssH * 0.54;
-      const maxH = cssH * 0.42;
+      const centerY = cssH * 0.52;
+      const maxH = cssH * 0.46;
       const light = isLightRef.current;
       const accentColor = cachedSignal || '#e86f3f';
 
       // Gradient stroke that melts softly at left & right edges like studio sculpture
       const orangeStroke = ctx.createLinearGradient(0, 0, cssW, 0);
       orangeStroke.addColorStop(0, 'rgba(232, 111, 63, 0.0)');
-      orangeStroke.addColorStop(0.18, accentColor);
-      orangeStroke.addColorStop(0.52, light ? '#c2552d' : '#ff986b');
-      orangeStroke.addColorStop(0.82, accentColor);
+      orangeStroke.addColorStop(0.16, accentColor);
+      orangeStroke.addColorStop(0.5, light ? '#c2552d' : '#ff986b');
+      orangeStroke.addColorStop(0.84, accentColor);
       orangeStroke.addColorStop(1, 'rgba(232, 111, 63, 0.0)');
 
       const whiteStroke = ctx.createLinearGradient(0, 0, cssW, 0);
       whiteStroke.addColorStop(0, 'rgba(255,255,255,0)');
-      whiteStroke.addColorStop(0.2, light ? 'rgba(20,20,19,0.55)' : 'rgba(245,244,240,0.68)');
-      whiteStroke.addColorStop(0.5, light ? 'rgba(20,20,19,0.85)' : 'rgba(255,255,255,0.92)');
-      whiteStroke.addColorStop(0.8, light ? 'rgba(20,20,19,0.55)' : 'rgba(245,244,240,0.68)');
+      whiteStroke.addColorStop(0.18, light ? 'rgba(20,20,19,0.52)' : 'rgba(245,244,240,0.68)');
+      whiteStroke.addColorStop(0.5, light ? 'rgba(20,20,19,0.88)' : 'rgba(255,255,255,0.94)');
+      whiteStroke.addColorStop(0.82, light ? 'rgba(20,20,19,0.52)' : 'rgba(245,244,240,0.68)');
       whiteStroke.addColorStop(1, 'rgba(255,255,255,0)');
 
       const fillWarmTop = ctx.createLinearGradient(0, centerY - maxH, 0, centerY);
-      fillWarmTop.addColorStop(0, playing ? 'rgba(232, 111, 63, 0.34)' : 'rgba(232, 111, 63, 0.19)');
+      fillWarmTop.addColorStop(0, playing ? 'rgba(232, 111, 63, 0.42)' : 'rgba(232, 111, 63, 0.14)');
       fillWarmTop.addColorStop(1, 'rgba(232, 111, 63, 0.0)');
 
-      const fillWarmBottom = ctx.createLinearGradient(0, centerY, 0, centerY + maxH * 0.9);
-      fillWarmBottom.addColorStop(0, light ? 'rgba(20, 20, 19, 0.10)' : 'rgba(245, 244, 240, 0.14)');
+      const fillWarmBottom = ctx.createLinearGradient(0, centerY, 0, centerY + maxH * 0.92);
+      fillWarmBottom.addColorStop(0, light ? 'rgba(20, 20, 19, 0.12)' : 'rgba(245, 244, 240, 0.18)');
       fillWarmBottom.addColorStop(1, 'rgba(245, 244, 240, 0.0)');
 
       const silkA: Array<{ x: number; y: number }> = [];
@@ -275,48 +278,61 @@ const HeroFluidWaveCanvas = React.memo(function HeroFluidWaveCanvas({
       const silkC: Array<{ x: number; y: number }> = [];
       const silkD: Array<{ x: number; y: number }> = [];
 
-      // Rich designer organic idle curve so it NEVER looks like a flat dead line!
-      const energyScale = playing ? Math.max(smoothAmp, 0.38) : 0.34;
+      // Distinct dynamic contrast: calm delicate idle curve vs energetic song-synced crests
+      const idleScale = 0.18;
+      const liveScale = Math.max(0.28, smoothAmp * 0.95 + 0.18);
+      const energyScale = playing ? liveScale : idleScale;
 
       for (let i = 0; i < WAVE_SAMPLES; i++) {
         const t = i / (WAVE_SAMPLES - 1);
         const x = t * cssW;
-        // Smooth Gaussian-style envelope so both edges taper organically to zero
+        // Smooth Gaussian envelope so both edges taper organically to zero
         const d = (t - 0.5) * 2;
-        const env = Math.pow(Math.max(0, 1 - d * d), 1.35);
-        const band = smoothBands[i];
+        const env = Math.pow(Math.max(0, 1 - d * d), 1.25);
+        // Mirror frequency energy symmetrically from center outward for sculptural balance
+        const symIdx = Math.min(
+          WAVE_SAMPLES - 1,
+          Math.floor(Math.abs(t - 0.5) * 2 * (WAVE_SAMPLES - 1)),
+        );
+        const band = smoothBands[symIdx];
+        const wfIdx = liveWave.length > 0 ? Math.min(liveWave.length - 1, Math.floor(t * liveWave.length)) : 0;
+        const wfSample = liveWave.length > 0 ? liveWave[wfIdx] || 0 : 0;
 
-        const primary =
-          Math.sin(t * Math.PI * 2.5 - phase * 1.15) * (0.58 + smoothBass * 0.55) +
-          Math.sin(t * Math.PI * 5.0 + phase * 0.72) * (0.28 + smoothMid * 0.35) +
-          (playing ? band * 1.35 : 0);
+        const carrierA =
+          Math.sin(t * Math.PI * 2.8 - phase * 1.15) * (0.48 + smoothBass * 0.85) +
+          Math.sin(t * Math.PI * 5.6 + phase * 0.85) * (0.18 + smoothMid * 0.45);
+        const primary = playing
+          ? carrierA * 0.58 + band * 1.45 + wfSample * 0.65
+          : Math.sin(t * Math.PI * 2.2 - phase) * 0.72;
 
-        const secondary =
-          Math.sin(t * Math.PI * 3.1 - phase * 0.85 + 1.4) * (0.5 + smoothMid * 0.45) +
-          Math.cos(t * Math.PI * 6.0 - phase * 1.25) * (0.22 + smoothTreble * 0.3) +
-          (playing ? band * 0.85 : 0);
+        const carrierB =
+          Math.sin(t * Math.PI * 3.4 - phase * 0.9 + 1.4) * (0.42 + smoothMid * 0.72) +
+          Math.cos(t * Math.PI * 6.4 - phase * 1.35) * (0.15 + smoothTreble * 0.48);
+        const secondary = playing
+          ? carrierB * 0.62 + band * 1.12 - wfSample * 0.45
+          : Math.cos(t * Math.PI * 2.6 + phase * 0.7) * 0.55;
 
         const tertiary =
-          Math.cos(t * Math.PI * 2.0 + phase * 0.68 - 0.5) * (0.45 + smoothTreble * 0.42);
+          Math.cos(t * Math.PI * 2.4 + phase * 0.72 - 0.5) * (0.35 + smoothTreble * 0.82);
 
-        const hA = primary * maxH * 0.62 * energyScale * env;
-        const hB = secondary * maxH * 0.5 * energyScale * env;
-        const hC = tertiary * maxH * 0.42 * energyScale * env;
+        const hA = Math.max(-maxH * 0.98, Math.min(maxH * 0.98, primary * maxH * 0.78 * energyScale * env));
+        const hB = Math.max(-maxH * 0.92, Math.min(maxH * 0.92, secondary * maxH * 0.66 * energyScale * env));
+        const hC = Math.max(-maxH * 0.85, Math.min(maxH * 0.85, tertiary * maxH * 0.54 * energyScale * env));
 
         silkA.push({ x, y: centerY - hA });
         silkB.push({ x, y: centerY + hB });
-        silkC.push({ x, y: centerY - hB * 0.72 - hC * 0.3 });
+        silkC.push({ x, y: centerY - hB * 0.7 - hC * 0.32 });
         silkD.push({ x, y: centerY + hC * 0.85 });
       }
 
       // Layer 1: translucent warm mirror echo
-      drawRibbon(silkD, centerY, whiteStroke, null, 0.9, playing ? 0.38 : 0.24);
+      drawRibbon(silkD, centerY, whiteStroke, null, 0.95, playing ? 0.42 : 0.22);
       // Layer 2: back cream harmonic ribbon
-      drawRibbon(silkC, centerY, whiteStroke, null, 1.3, playing ? 0.62 : 0.42);
+      drawRibbon(silkC, centerY, whiteStroke, null, 1.35, playing ? 0.66 : 0.34);
       // Layer 3: lower organic translucent veil
-      drawRibbon(silkB, centerY, whiteStroke, fillWarmBottom, 1.45, playing ? 0.78 : 0.5);
+      drawRibbon(silkB, centerY, whiteStroke, fillWarmBottom, 1.5, playing ? 0.82 : 0.42);
       // Layer 4: primary designer warm terracotta-orange acoustic ribbon
-      drawRibbon(silkA, centerY, orangeStroke, fillWarmTop, 2.2, playing ? 1 : 0.85);
+      drawRibbon(silkA, centerY, orangeStroke, fillWarmTop, playing ? 2.4 : 1.9, playing ? 1 : 0.76);
 
       return true;
     };

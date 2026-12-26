@@ -136,33 +136,6 @@ function createDendriticSnowflakeGeometry(): THREE.BufferGeometry {
 }
 
 /**
- * Realistic doubly-terminated hexagonal quartz / frost ice crystal prism.
- */
-function createHexIceCrystalGeometry(): THREE.BufferGeometry {
-  const shaft = new THREE.CylinderGeometry(0.12, 0.12, 0.44, 6, 1, false);
-  const topCap = new THREE.ConeGeometry(0.12, 0.22, 6);
-  topCap.translate(0, 0.33, 0);
-  const botCap = new THREE.ConeGeometry(0.12, 0.22, 6);
-  botCap.rotateX(Math.PI);
-  botCap.translate(0, -0.33, 0);
-
-  // Subtle side crystal sprout for organic frost cluster realism
-  const sideSprout = new THREE.CylinderGeometry(0.055, 0.07, 0.24, 6);
-  sideSprout.rotateZ(0.68);
-  sideSprout.translate(0.12, 0.05, 0.04);
-
-  const parts = [shaft, topCap, botCap, sideSprout].map(normalizeForMerge);
-  const merged = mergeGeometries(parts, false);
-  parts.forEach((p) => p.dispose());
-  if (!merged) {
-    return new THREE.OctahedronGeometry(0.24, 0);
-  }
-  merged.center();
-  merged.computeVertexNormals();
-  return merged;
-}
-
-/**
  * Organic 3D curved maple leaf with stem & natural aerodynamic camber (never a flat silhouette).
  */
 function createCurvedMapleLeafGeometry(): THREE.BufferGeometry {
@@ -490,25 +463,7 @@ export function ThreeSeasonalScene({ season, theme = 'dark' }: ThreeSeasonalScen
         }
         if (primaryMesh.instanceColor) primaryMesh.instanceColor.needsUpdate = true;
         particleGroup.add(primaryMesh);
-        primaryStates = initStates(primaryCount, false, 0.3, 0.56);
-
-        const crystalGeo = createHexIceCrystalGeometry();
-        const crystalMat = new THREE.MeshLambertMaterial({
-          color: isLight ? 0x0284c7 : 0xbae6fd,
-          emissive: 0x0284c7,
-          emissiveIntensity: isLight ? 0.2 : 0.3,
-          transparent: true,
-          opacity: isLight ? 0.45 : 0.52,
-        });
-        secondaryMesh = new THREE.InstancedMesh(crystalGeo, crystalMat, secondaryCount);
-        seasonDisposables.push(crystalGeo, crystalMat);
-        for (let i = 0; i < secondaryCount; i++) {
-          colorTmp.setHex(i % 2 === 0 ? 0xe0f2fe : 0x38bdf8);
-          secondaryMesh.setColorAt(i, colorTmp);
-        }
-        if (secondaryMesh.instanceColor) secondaryMesh.instanceColor.needsUpdate = true;
-        particleGroup.add(secondaryMesh);
-        secondaryStates = initStates(secondaryCount, false, 0.34, 0.62);
+        primaryStates = initStates(primaryCount, false, 0.28, 0.52);
       } else if (activeSeason === 'spring') {
         const petalGeo = createCurvedPetalGeometry();
         const petalMat = new THREE.MeshLambertMaterial({

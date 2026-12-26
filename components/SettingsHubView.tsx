@@ -532,6 +532,18 @@ export function SettingsHubView({
           </button>
 
           <div className="flex flex-wrap items-center gap-2">
+            {showAdminAccess && (
+              <Link
+                href="/admin"
+                data-testid="settings-header-btn-admin"
+                className="h-9 px-4 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-1.5 hover:brightness-105 active:scale-95 transition whitespace-nowrap shrink-0"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                Admin Console
+                <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+              </Link>
+            )}
+
             <button
               type="button"
               onClick={onToggleTheme}

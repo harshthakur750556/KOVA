@@ -155,11 +155,28 @@ interface FullAudioApiPayload {
   sourceLabel?: string | null;
   videoIds?: string[];
   durationSec?: number | null;
+  diagnostics?: {
+    directAttempted?: number;
+    directFailed?: number;
+    directEmpty?: number;
+    directCircuitOpen?: number;
+    upstreams?: Array<{
+      source: string;
+      outcome: string;
+      host?: string;
+      status?: number;
+      error?: string;
+    }>;
+  } | null;
 }
 
 export class KovaAudioEngine {
   private ctx: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
+  private tapAnalyser: AnalyserNode | null = null;
+  private tapStreamSource: MediaStreamAudioSourceNode | null = null;
+  private tapSilentFrames = 0;
+  private tapAttachedTo: HTMLAudioElement | null = null;
   private masterGain: GainNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
   private clarityShelf: BiquadFilterNode | null = null;
@@ -1035,6 +1052,7 @@ export class KovaAudioEngine {
     preferredSource?: AudioSourceId,
     bypassCache = false,
     strictSource = false,
+    probeAll = false,
   ): Promise<FullAudioApiPayload | null> {
     const baseSourceQs = serializeSourcesQueryParams(this.sourceConfig);
     const params = new URLSearchParams(baseSourceQs);
@@ -1046,6 +1064,7 @@ export class KovaAudioEngine {
     params.set('duration', String(track.durationSec || 0));
     params.set('quality', effectiveQuality);
     if (broad) params.set('broad', '1');
+    if (probeAll) params.set('probeAll', '1');
     if (preferredSource) {
       params.set('preferredSource', preferredSource);
       params.set('order', buildPreferredSourceOrder(this.sourceConfig, preferredSource).join(','));
@@ -1328,8 +1347,49 @@ export class KovaAudioEngine {
     }
     if (!this.mediaSource && this.htmlAudio) {
       this.htmlAudio.volume = Math.max(0, Math.min(1, this.effectiveGain()));
+      this.tryAttachPassiveAudioTap(this.htmlAudio);
     }
     return this.htmlAudio;
+  }
+
+  /**
+   * Passively taps the HTMLAudioElement via captureStream() into a read-only AnalyserNode
+   * (never connected to ctx.destination). This gives real live FFT song-sync for visualizers
+   * while keeping OS <audio> output 100% independent so background playback never stops!
+   */
+  private tryAttachPassiveAudioTap(el: HTMLAudioElement): void {
+    if (typeof window === 'undefined' || !this.ctx) return;
+    if (this.tapAttachedTo === el && this.tapAnalyser) return;
+    try {
+      const capturable = el as HTMLAudioElement & {
+        captureStream?: () => MediaStream;
+        mozCaptureStream?: () => MediaStream;
+      };
+      const captureFn = capturable.captureStream || capturable.mozCaptureStream;
+      if (typeof captureFn !== 'function') return;
+      const stream = captureFn.call(el);
+      if (!stream || stream.getAudioTracks().length === 0) return;
+
+      if (!this.tapAnalyser) {
+        this.tapAnalyser = this.ctx.createAnalyser();
+        this.tapAnalyser.fftSize = 256;
+        this.tapAnalyser.smoothingTimeConstant = 0.68;
+      }
+      if (this.tapStreamSource) {
+        try {
+          this.tapStreamSource.disconnect();
+        } catch {
+          /* ignore */
+        }
+        this.tapStreamSource = null;
+      }
+      this.tapStreamSource = this.ctx.createMediaStreamSource(stream);
+      this.tapStreamSource.connect(this.tapAnalyser);
+      this.tapAttachedTo = el;
+      this.tapSilentFrames = 0;
+    } catch {
+      /* CORS-restricted or unsupported browser — falls back to song-clock synced wave */
+    }
   }
 
   private clearAllWatchdogs(): void {
@@ -2613,9 +2673,37 @@ export class KovaAudioEngine {
     if (!track) return [];
 
     const [audioRes, ytdlpInfo] = await Promise.all([
-      this.fetchFullAudioFromApi(track, true, undefined, false, false).catch(() => null),
+      this.fetchFullAudioFromApi(track, true, undefined, false, false, true).catch(() => null),
       this.checkYtDlpAvailable().catch(() => ({ available: false, downloader: 'yt-dlp' as const })),
     ]);
+
+    const diagBySource = new Map<string, { outcome: string; status?: number; error?: string }>();
+    const upstreamList = Array.isArray(audioRes?.diagnostics?.upstreams)
+      ? audioRes.diagnostics.upstreams
+      : [];
+    for (const d of upstreamList) {
+      const key = String(d.source || '').toLowerCase();
+      if (!key) continue;
+      if (!diagBySource.has(key) || d.outcome === 'hit') {
+        diagBySource.set(key, d);
+      }
+    }
+
+    const formatUnavailableReason = (id: string, defaultMsg: string): string => {
+      const d = diagBySource.get(id);
+      if (!d) return defaultMsg;
+      if (d.error === 'api_suspended') return 'API key suspended by provider';
+      if (d.error === 'invalid_client_id') return 'Invalid provider API key';
+      if (d.error === 'non_json' && id.includes('saavn')) return 'Mirror quota limit (1027)';
+      if (d.outcome === 'timeout' || d.error === 'AbortError') return 'Upstream timed out';
+      if (d.status === 403) return 'Blocked by host (403)';
+      if (d.status === 429) return 'Rate limited (429)';
+      if (d.status && d.status >= 500) return `Upstream error (${d.status})`;
+      if (d.outcome === 'circuit_open') return 'Temporarily cooling down';
+      if (d.outcome === 'network_error') return 'Network unreachable';
+      if (d.outcome === 'unverified') return 'Stream check failed';
+      return defaultMsg;
+    };
 
     const allDirect = [
       ...this.normalizeDirectCandidates(audioRes),
@@ -2659,42 +2747,54 @@ export class KovaAudioEngine {
         available: Boolean(jioHit),
         backgroundPlay: true,
         qualityTag: jioHit ? extractQuality(jioHit.sourceLabel, '320 kbps') : '—',
-        detail: jioHit ? 'Direct stream · Runs when closed' : 'Not matched on JioSaavn',
+        detail: jioHit
+          ? 'Direct stream · Runs when closed'
+          : formatUnavailableReason('jiosaavn', 'Not matched on JioSaavn'),
       },
       {
         id: 'saavn_mirror',
         available: Boolean(mirrorHit),
         backgroundPlay: true,
         qualityTag: mirrorHit ? extractQuality(mirrorHit.sourceLabel, '320 kbps') : '—',
-        detail: mirrorHit ? 'Mirror direct stream · Runs when closed' : 'Not matched on mirror',
+        detail: mirrorHit
+          ? 'Mirror direct stream · Runs when closed'
+          : formatUnavailableReason('saavn_mirror', 'Not matched on mirror'),
       },
       {
         id: 'audius',
         available: Boolean(audiusHit),
         backgroundPlay: true,
         qualityTag: audiusHit ? extractQuality(audiusHit.sourceLabel, '320 kbps') : '—',
-        detail: audiusHit ? 'Open MP3 stream · Runs when closed' : 'Not uploaded on Audius',
+        detail: audiusHit
+          ? 'Open MP3 stream · Runs when closed'
+          : formatUnavailableReason('audius', 'Not uploaded on Audius'),
       },
       {
         id: 'invidious',
         available: Boolean(invHit),
         backgroundPlay: true,
         qualityTag: invHit ? extractQuality(invHit.sourceLabel, '160 kbps') : '—',
-        detail: invHit ? 'Proxied audio · Runs when closed' : 'No Invidious audio stream',
+        detail: invHit
+          ? 'Proxied audio · Runs when closed'
+          : formatUnavailableReason('invidious', 'No Invidious audio stream'),
       },
       {
         id: 'piped',
         available: Boolean(pipedHit),
         backgroundPlay: true,
         qualityTag: pipedHit ? extractQuality(pipedHit.sourceLabel, '160 kbps') : '—',
-        detail: pipedHit ? 'Proxied audio · Runs when closed' : 'No Piped audio stream',
+        detail: pipedHit
+          ? 'Proxied audio · Runs when closed'
+          : formatUnavailableReason('piped', 'No Piped audio stream'),
       },
       {
         id: 'jamendo',
         available: Boolean(jamendoHit),
         backgroundPlay: true,
         qualityTag: jamendoHit ? extractQuality(jamendoHit.sourceLabel, '192 kbps') : '—',
-        detail: jamendoHit ? 'Direct MP3 · Runs when closed' : 'Not in Jamendo catalog',
+        detail: jamendoHit
+          ? 'Direct MP3 · Runs when closed'
+          : formatUnavailableReason('jamendo', 'Not in Jamendo catalog'),
       },
       {
         id: 'youtube_music',
@@ -3421,9 +3521,20 @@ export class KovaAudioEngine {
         bands: this.zeroBandsBuf,
         waveform: this.zeroWaveformBuf,
       };
-    } else if (this.analyser && this.mediaSource && this.playbackMode === 'webaudio_stream') {
-      this.analyser.getByteFrequencyData(this.freqBins);
-      this.analyser.getByteTimeDomainData(this.timeDomainBins);
+    } else if (
+      ((this.analyser && this.mediaSource) || this.tapAnalyser) &&
+      this.playbackMode === 'webaudio_stream'
+    ) {
+      const activeAnalyser =
+        this.mediaSource && this.analyser ? this.analyser : this.tapAnalyser;
+      if (this.ctx && this.ctx.state === 'suspended' && this.tapAnalyser && !document.hidden) {
+        void this.ctx.resume().catch(() => {});
+      }
+      if (this.htmlAudio && !this.mediaSource && !this.tapAnalyser) {
+        this.tryAttachPassiveAudioTap(this.htmlAudio);
+      }
+      activeAnalyser!.getByteFrequencyData(this.freqBins);
+      activeAnalyser!.getByteTimeDomainData(this.timeDomainBins);
 
       const { amplitude, peak } = computeTimeDomainAmplitude(this.timeDomainBins);
       const usableBins = Math.min(this.freqBins.length, 88);
@@ -3436,41 +3547,62 @@ export class KovaAudioEngine {
         const binIdx = Math.min(usableBins - 1, Math.floor((i / 32) * usableBins) + 1);
         const nextIdx = Math.min(usableBins - 1, binIdx + 1);
         const avg = ((this.freqBins[binIdx] || 0) + (this.freqBins[nextIdx] || 0)) * 0.5;
-        const bandGain = 1 + (i / 32) * 0.35;
-        const v = Math.max(0, Math.min(1, (avg / 192) * bandGain));
+        const bandGain = 1 + (i / 32) * 0.38;
+        const v = Math.max(0, Math.min(1, (avg / 184) * bandGain));
         bands[i] = v;
         if (i < 8) bassSum += v;
         else if (i < 22) midSum += v;
         else trebleSum += v;
       }
 
-      const waveform = this.waveWaveformBuf;
-      const wfSrcLen = this.timeDomainBins.length;
-      for (let i = 0; i < 48; i++) {
-        const srcIdx = Math.min(wfSrcLen - 1, Math.floor((i / 48) * wfSrcLen));
-        waveform[i] = ((this.timeDomainBins[srcIdx] ?? 128) - 128) / 128;
-      }
-
       const bass = bassSum / 8;
       const mid = midSum / 14;
       const treble = trebleSum / 10;
-      const bpm = this.currentTrack?.bpm && this.currentTrack.bpm > 60 ? this.currentTrack.bpm : 114;
-      const liveAmp = Math.max(amplitude, bass * 0.55 + mid * 0.35);
-      frame = {
-        isPlaying: true,
-        isLiveAnalyser: true,
-        amplitude: liveAmp,
-        peak: Math.max(peak, liveAmp),
-        bass,
-        mid,
-        treble,
-        phase: ((songTime * bpm) / 60) * Math.PI * 2,
-        songTimeSec: songTime,
-        bands,
-        waveform,
-      };
+      const liveAmp = Math.max(amplitude, bass * 0.58 + mid * 0.35);
+
+      if (!this.mediaSource && liveAmp < 0.008 && peak < 0.01) {
+        this.tapSilentFrames += 1;
+      } else {
+        this.tapSilentFrames = 0;
+      }
+
+      // If passive tap is CORS-tainted / silent on this browser or CDN, fall back seamlessly to beat-clock sync
+      if (!this.mediaSource && this.tapSilentFrames > 14) {
+        frame = buildClockSyncedWaveFrame({
+          isPlaying: true,
+          songTimeSec: songTime,
+          bpm: this.currentTrack?.bpm,
+          barCount: 32,
+          waveformCount: 48,
+        });
+      } else {
+        const waveform = this.waveWaveformBuf;
+        const wfSrcLen = this.timeDomainBins.length;
+        for (let i = 0; i < 48; i++) {
+          const srcIdx = Math.min(wfSrcLen - 1, Math.floor((i / 48) * wfSrcLen));
+          waveform[i] = ((this.timeDomainBins[srcIdx] ?? 128) - 128) / 128;
+        }
+        const bpm = this.currentTrack?.bpm && this.currentTrack.bpm > 60 ? this.currentTrack.bpm : 114;
+        frame = {
+          isPlaying: true,
+          isLiveAnalyser: true,
+          amplitude: liveAmp,
+          peak: Math.max(peak, liveAmp),
+          bass,
+          mid,
+          treble,
+          phase: ((songTime * bpm) / 60) * Math.PI * 2,
+          songTimeSec: songTime,
+          bands,
+          waveform,
+        };
+      }
     } else {
-      // Cross-origin YouTube IFrame playback (browser blocks direct AnalyserNode tap)
+      // Attempt lazy passive tap attachment once AudioContext exists
+      if (this.playbackMode === 'webaudio_stream' && this.htmlAudio && !this.mediaSource && !this.tapAnalyser && this.ctx) {
+        this.tryAttachPassiveAudioTap(this.htmlAudio);
+      }
+      // Cross-origin YouTube IFrame / unsupported browser fallback (song-clock synced)
       frame = buildClockSyncedWaveFrame({
         isPlaying: true,
         songTimeSec: songTime,
@@ -3521,6 +3653,16 @@ export class KovaAudioEngine {
       URL.revokeObjectURL(this.activeObjectUrl);
       this.activeObjectUrl = null;
     }
+    if (this.tapStreamSource) {
+      try {
+        this.tapStreamSource.disconnect();
+      } catch {
+        /* ignore */
+      }
+      this.tapStreamSource = null;
+    }
+    this.tapAnalyser = null;
+    this.tapAttachedTo = null;
     if (this.ctx) {
       void this.ctx.close().catch(() => {});
       this.ctx = null;

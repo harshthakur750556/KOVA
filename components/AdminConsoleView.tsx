@@ -299,22 +299,23 @@ export function AdminConsoleView({
       <KovaAmbientBackdrop season={activeSeason} theme={theme} skinId={uiSkin} />
 
       <div className="relative z-10 flex-1 flex min-h-0 overflow-hidden">
-        {/* Left Glass Navigation Rail */}
-        <aside className="hidden lg:flex lg:flex-col lg:w-[244px] lg:shrink-0 border-r border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl h-full select-none">
-          <div className="h-14 px-4 border-b border-[var(--kova-glass-border)] flex items-center justify-between gap-2 shrink-0">
-            <Link href="/" className="flex items-center gap-2.5 min-w-0">
-              <KovaLogo size={24} className="text-[var(--kova-text)] shrink-0" />
-              <div className="leading-none min-w-0">
-                <span
-                  data-testid="admin-brand-wordmark"
-                  className="block font-calligraphy text-[28px] leading-[0.9] tracking-wide text-[var(--kova-text)] pt-0.5"
-                >
-                  Kova
+        {/* Left Matte Obsidian Navigation Rail */}
+        <aside className="hidden lg:flex lg:flex-col lg:w-[248px] lg:shrink-0 border-r border-[var(--kova-line)] bg-[var(--kova-bg)] h-full select-none">
+          <div className="h-14 px-4 border-b border-[var(--kova-line)] flex items-center justify-between gap-2 shrink-0">
+            <Link href="/" className="flex items-center gap-2 min-w-0" aria-label="KOVA Home">
+              <KovaLogo size={20} className="text-[var(--kova-text)] shrink-0" />
+              <span
+                data-testid="admin-brand-wordmark"
+                className="relative inline-flex items-baseline gap-0.5 leading-none min-w-0"
+              >
+                <span className="font-editorial italic text-[24px] tracking-[-0.03em] text-[var(--kova-text)] font-medium">
+                  Ko
                 </span>
-                <span className="block text-[10px] font-medium text-[var(--kova-muted)] mt-0.5 whitespace-nowrap">
-                  Creator Console
+                <span className="font-editorial text-[22px] tracking-[0.06em] uppercase text-[var(--kova-text)] font-normal">
+                  va
                 </span>
-              </div>
+                <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[var(--kova-signal)] ml-0.5 -translate-y-2.5 shrink-0" />
+              </span>
             </Link>
 
             <button
@@ -322,15 +323,18 @@ export function AdminConsoleView({
               onClick={onToggleTheme}
               aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
               data-testid="admin-sidebar-theme-toggle"
-              className="w-8 h-8 rounded-xl flex items-center justify-center border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-[var(--kova-text)] hover:bg-[var(--kova-glass-strong)] hover:border-[var(--kova-signal)]/60 transition cursor-pointer shrink-0"
+              className="w-8 h-8 rounded-full flex items-center justify-center border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] text-[var(--kova-text)] hover:border-[var(--kova-signal)]/60 transition cursor-pointer shrink-0"
               title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
             >
-              {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+              {theme === 'dark' ? <Sun className="w-3.5 h-3.5 text-[var(--kova-signal)]" /> : <Moon className="w-3.5 h-3.5 text-[var(--kova-signal)]" />}
             </button>
           </div>
 
           <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-6" aria-label="Creator Console Navigation">
-            <div className="space-y-0.5">
+            <div className="space-y-1">
+              <div className="px-3 pb-1 font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--kova-muted)]">
+                Command Deck
+              </div>
               {TABS.map((item) => {
                 const Icon = item.icon;
                 const active = tab === item.id;
@@ -340,17 +344,17 @@ export function AdminConsoleView({
                     type="button"
                     data-testid={`admin-tab-${item.id}`}
                     onClick={() => setTab(item.id)}
-                    className={`relative w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[13px] transition cursor-pointer ${
+                    className={`relative w-full flex items-center justify-between px-3.5 py-2.5 rounded-full text-[13px] transition cursor-pointer ${
                       active
                         ? 'text-[var(--kova-text)] font-semibold'
-                        : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-glass)]'
+                        : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface)]'
                     }`}
                   >
                     {active && (
                       <motion.span
                         layoutId="admin-nav-active"
                         transition={{ type: 'spring', stiffness: 440, damping: 34 }}
-                        className="absolute inset-0 rounded-xl bg-[var(--kova-glass-strong)] border border-[var(--kova-glass-border)] shadow-xs"
+                        className="absolute inset-0 rounded-full bg-[var(--kova-surface-alt)] border border-[var(--kova-glass-border)]"
                       />
                     )}
                     <span className="relative z-10 flex items-center gap-2.5 min-w-0">
@@ -358,7 +362,7 @@ export function AdminConsoleView({
                       <span className="truncate">{item.label}</span>
                     </span>
                     {typeof item.count === 'number' && (
-                      <span className="relative z-10 text-[11px] font-mono tabular-nums text-[var(--kova-muted)] shrink-0">
+                      <span className="relative z-10 text-[10.5px] font-mono tabular-nums px-2 py-0.5 rounded-full bg-[var(--kova-bg)] border border-[var(--kova-line)] text-[var(--kova-muted)] shrink-0">
                         {item.count}
                       </span>
                     )}
@@ -368,12 +372,12 @@ export function AdminConsoleView({
             </div>
 
             <div className="space-y-1">
-              <div className="px-3 pb-0.5 text-[11px] font-medium text-[var(--kova-muted)]">
+              <div className="px-3 pb-1 font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--kova-muted)]">
                 Navigation
               </div>
               <Link
                 href="/"
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-glass)] transition"
+                className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-full text-[13px] text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface)] transition"
               >
                 <ArrowLeft className="w-4 h-4 shrink-0" />
                 <span>Main Player</span>
@@ -383,16 +387,16 @@ export function AdminConsoleView({
             <div className="space-y-2 px-1">
               <label
                 htmlFor="admin-season-select"
-                className="px-2 text-[11px] font-medium text-[var(--kova-muted)] flex items-center gap-1.5"
+                className="px-2 font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--kova-muted)] flex items-center gap-1.5"
               >
-                <Sparkles className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
-                Seasonal Theme
+                <Sparkles className="w-3 h-3 text-[var(--kova-signal)]" />
+                Atmosphere
               </label>
               <select
                 id="admin-season-select"
                 value={seasonMode}
                 onChange={(e) => onChangeSeasonMode(e.target.value as SeasonMode)}
-                className="w-full h-9 px-3 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] text-xs font-medium text-[var(--kova-text)] outline-none focus:border-[var(--kova-signal)] cursor-pointer"
+                className="w-full h-9 px-3.5 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] text-xs font-medium text-[var(--kova-text)] outline-none focus:border-[var(--kova-signal)] cursor-pointer"
               >
                 <option value="auto">Auto ({seasonLabel})</option>
                 {SEASONS.map((s) => (
@@ -400,20 +404,20 @@ export function AdminConsoleView({
                     {s.label}
                   </option>
                 ))}
-                <option value="none">Minimal Studio</option>
+                <option value="none">Minimal Obsidian</option>
               </select>
             </div>
           </nav>
 
           {/* Creator Identity Footer */}
-          <div className="p-3 border-t border-[var(--kova-glass-border)] shrink-0">
-            <div className="px-3 py-2.5 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-[var(--kova-signal)]/15 flex items-center justify-center shrink-0">
+          <div className="p-3 border-t border-[var(--kova-line)] shrink-0">
+            <div className="px-3 py-2.5 rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-full bg-[var(--kova-signal)]/16 flex items-center justify-center shrink-0">
                 <ShieldCheck className="w-4 h-4 text-[var(--kova-signal)]" />
               </div>
               <div className="min-w-0 flex-1">
                 <div className="text-xs font-semibold text-[var(--kova-text)] truncate">
-                  {overview.admin.displayName || 'xeno'}
+                  {overview.admin.displayName || 'Creator'}
                 </div>
                 <div className="text-[11px] text-[var(--kova-muted)] truncate">
                   {overview.admin.email}
@@ -426,18 +430,20 @@ export function AdminConsoleView({
         {/* Main Content Stage */}
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
           {/* Header */}
-          <header className="h-14 px-4 sm:px-6 border-b border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl flex items-center justify-between gap-8 shrink-0 z-20">
+          <header className="h-14 px-4 sm:px-6 border-b border-[var(--kova-line)] bg-[var(--kova-bg)] flex items-center justify-between gap-6 shrink-0 z-20">
             <div className="flex items-center gap-3 min-w-0">
-              <Link href="/" className="lg:hidden flex items-center gap-2 whitespace-nowrap shrink-0">
-                <KovaLogo size={20} className="text-[var(--kova-text)] shrink-0" />
-                <span className="font-calligraphy text-[26px] leading-none pt-0.5 text-[var(--kova-text)]">
-                  Kova
+              <Link href="/" className="lg:hidden flex items-center gap-2 whitespace-nowrap shrink-0" aria-label="KOVA Home">
+                <KovaLogo size={18} className="text-[var(--kova-text)] shrink-0" />
+                <span className="relative inline-flex items-baseline gap-0.5 leading-none">
+                  <span className="font-editorial italic text-[22px] tracking-[-0.03em] text-[var(--kova-text)] font-medium">Ko</span>
+                  <span className="font-editorial text-[20px] tracking-[0.06em] uppercase text-[var(--kova-text)] font-normal">va</span>
+                  <span aria-hidden="true" className="w-1 h-1 rounded-full bg-[var(--kova-signal)] ml-0.5 -translate-y-2 shrink-0" />
                 </span>
               </Link>
               <div className="hidden sm:flex items-center gap-2 text-xs text-[var(--kova-muted)] whitespace-nowrap">
-                <span className="font-semibold text-[var(--kova-text)]">Studio Operations</span>
+                <span className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-[var(--kova-signal-text)]">Creator Operations</span>
                 <span aria-hidden="true">/</span>
-                <span>{TABS.find((t) => t.id === tab)?.label}</span>
+                <span className="text-[var(--kova-text)] font-medium">{TABS.find((t) => t.id === tab)?.label}</span>
               </div>
             </div>
 
@@ -455,16 +461,16 @@ export function AdminConsoleView({
                 type="button"
                 onClick={onToggleTheme}
                 aria-label="Toggle theme"
-                className="lg:hidden w-9 h-9 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] flex items-center justify-center text-[var(--kova-text)] cursor-pointer shrink-0"
+                className="lg:hidden w-9 h-9 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] flex items-center justify-center text-[var(--kova-text)] cursor-pointer shrink-0"
               >
-                {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                {theme === 'dark' ? <Sun className="w-4 h-4 text-[var(--kova-signal)]" /> : <Moon className="w-4 h-4 text-[var(--kova-signal)]" />}
               </button>
 
               <button
                 type="button"
                 onClick={onRefresh}
                 disabled={refreshing}
-                className="h-9 px-4 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_6px_18px_var(--kova-glow-a)] text-xs font-semibold inline-flex items-center gap-1.5 hover:brightness-105 active:scale-95 transition cursor-pointer whitespace-nowrap shrink-0"
+                className="h-9 px-4 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-1.5 hover:brightness-105 active:scale-95 transition cursor-pointer whitespace-nowrap shrink-0"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
                 Sync Now
@@ -473,7 +479,7 @@ export function AdminConsoleView({
           </header>
 
           {/* Mobile Section Navigation */}
-          <div className="lg:hidden px-4 py-2 border-b border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-xl flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+          <div className="lg:hidden px-4 py-2.5 border-b border-[var(--kova-line)] bg-[var(--kova-bg)] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
             {TABS.map((item) => {
               const Icon = item.icon;
               const active = tab === item.id;
@@ -482,10 +488,10 @@ export function AdminConsoleView({
                   key={item.id}
                   type="button"
                   onClick={() => setTab(item.id)}
-                  className={`h-8.5 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  className={`h-8.5 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer border ${
                     active
-                      ? 'bg-[var(--kova-signal)] text-[var(--kova-on-signal)]'
-                      : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
+                      ? 'bg-[var(--kova-signal)] border-transparent text-[var(--kova-on-signal)]'
+                      : 'border-[var(--kova-glass-border)] bg-[var(--kova-surface)] text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" />
@@ -497,22 +503,45 @@ export function AdminConsoleView({
 
           <main className="flex-1 overflow-y-auto">
             <div className="max-w-6xl mx-auto px-4 sm:px-8 py-7 space-y-6">
-              {/* Studio Header Line */}
-              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-[var(--kova-glass-border)] pb-5">
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--kova-muted)]">
-                    <span className="font-medium text-[var(--kova-signal-text)]">Creator Operations</span>
+              {/* Editorial Header Line */}
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-[var(--kova-line)] pb-5">
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.16em] text-[var(--kova-muted)]">
+                    <span className="text-[var(--kova-signal-text)]">Creator Console</span>
                     <span aria-hidden="true">·</span>
                     <span>{seasonLabel}</span>
                     <span aria-hidden="true">·</span>
-                    <span className="font-mono tabular-nums">
+                    <span className="tabular-nums">
                       Updated {formatRelativeLastSeen(overview.generatedAt)}
                     </span>
                   </div>
-                  <h1 className="font-shoulders text-3xl sm:text-4xl tracking-tight text-[var(--kova-text)] leading-none">
+                  <h1 className="font-editorial text-[36px] sm:text-[44px] font-normal tracking-[-0.025em] text-[var(--kova-text)] leading-none">
                     {TABS.find((t) => t.id === tab)?.label}
                   </h1>
                 </div>
+              </div>
+
+              {/* Matte Obsidian Telemetry KPI Strip */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                {[
+                  { label: 'LIVE VISITORS', value: vercelQuick.activeVisitorsNow, sub: 'Active right now' },
+                  { label: 'CHOSEN ONES', value: overview.invites.length, sub: 'Invited circle' },
+                  { label: 'ONLINE SESSIONS', value: Math.max(onlineMembersFiltered.length, overview.analytics.activeUsersCount), sub: `${overview.analytics.liveListening.length} listening` },
+                  { label: 'FEEDBACK AVG', value: `${avgRating}★`, sub: `${overview.feedback.length} entries` },
+                ].map((kpi) => (
+                  <div
+                    key={kpi.label}
+                    className="rounded-[22px] border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-4 sm:p-5 space-y-1.5"
+                  >
+                    <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--kova-muted)]">
+                      {kpi.label}
+                    </div>
+                    <div className="font-editorial text-3xl sm:text-[34px] leading-none text-[var(--kova-text)] tabular-nums">
+                      {kpi.value}
+                    </div>
+                    <div className="text-[11px] text-[var(--kova-muted)]">{kpi.sub}</div>
+                  </div>
+                ))}
               </div>
 
               {banner && (
@@ -545,7 +574,7 @@ export function AdminConsoleView({
                   <div className="lg:col-span-7 space-y-5">
                     <form
                       onSubmit={(e) => void handleInviteSubmit(e)}
-                      className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl p-6 space-y-4"
+                      className="rounded-[24px] border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-6 space-y-4"
                     >
                       <div className="space-y-1">
                         <h2 className="text-sm font-semibold text-[var(--kova-text)] flex items-center gap-2">
@@ -597,7 +626,7 @@ export function AdminConsoleView({
                     </form>
 
                     {/* Chosen Ones Roster */}
-                    <section className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl overflow-hidden">
+                    <section className="rounded-[24px] border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] overflow-hidden">
                       <div className="px-6 py-4 border-b border-[var(--kova-glass-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div className="flex items-center gap-2 text-sm font-semibold text-[var(--kova-text)]">
                           <span>Chosen Ones Circle</span>
@@ -685,7 +714,7 @@ export function AdminConsoleView({
                   </div>
 
                   {/* Quick-Add Registered KOVA Members to Chosen Ones */}
-                  <section className="lg:col-span-5 rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl overflow-hidden">
+                  <section className="lg:col-span-5 rounded-[24px] border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] overflow-hidden">
                     <div className="px-5 py-4 border-b border-[var(--kova-glass-border)] space-y-3">
                       <div className="flex items-center justify-between gap-2">
                         <h2 className="text-sm font-semibold text-[var(--kova-text)] flex items-center gap-2">
@@ -745,7 +774,7 @@ export function AdminConsoleView({
               {/* TAB 4: ONLINE MEMBERS & LIVE LISTENING */}
               {tab === 'listeners' && (
                 <div className="space-y-5">
-                  <section className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl overflow-hidden">
+                  <section className="rounded-[24px] border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] overflow-hidden">
                     <div className="px-6 py-4 border-b border-[var(--kova-glass-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
                         <h2 className="text-sm font-semibold text-[var(--kova-text)]">
@@ -851,7 +880,7 @@ export function AdminConsoleView({
 
               {/* TAB 5: LISTENER FEEDBACK */}
               {tab === 'feedback' && (
-                <section className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl overflow-hidden">
+                <section className="rounded-[24px] border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] overflow-hidden">
                   <div className="px-6 py-4 border-b border-[var(--kova-glass-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
                       <h2 className="text-sm font-semibold text-[var(--kova-text)]">
