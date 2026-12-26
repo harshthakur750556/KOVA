@@ -33,6 +33,7 @@ interface SidebarProps {
   canInstallPwa: boolean;
   onInstallPwa: () => void;
   hideAppsNav?: boolean;
+  logoAnimated?: boolean;
 }
 
 const EXPLORE_ITEMS: Array<{ id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }> = [
@@ -63,6 +64,7 @@ export const Sidebar = React.memo(function Sidebar({
   canInstallPwa,
   onInstallPwa,
   hideAppsNav = false,
+  logoAnimated = true,
 }: SidebarProps) {
   const visibleMoreItems = hideAppsNav
     ? MORE_ITEMS.filter((item) => item.id !== 'platforms')
@@ -75,20 +77,25 @@ export const Sidebar = React.memo(function Sidebar({
         <button
           type="button"
           onClick={() => onSelectNav('home')}
-          className="flex items-center gap-2.5 text-left group cursor-pointer overflow-visible min-w-0"
+          className="flex items-center gap-2 text-left group cursor-pointer overflow-visible min-w-0"
+          aria-label="KOVA Home"
         >
-          <KovaLogo size={24} className="text-[var(--kova-text)] shrink-0" />
-          <div className="leading-none min-w-0 flex items-start gap-0.5">
-            <span
-              data-testid="brand-wordmark"
-              className="block font-sans text-[22px] font-bold tracking-[0.04em] leading-none text-[var(--kova-text)]"
-            >
-              KOVA
+          <KovaLogo size={20} animated={logoAnimated} className="text-[var(--kova-text)] shrink-0" />
+          <span
+            data-testid="brand-wordmark"
+            className="relative inline-flex items-baseline gap-0.5 leading-none min-w-0"
+          >
+            <span className="font-editorial italic text-[24px] tracking-[-0.03em] text-[var(--kova-text)] font-medium">
+              Ko
             </span>
-            <svg viewBox="0 0 16 16" className="w-3 h-3 text-[var(--kova-text)] -mt-0.5 shrink-0" fill="currentColor" aria-hidden="true">
-              <path d="M8 1c.4 3.4 1.6 4.6 5 5-3.4.4-4.6 1.6-5 5-.4-3.4-1.6-4.6-5-5 3.4-.4 4.6-1.6 5-5Z" />
-            </svg>
-          </div>
+            <span className="font-editorial text-[22px] tracking-[0.06em] uppercase text-[var(--kova-text)] font-normal">
+              va
+            </span>
+            <span
+              aria-hidden="true"
+              className="w-1.5 h-1.5 rounded-full bg-[var(--kova-signal)] ml-0.5 -translate-y-2.5 shrink-0"
+            />
+          </span>
         </button>
 
         <button
