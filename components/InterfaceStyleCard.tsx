@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Check, Moon, Palette, RotateCcw, Sun } from 'lucide-react';
+import { Check, Moon, RotateCcw, Sun } from 'lucide-react';
 import { INTERFACE_SKINS } from '@/lib/interface-skins';
 import type { InterfaceSkinId, ThemeMode } from '@/lib/types';
 
@@ -34,77 +34,78 @@ export function InterfaceStyleCard({
 
   return (
     <section data-testid="interface-style-section" className="space-y-6">
-      {/* Live Theme Profile Banner */}
-      <div className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-5">
-        <div className="flex items-start gap-4 min-w-0">
-          <div
-            className="w-12 h-12 rounded-2xl shrink-0 border flex items-center justify-center shadow-xs"
-            style={{
-              background: `linear-gradient(135deg, ${activePalette.signal}, ${activePalette.surfaceAlt})`,
-              borderColor: activePalette.glassBorderHover,
-              borderRadius: activeSkinDef.radiusPanel,
-            }}
-          >
-            <Palette className="w-5 h-5" style={{ color: activePalette.onSignal }} />
-          </div>
-          <div className="min-w-0">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--kova-signal-text)]">
-              Active Theme Profile
-            </div>
-            <h2 className="text-xl font-bold tracking-tight text-[var(--kova-text)] truncate mt-0.5">
-              {activeSkinDef.name}
-            </h2>
-            <p className="text-xs text-[var(--kova-muted)] mt-0.5 leading-relaxed">
-              {activeSkinDef.subtitle}
-            </p>
-            <div className="flex flex-wrap items-center gap-2 mt-3" data-testid="active-skin-label">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--kova-text)]">
-                <span className="flex items-center -space-x-1">
-                  <span
-                    className="w-3.5 h-3.5 rounded-full border border-black/20"
-                    style={{ backgroundColor: activePalette.bg }}
-                  />
-                  <span
-                    className="w-3.5 h-3.5 rounded-full border border-black/20"
-                    style={{ backgroundColor: activePalette.surface }}
-                  />
-                  <span
-                    className="w-3.5 h-3.5 rounded-full border border-black/20"
-                    style={{ backgroundColor: activePalette.signal }}
-                  />
-                </span>
-                {activeSkinDef.shapeLabel} geometry
-              </span>
-              <span className="text-[var(--kova-line)]">•</span>
-              <span className="text-[11px] text-[var(--kova-muted)]">
-                {activeTheme === 'dark' ? 'Dark Mode' : 'Light Mode'}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {uiSkin !== 'xeno' && (
-            <button
-              type="button"
-              data-testid="reset-skin-btn"
-              onClick={onResetSkin}
-              className="h-9 px-3.5 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] text-xs font-semibold text-[var(--kova-text)] hover:border-[var(--kova-signal)]/50 inline-flex items-center gap-1.5 transition cursor-pointer"
+      {/* Futuristic Active Theme Profile Deck */}
+      <div className="relative rounded-[26px] border border-[var(--kova-glass-border)] bg-[var(--kova-bg)] overflow-hidden p-5 sm:p-6">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[1px]"
+          style={{
+            background: `linear-gradient(90deg, transparent, ${activePalette.signal}, transparent)`,
+          }}
+        />
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
+          <div className="flex items-center gap-4 min-w-0">
+            <div
+              className="w-14 h-14 rounded-2xl shrink-0 border flex items-center justify-center relative overflow-hidden"
+              style={{
+                background: `linear-gradient(145deg, ${activePalette.surfaceAlt}, ${activePalette.bg})`,
+                borderColor: activePalette.glassBorderHover,
+                borderRadius: activeSkinDef.radiusPanel,
+              }}
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Reset to Xeno
-            </button>
-          )}
+              <span
+                aria-hidden="true"
+                className="w-5 h-5 rounded-full"
+                style={{ backgroundColor: activePalette.signal }}
+              />
+            </div>
+            <div className="min-w-0">
+              <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[var(--kova-signal-text)]">
+                Active Studio Profile
+              </div>
+              <h2 className="font-editorial text-[26px] leading-tight text-[var(--kova-text)] truncate mt-0.5">
+                {activeSkinDef.name}
+              </h2>
+              <p className="text-xs text-[var(--kova-muted)] mt-0.5 leading-relaxed">
+                {activeSkinDef.subtitle}
+              </p>
+              <div className="flex flex-wrap items-center gap-2.5 mt-2.5" data-testid="active-skin-label">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--kova-surface)] border border-[var(--kova-glass-border)] text-[10.5px] font-mono text-[var(--kova-text)]">
+                  <span className="flex items-center -space-x-1">
+                    <span className="w-3 h-3 rounded-full border border-white/20" style={{ backgroundColor: activePalette.bg }} />
+                    <span className="w-3 h-3 rounded-full border border-white/20" style={{ backgroundColor: activePalette.surface }} />
+                    <span className="w-3 h-3 rounded-full border border-white/20" style={{ backgroundColor: activePalette.signal }} />
+                  </span>
+                  {activeSkinDef.shapeLabel}
+                </span>
+                <span className="text-[10.5px] font-mono uppercase tracking-[0.12em] text-[var(--kova-muted)]">
+                  {activeTheme === 'dark' ? 'DARK' : 'LIGHT'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {uiSkin !== 'xeno' && (
+              <button
+                type="button"
+                data-testid="reset-skin-btn"
+                onClick={onResetSkin}
+                className="h-9 px-4 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/55 text-xs font-medium text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Reset Default
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
       {/* Mode Picker: Obsidian Dark vs Porcelain Light */}
       {onToggleTheme && (
         <div className="space-y-2.5">
-          <div className="flex items-center justify-between gap-2 px-1">
-            <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--kova-muted)]">
-              Color Mode
-            </h3>
+          <div className="px-1 font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-[var(--kova-muted)]">
+            Display Polarity
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {(['dark', 'light'] as ThemeMode[]).map((modeOption) => {
@@ -117,13 +118,12 @@ export function InterfaceStyleCard({
                   data-testid={modeOption === 'dark' ? 'settings-theme-dark-btn' : 'settings-theme-light-btn'}
                   aria-pressed={selected}
                   onClick={() => setDesiredTheme(modeOption)}
-                  className={`group rounded-2xl border p-3.5 text-left flex items-center gap-3.5 transition cursor-pointer ${
+                  className={`group rounded-[22px] border p-3.5 text-left flex items-center gap-3.5 transition cursor-pointer ${
                     selected
-                      ? 'border-[var(--kova-signal)] bg-[var(--kova-surface)] ring-2 ring-[var(--kova-signal)]/20'
-                      : 'border-[var(--kova-line)] bg-[var(--kova-surface)]/55 hover:bg-[var(--kova-surface)] hover:border-[var(--kova-glass-border-hover)]'
+                      ? 'border-[var(--kova-signal)]/65 bg-[var(--kova-surface)]'
+                      : 'border-[var(--kova-glass-border)] bg-[var(--kova-surface)]/55 hover:bg-[var(--kova-surface)]'
                   }`}
                 >
-                  {/* Mini surface chip */}
                   <div
                     className="w-16 h-11 rounded-xl border shrink-0 p-1.5 flex flex-col justify-between overflow-hidden"
                     style={{
@@ -132,34 +132,23 @@ export function InterfaceStyleCard({
                     }}
                   >
                     <div className="flex items-center justify-between">
-                      <span
-                        className="h-1.5 w-6 rounded-full"
-                        style={{ backgroundColor: p.text, opacity: 0.8 }}
-                      />
-                      <span
-                        className="w-2.5 h-2.5 rounded-full"
-                        style={{ backgroundColor: p.signal }}
-                      />
+                      <span className="h-1.5 w-6 rounded-full" style={{ backgroundColor: p.text, opacity: 0.85 }} />
+                      <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: p.signal }} />
                     </div>
-                    <div
-                      className="h-3.5 rounded-md border"
-                      style={{ backgroundColor: p.surface, borderColor: p.line }}
-                    />
+                    <div className="h-3.5 rounded-md border" style={{ backgroundColor: p.surface, borderColor: p.line }} />
                   </div>
 
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--kova-text)]">
+                    <div className="flex items-center gap-1.5 text-[13.5px] font-semibold text-[var(--kova-text)]">
                       {modeOption === 'dark' ? (
                         <Moon className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
                       ) : (
                         <Sun className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
                       )}
-                      {modeOption === 'dark' ? 'Obsidian Dark' : 'Porcelain Light'}
+                      {modeOption === 'dark' ? 'Obsidian' : 'Porcelain'}
                     </div>
                     <p className="text-[11px] text-[var(--kova-muted)] truncate mt-0.5">
-                      {modeOption === 'dark'
-                        ? 'Low-glare frosted studio canvas'
-                        : 'Crisp sunlit glass surfaces'}
+                      {modeOption === 'dark' ? 'Low-glare matte charcoal canvas' : 'Crisp daylight studio surfaces'}
                     </p>
                   </div>
 
@@ -167,7 +156,7 @@ export function InterfaceStyleCard({
                     className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 border transition ${
                       selected
                         ? 'border-[var(--kova-signal)] bg-[var(--kova-signal)] text-[var(--kova-on-signal)]'
-                        : 'border-[var(--kova-line)] bg-transparent text-transparent'
+                        : 'border-[var(--kova-glass-border)] bg-transparent text-transparent'
                     }`}
                   >
                     <Check className="w-3.5 h-3.5" />
@@ -179,31 +168,31 @@ export function InterfaceStyleCard({
         </div>
       )}
 
-      {/* Theme Profile Gallery */}
+      {/* Futuristic Skin Profile Gallery */}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           <div>
-            <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--kova-muted)]">
-              Interface Profiles
+            <h3 className="font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-[var(--kova-muted)]">
+              Studio Skins · {INTERFACE_SKINS.length} Curated
             </h3>
             <p className="text-xs text-[var(--kova-muted)] mt-0.5">
-              Changes palette, glass translucency, and corner geometry globally across the app.
+              Changes palette, surface tone, and corner geometry globally.
             </p>
           </div>
 
           <div
             role="group"
             aria-label="Preview light or dark skin cards"
-            className="inline-flex items-center rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] p-0.5 text-[11px] font-semibold"
+            className="inline-flex items-center rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-0.5 text-[11px] font-semibold"
           >
             {(['active', 'light', 'dark'] as const).map((opt) => (
               <button
                 key={opt}
                 type="button"
                 onClick={() => setPreviewOverride(opt)}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                className={`inline-flex items-center gap-1 px-3 py-1 rounded-full transition cursor-pointer ${
                   previewOverride === opt
-                    ? 'bg-[var(--kova-surface)] text-[var(--kova-text)] shadow-xs'
+                    ? 'bg-[var(--kova-text)] text-[var(--kova-bg)]'
                     : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
                 }`}
               >
@@ -227,7 +216,7 @@ export function InterfaceStyleCard({
                 data-testid={`skin-option-${skin.id}`}
                 aria-pressed={isSelected}
                 onClick={() => onSelectSkin(skin.id)}
-                className={`group relative text-left rounded-3xl border p-3.5 transition-all cursor-pointer ${
+                className={`group relative text-left rounded-[24px] border p-3.5 transition-all cursor-pointer ${
                   isSelected
                     ? 'border-[var(--kova-signal)] bg-[var(--kova-surface)] ring-2 ring-[var(--kova-signal)]/20 shadow-sm'
                     : 'border-[var(--kova-line)] bg-[var(--kova-surface)]/55 hover:bg-[var(--kova-surface)] hover:border-[var(--kova-glass-border-hover)]'

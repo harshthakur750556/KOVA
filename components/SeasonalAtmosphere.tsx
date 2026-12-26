@@ -80,23 +80,26 @@ export function KovaAmbientBackdrop({
           }}
         />
       </div>
-      {!isObsidianDefault && <SeasonalViewportOverlay season={season} theme={theme} />}
+      {!isObsidianDefault && <SeasonalViewportOverlay season={season} theme={theme} skinId={skinId} />}
     </>
   );
 }
 
 /**
  * Subtle, non-blocking Three.js seasonal ambient layer.
- * Zero snow piles or caps over cards/buttons so the UI stays crisp and effortless to scan.
+ * Suppresses frost crystals in Velvet Vinyl mode so its warm espresso aesthetic stays clean.
  */
 export function SeasonalViewportOverlay({
   season,
   theme = 'dark',
+  skinId = 'xeno',
 }: {
   season: SeasonId | null;
   theme?: ThemeMode;
+  skinId?: InterfaceSkinId;
 }) {
   if (!season) return null;
+  const isVelvet = skinId === 'velvet_vinyl';
 
   return (
     <div
@@ -104,7 +107,7 @@ export function SeasonalViewportOverlay({
       aria-hidden="true"
       className="fixed inset-0 pointer-events-none overflow-hidden z-[5]"
     >
-      {season === 'winter' && (
+      {season === 'winter' && !isVelvet && (
         <>
           <div
             className="absolute inset-0"

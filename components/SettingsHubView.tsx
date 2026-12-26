@@ -989,102 +989,109 @@ export function SettingsHubView({
                 )}
               </div>
 
-              {/* Clean Live Server Status Strip */}
+              {/* Futuristic Active Site & Node Telemetry Console */}
               <div
                 data-testid="settings-hosting-notice-box"
-                className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-4 sm:p-5 space-y-3.5"
+                className="relative rounded-[26px] border border-[var(--kova-glass-border)] bg-[var(--kova-bg)] overflow-hidden"
               >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span
-                      className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                        hostingSummary.allFunctional
-                          ? 'bg-emerald-500'
-                          : hostingSummary.functionalServices.length > 0
-                            ? 'bg-emerald-500'
-                            : 'bg-amber-500'
-                      }`}
-                    />
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-[var(--kova-text)] truncate">
-                        {hostingSummary.headline}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-[var(--kova-signal)]/65 to-transparent"
+                />
+                <div className="p-4 sm:p-5 bg-[linear-gradient(135deg,rgba(232,111,63,0.06)_0%,transparent_48%)] space-y-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div className="relative mt-1 flex items-center justify-center w-6 h-6 rounded-full border border-white/12 bg-[var(--kova-surface)] shrink-0">
+                        <span
+                          className={`w-2 h-2 rounded-full ${
+                            hostingSummary.functionalServices.length > 0
+                              ? 'bg-[#e86f3f]'
+                              : 'bg-white/40'
+                          }`}
+                        />
+                        {hostingSummary.functionalServices.length > 0 && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute inset-0 rounded-full border border-[#e86f3f]/40 animate-ping"
+                          />
+                        )}
                       </div>
-                      <div className="text-[11px] text-[var(--kova-muted)] truncate">
-                        {hostingSummary.noticeText}
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-mono uppercase tracking-[0.18em] text-[var(--kova-signal-text)]">
+                          Active Deployment · Live Nodes
+                        </div>
+                        <div className="font-editorial text-[21px] leading-tight text-[var(--kova-text)] truncate mt-0.5">
+                          {hostingSummary.headline}
+                        </div>
+                        <div className="text-[11.5px] text-[var(--kova-muted)] leading-snug mt-1">
+                          {hostingSummary.noticeText}
+                        </div>
                       </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void refreshHosts()}
+                        disabled={checkingHosts}
+                        aria-label="Refresh server status"
+                        title="Refresh server status"
+                        className="w-9 h-9 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/55 flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${checkingHosts ? 'animate-spin' : ''}`} />
+                      </button>
+                      {!hideAppsSection && (
+                        <button
+                          type="button"
+                          data-testid="settings-hosting-apps-link"
+                          onClick={() => onNavigate('platforms')}
+                          aria-label="Open apps and downloads"
+                          title="Apps & Downloads"
+                          className="w-9 h-9 rounded-full bg-[var(--kova-text)] text-[var(--kova-bg)] hover:brightness-95 flex items-center justify-center transition cursor-pointer"
+                        >
+                          <ArrowUpRight className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => void refreshHosts()}
-                      disabled={checkingHosts}
-                      aria-label="Refresh server status"
-                      title="Refresh server status"
-                      className="w-8 h-8 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)]/60 flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition cursor-pointer disabled:opacity-50"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${checkingHosts ? 'animate-spin' : ''}`} />
-                    </button>
-                    {!hideAppsSection && (
-                      <button
-                        type="button"
-                        data-testid="settings-hosting-apps-link"
-                        onClick={() => onNavigate('platforms')}
-                        aria-label="Open apps and downloads"
-                        title="Apps & Downloads"
-                        className="w-8 h-8 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)]/60 flex items-center justify-center text-[var(--kova-signal)] transition cursor-pointer"
-                      >
-                        <ArrowUpRight className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {hostingServices.map((service) => {
-                    const isFunctional = service.state === 'functional';
-                    const isProgress = service.state === 'under_progress';
-                    return (
-                      <a
-                        key={service.id}
-                        href={service.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        data-testid={`settings-hosting-chip-${service.id}`}
-                        className="group rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)]/55 hover:border-[var(--kova-signal)]/50 px-3 py-2 flex items-center justify-between gap-2 transition"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className={`w-2 h-2 rounded-full shrink-0 ${
-                              isFunctional
-                                ? 'bg-emerald-500'
-                                : isProgress
-                                  ? 'bg-amber-500'
-                                  : 'bg-slate-400'
-                            }`}
-                          />
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold text-[var(--kova-text)] truncate">
-                              {service.shortLabel}
-                            </div>
-                            <div
-                              className={`text-[10px] font-medium ${
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {hostingServices.map((service) => {
+                      const isFunctional = service.state === 'functional';
+                      const isProgress = service.state === 'under_progress';
+                      return (
+                        <a
+                          key={service.id}
+                          href={service.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          data-testid={`settings-hosting-chip-${service.id}`}
+                          className="group relative rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/50 px-3.5 py-3 flex items-center justify-between gap-2.5 transition overflow-hidden"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className={`w-2 h-2 rounded-full shrink-0 ${
                                 isFunctional
-                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  ? 'bg-[#e86f3f]'
                                   : isProgress
-                                    ? 'text-amber-600 dark:text-amber-400'
-                                    : 'text-[var(--kova-muted)]'
+                                    ? 'bg-amber-400'
+                                    : 'bg-white/30'
                               }`}
-                            >
-                              {isFunctional ? 'Online' : isProgress ? 'Updating' : 'Checking'}
+                            />
+                            <div className="min-w-0">
+                              <div className="text-[12.5px] font-semibold text-[var(--kova-text)] truncate">
+                                {service.shortLabel}
+                              </div>
+                              <div className="text-[10px] font-mono uppercase tracking-[0.12em] text-[var(--kova-muted)] mt-0.5">
+                                {isFunctional ? 'ACTIVE · ONLINE' : isProgress ? 'UPDATING' : 'PROBING'}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                        <ExternalLink className="w-3 h-3 text-[var(--kova-muted)] group-hover:text-[var(--kova-text)] shrink-0" />
-                      </a>
-                    );
-                  })}
+                          <ExternalLink className="w-3.5 h-3.5 text-[var(--kova-muted)] group-hover:text-[var(--kova-signal)] transition shrink-0" />
+                        </a>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             </div>

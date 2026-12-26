@@ -533,7 +533,7 @@ export function MobileNowPlayingSheet({
           aria-label={isPlaying ? 'Pause' : 'Play'}
           className="relative w-[62px] h-[62px] rounded-full bg-[#f5f4f0] text-[#111113] flex items-center justify-center shadow-[0_10px_28px_rgba(0,0,0,0.45)] hover:bg-white active:scale-95 transition cursor-pointer"
         >
-          <WinterSnowCap season={season} variant="button" className="!left-3 !right-3 !w-[calc(100%-24px)]" />
+          <WinterSnowCap season={season} variant="circle" />
           {isBuffering && !isPlaying ? (
             <Loader2 className="w-6 h-6 animate-spin" />
           ) : isPlaying ? (

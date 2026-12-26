@@ -14,7 +14,6 @@ export type SeasonMode = 'auto' | SeasonId | 'none';
 export type InterfaceSkinId =
   | 'xeno'
   | 'velvet_vinyl'
-  | 'midnight_hifi'
   | 'kyoto_silk'
   | 'swiss_monolith'
   | 'nocturne_prism';

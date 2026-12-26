@@ -4,8 +4,9 @@ import React from 'react';
 import type { SeasonId } from '@/lib/types';
 
 /**
- * Ultra-lightweight pure-SVG delicate snow drift cap for winter mode.
+ * Lightweight pure-SVG delicate snow drift caps for winter mode.
  * Zero canvas, zero animation timers, zero pointer interception.
+ * Features a dedicated `circle` variant that hugs the exact convex arc of circular buttons.
  */
 export function WinterSnowCap({
   season,
@@ -13,29 +14,47 @@ export function WinterSnowCap({
   className = '',
 }: {
   season?: SeasonId | null;
-  variant?: 'pill' | 'bar' | 'card' | 'button';
+  variant?: 'pill' | 'bar' | 'card' | 'button' | 'circle';
   className?: string;
 }) {
   if (season !== 'winter') return null;
 
+  // Curved arc-hugging snow drift specifically shaped for circular buttons (w-9/w-10/w-14/w-[62px])
+  if (variant === 'circle') {
+    return (
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 100 36"
+        preserveAspectRatio="xMidYMin meet"
+        className={`pointer-events-none select-none absolute -top-[3px] left-1/2 -translate-x-1/2 w-[92%] h-auto z-10 overflow-visible ${className}`}
+      >
+        <path
+          d="M11 24 C17 11, 32 3, 50 3 C68 3, 83 11, 89 24 C84 20, 77 17, 68 18 C61 18.8, 56 15.5, 49 16 C41 16.5, 35 19.5, 27 18.5 C20 17.8, 15 20.5, 11 24 Z"
+          fill="rgba(248, 250, 252, 0.94)"
+        />
+        <path
+          d="M21 15 C30 8, 40 5.5, 50 5.5 C61 5.5, 71 8.5, 79 15"
+          fill="none"
+          stroke="rgba(255, 255, 255, 0.96)"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+
+  // Tapered pill-button snow drift with zero boxy side overhangs
   if (variant === 'button') {
     return (
       <svg
         aria-hidden="true"
-        viewBox="0 0 120 10"
+        viewBox="0 0 140 12"
         preserveAspectRatio="none"
-        className={`pointer-events-none select-none absolute -top-[3px] left-2 right-2 h-[7px] w-[calc(100%-16px)] z-10 ${className}`}
+        className={`pointer-events-none select-none absolute -top-[3px] left-[10%] w-[80%] h-[7px] z-10 ${className}`}
       >
         <path
-          d="M0 7 C8 1, 20 1, 30 5 C42 0, 58 0, 72 4.5 C86 1, 102 1.5, 114 5 C117 6, 119 6.5, 120 7 L120 8.5 C106 9.5, 92 7.5, 76 8.5 C58 9.5, 42 7.5, 24 8.5 C12 9.2, 4 8.2, 0 8.5 Z"
+          d="M0 10 C8 4.5, 20 2, 34 5 C48 1.2, 68 1.4, 84 4.8 C100 1.4, 118 2, 130 6 C135 7.6, 138 8.8, 140 10 C126 10.6, 108 8.6, 88 9.6 C68 10.6, 46 8.8, 26 9.6 C14 10.2, 5 9.8, 0 10 Z"
           fill="rgba(248, 250, 252, 0.92)"
-        />
-        <path
-          d="M12 4.5 C24 1.5, 40 2, 54 4.2 C66 2.2, 82 2, 98 4.4"
-          fill="none"
-          stroke="rgba(255, 255, 255, 0.95)"
-          strokeWidth="0.9"
-          strokeLinecap="round"
         />
       </svg>
     );
@@ -47,11 +66,11 @@ export function WinterSnowCap({
         aria-hidden="true"
         viewBox="0 0 220 11"
         preserveAspectRatio="none"
-        className={`pointer-events-none select-none absolute -top-[4px] left-3 right-3 h-[8px] w-[calc(100%-24px)] z-10 ${className}`}
+        className={`pointer-events-none select-none absolute -top-[3px] left-[8%] w-[84%] h-[7px] z-10 ${className}`}
       >
         <path
-          d="M0 8 C12 2, 28 2, 44 6 C60 0.8, 86 1, 106 5.5 C124 2, 148 1.2, 168 5.2 C186 2, 204 2.5, 220 8 L220 9.5 C198 10.2, 174 8.2, 146 9.2 C116 10.2, 84 8.4, 54 9.3 C30 10, 12 8.8, 0 9.5 Z"
-          fill="rgba(245, 248, 252, 0.86)"
+          d="M0 9.5 C14 3.5, 32 2.2, 48 5.8 C66 1.2, 92 1.2, 112 5.4 C132 1.8, 158 1.2, 178 5.2 C194 2.4, 208 4.5, 220 9.5 C198 10.1, 172 8.2, 144 9.2 C114 10.2, 82 8.4, 52 9.2 C28 9.9, 12 9.1, 0 9.5 Z"
+          fill="rgba(246, 249, 252, 0.88)"
         />
       </svg>
     );
@@ -61,13 +80,13 @@ export function WinterSnowCap({
     return (
       <svg
         aria-hidden="true"
-        viewBox="0 0 360 12"
+        viewBox="0 0 360 11"
         preserveAspectRatio="none"
-        className={`pointer-events-none select-none absolute -top-[4px] left-4 right-4 h-[8px] w-[calc(100%-32px)] z-10 ${className}`}
+        className={`pointer-events-none select-none absolute -top-[3px] left-[5%] w-[90%] h-[7px] z-10 ${className}`}
       >
         <path
-          d="M0 9 C18 2.5, 42 3, 62 6.5 C86 1.2, 118 1.4, 142 6 C168 2, 198 1.5, 224 6.2 C252 1.8, 282 2, 306 6 C326 2.5, 344 3.5, 360 9 L360 10.5 C328 11.2, 290 9, 250 10.2 C210 11.2, 168 9.2, 126 10.3 C84 11.2, 40 9.4, 0 10.5 Z"
-          fill="rgba(244, 248, 252, 0.78)"
+          d="M0 9.5 C18 3.2, 42 3, 64 6.2 C88 1.6, 122 1.8, 148 5.8 C174 2.2, 204 1.6, 230 6 C258 2, 286 2.2, 310 6 C330 3, 346 4.5, 360 9.5 C328 10.2, 290 8.5, 250 9.6 C210 10.5, 168 8.6, 126 9.6 C84 10.4, 40 9, 0 9.5 Z"
+          fill="rgba(245, 248, 252, 0.78)"
         />
       </svg>
     );
@@ -76,13 +95,13 @@ export function WinterSnowCap({
   return (
     <svg
       aria-hidden="true"
-      viewBox="0 0 320 12"
+      viewBox="0 0 320 11"
       preserveAspectRatio="none"
-      className={`pointer-events-none select-none absolute -top-[3px] left-5 right-5 h-[7px] w-[calc(100%-40px)] z-10 ${className}`}
+      className={`pointer-events-none select-none absolute -top-[3px] left-[7%] w-[86%] h-[6px] z-10 ${className}`}
     >
       <path
-        d="M0 9 C24 2, 54 2.8, 82 6.5 C112 1, 146 1.8, 174 6 C206 1.5, 242 2, 272 6.2 C292 2.8, 308 4, 320 9 L320 10.5 C278 10.8, 224 8.8, 164 10 C108 11, 52 9.2, 0 10.5 Z"
-        fill="rgba(244, 248, 252, 0.68)"
+        d="M0 9.5 C24 2.6, 54 3, 82 6.2 C112 1.4, 146 1.8, 174 5.8 C206 1.8, 242 2, 272 6 C292 3, 308 5, 320 9.5 C278 10, 224 8.2, 164 9.4 C108 10.2, 52 8.8, 0 9.5 Z"
+        fill="rgba(245, 248, 252, 0.72)"
       />
     </svg>
   );

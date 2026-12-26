@@ -5768,7 +5768,7 @@ export function KovaApp() {
                     : 'border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)] text-[var(--kova-text)] hover:border-[var(--kova-glass-border-hover)]'
                 }`}
               >
-                <WinterSnowCap season={activeSeason} variant="button" className="!left-1.5 !right-1.5 !w-[calc(100%-12px)] !h-[5px]" />
+                <WinterSnowCap season={activeSeason} variant="circle" />
                 {topNavMenuOpen ? (
                   <X className="w-[18px] h-[18px]" />
                 ) : (
@@ -5781,122 +5781,244 @@ export function KovaApp() {
 
               <AnimatePresence>
                 {topNavMenuOpen && (
-                  <motion.div
-                    initial={{ opacity: 0, y: -10, scale: 0.94 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: -8, scale: 0.95 }}
-                    transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-                    data-testid="topbar-animated-menu"
-                    role="menu"
-                    className="absolute left-0 top-full mt-2.5 w-[268px] max-w-[calc(100vw-2rem)] rounded-[24px] border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] shadow-[0_24px_60px_rgba(0,0,0,0.58)] p-2.5 z-50 space-y-1.5"
-                  >
-                    <div className="px-3 py-2.5 rounded-[16px] bg-[var(--kova-surface-alt)]/75 flex items-center gap-2.5">
-                      {cloudUser?.photoURL ? (
-                        <img
-                          src={cloudUser.photoURL}
-                          alt={cloudUser.displayName || 'User'}
-                          className="w-9 h-9 rounded-full object-cover border border-white/12 shrink-0"
-                        />
-                      ) : (
-                        <div className="w-9 h-9 rounded-full bg-[var(--kova-signal)]/16 text-[var(--kova-signal-text)] font-editorial text-lg flex items-center justify-center shrink-0">
-                          {(cloudUser?.displayName || cloudUser?.email || 'K')[0]?.toUpperCase()}
+                  <>
+                    {/* Backdrop */}
+                    <motion.button
+                      type="button"
+                      aria-label="Close navigation menu"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: 0.18 }}
+                      onClick={() => setTopNavMenuOpen(false)}
+                      className="fixed inset-0 bg-black/62 backdrop-blur-[2px] z-[60] cursor-pointer"
+                    />
+
+                    {/* Full-Height Slide-In Navigation Drawer */}
+                    <motion.aside
+                      initial={{ x: '-100%', opacity: 0.92 }}
+                      animate={{ x: 0, opacity: 1 }}
+                      exit={{ x: '-100%', opacity: 0.92 }}
+                      transition={{ type: 'spring', stiffness: 360, damping: 32 }}
+                      data-testid="topbar-animated-menu"
+                      role="dialog"
+                      aria-modal="true"
+                      aria-label="KOVA navigation menu"
+                      className="fixed inset-y-0 left-0 h-dvh w-[min(324px,88vw)] border-r border-[var(--kova-glass-border)] bg-[var(--kova-bg)] shadow-[20px_0_64px_rgba(0,0,0,0.72)] p-4 sm:p-5 z-[61] flex flex-col justify-between overflow-y-auto"
+                    >
+                      <div className="space-y-4">
+                        {/* Drawer Header: Brand + Close */}
+                        <div className="flex items-center justify-between pb-2 border-b border-[var(--kova-line)]">
+                          <div className="flex items-center gap-2">
+                            <KovaLogo size={20} animated={!batteryDataSaver} className="text-[var(--kova-text)]" />
+                            <span className="font-editorial text-[22px] leading-none text-[var(--kova-text)] tracking-[-0.02em]">
+                              Ko<span className="uppercase tracking-[0.06em] font-normal">va</span>
+                            </span>
+                            <span className="w-1.5 h-1.5 rounded-full bg-[var(--kova-signal)] -translate-y-2" />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setTopNavMenuOpen(false)}
+                            aria-label="Close menu"
+                            className="w-9 h-9 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:bg-[var(--kova-surface-alt)] flex items-center justify-center text-[var(--kova-text)] cursor-pointer transition"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
                         </div>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[12.5px] font-semibold text-[var(--kova-text)] truncate">
-                          {cloudUser ? cloudUser.displayName || 'KOVA Listener' : 'Welcome to KOVA'}
+
+                        {/* User Identity Card */}
+                        <div className="p-3.5 rounded-[20px] border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] flex items-center gap-3">
+                          {cloudUser?.photoURL ? (
+                            <img
+                              src={cloudUser.photoURL}
+                              alt={cloudUser.displayName || 'User'}
+                              className="w-11 h-11 rounded-full object-cover border border-white/15 shrink-0"
+                            />
+                          ) : (
+                            <div className="w-11 h-11 rounded-full bg-[var(--kova-signal)]/16 text-[var(--kova-signal-text)] font-editorial text-xl flex items-center justify-center shrink-0">
+                              {(cloudUser?.displayName || cloudUser?.email || 'K')[0]?.toUpperCase()}
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[13.5px] font-semibold text-[var(--kova-text)] truncate">
+                              {cloudUser ? cloudUser.displayName || 'KOVA Listener' : 'Welcome to KOVA'}
+                            </div>
+                            <div className="text-[11px] text-[var(--kova-muted)] truncate">
+                              {cloudUser ? cloudUser.email || 'Cloud synced' : 'Sign in to sync your vault'}
+                            </div>
+                          </div>
                         </div>
-                        <div className="text-[10.5px] text-[var(--kova-muted)] truncate">
-                          {cloudUser ? cloudUser.email || 'Cloud synced' : 'Sign in to sync your vault'}
+
+                        {/* Mini Listening Insights Snapshot (shown when logged in!) */}
+                        {cloudUser && (() => {
+                          const totalPlays = listeningEvents.length;
+                          const totalMin = Math.round(
+                            listeningEvents.reduce((acc, ev) => acc + Math.max(0, ev.durationListenedSec || 0), 0) / 60,
+                          );
+                          const artistCounts = new Map<string, number>();
+                          for (const ev of listeningEvents) {
+                            if (ev.artist) artistCounts.set(ev.artist, (artistCounts.get(ev.artist) || 0) + 1);
+                          }
+                          const topArtist = Array.from(artistCounts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] || '—';
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTopNavMenuOpen(false);
+                                setActiveNav('insights');
+                              }}
+                              className="w-full text-left rounded-[20px] border border-[var(--kova-signal)]/25 bg-[linear-gradient(145deg,rgba(232,111,63,0.10),rgba(20,20,22,0.85))] p-3.5 space-y-2.5 hover:border-[var(--kova-signal)]/50 transition cursor-pointer"
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--kova-signal-text)]">
+                                  Your Listening Snapshot
+                                </span>
+                                <ChevronRight className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
+                              </div>
+                              <div className="grid grid-cols-3 gap-2">
+                                <div>
+                                  <div className="font-editorial text-xl text-[var(--kova-text)] leading-none tabular-nums">
+                                    {totalPlays}
+                                  </div>
+                                  <div className="text-[9.5px] font-mono text-[var(--kova-muted)] mt-1">PLAYS</div>
+                                </div>
+                                <div>
+                                  <div className="font-editorial text-xl text-[var(--kova-text)] leading-none tabular-nums">
+                                    {totalMin >= 60 ? `${(totalMin / 60).toFixed(1)}h` : `${totalMin}m`}
+                                  </div>
+                                  <div className="text-[9.5px] font-mono text-[var(--kova-muted)] mt-1">TIME</div>
+                                </div>
+                                <div>
+                                  <div className="font-editorial text-xl text-[var(--kova-text)] leading-none tabular-nums">
+                                    {tracks.length}
+                                  </div>
+                                  <div className="text-[9.5px] font-mono text-[var(--kova-muted)] mt-1">TRACKS</div>
+                                </div>
+                              </div>
+                              <div className="text-[11px] text-[var(--kova-muted)] truncate border-t border-white/[0.08] pt-2">
+                                Top artist: <span className="text-[var(--kova-text)] font-medium">{topArtist}</span>
+                              </div>
+                            </button>
+                          );
+                        })()}
+
+                        {/* Primary Navigation Actions */}
+                        <div className="space-y-1">
+                          <button
+                            type="button"
+                            role="menuitem"
+                            data-testid="menu-item-login"
+                            onClick={() => {
+                              setTopNavMenuOpen(false);
+                              setActiveNav('signin');
+                            }}
+                            className="w-full h-11 px-4 rounded-full bg-[var(--kova-text)] text-[var(--kova-bg)] hover:brightness-95 text-[13px] font-semibold flex items-center gap-2.5 transition cursor-pointer"
+                          >
+                            <LogIn className="w-4 h-4 shrink-0" />
+                            <span>{cloudUser ? 'Account & Sign-In' : 'Login to KOVA'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            role="menuitem"
+                            data-testid="menu-item-insights"
+                            onClick={() => {
+                              setTopNavMenuOpen(false);
+                              setActiveNav('insights');
+                            }}
+                            className="w-full h-11 px-4 rounded-2xl hover:bg-[var(--kova-surface)] text-[13px] font-medium text-[var(--kova-text)] flex items-center gap-3 transition cursor-pointer"
+                          >
+                            <BarChart3 className="w-4 h-4 text-[var(--kova-signal)] shrink-0" />
+                            <span>User Insights</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            role="menuitem"
+                            data-testid="menu-item-account"
+                            onClick={() => {
+                              setTopNavMenuOpen(false);
+                              setActiveNav(cloudUser ? 'sync' : 'signin');
+                            }}
+                            className="w-full h-11 px-4 rounded-2xl hover:bg-[var(--kova-surface)] text-[13px] font-medium text-[var(--kova-text)] flex items-center gap-3 transition cursor-pointer"
+                          >
+                            <UserRound className="w-4 h-4 text-[var(--kova-signal)] shrink-0" />
+                            <span>Account &amp; Cloud Vault</span>
+                          </button>
+
+                          <div className="my-2 border-t border-[var(--kova-line)]" />
+
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setTopNavMenuOpen(false);
+                              setActiveNav('playlists');
+                            }}
+                            className="w-full h-10 px-4 rounded-2xl hover:bg-[var(--kova-surface)] text-[13px] font-medium text-[var(--kova-muted)] hover:text-[var(--kova-text)] flex items-center gap-3 transition cursor-pointer"
+                          >
+                            <ListMusic className="w-4 h-4 shrink-0" />
+                            <span>Your Playlists</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setTopNavMenuOpen(false);
+                              setActiveNav('discover');
+                            }}
+                            className="w-full h-10 px-4 rounded-2xl hover:bg-[var(--kova-surface)] text-[13px] font-medium text-[var(--kova-muted)] hover:text-[var(--kova-text)] flex items-center gap-3 transition cursor-pointer"
+                          >
+                            <Flame className="w-4 h-4 shrink-0" />
+                            <span>Discover Charts</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setTopNavMenuOpen(false);
+                              setActiveNav('settings');
+                            }}
+                            className="w-full h-10 px-4 rounded-2xl hover:bg-[var(--kova-surface)] text-[13px] font-medium text-[var(--kova-muted)] hover:text-[var(--kova-text)] flex items-center gap-3 transition cursor-pointer"
+                          >
+                            <Settings className="w-4 h-4 shrink-0" />
+                            <span>Settings</span>
+                          </button>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="space-y-0.5 pt-0.5">
-                      <button
-                        type="button"
-                        role="menuitem"
-                        data-testid="menu-item-login"
-                        onClick={() => {
-                          setTopNavMenuOpen(false);
-                          setActiveNav('signin');
-                        }}
-                        className="w-full h-10 px-3 rounded-xl bg-[var(--kova-text)] text-[var(--kova-bg)] hover:brightness-95 text-xs font-semibold flex items-center gap-2.5 transition cursor-pointer"
-                      >
-                        <LogIn className="w-4 h-4 shrink-0" />
-                        <span>{cloudUser ? 'Account & Sign-In' : 'Login to KOVA'}</span>
-                      </button>
+                      {/* Drawer Footer: Theme Toggle + Sign Out */}
+                      <div className="pt-4 border-t border-[var(--kova-line)] space-y-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+                          className="w-full h-10 px-4 rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:bg-[var(--kova-surface-alt)] text-xs font-medium text-[var(--kova-text)] flex items-center justify-between transition cursor-pointer"
+                        >
+                          <span className="inline-flex items-center gap-2.5">
+                            {theme === 'dark' ? <Sun className="w-4 h-4 text-[var(--kova-signal)]" /> : <Moon className="w-4 h-4 text-[var(--kova-signal)]" />}
+                            {theme === 'dark' ? 'Light Mode' : 'Obsidian Mode'}
+                          </span>
+                          <span className="text-[10px] font-mono text-[var(--kova-muted)]">{theme === 'dark' ? 'DARK' : 'LIGHT'}</span>
+                        </button>
 
-                      <button
-                        type="button"
-                        role="menuitem"
-                        data-testid="menu-item-insights"
-                        onClick={() => {
-                          setTopNavMenuOpen(false);
-                          setActiveNav('insights');
-                        }}
-                        className="w-full h-10 px-3 rounded-xl hover:bg-[var(--kova-surface-alt)] text-xs font-medium text-[var(--kova-text)] flex items-center gap-2.5 transition cursor-pointer"
-                      >
-                        <BarChart3 className="w-4 h-4 text-[var(--kova-signal)] shrink-0" />
-                        <span>User Insights</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        role="menuitem"
-                        data-testid="menu-item-account"
-                        onClick={() => {
-                          setTopNavMenuOpen(false);
-                          setActiveNav(cloudUser ? 'sync' : 'signin');
-                        }}
-                        className="w-full h-10 px-3 rounded-xl hover:bg-[var(--kova-surface-alt)] text-xs font-medium text-[var(--kova-text)] flex items-center gap-2.5 transition cursor-pointer"
-                      >
-                        <UserRound className="w-4 h-4 text-[var(--kova-signal)] shrink-0" />
-                        <span>Account &amp; Cloud Vault</span>
-                      </button>
-
-                      <div className="my-1 border-t border-[var(--kova-line)]" />
-
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setTopNavMenuOpen(false);
-                          setActiveNav('playlists');
-                        }}
-                        className="w-full h-9 px-3 rounded-xl hover:bg-[var(--kova-surface-alt)] text-xs font-medium text-[var(--kova-muted)] hover:text-[var(--kova-text)] flex items-center gap-2.5 transition cursor-pointer"
-                      >
-                        <ListMusic className="w-4 h-4 shrink-0" />
-                        <span>Your Playlists</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setTopNavMenuOpen(false);
-                          setActiveNav('settings');
-                        }}
-                        className="w-full h-9 px-3 rounded-xl hover:bg-[var(--kova-surface-alt)] text-xs font-medium text-[var(--kova-muted)] hover:text-[var(--kova-text)] flex items-center gap-2.5 transition cursor-pointer"
-                      >
-                        <Settings className="w-4 h-4 shrink-0" />
-                        <span>Settings</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-                        className="w-full h-9 px-3 rounded-xl hover:bg-[var(--kova-surface-alt)] text-xs font-medium text-[var(--kova-muted)] hover:text-[var(--kova-text)] flex items-center justify-between transition cursor-pointer"
-                      >
-                        <span className="inline-flex items-center gap-2.5">
-                          {theme === 'dark' ? <Sun className="w-4 h-4 shrink-0" /> : <Moon className="w-4 h-4 shrink-0" />}
-                          {theme === 'dark' ? 'Light Mode' : 'Obsidian Mode'}
-                        </span>
-                        <span className="text-[10px] font-mono opacity-70">{theme === 'dark' ? 'DARK' : 'LIGHT'}</span>
-                      </button>
-                    </div>
-                  </motion.div>
+                        {cloudUser && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void signOutVault();
+                              setTopNavMenuOpen(false);
+                            }}
+                            className="w-full h-10 px-4 rounded-2xl hover:bg-red-500/12 text-xs font-medium text-red-400 flex items-center gap-2.5 transition cursor-pointer"
+                          >
+                            <LogOut className="w-4 h-4" />
+                            Sign Out
+                          </button>
+                        )}
+                      </div>
+                    </motion.aside>
+                  </>
                 )}
               </AnimatePresence>
             </div>
@@ -5985,7 +6107,7 @@ export function KovaApp() {
                     : 'border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)] text-[var(--kova-text)] hover:border-[var(--kova-glass-border-hover)]'
                 }`}
               >
-                <WinterSnowCap season={activeSeason} variant="button" className="!left-1.5 !right-1.5 !w-[calc(100%-12px)] !h-[5px]" />
+                <WinterSnowCap season={activeSeason} variant="circle" />
                 {isPlaying && !headerPlayerExpanded && (
                   <span
                     aria-hidden="true"
@@ -7599,6 +7721,9 @@ export function KovaApp() {
         audioSources={sourcesState.sources}
         activeSourceLabel={activeSourceLabel}
         switchingSource={switchingSource}
+        sourceAvailability={sourceAvailability}
+        sourceAvailabilityLoading={sourceAvailabilityLoading}
+        onProbeSourceAvailability={() => void handleProbeSourceAvailability()}
         onSwitchSource={(target) => void handleSwitchTrackSource(target)}
         onOpenSourceSettings={() => setActiveNav('settings')}
         onDownloadTrackFile={(t) => void handleDownloadTrackFile(t)}

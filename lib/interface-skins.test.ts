@@ -9,13 +9,12 @@ import {
   verifySkinContrastPass,
 } from './interface-skins';
 
-test('provides 6 curated studio skins with valid identifiers and names', () => {
-  assert.equal(INTERFACE_SKINS.length, 6);
+test('provides 5 curated studio skins with valid identifiers and names', () => {
+  assert.equal(INTERFACE_SKINS.length, 5);
   const ids = INTERFACE_SKINS.map((s) => s.id);
   assert.deepEqual(ids, [
     'xeno',
     'velvet_vinyl',
-    'midnight_hifi',
     'kyoto_silk',
     'swiss_monolith',
     'nocturne_prism',
@@ -29,7 +28,7 @@ test('resolves unknown skin keys safely to xeno and fetches skin definitions', (
   assert.equal(getInterfaceSkinDefinition('swiss_monolith').shape, 'sharp');
 });
 
-test('all 6 skins maintain strong WCAG AA+ contrast in both light and dark modes', () => {
+test('all 5 skins maintain strong WCAG AA+ contrast in both light and dark modes', () => {
   const check = verifySkinContrastPass();
   assert.equal(check.ok, true, check.failures.join('; '));
 });
@@ -53,6 +52,6 @@ test('custom skins apply their own signal, background, and radius tokens across 
   assert.equal(monolithTokens['--kova-signal'], '#be123c');
   assert.equal(monolithTokens['--kova-radius-control'], '0.25rem');
 
-  const backdrop = getSkinBackdropStyle('midnight_hifi', 'dark');
+  const backdrop = getSkinBackdropStyle('velvet_vinyl', 'dark');
   assert.ok(backdrop.includes('radial-gradient'));
 });

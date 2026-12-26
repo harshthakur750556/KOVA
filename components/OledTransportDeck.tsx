@@ -29,7 +29,7 @@ import { formatTime } from '@/lib/audio-utils';
 import { getActiveLyricIndex } from '@/lib/lyrics-engine';
 import { AlbumArt } from './AlbumArt';
 import { ArtistLinks } from './ArtistLinks';
-import { TrackSourceSwitcher } from './TrackSourceSwitcher';
+import { TrackSourceSwitcher, type SourceAvailabilityStatus } from './TrackSourceSwitcher';
 import { ControllerAudioWaveBg } from './ControllerAudioWaveBg';
 
 interface OledTransportDeckProps {
@@ -70,6 +70,9 @@ interface OledTransportDeckProps {
   audioSources?: AudioSourceConfig[];
   activeSourceLabel?: string | null;
   switchingSource?: boolean;
+  sourceAvailability?: SourceAvailabilityStatus[];
+  sourceAvailabilityLoading?: boolean;
+  onProbeSourceAvailability?: () => void;
   onSwitchSource?: (target: AudioSourceId | 'next_match') => void;
   onOpenSourceSettings?: () => void;
   onDownloadTrackFile?: (track: Track) => void;
@@ -116,6 +119,9 @@ export function OledTransportDeck({
   audioSources = [],
   activeSourceLabel = null,
   switchingSource = false,
+  sourceAvailability,
+  sourceAvailabilityLoading = false,
+  onProbeSourceAvailability,
   onSwitchSource,
   onOpenSourceSettings,
   onDownloadTrackFile,
@@ -382,6 +388,9 @@ export function OledTransportDeck({
                 disabled={!track}
                 placement="top"
                 usePortal
+                availability={sourceAvailability}
+                availabilityLoading={sourceAvailabilityLoading}
+                onProbeAvailability={onProbeSourceAvailability}
                 onSwitchSource={onSwitchSource}
                 onOpenSettings={onOpenSourceSettings}
               />

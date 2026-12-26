@@ -461,7 +461,7 @@ export class KovaAudioEngine {
     const clean = (rawUrl || '').trim();
     if (!clean) return clean;
     const isHttpsCdn = /^https:\/\//i.test(clean);
-    if (this.shouldPreferNativeHtmlOutput() && !this.mediaSource && isHttpsCdn && !this.triedDirectProxyFallback.has(clean)) {
+    if ((this.shouldPreferNativeHtmlOutput() || this.backgroundRunning) && !this.mediaSource && isHttpsCdn && !this.triedDirectProxyFallback.has(clean)) {
       return clean;
     }
     return resolveApiUrl(`/api/audio-proxy?url=${encodeURIComponent(clean)}`);
@@ -1233,7 +1233,7 @@ export class KovaAudioEngine {
     const preferNative = this.shouldPreferNativeHtmlOutput();
     if (!this.htmlAudio) {
       const el = document.createElement('audio');
-      if (!preferNative) {
+      if (!preferNative && !this.backgroundRunning) {
         el.crossOrigin = 'anonymous';
       }
       el.preload =
@@ -1311,16 +1311,20 @@ export class KovaAudioEngine {
       this.htmlAudio = el;
       this.applyAudioRateAndPitch(el);
     }
-    // On mobile browsers & Capacitor Android, DO NOT hijack <audio> through AudioContext.createMediaElementSource:
-    // mobile OSes suspend AudioContext when the screen turns off, which silences createMediaElementSource audio!
-    // Native DOM <audio> plays directly through OS MediaPlayer/AVPlayer and stays alive with screen off.
-    if (!preferNative && !this.mediaSource && this.ctx && this.eqNodes[0]) {
+    // Like Spotify Web, play through native DOM <audio> directly through the OS media pipeline whenever
+    // background playback is enabled (or on mobile/Capacitor), because browsers suspend AudioContext
+    // when tabs/windows are hidden — which silences any <audio> hijacked by createMediaElementSource!
+    const useDirectNativeOutput = preferNative || this.backgroundRunning;
+    if (!useDirectNativeOutput && !this.mediaSource && this.ctx && this.eqNodes[0]) {
       try {
         this.mediaSource = this.ctx.createMediaElementSource(this.htmlAudio);
         this.mediaSource.connect(this.eqNodes[0]);
       } catch {
         /* already connected */
       }
+    }
+    if (this.mediaSource && this.ctx && this.ctx.state === 'suspended' && this.wantsPlayback) {
+      void this.ctx.resume().catch(() => {});
     }
     if (!this.mediaSource && this.htmlAudio) {
       this.htmlAudio.volume = Math.max(0, Math.min(1, this.effectiveGain()));

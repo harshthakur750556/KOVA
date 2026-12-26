@@ -107,6 +107,7 @@ export function PlaylistsHubView({
             const resolvedTracks = pl.trackIds
               .map((id) => trackMap.get(id))
               .filter((t): t is Track => Boolean(t));
+            const hasCustomPlaylistCover = Boolean(pl.coverUrl && pl.coverUrl.trim());
             const seenCovers = new Set<string>();
             const uniqueCoverTracks: Track[] = [];
             for (const t of resolvedTracks) {
@@ -132,7 +133,14 @@ export function PlaylistsHubView({
                     aria-label={`Open playlist ${pl.name}`}
                     className="w-full h-full block cursor-pointer"
                   >
-                    {collage.length >= 4 ? (
+                    {hasCustomPlaylistCover ? (
+                      <AlbumArt
+                        src={pl.coverUrl!}
+                        alt={pl.name}
+                        sizes="240px"
+                        className="object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+                      />
+                    ) : collage.length >= 4 ? (
                       <div className="grid grid-cols-2 grid-rows-2 w-full h-full">
                         {collage.map((t) => (
                           <div key={t.id} className="relative w-full h-full overflow-hidden">
