@@ -35,6 +35,11 @@ import {
   KeyRound,
   ChevronDown,
   ChevronRight,
+  Pause,
+  SkipForward,
+  BarChart3,
+  Settings,
+  Maximize2,
 } from 'lucide-react';
 import type {
   ArtistPageData,
@@ -183,6 +188,8 @@ import { SharePlaylistModal } from './SharePlaylistModal';
 import { DiscoverRankingSection } from './DiscoverRankingSection';
 import { DiscoverLiveCharts } from './DiscoverLiveCharts';
 import { KovaAmbientBackdrop } from './SeasonalAtmosphere';
+import { WinterSnowCap } from './WinterSnowCap';
+import type { SourceAvailabilityStatus } from './TrackSourceSwitcher';
 
 // One-shot retry helper prevents transient chunk load failures during dev rebuilds / flaky mobile networks
 function retryImport<T>(loader: () => Promise<T>, retries = 1): Promise<T> {
@@ -393,6 +400,11 @@ export function KovaApp() {
   const lastWidgetPublishRef = useRef<number>(0);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  const [topNavMenuOpen, setTopNavMenuOpen] = useState(false);
+  const [headerPlayerExpanded, setHeaderPlayerExpanded] = useState(false);
+  const [sourceAvailability, setSourceAvailability] = useState<SourceAvailabilityStatus[]>([]);
+  const [sourceAvailabilityLoading, setSourceAvailabilityLoading] = useState(false);
+  const topNavMenuRef = useRef<HTMLDivElement | null>(null);
   const [signInMenuOpen, setSignInMenuOpen] = useState(false);
   const [menuEmail, setMenuEmail] = useState('');
   const [menuPassword, setMenuPassword] = useState('');
@@ -4100,6 +4112,40 @@ export function KovaApp() {
     [clearNativeHandoffAndStopHeadless, showToast],
   );
 
+  const handleProbeSourceAvailability = useCallback(async () => {
+    const activeId = currentTrackIdRef.current;
+    if (!engineRef.current || !activeId) return;
+    setSourceAvailabilityLoading(true);
+    setSourceAvailability([]);
+    try {
+      const results = await engineRef.current.probeSourceAvailability();
+      if (currentTrackIdRef.current === activeId) {
+        setSourceAvailability(results);
+      }
+    } finally {
+      if (currentTrackIdRef.current === activeId) {
+        setSourceAvailabilityLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!topNavMenuOpen) return;
+    const onPointerDown = (ev: PointerEvent) => {
+      if (topNavMenuRef.current?.contains(ev.target as Node)) return;
+      setTopNavMenuOpen(false);
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setTopNavMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [topNavMenuOpen]);
+
   const handleDownloadTrackFile = useCallback(
     async (track: Track) => {
       if (downloadingTrackFile) return;
@@ -5705,29 +5751,25 @@ export function KovaApp() {
 
         {/* Center Fluid Stage */}
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
-          {/* Clean Matte Obsidian Header */}
-          <header className="h-15 lg:h-14 px-4 sm:px-6 border-b border-[var(--kova-glass-border)]/70 bg-[var(--kova-bg)] flex items-center justify-between gap-3 shrink-0 z-20">
-            {/* Mobile Left Circular Matte Action Button */}
-            <div className="lg:hidden flex items-center shrink-0">
+          {/* Cohesive Matte Obsidian Header (Desktop & Mobile) */}
+          <header className="relative h-[62px] lg:h-[58px] px-4 sm:px-6 border-b border-[var(--kova-glass-border)]/70 bg-[var(--kova-bg)] flex items-center justify-between gap-3 shrink-0 z-30">
+            {/* Left Circular Matte Button -> Sleek Animated Menu Box (Login, User Insights, Account, Quick Nav) */}
+            <div ref={topNavMenuRef} className="relative flex items-center shrink-0">
               <button
                 type="button"
-                data-testid="mobile-search-toggle"
-                onClick={() => {
-                  if (!inPlaylistDetail && !inMixDetail) {
-                    setMobileSearchOpen((o) => !o);
-                  } else {
-                    setActiveNav('home');
-                    setSelectedMixId(null);
-                  }
-                }}
-                aria-label={mobileSearchOpen ? 'Close search' : 'Search or menu'}
-                className={`w-10 h-10 rounded-full flex items-center justify-center border transition cursor-pointer ${
-                  mobileSearchOpen || searchQuery
-                    ? 'border-[var(--kova-signal)]/60 bg-[var(--kova-signal)]/15 text-[var(--kova-signal)]'
-                    : 'border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)] text-[var(--kova-text)]'
+                data-testid="topbar-menu-btn"
+                onClick={() => setTopNavMenuOpen((o) => !o)}
+                aria-expanded={topNavMenuOpen}
+                aria-haspopup="menu"
+                aria-label={topNavMenuOpen ? 'Close menu' : 'Open KOVA menu'}
+                className={`relative w-10 h-10 rounded-full flex items-center justify-center border transition active:scale-95 cursor-pointer ${
+                  topNavMenuOpen
+                    ? 'border-[var(--kova-signal)]/60 bg-[var(--kova-signal)]/14 text-[var(--kova-signal)]'
+                    : 'border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)] text-[var(--kova-text)] hover:border-[var(--kova-glass-border-hover)]'
                 }`}
               >
-                {mobileSearchOpen ? (
+                <WinterSnowCap season={activeSeason} variant="button" className="!left-1.5 !right-1.5 !w-[calc(100%-12px)] !h-[5px]" />
+                {topNavMenuOpen ? (
                   <X className="w-[18px] h-[18px]" />
                 ) : (
                   <svg viewBox="0 0 24 24" className="w-[18px] h-[18px]" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -5736,37 +5778,163 @@ export function KovaApp() {
                   </svg>
                 )}
               </button>
+
+              <AnimatePresence>
+                {topNavMenuOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -10, scale: 0.94 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -8, scale: 0.95 }}
+                    transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+                    data-testid="topbar-animated-menu"
+                    role="menu"
+                    className="absolute left-0 top-full mt-2.5 w-[268px] max-w-[calc(100vw-2rem)] rounded-[24px] border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] shadow-[0_24px_60px_rgba(0,0,0,0.58)] p-2.5 z-50 space-y-1.5"
+                  >
+                    <div className="px-3 py-2.5 rounded-[16px] bg-[var(--kova-surface-alt)]/75 flex items-center gap-2.5">
+                      {cloudUser?.photoURL ? (
+                        <img
+                          src={cloudUser.photoURL}
+                          alt={cloudUser.displayName || 'User'}
+                          className="w-9 h-9 rounded-full object-cover border border-white/12 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-9 h-9 rounded-full bg-[var(--kova-signal)]/16 text-[var(--kova-signal-text)] font-editorial text-lg flex items-center justify-center shrink-0">
+                          {(cloudUser?.displayName || cloudUser?.email || 'K')[0]?.toUpperCase()}
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[12.5px] font-semibold text-[var(--kova-text)] truncate">
+                          {cloudUser ? cloudUser.displayName || 'KOVA Listener' : 'Welcome to KOVA'}
+                        </div>
+                        <div className="text-[10.5px] text-[var(--kova-muted)] truncate">
+                          {cloudUser ? cloudUser.email || 'Cloud synced' : 'Sign in to sync your vault'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-0.5 pt-0.5">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        data-testid="menu-item-login"
+                        onClick={() => {
+                          setTopNavMenuOpen(false);
+                          setActiveNav('signin');
+                        }}
+                        className="w-full h-10 px-3 rounded-xl bg-[var(--kova-text)] text-[var(--kova-bg)] hover:brightness-95 text-xs font-semibold flex items-center gap-2.5 transition cursor-pointer"
+                      >
+                        <LogIn className="w-4 h-4 shrink-0" />
+                        <span>{cloudUser ? 'Account & Sign-In' : 'Login to KOVA'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        data-testid="menu-item-insights"
+                        onClick={() => {
+                          setTopNavMenuOpen(false);
+                          setActiveNav('insights');
+                        }}
+                        className="w-full h-10 px-3 rounded-xl hover:bg-[var(--kova-surface-alt)] text-xs font-medium text-[var(--kova-text)] flex items-center gap-2.5 transition cursor-pointer"
+                      >
+                        <BarChart3 className="w-4 h-4 text-[var(--kova-signal)] shrink-0" />
+                        <span>User Insights</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        data-testid="menu-item-account"
+                        onClick={() => {
+                          setTopNavMenuOpen(false);
+                          setActiveNav(cloudUser ? 'sync' : 'signin');
+                        }}
+                        className="w-full h-10 px-3 rounded-xl hover:bg-[var(--kova-surface-alt)] text-xs font-medium text-[var(--kova-text)] flex items-center gap-2.5 transition cursor-pointer"
+                      >
+                        <UserRound className="w-4 h-4 text-[var(--kova-signal)] shrink-0" />
+                        <span>Account &amp; Cloud Vault</span>
+                      </button>
+
+                      <div className="my-1 border-t border-[var(--kova-line)]" />
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setTopNavMenuOpen(false);
+                          setActiveNav('playlists');
+                        }}
+                        className="w-full h-9 px-3 rounded-xl hover:bg-[var(--kova-surface-alt)] text-xs font-medium text-[var(--kova-muted)] hover:text-[var(--kova-text)] flex items-center gap-2.5 transition cursor-pointer"
+                      >
+                        <ListMusic className="w-4 h-4 shrink-0" />
+                        <span>Your Playlists</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setTopNavMenuOpen(false);
+                          setActiveNav('settings');
+                        }}
+                        className="w-full h-9 px-3 rounded-xl hover:bg-[var(--kova-surface-alt)] text-xs font-medium text-[var(--kova-muted)] hover:text-[var(--kova-text)] flex items-center gap-2.5 transition cursor-pointer"
+                      >
+                        <Settings className="w-4 h-4 shrink-0" />
+                        <span>Settings</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+                        className="w-full h-9 px-3 rounded-xl hover:bg-[var(--kova-surface-alt)] text-xs font-medium text-[var(--kova-muted)] hover:text-[var(--kova-text)] flex items-center justify-between transition cursor-pointer"
+                      >
+                        <span className="inline-flex items-center gap-2.5">
+                          {theme === 'dark' ? <Sun className="w-4 h-4 shrink-0" /> : <Moon className="w-4 h-4 shrink-0" />}
+                          {theme === 'dark' ? 'Light Mode' : 'Obsidian Mode'}
+                        </span>
+                        <span className="text-[10px] font-mono opacity-70">{theme === 'dark' ? 'DARK' : 'LIGHT'}</span>
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
 
-            {/* Mobile Centered Bold Uppercase KOVA Spark Wordmark */}
+            {/* Creative KOVA Brand Lockup: Restored Original Animated KovaLogo (Poseidon Trident / Bird / Infinity Loop) + Editorial Serif Wordmark */}
             <button
               type="button"
               onClick={() => {
                 setActiveNav('home');
                 setSelectedMixId(null);
                 setSearchQuery('');
-                setMobileSearchOpen(false);
               }}
-              className="lg:hidden flex items-start justify-center gap-0.5 cursor-pointer min-h-[44px] items-center"
+              className="lg:hidden flex items-center justify-center gap-2 cursor-pointer min-h-[42px] group shrink-0"
               aria-label="KOVA Home"
             >
-              <span className="inline-flex items-start">
-                <span
-                  data-testid="mobile-brand-wordmark"
-                  className="font-sans text-[26px] font-extrabold tracking-[0.03em] leading-none text-[var(--kova-text)]"
-                >
-                  KOVA
+              <KovaLogo size={20} animated={!batteryDataSaver} className="text-[var(--kova-text)]" />
+              <span
+                data-testid="mobile-brand-wordmark"
+                className="relative inline-flex items-baseline gap-0.5 leading-none"
+              >
+                <span className="font-editorial italic text-[26px] sm:text-[28px] tracking-[-0.03em] text-[var(--kova-text)] font-medium">
+                  Ko
                 </span>
-                <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 text-[var(--kova-text)] -mt-1 ml-0.5 shrink-0" fill="currentColor" aria-hidden="true">
-                  <path d="M8 0.5c.45 3.6 1.75 4.9 5.5 5.4-3.75.5-5.05 1.8-5.5 5.4-.45-3.6-1.75-4.9-5.5-5.4 3.75-.5 5.05-1.8 5.5-5.4Z" />
-                </svg>
+                <span className="font-editorial text-[24px] sm:text-[26px] tracking-[0.06em] uppercase text-[var(--kova-text)] font-normal">
+                  va
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="w-1.5 h-1.5 rounded-full bg-[var(--kova-signal)] ml-0.5 -translate-y-3 shrink-0"
+                />
               </span>
             </button>
 
             {/* Desktop Pill Search Bar */}
-            <div className="hidden lg:flex items-center gap-3 min-w-0 flex-1 max-w-xl">
+            <div className="hidden lg:flex items-center gap-3 min-w-0 flex-1 max-w-md mx-2">
               {!inPlaylistDetail && !inMixDetail && (
                 <div className="relative flex-1">
+                  <WinterSnowCap season={activeSeason} variant="bar" />
                   <Search className="w-4 h-4 text-[var(--kova-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="search"
@@ -5775,14 +5943,14 @@ export function KovaApp() {
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search songs, artists, or podcasts"
                     aria-label="Search live music catalog"
-                    className="w-full h-9.5 pl-10 pr-8 rounded-full bg-[var(--kova-surface)] border border-[var(--kova-glass-border)] focus:border-[var(--kova-signal)]/60 outline-none text-xs text-[var(--kova-text)] placeholder:text-[var(--kova-muted)] transition"
+                    className="w-full h-9 pl-10 pr-8 rounded-full bg-[var(--kova-surface)] border border-[var(--kova-glass-border)] focus:border-[var(--kova-signal)]/60 outline-none text-xs text-[var(--kova-text)] placeholder:text-[var(--kova-muted)] transition"
                   />
                   {searchQuery && (
                     <button
                       type="button"
                       onClick={() => setSearchQuery('')}
                       aria-label="Clear global search"
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--kova-muted)] hover:text-[var(--kova-text)] cursor-pointer"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--kova-muted)] hover:text-[var(--kova-text)] cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -5791,268 +5959,157 @@ export function KovaApp() {
               )}
             </div>
 
+            {/* Right Controls: Sync (desktop) + Clean Music2 Button expanding Now Playing Pill Bar */}
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => void syncDefaultSpotifyPlaylist(false)}
                 disabled={syncingLive}
                 title="Refresh XenoSong playlist"
-                className="hidden sm:inline-flex h-8.5 px-3.5 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:bg-[var(--kova-surface-alt)] text-xs font-medium text-[var(--kova-text)] items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                className="hidden sm:inline-flex relative h-8.5 px-3.5 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:bg-[var(--kova-surface-alt)] text-xs font-medium text-[var(--kova-text)] items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
               >
                 <RefreshCw className={`w-3.5 h-3.5 text-[var(--kova-signal)] ${syncingLive ? 'animate-spin' : ''}`} />
                 Sync
               </button>
 
-              <div ref={signInMenuRef} className="relative">
-                <button
-                  type="button"
-                  data-testid="topbar-cloud-btn"
-                  onClick={() => {
-                    setMenuAuthError(null);
-                    setSignInMenuOpen((open) => !open);
-                  }}
-                  aria-expanded={signInMenuOpen}
-                  aria-haspopup="menu"
-                  aria-label={cloudUser ? 'Account & Sign-In Menu' : 'Open Sign-In Menu'}
-                  className="w-10 h-10 lg:w-auto lg:h-8.5 lg:px-3.5 rounded-full bg-[var(--kova-surface-alt)] border border-[var(--kova-glass-border)] text-[var(--kova-text)] hover:border-[var(--kova-glass-border-hover)] text-xs font-semibold active:scale-95 transition cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-1.5"
-                >
-                  {cloudUser ? (
-                    <Cloud className="w-[18px] h-[18px] lg:w-3.5 lg:h-3.5 shrink-0 text-[var(--kova-signal)]" />
-                  ) : (
-                    <Music2 className="w-[18px] h-[18px] lg:w-3.5 lg:h-3.5 shrink-0" />
-                  )}
-                  <span className="hidden lg:inline max-w-[110px] truncate">
-                    {cloudUser ? cloudUser.displayName?.split(' ')[0] || 'Account' : 'Sign In'}
-                  </span>
-                  <ChevronDown className={`hidden lg:inline w-3 h-3 shrink-0 transition-transform ${signInMenuOpen ? 'rotate-180' : ''}`} />
-                </button>
+              <button
+                type="button"
+                data-testid="topbar-music-pill-toggle"
+                onClick={() => setHeaderPlayerExpanded((v) => !v)}
+                aria-expanded={headerPlayerExpanded}
+                aria-label={headerPlayerExpanded ? 'Collapse now playing bar' : 'Show currently playing song'}
+                title="Toggle Now Playing pill bar"
+                className={`relative w-10 h-10 rounded-full border flex items-center justify-center active:scale-95 transition cursor-pointer ${
+                  headerPlayerExpanded
+                    ? 'border-[var(--kova-signal)]/65 bg-[var(--kova-signal)] text-[var(--kova-on-signal)]'
+                    : 'border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)] text-[var(--kova-text)] hover:border-[var(--kova-glass-border-hover)]'
+                }`}
+              >
+                <WinterSnowCap season={activeSeason} variant="button" className="!left-1.5 !right-1.5 !w-[calc(100%-12px)] !h-[5px]" />
+                {isPlaying && !headerPlayerExpanded && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[var(--kova-signal)]"
+                  />
+                )}
+                <Music2 className="w-[18px] h-[18px]" />
+              </button>
+            </div>
+          </header>
 
-                <AnimatePresence>
-                  {signInMenuOpen && (
-                    <motion.div
-                      initial={{ opacity: 0, y: 8, scale: 0.97 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: 6, scale: 0.97 }}
-                      transition={{ duration: 0.16 }}
-                      data-testid="signin-menu-popover"
-                      role="menu"
-                      className="absolute right-0 top-full mt-2 w-[310px] max-w-[calc(100vw-1.5rem)] rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)]/95 backdrop-blur-2xl shadow-2xl p-3.5 z-50 space-y-3"
-                    >
-                      {cloudUser ? (
+          {/* Animated Expandable Now Playing Pill Bar between Header & Hero Banner */}
+          <AnimatePresence initial={false}>
+            {headerPlayerExpanded && (
+              <motion.div
+                initial={{ opacity: 0, height: 0, y: -8 }}
+                animate={{ opacity: 1, height: 'auto', y: 0 }}
+                exit={{ opacity: 0, height: 0, y: -8 }}
+                transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                className="overflow-hidden shrink-0 z-20"
+              >
+                <div className="px-4 sm:px-6 pt-3 pb-1">
+                  <div
+                    data-testid="header-now-playing-pill"
+                    className="relative max-w-6xl mx-auto rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] shadow-[0_14px_34px_rgba(0,0,0,0.45)] overflow-hidden"
+                  >
+                    <WinterSnowCap season={activeSeason} variant="bar" />
+                    <div className="flex items-center gap-2.5 sm:gap-3 px-2.5 sm:px-3 py-2">
+                      {currentTrack ? (
                         <>
-                          <div className="flex items-center gap-2.5 pb-2.5 border-b border-[var(--kova-line)]">
-                            {cloudUser.photoURL ? (
-                              <img
-                                src={cloudUser.photoURL}
-                                alt={cloudUser.displayName || 'User'}
-                                className="w-9 h-9 rounded-full object-cover border border-[var(--kova-line)] shrink-0"
-                              />
-                            ) : (
-                              <div className="w-9 h-9 rounded-full bg-[var(--kova-signal)]/15 text-[var(--kova-signal-text)] flex items-center justify-center text-xs font-bold shrink-0">
-                                {(cloudUser.displayName || cloudUser.email || 'K')[0]?.toUpperCase()}
-                              </div>
-                            )}
+                          <button
+                            type="button"
+                            onClick={() => setMobileSheetOpen(true)}
+                            className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer group"
+                          >
+                            <div className="relative w-10 h-10 rounded-full overflow-hidden border border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)] shrink-0">
+                              <AlbumArt src={currentTrack.coverUrl} alt={currentTrack.title} sizes="40px" />
+                            </div>
                             <div className="min-w-0 flex-1">
-                              <div className="text-xs font-semibold text-[var(--kova-text)] truncate">
-                                {cloudUser.displayName || 'KOVA Listener'}
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="text-[13px] font-semibold text-[var(--kova-text)] truncate">
+                                  {currentTrack.title}
+                                </span>
+                                {activeSourceLabel && (
+                                  <span className="hidden sm:inline-block px-1.5 py-[1px] rounded-full bg-[var(--kova-surface-alt)] text-[9.5px] font-mono text-[var(--kova-muted)] shrink-0">
+                                    {activeSourceLabel.split('·')[0].trim()}
+                                  </span>
+                                )}
                               </div>
                               <div className="text-[11px] text-[var(--kova-muted)] truncate">
-                                {cloudUser.email || 'Cloud Vault Active'}
+                                {activeLyricText && isPlaying ? activeLyricText : currentTrack.artist}
                               </div>
                             </div>
-                          </div>
+                          </button>
 
-                          <div className="grid gap-1.5">
+                          <div className="flex items-center gap-1.5 shrink-0">
                             <button
                               type="button"
-                              data-testid="menu-open-signin-page"
-                              onClick={() => {
-                                setSignInMenuOpen(false);
-                                setActiveNav('signin');
-                              }}
-                              className="w-full h-9 px-3 rounded-xl hover:bg-[var(--kova-glass)] text-left text-xs font-medium text-[var(--kova-text)] inline-flex items-center gap-2 cursor-pointer transition"
+                              onClick={() => void handleTogglePlay()}
+                              aria-label={isPlaying ? 'Pause' : 'Play'}
+                              className="w-9 h-9 rounded-full bg-[var(--kova-text)] text-[var(--kova-bg)] flex items-center justify-center active:scale-90 transition cursor-pointer"
                             >
-                              <UserRound className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
-                              Account &amp; Sign-In Page
+                              {isBuffering && !isPlaying ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : isPlaying ? (
+                                <Pause className="w-4 h-4 fill-current" />
+                              ) : (
+                                <Play className="w-4 h-4 fill-current ml-0.5" />
+                              )}
                             </button>
+
                             <button
                               type="button"
-                              data-testid="menu-open-cloud-sync"
-                              onClick={() => {
-                                setSignInMenuOpen(false);
-                                setActiveNav('sync');
-                              }}
-                              className="w-full h-9 px-3 rounded-xl hover:bg-[var(--kova-glass)] text-left text-xs font-medium text-[var(--kova-text)] inline-flex items-center gap-2 cursor-pointer transition"
+                              onClick={() => stepTrack(1)}
+                              aria-label="Next track"
+                              className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface-alt)] transition cursor-pointer"
                             >
-                              <Cloud className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
-                              Cloud Sync Vault
+                              <SkipForward className="w-4 h-4 fill-current" />
                             </button>
+
                             <button
                               type="button"
-                              onClick={() => {
-                                void syncUserProfileToCloud(cloudUser, theme, qualityMode);
-                                for (const t of tracks.slice(0, 120)) void saveTrackToCloud(cloudUser.uid, t);
-                                for (const p of playlists) void savePlaylistToCloud(cloudUser.uid, p);
-                                showToast('Cloud library synced.');
-                                setSignInMenuOpen(false);
-                              }}
-                              className="w-full h-9 px-3 rounded-xl hover:bg-[var(--kova-glass)] text-left text-xs font-medium text-[var(--kova-text)] inline-flex items-center gap-2 cursor-pointer transition"
+                              onClick={() => setMobileSheetOpen(true)}
+                              aria-label="Open full-screen music controller"
+                              title="Expand player"
+                              className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface-alt)] transition cursor-pointer"
                             >
-                              <RefreshCw className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
-                              Sync Library Now
-                            </button>
-                            <button
-                              type="button"
-                              data-testid="menu-signout-btn"
-                              onClick={() => {
-                                void signOutVault();
-                                setSignInMenuOpen(false);
-                              }}
-                              className="w-full h-9 px-3 rounded-xl hover:bg-red-500/10 text-left text-xs font-medium text-red-500 inline-flex items-center gap-2 cursor-pointer transition"
-                            >
-                              <LogOut className="w-3.5 h-3.5" />
-                              Sign Out
+                              <Maximize2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </>
                       ) : (
-                        <>
-                          <div className="flex items-center justify-between gap-2 pb-1">
-                            <div>
-                              <div className="text-xs font-semibold text-[var(--kova-text)]">Sign in to KOVA</div>
-                              <div className="text-[11px] text-[var(--kova-muted)]">
-                                Right inside the app
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              data-testid="menu-open-signin-page"
-                              onClick={() => {
-                                setSignInMenuOpen(false);
-                                setActiveNav('signin');
-                              }}
-                              className="h-8 px-2.5 rounded-lg border border-[var(--kova-line)] hover:border-[var(--kova-signal)] text-[11px] font-medium text-[var(--kova-text)] cursor-pointer transition whitespace-nowrap shrink-0"
-                            >
-                              Full Page
-                            </button>
-                          </div>
-
+                        <div className="flex items-center justify-between gap-3 w-full px-2 py-1">
+                          <span className="text-xs text-[var(--kova-muted)] truncate">
+                            Nothing playing right now — tap Play to start listening.
+                          </span>
                           <button
                             type="button"
-                            data-testid="menu-google-signin-btn"
-                            disabled={menuAuthBusy}
                             onClick={() => {
-                              setMenuAuthBusy(true);
-                              setMenuAuthError(null);
-                              void handleCloudSignIn()
-                                .then(() => setSignInMenuOpen(false))
-                                .catch((err) => {
-                                  setMenuAuthError(
-                                    err instanceof Error ? err.message : 'Google sign-in unavailable.',
-                                  );
-                                })
-                                .finally(() => setMenuAuthBusy(false));
+                              if (defaultPlaylistTracks[0]) {
+                                void playTrack(defaultPlaylistTracks[0], defaultPlaylistTracks);
+                              } else if (homeHub.latestReleases[0]) {
+                                void playTrack(homeHub.latestReleases[0], homeHub.latestReleases);
+                              }
                             }}
-                            className="w-full h-10 px-3 rounded-xl bg-[var(--kova-bg)] border border-[var(--kova-line)] hover:border-[var(--kova-text)]/30 text-xs font-semibold text-[var(--kova-text)] inline-flex items-center justify-center gap-2.5 cursor-pointer transition disabled:opacity-60 whitespace-nowrap"
+                            className="h-8 px-3.5 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-[11px] font-semibold cursor-pointer shrink-0"
                           >
-                            {menuAuthBusy ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <GoogleLogo className="w-3.5 h-3.5 shrink-0" />
-                            )}
-                            Continue with Google
+                            Play Now
                           </button>
-
-                          <div className="flex items-center gap-2 text-[11px] text-[var(--kova-muted)]">
-                            <div className="h-px flex-1 bg-[var(--kova-line)]" />
-                            <span>or email</span>
-                            <div className="h-px flex-1 bg-[var(--kova-line)]" />
-                          </div>
-
-                          <form onSubmit={(e) => void handleMenuQuickSignIn(e)} className="space-y-2">
-                            <input
-                              type="email"
-                              data-testid="menu-signin-email"
-                              value={menuEmail}
-                              onChange={(e) => setMenuEmail(e.target.value)}
-                              placeholder="Email address"
-                              autoComplete="email"
-                              className="w-full h-10 px-3 rounded-xl bg-[var(--kova-bg)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none text-xs text-[var(--kova-text)] placeholder:text-[var(--kova-muted)]"
-                            />
-                            <input
-                              type="password"
-                              data-testid="menu-signin-password"
-                              value={menuPassword}
-                              onChange={(e) => setMenuPassword(e.target.value)}
-                              placeholder="Password"
-                              autoComplete="current-password"
-                              className="w-full h-10 px-3 rounded-xl bg-[var(--kova-bg)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none text-xs text-[var(--kova-text)] placeholder:text-[var(--kova-muted)]"
-                            />
-                            {menuAuthError && (
-                              <div className="text-[11px] text-rose-500 leading-snug">{menuAuthError}</div>
-                            )}
-                            <button
-                              type="submit"
-                              disabled={menuAuthBusy}
-                              data-testid="menu-signin-submit"
-                              className="w-full h-10 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold hover:brightness-105 disabled:opacity-60 inline-flex items-center justify-center gap-1.5 cursor-pointer transition whitespace-nowrap"
-                            >
-                              {menuAuthBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <LogIn className="w-3.5 h-3.5" />}
-                              Sign In
-                            </button>
-                          </form>
-
-                          <button
-                            type="button"
-                            data-testid="menu-create-account-btn"
-                            onClick={() => {
-                              setSignInMenuOpen(false);
-                              setActiveNav('signin');
-                            }}
-                            className="w-full h-9 rounded-xl text-[11px] font-medium text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-glass)] inline-flex items-center justify-center cursor-pointer transition whitespace-nowrap"
-                          >
-                            Create an account or reset password
-                          </button>
-                        </>
+                        </div>
                       )}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-            </div>
-          </header>
+                    </div>
 
-          {/* Animated Expandable Mobile Search Drawer */}
-          <AnimatePresence>
-            {mobileSearchOpen && !inPlaylistDetail && (
-              <motion.div
-                initial={{ opacity: 0, y: -8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.18 }}
-                className="lg:hidden px-3.5 py-2.5 border-b border-[var(--kova-line)] bg-[var(--kova-surface)] shrink-0 z-20"
-              >
-                <div className="relative">
-                  <Search className="w-4 h-4 text-[var(--kova-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="search"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search any song or artist..."
-                    aria-label="Search music on mobile"
-                    autoFocus
-                    className="w-full h-11 pl-10 pr-10 rounded-2xl bg-[var(--kova-bg)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none text-sm text-[var(--kova-text)] placeholder:text-[var(--kova-muted)]"
-                  />
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setSearchQuery('')}
-                      aria-label="Clear search"
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--kova-muted)] cursor-pointer"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  )}
+                    {currentTrack && (
+                      <div className="h-[2px] w-full bg-[var(--kova-surface-alt)]">
+                        <div
+                          className="h-full bg-[var(--kova-signal)] transition-all duration-150"
+                          style={{
+                            width: `${Math.max(0, Math.min(100, (currentTime / Math.max(1, trackDurationSec || currentTrack.durationSec || 1)) * 100))}%`,
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
                 </div>
               </motion.div>
             )}
@@ -6211,19 +6268,7 @@ export function KovaApp() {
                   }}
                 />
 
-                {/* 2. Obsidian Matte Pill Search Bar (mobile + focused quick discovery) */}
-                <div className="relative lg:hidden">
-                  <ListMusic className="w-4 h-4 text-[var(--kova-muted)] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="search"
-                    data-testid="home-search-input"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search songs, artists, or podcasts"
-                    aria-label="Search songs from Home"
-                    className="w-full h-12 pl-11 pr-4 rounded-full bg-[var(--kova-surface)] border border-[var(--kova-glass-border)] focus:border-[var(--kova-signal)]/60 outline-none text-[13.5px] text-[var(--kova-text)] placeholder:text-[var(--kova-muted)] transition"
-                  />
-                </div>
+
 
                 {catalogLoading && tracks.length === 0 && homeHub.latestReleases.length === 0 ? (
                   <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-3 animate-pulse">
@@ -6316,13 +6361,18 @@ export function KovaApp() {
                       </HomeCategoryShelf>
                     )}
 
-                    {/* 5. Your Favorite Artists — Circular Avatars with Rim Halo & Corner Play Badge */}
+                    {/* 5. Top Artists — Editorial Matte Portraits with Real Fan Stats */}
                     {homeHub.topArtists.length > 0 && (
-                      <section className="space-y-3" data-testid="home-artists-section">
+                      <section className="space-y-3.5" data-testid="home-artists-section">
                         <div className="flex items-center justify-between gap-2">
-                          <h2 className="text-[18px] sm:text-[21px] font-bold tracking-tight text-[var(--kova-text)]">
-                            Your Favorite Artists
-                          </h2>
+                          <div className="flex items-baseline gap-2.5">
+                            <h2 className="text-[19px] sm:text-[22px] font-bold tracking-[-0.02em] text-[var(--kova-text)]">
+                              Your Favorite Artists
+                            </h2>
+                            <span className="hidden sm:inline text-[11px] font-mono text-[var(--kova-muted)] uppercase tracking-wider">
+                              {homeHub.topArtists.filter((a) => a.name).length} profiles
+                            </span>
+                          </div>
                           <button
                             type="button"
                             onClick={() => setActiveNav('discover')}
@@ -6333,38 +6383,45 @@ export function KovaApp() {
                           </button>
                         </div>
 
-                        <div className="flex overflow-x-auto snap-x snap-mandatory gap-3.5 -mx-4 px-4 pb-2 no-scrollbar sm:grid sm:grid-cols-4 md:grid-cols-5 xl:grid-cols-6 sm:gap-4 sm:mx-0 sm:px-0 sm:overflow-visible">
-                          {homeHub.topArtists.slice(0, 12).map((artist) => (
-                            <button
-                              key={artist.id}
-                              type="button"
-                              onClick={() => void openArtistPage(artist)}
-                              className="group w-[96px] sm:w-auto shrink-0 snap-start text-center cursor-pointer flex flex-col items-center"
-                            >
-                              <div className="relative w-[84px] h-[84px] sm:w-[98px] sm:h-[98px] rounded-full p-0.5 kova-artist-halo mb-2">
-                                <div className="relative w-full h-full rounded-full overflow-hidden border border-[var(--kova-glass-border)] bg-[var(--kova-surface)]">
-                                  <AlbumArt
-                                    src={artist.imageUrl}
-                                    alt={artist.name}
-                                    sizes="104px"
-                                    className="transition-transform duration-300 group-hover:scale-[1.04]"
-                                  />
+                        <div className="flex overflow-x-auto snap-x snap-mandatory gap-4 -mx-4 px-4 pb-2 no-scrollbar sm:grid sm:grid-cols-4 md:grid-cols-5 xl:grid-cols-6 sm:gap-5 sm:mx-0 sm:px-0 sm:overflow-visible">
+                          {homeHub.topArtists
+                            .filter((a) => Boolean(a.name && a.name.trim()))
+                            .slice(0, 12)
+                            .map((artist, idx) => (
+                              <button
+                                key={artist.id}
+                                type="button"
+                                onClick={() => void openArtistPage(artist)}
+                                className="group w-[110px] sm:w-auto shrink-0 snap-start text-center cursor-pointer flex flex-col items-center"
+                              >
+                                <div className="relative w-[100px] h-[100px] sm:w-[118px] sm:h-[118px] rounded-full p-[2px] mb-2.5 ring-1 ring-white/[0.1] group-hover:ring-[#e86f3f]/65 transition-all duration-200">
+                                  <div className="relative w-full h-full rounded-full overflow-hidden bg-[var(--kova-surface-alt)] shadow-[0_12px_26px_-10px_rgba(0,0,0,0.72)]">
+                                    <AlbumArt
+                                      src={artist.imageUrl}
+                                      alt={artist.name}
+                                      sizes="128px"
+                                      className="object-cover object-top transition-transform duration-300 ease-out group-hover:scale-[1.06]"
+                                    />
+                                    <div
+                                      aria-hidden="true"
+                                      className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-black/55 to-transparent"
+                                    />
+                                  </div>
+                                  <span
+                                    aria-hidden="true"
+                                    className="absolute bottom-0.5 right-0.5 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#141416]/90 border border-white/15 text-[#f5f4f0] group-hover:bg-[#e86f3f] group-hover:text-[#111113] group-hover:border-transparent flex items-center justify-center shadow-md transition-colors"
+                                  >
+                                    <Play className="w-3 h-3 fill-current ml-0.5" />
+                                  </span>
                                 </div>
-                                <span
-                                  aria-hidden="true"
-                                  className="absolute bottom-0.5 right-0.5 w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#141418]/85 border border-white/15 text-white flex items-center justify-center shadow"
-                                >
-                                  <Play className="w-2.5 h-2.5 sm:w-3 sm:h-3 fill-current ml-0.5" />
-                                </span>
-                              </div>
-                              <div className="w-full text-[12px] sm:text-[13px] font-semibold text-[var(--kova-text)] truncate">
-                                {artist.name}
-                              </div>
-                              <div className="w-full text-[10.5px] sm:text-[11px] text-[var(--kova-muted)] truncate mt-0.5">
-                                {artist.monthlyLabel || artist.genre || 'Artist'}
-                              </div>
-                            </button>
-                          ))}
+                                <div className="w-full text-[12.5px] sm:text-[13.5px] font-semibold tracking-[-0.01em] text-[var(--kova-text)] truncate">
+                                  {artist.name}
+                                </div>
+                                <div className="w-full text-[10.5px] sm:text-[11px] text-[var(--kova-muted)] truncate mt-0.5">
+                                  {artist.monthlyLabel || artist.genre || `#${idx + 1} Trending`}
+                                </div>
+                              </button>
+                            ))}
                         </div>
                       </section>
                     )}
@@ -6916,6 +6973,7 @@ export function KovaApp() {
                   playlists={playlists}
                   allTracks={tracks}
                   syncingLive={syncingLive}
+                  season={activeSeason}
                   onOpenPlaylist={(id) => setActivePlaylistId(id)}
                   onPlayPlaylist={handlePlayPlaylistById}
                   onCreatePlaylist={handleCreatePlaylist}
@@ -7200,6 +7258,7 @@ export function KovaApp() {
               <InsightsPanel
                 events={listeningEvents}
                 tracks={tracks}
+                season={activeSeason}
                 qualityMode={qualityMode}
                 headphoneProfile={headphoneProfile}
                 spatialAudio={spatialAudio}
@@ -7549,28 +7608,20 @@ export function KovaApp() {
       {/* Automatic Android APK In-Place Update Prompt */}
       <AndroidUpdateBanner />
 
-      {/* Native Mobile Floating Glass Mini-Player + 5-Tab Navigation */}
+      {/* Reference Mobile Search Pill Bar + 4-Icon Capsule Bottom Navigation */}
       <MobileBottomBar
         activeNav={activeNav}
         onSelectNav={(nav) => {
           setActiveNav(nav);
           if (nav === 'playlists') setActivePlaylistId(null);
           if (nav === 'home') setSelectedMixId(null);
-          setSearchQuery('');
+          if (nav !== 'home') setSearchQuery('');
           setMobileSearchOpen(false);
         }}
-        track={currentTrack}
-        isPlaying={isPlaying}
-        isBuffering={isBuffering}
-        currentTime={currentTime}
-        durationSec={trackDurationSec || currentTrack?.durationSec || 0}
-        activeLyric={activeLyricText}
-        getAudioBands={getSpectrum}
-        getWaveFrame={getWaveFrame}
-        onTogglePlay={() => void handleTogglePlay()}
-        onNext={() => stepTrack(1)}
-        onToggleLike={handleToggleLike}
-        onOpenNowPlaying={() => setMobileSheetOpen(true)}
+        searchQuery={searchQuery}
+        onSearchChange={(q) => setSearchQuery(q)}
+        season={activeSeason}
+        hideSearchBar={activeNav === 'signin'}
       />
 
       {/* Overlays & Drawers (Platinum Audio Studio Removed) */}
@@ -7703,6 +7754,10 @@ export function KovaApp() {
         streamSourceLabel={activeSourceLabel}
         audioSources={sourcesState.sources}
         switchingSource={switchingSource}
+        sourceAvailability={sourceAvailability}
+        sourceAvailabilityLoading={sourceAvailabilityLoading}
+        onProbeSourceAvailability={() => void handleProbeSourceAvailability()}
+        season={activeSeason}
         onSwitchSource={(target) => void handleSwitchTrackSource(target)}
         onOpenSourceSettings={() => {
           setMobileSheetOpen(false);

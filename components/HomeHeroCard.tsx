@@ -36,8 +36,9 @@ interface HomeHeroCardProps {
   onOpenPlaylists: () => void;
 }
 
-const WAVE_COLS = 20;
-const WAVE_ROWS = 10;
+import { WinterSnowCap } from './WinterSnowCap';
+
+const WAVE_SAMPLES = 44;
 
 function HeroAutumnFoliageStructure({ isLight }: { isLight: boolean }) {
   const leafFill = isLight ? 'rgba(234,88,12,0.18)' : 'rgba(234,88,12,0.22)';
@@ -81,7 +82,11 @@ function HeroAutumnFoliageStructure({ isLight }: { isLight: boolean }) {
   );
 }
 
-const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
+/**
+ * Fluid organic multi-ribbon waveform visualizer synced directly to live audio energy & bands.
+ * Matte white + restrained warm orange crests (zero square boxes, zero neon glow).
+ */
+const HeroFluidWaveCanvas = React.memo(function HeroFluidWaveCanvas({
   isPlaying,
   isLight,
   batterySaver = false,
@@ -125,15 +130,21 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const heights = new Float32Array(WAVE_COLS);
+    const smoothBands = new Float32Array(WAVE_SAMPLES);
+    let smoothAmp = 0;
+    let smoothBass = 0;
+    let smoothMid = 0;
+    let smoothTreble = 0;
+
     const stepGuard = createFrameStepDownGuard({
       slowThresholdMs: 28,
       consecutiveLimit: 16,
       initialLite: getInitialMotionTier() === 'lite',
     });
-    const cssW = 120;
-    const cssH = 56;
-    const dpr = Math.min(window.devicePixelRatio || 1, stepGuard.isLite() ? 1.0 : 1.5);
+
+    const cssW = 152;
+    const cssH = 58;
+    const dpr = Math.min(window.devicePixelRatio || 1, stepGuard.isLite() ? 1.0 : 1.75);
     canvas.width = Math.round(cssW * dpr);
     canvas.height = Math.round(cssH * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -141,89 +152,159 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
     let rafId = 0;
     let lastDraw = 0;
     let lastNow = performance.now();
+    let phase = 0;
     let cachedSignal = getCachedSignalTheme().signal;
     const unsubTheme = subscribeThemeChange(() => {
       cachedSignal = getCachedSignalTheme().signal;
     });
 
-    const sq = 4;
-    const stepX = 6;
-    const stepY = 5.4;
+    const drawRibbon = (
+      points: Array<{ x: number; y: number }>,
+      centerY: number,
+      strokeStyle: string,
+      fillStyle: string | CanvasGradient | null,
+      lineWidth: number,
+      alpha: number,
+    ) => {
+      if (points.length < 2) return;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.moveTo(points[0].x, points[0].y);
+      for (let i = 1; i < points.length - 1; i++) {
+        const mx = (points[i].x + points[i + 1].x) * 0.5;
+        const my = (points[i].y + points[i + 1].y) * 0.5;
+        ctx.quadraticCurveTo(points[i].x, points[i].y, mx, my);
+      }
+      const last = points[points.length - 1];
+      ctx.lineTo(last.x, last.y);
+
+      if (fillStyle) {
+        ctx.strokeStyle = strokeStyle;
+        ctx.lineWidth = lineWidth;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+
+        ctx.lineTo(cssW, centerY);
+        ctx.lineTo(0, centerY);
+        ctx.closePath();
+        ctx.fillStyle = fillStyle;
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = strokeStyle;
+        ctx.lineWidth = lineWidth;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
 
     const drawStep = (dtSec: number): boolean => {
       const playing = isPlayingRef.current;
-      const frame = playing ? getWaveFrameRef.current?.(WAVE_COLS) : undefined;
+      const frame = playing ? getWaveFrameRef.current?.(WAVE_SAMPLES) : undefined;
       const spec =
         playing && frame
           ? frame.bands
           : playing && getSpectrumRef.current
-            ? getSpectrumRef.current(WAVE_COLS)
+            ? getSpectrumRef.current(WAVE_SAMPLES)
             : playing
               ? spectrumRef.current
               : [];
-      const liveAmp = playing ? (frame ? frame.amplitude : 0) : 0;
+
+      const targetAmp = playing ? (frame ? frame.amplitude : 0.25) : 0;
+      const targetBass = playing ? (frame ? frame.bass : targetAmp * 0.85) : 0;
+      const targetMid = playing ? (frame ? frame.mid : targetAmp * 0.7) : 0;
+      const targetTreble = playing ? (frame ? frame.treble : targetAmp * 0.55) : 0;
+
+      const upRate = computeSmoothFactor(0.32, dtSec);
+      const downRate = computeSmoothFactor(0.14, dtSec);
+
+      smoothAmp += (targetAmp - smoothAmp) * (targetAmp > smoothAmp ? upRate : downRate);
+      smoothBass += (targetBass - smoothBass) * (targetBass > smoothBass ? upRate : downRate);
+      smoothMid += (targetMid - smoothMid) * (targetMid > smoothMid ? upRate : downRate);
+      smoothTreble += (targetTreble - smoothTreble) * (targetTreble > smoothTreble ? upRate : downRate);
+
+      phase += dtSec * (playing ? 3.2 + smoothAmp * 4.8 + smoothBass * 2.2 : 0.85);
+
+      let maxBand = 0;
+      for (let i = 0; i < WAVE_SAMPLES; i++) {
+        const srcIdx = spec.length > 0 ? Math.min(spec.length - 1, Math.floor((i / WAVE_SAMPLES) * spec.length)) : 0;
+        const raw = playing && spec.length > 0 ? Math.max(0, Math.min(1, spec[srcIdx] ?? 0)) : 0;
+        const shaped = Math.pow(raw, 0.82) * (0.42 + targetAmp * 0.92);
+        const rate = shaped > smoothBands[i] ? upRate : downRate;
+        smoothBands[i] += (shaped - smoothBands[i]) * rate;
+        if (smoothBands[i] > maxBand) maxBand = smoothBands[i];
+      }
 
       ctx.clearRect(0, 0, cssW, cssH);
 
-      const upRate = computeSmoothFactor(0.55, dtSec);
-      const downRate = computeSmoothFactor(0.24, dtSec);
-      let stillMoving = false;
+      const centerY = cssH * 0.54;
+      const maxH = cssH * 0.42;
+      const light = isLightRef.current;
+      const primaryInk = light ? '#141413' : '#f5f4f0';
+      const secondaryInk = light ? 'rgba(20,20,19,0.34)' : 'rgba(245,244,240,0.38)';
+      const accentColor = cachedSignal || '#e86f3f';
 
-      const ink = isLightRef.current ? '#0f172a' : '#ffffff';
-      const activeBar = isLightRef.current ? '#1e293b' : '#e6e8f0';
+      // Hairline resting baseline
+      ctx.save();
+      ctx.strokeStyle = light ? 'rgba(20,20,19,0.12)' : 'rgba(255,255,255,0.12)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, centerY);
+      ctx.lineTo(cssW, centerY);
+      ctx.stroke();
+      ctx.restore();
 
-      // Batch dim background dot grid once
-      ctx.fillStyle = ink;
-      ctx.globalAlpha = isLightRef.current ? 0.08 : 0.07;
-      for (let col = 0; col < WAVE_COLS; col++) {
-        const x = col * stepX;
-        for (let rowIdx = 1; rowIdx < WAVE_ROWS; rowIdx++) {
-          ctx.fillRect(x, cssH - (rowIdx + 1) * stepY, sq, sq);
-        }
+      const upperPts: Array<{ x: number; y: number }> = [];
+      const midPts: Array<{ x: number; y: number }> = [];
+      const mirrorPts: Array<{ x: number; y: number }> = [];
+
+      const activeEnergy = playing ? Math.max(smoothAmp, 0.08) : 0.035;
+
+      for (let i = 0; i < WAVE_SAMPLES; i++) {
+        const t = i / (WAVE_SAMPLES - 1);
+        const x = t * cssW;
+        // Soft tapered envelope so ends melt cleanly into baseline
+        const env = Math.sin(t * Math.PI);
+        const envCurve = Math.pow(env, 0.78);
+        const band = smoothBands[i];
+
+        const waveA =
+          Math.sin(t * 7.8 - phase * 1.18) * (0.42 + smoothBass * 0.58) +
+          Math.sin(t * 14.2 + phase * 0.84) * (0.22 + smoothMid * 0.42) +
+          band * 1.25;
+        const waveB =
+          Math.cos(t * 6.4 - phase * 0.92 + 1.1) * (0.36 + smoothMid * 0.55) +
+          Math.sin(t * 16.5 - phase * 1.45) * (0.18 + smoothTreble * 0.38) +
+          band * 0.8;
+
+        const ampA = (waveA * 0.52 * activeEnergy + (playing ? band * 0.44 : 0)) * maxH * envCurve;
+        const ampB = (waveB * 0.48 * activeEnergy + (playing ? band * 0.30 : 0)) * maxH * envCurve;
+
+        upperPts.push({ x, y: centerY - Math.abs(ampA) * 0.92 - Math.sin(t * 9 - phase) * (playing ? 1.8 : 0.6) * envCurve });
+        midPts.push({ x, y: centerY + Math.abs(ampB) * 0.76 + Math.cos(t * 7 + phase) * (playing ? 1.2 : 0.4) * envCurve });
+        mirrorPts.push({ x, y: centerY - ampB * 0.55 });
       }
 
-      // Draw baseline resting row
-      ctx.globalAlpha = isLightRef.current ? 0.22 : 0.2;
-      const baseY = cssH - stepY;
-      for (let col = 0; col < WAVE_COLS; col++) {
-        ctx.fillRect(col * stepX, baseY, sq, sq);
-      }
+      // Soft translucent orange fill under main crest
+      const gradUpper = ctx.createLinearGradient(0, centerY - maxH, 0, centerY);
+      gradUpper.addColorStop(0, 'rgba(232, 111, 63, 0.24)');
+      gradUpper.addColorStop(1, 'rgba(232, 111, 63, 0.0)');
 
-      // Draw active body squares in one pass, then signal peaks in one pass
-      const levels = new Int8Array(WAVE_COLS);
-      ctx.fillStyle = activeBar;
-      ctx.globalAlpha = isLightRef.current ? 0.78 : 0.86;
-      for (let col = 0; col < WAVE_COLS; col++) {
-        let target = 0;
-        if (playing && liveAmp > 0.01 && spec.length > 0) {
-          const bandVal = Math.max(0, Math.min(1, spec[col % spec.length] ?? 0));
-          const shaped = Math.pow(bandVal, 0.85) * (0.45 + liveAmp * 0.95);
-          target = Math.max(0, Math.min(WAVE_ROWS, shaped * WAVE_ROWS));
-        }
+      const gradLower = ctx.createLinearGradient(0, centerY, 0, centerY + maxH * 0.8);
+      gradLower.addColorStop(0, light ? 'rgba(20, 20, 19, 0.08)' : 'rgba(245, 244, 240, 0.10)');
+      gradLower.addColorStop(1, 'rgba(245, 244, 240, 0.0)');
 
-        const rate = target > heights[col] ? upRate : downRate;
-        heights[col] += (target - heights[col]) * rate;
-        if (heights[col] < 0.04) heights[col] = 0;
-        if (heights[col] > 0.04) stillMoving = true;
+      // Back harmonic filament
+      drawRibbon(mirrorPts, centerY, secondaryInk, null, 1.15, playing ? 0.62 : 0.32);
+      // Lower fluid shadow wave
+      drawRibbon(midPts, centerY, primaryInk, gradLower, 1.35, playing ? 0.55 : 0.28);
+      // Primary warm terracotta-orange crest synced to live beat & bands
+      drawRibbon(upperPts, centerY, accentColor, gradUpper, 1.9, playing ? 0.96 : 0.46);
 
-        const level = Math.max(0, Math.min(WAVE_ROWS, Math.round(heights[col])));
-        levels[col] = level;
-        const x = col * stepX;
-        for (let rowIdx = 0; rowIdx < level - 1; rowIdx++) {
-          ctx.fillRect(x, cssH - (rowIdx + 1) * stepY, sq, sq);
-        }
-      }
-
-      ctx.fillStyle = cachedSignal;
-      ctx.globalAlpha = 1;
-      for (let col = 0; col < WAVE_COLS; col++) {
-        const level = levels[col];
-        if (level > 0) {
-          ctx.fillRect(col * stepX, cssH - level * stepY, sq, sq);
-        }
-      }
-
-      return stillMoving;
+      return playing || smoothAmp > 0.015 || maxBand > 0.015;
     };
 
     const loop = (now: number) => {
@@ -231,8 +312,8 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
         rafId = 0;
         return;
       }
-      if (!stepGuard.isLite() || now - lastDraw >= 32) {
-        const dtSec = Math.min(0.08, Math.max(0.001, (now - lastNow) / 1000));
+      if (!stepGuard.isLite() || now - lastDraw >= 30) {
+        const dtSec = Math.min(0.06, Math.max(0.001, (now - lastNow) / 1000));
         lastNow = now;
         lastDraw = now;
         const start = performance.now();
@@ -272,10 +353,10 @@ const HeroSquareWaveCanvas = React.memo(function HeroSquareWaveCanvas({
 
   return (
     <div
-      data-testid="square-wave-visualizer"
+      data-testid="fluid-wave-visualizer"
       data-audio-reactive="true"
       data-audio-active={isPlaying ? 'true' : 'false'}
-      className="w-[120px] h-[56px]"
+      className="w-[152px] h-[58px]"
       aria-hidden="true"
     >
       <canvas ref={canvasRef} className="w-full h-full block" />
@@ -406,8 +487,9 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
             <button
               type="button"
               onClick={onQuickPlay}
-              className="h-10 px-5 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-2 shadow-[0_8px_20px_var(--kova-glow-a)] hover:brightness-105 active:scale-95 transition cursor-pointer whitespace-nowrap"
+              className="relative h-10 px-5 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-2 shadow-[0_6px_18px_var(--kova-glow-a)] hover:brightness-105 active:scale-95 transition cursor-pointer whitespace-nowrap"
             >
+              <WinterSnowCap season={season} variant="button" />
               {isPlaying ? (
                 <>
                   <Pause className="w-4 h-4 fill-current" />
@@ -424,17 +506,18 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
             <button
               type="button"
               onClick={onOpenPlaylists}
-              className="h-10 px-5 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)]/75 hover:bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)]/50 text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-2 active:scale-95 transition cursor-pointer whitespace-nowrap"
+              className="relative h-10 px-5 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)]/75 hover:bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)]/50 text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-2 active:scale-95 transition cursor-pointer whitespace-nowrap"
             >
+              <WinterSnowCap season={season} variant="button" />
               Browse Playlists
             </button>
           </div>
         </div>
 
-        {/* Seamless Visualizer & Animated Neko Pixel Cat (paws flush on banner edge, tail overhangs below) */}
+        {/* Seamless Fluid Audio Wave & Animated Neko Pixel Cat (no licking animation, paws flush on edge) */}
         <div className="w-full lg:w-[224px] shrink-0 flex flex-row lg:flex-col items-end justify-between gap-2 lg:gap-1">
-          <div className="pb-5 lg:pb-0 lg:self-end lg:pr-2">
-            <HeroSquareWaveCanvas
+          <div className="pb-5 lg:pb-0 lg:self-end lg:pr-1">
+            <HeroFluidWaveCanvas
               isPlaying={isPlaying}
               isLight={isLight}
               batterySaver={batterySaver}

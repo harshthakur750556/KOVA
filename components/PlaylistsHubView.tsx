@@ -1,16 +1,17 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Plus, ListMusic, Play, RefreshCw, Share2 } from 'lucide-react';
-import type { Playlist, Track } from '@/lib/types';
+import { ListMusic, Play, Plus, RefreshCw, Share2 } from 'lucide-react';
+import type { Playlist, SeasonId, Track } from '@/lib/types';
 import { formatTotalDuration } from '@/lib/audio-utils';
 import { AlbumArt } from './AlbumArt';
-import { RevealItem, ScrollReveal } from './ScrollReveal';
+import { WinterSnowCap } from './WinterSnowCap';
 
 interface PlaylistsHubViewProps {
   playlists: Playlist[];
   allTracks: Track[];
   syncingLive: boolean;
+  season?: SeasonId | null;
   onOpenPlaylist: (playlistId: string) => void;
   onPlayPlaylist: (playlistId: string) => void;
   onCreatePlaylist: (name: string) => void;
@@ -22,6 +23,7 @@ export function PlaylistsHubView({
   playlists,
   allTracks,
   syncingLive,
+  season = null,
   onOpenPlaylist,
   onPlayPlaylist,
   onCreatePlaylist,
@@ -39,143 +41,156 @@ export function PlaylistsHubView({
     setNewName('');
   };
 
+  const totalSavedTracks = allTracks.length;
+
   return (
-    <div className="space-y-6 max-w-6xl" data-testid="playlists-hub-view">
-      {/* Clean Library Header — Playlists Only (All Songs & Albums removed) */}
-      <ScrollReveal
-        as="header"
-        immediate
-        y={10}
-        className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[var(--kova-line)] pb-5"
-      >
-        <div className="space-y-1">
-          <div className="text-xs font-medium text-[var(--kova-signal-text)]">Your Library</div>
-          <h1 className="font-shoulders text-4xl sm:text-5xl uppercase tracking-tight text-[var(--kova-text)] leading-none">
+    <div className="space-y-6 max-w-6xl mx-auto pb-6" data-testid="playlists-hub-view">
+      {/* Editorial Header + Inline Creator */}
+      <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-[var(--kova-line)] pb-5">
+        <div className="space-y-1.5">
+          <div className="text-[11px] font-mono uppercase tracking-[0.16em] text-[var(--kova-signal-text)]">
+            Your Library
+          </div>
+          <h1 className="font-editorial text-[36px] sm:text-[46px] font-normal tracking-[-0.025em] leading-none text-[var(--kova-text)]">
             Playlists
           </h1>
           <p className="text-xs sm:text-sm text-[var(--kova-muted)] tabular-nums">
-            {playlists.length} {playlists.length === 1 ? 'playlist' : 'playlists'} saved in your library
+            {playlists.length} {playlists.length === 1 ? 'collection' : 'collections'} · {totalSavedTracks} tracks indexed
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex items-center gap-2 w-full sm:w-auto">
-          <input
-            type="text"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            placeholder="New playlist name..."
-            aria-label="New playlist name"
-            className="flex-1 sm:w-56 h-10 px-3.5 rounded-xl bg-[var(--kova-surface)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none text-xs sm:text-sm text-[var(--kova-text)] placeholder:text-[var(--kova-muted)]"
-          />
-          <button
-            type="submit"
-            disabled={!newName.trim()}
-            className="h-10 px-4 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-1.5 hover:brightness-105 active:scale-95 transition cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            Create
-          </button>
-        </form>
-      </ScrollReveal>
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full lg:w-auto">
+          <form onSubmit={handleSubmit} className="flex items-center gap-2 flex-1 sm:flex-initial">
+            <input
+              type="text"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder="New playlist name…"
+              aria-label="New playlist name"
+              className="flex-1 sm:w-56 h-10 px-4 rounded-full bg-[var(--kova-surface)] border border-[var(--kova-glass-border)] focus:border-[var(--kova-signal)]/60 outline-none text-xs sm:text-sm text-[var(--kova-text)] placeholder:text-[var(--kova-muted)] transition"
+            />
+            <button
+              type="submit"
+              disabled={!newName.trim()}
+              className="relative h-10 px-4 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-1.5 hover:brightness-105 active:scale-95 transition cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0"
+            >
+              <WinterSnowCap season={season} variant="button" />
+              <Plus className="w-4 h-4" />
+              Create
+            </button>
+          </form>
 
-      {/* Square-Cover Playlist Cards */}
-      {playlists.length === 0 ? (
-        <ScrollReveal immediate y={14} className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-10 text-center space-y-3">
-          <ListMusic className="w-8 h-8 text-[var(--kova-signal)] mx-auto opacity-80" />
-          <div className="text-sm font-medium text-[var(--kova-text)]">No playlists yet</div>
-          <p className="text-xs text-[var(--kova-muted)] max-w-sm mx-auto">
-            Create a new playlist above or sync your default Spotify set to get started.
-          </p>
           <button
             type="button"
             onClick={onSyncDefault}
             disabled={syncingLive}
-            className="h-9 px-4 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)] text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-2 cursor-pointer"
+            className="h-10 px-4 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:bg-[var(--kova-surface-alt)] text-xs font-medium text-[var(--kova-text)] inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-50 whitespace-nowrap"
           >
             <RefreshCw className={`w-3.5 h-3.5 text-[var(--kova-signal)] ${syncingLive ? 'animate-spin' : ''}`} />
-            Sync XenoSong
+            Sync
           </button>
-        </ScrollReveal>
+        </div>
+      </header>
+
+      {/* Editorial Grid of Playlist Collections */}
+      {playlists.length === 0 ? (
+        <div className="rounded-[26px] border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-12 text-center space-y-3">
+          <ListMusic className="w-9 h-9 text-[var(--kova-signal)] mx-auto opacity-85" />
+          <div className="font-editorial text-2xl text-[var(--kova-text)]">No playlists yet</div>
+          <p className="text-xs sm:text-sm text-[var(--kova-muted)] max-w-sm mx-auto">
+            Create your first collection above or sync your default Spotify playlist to fill your library.
+          </p>
+        </div>
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-4 sm:gap-5">
-          {playlists.map((pl, idx) => {
-            const plTracks = pl.trackIds
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
+          {playlists.map((pl) => {
+            const resolvedTracks = pl.trackIds
               .map((id) => trackMap.get(id))
               .filter((t): t is Track => Boolean(t));
-            const totalDurationSec = plTracks.reduce((sum, t) => sum + t.durationSec, 0);
-            const coverUrl = pl.coverUrl || plTracks[0]?.coverUrl || '/covers/solstice-drift.jpg';
-            const isXeno = Boolean(pl.isDefaultSet || pl.name.toLowerCase().includes('xeno'));
+            const seenCovers = new Set<string>();
+            const uniqueCoverTracks: Track[] = [];
+            for (const t of resolvedTracks) {
+              const url = (t.coverUrl || '').trim();
+              if (!url || seenCovers.has(url)) continue;
+              seenCovers.add(url);
+              uniqueCoverTracks.push(t);
+              if (uniqueCoverTracks.length >= 4) break;
+            }
+            const collage = uniqueCoverTracks;
+            const totalSec = resolvedTracks.reduce((acc, t) => acc + (t.durationSec || 0), 0);
 
             return (
-              <RevealItem
-                as="article"
+              <div
                 key={pl.id}
-                index={idx}
-                immediate={idx < 5}
-                data-testid={isXeno ? 'playlist-card-xenosong' : `playlist-card-${pl.id}`}
-                className="group relative flex flex-col gap-2.5 select-none"
+                data-testid="playlist-hub-card"
+                className="group relative flex flex-col"
               >
-                <div className="relative aspect-square w-full rounded-2xl overflow-hidden border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] shadow-md">
+                <div className="relative aspect-square w-full rounded-[22px] overflow-hidden border border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)] shadow-[0_12px_28px_-14px_rgba(0,0,0,0.65)] group-hover:border-[var(--kova-glass-border-hover)] transition">
                   <button
                     type="button"
                     onClick={() => onOpenPlaylist(pl.id)}
-                    aria-label={`Open ${pl.name}`}
+                    aria-label={`Open playlist ${pl.name}`}
                     className="w-full h-full block cursor-pointer"
                   >
-                    <AlbumArt
-                      src={coverUrl}
-                      alt={`${pl.name} cover`}
-                      sizes="240px"
-                      priority={isXeno}
-                      className="transition-transform duration-500 group-hover:scale-105"
+                    {collage.length >= 4 ? (
+                      <div className="grid grid-cols-2 grid-rows-2 w-full h-full">
+                        {collage.map((t) => (
+                          <div key={t.id} className="relative w-full h-full overflow-hidden">
+                            <AlbumArt src={t.coverUrl} alt={t.title} sizes="140px" className="object-cover" />
+                          </div>
+                        ))}
+                      </div>
+                    ) : collage[0] ? (
+                      <AlbumArt
+                        src={collage[0].coverUrl}
+                        alt={pl.name}
+                        sizes="240px"
+                        className="object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center bg-[#18181b] text-[#9d9ca3]">
+                        <ListMusic className="w-9 h-9 opacity-60" />
+                      </div>
+                    )}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/68 to-transparent"
                     />
                   </button>
 
-                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200" />
+                  <button
+                    type="button"
+                    onClick={() => onPlayPlaylist(pl.id)}
+                    aria-label={`Play ${pl.name}`}
+                    className="absolute bottom-2.5 right-2.5 w-9 h-9 rounded-full bg-[#e86f3f] text-[#111113] flex items-center justify-center shadow-lg hover:brightness-105 active:scale-90 transition cursor-pointer"
+                  >
+                    <Play className="w-4 h-4 fill-current ml-0.5" />
+                  </button>
 
                   <button
                     type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onSharePlaylist(pl, plTracks);
-                    }}
+                    onClick={() => onSharePlaylist(pl, resolvedTracks)}
                     aria-label={`Share ${pl.name}`}
-                    title={`Share ${pl.name}`}
-                    className="absolute top-2.5 right-2.5 w-8 h-8 rounded-lg bg-black/85 text-white hover:text-[var(--kova-signal)] border border-white/15 flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer"
+                    className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-black/70 border border-white/15 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 flex items-center justify-center transition cursor-pointer"
                   >
                     <Share2 className="w-3.5 h-3.5" />
                   </button>
-
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onPlayPlaylist(pl.id);
-                    }}
-                    disabled={plTracks.length === 0}
-                    aria-label={`Play ${pl.name}`}
-                    className="absolute bottom-2.5 right-2.5 w-10 h-10 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-xl flex items-center justify-center opacity-0 translate-y-1.5 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer disabled:opacity-40"
-                  >
-                    <Play className="w-4 h-4 fill-current translate-x-[1px]" />
-                  </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => onOpenPlaylist(pl.id)}
-                  className="text-left min-w-0 space-y-0.5 cursor-pointer px-0.5"
-                >
-                  <div className="text-[11px] font-medium text-[var(--kova-signal-text)] truncate">
-                    {isXeno ? 'Synced Spotify Set' : 'Playlist'}
-                  </div>
-                  <h2 className="text-sm sm:text-[15px] font-semibold text-[var(--kova-text)] truncate leading-snug group-hover:text-[var(--kova-signal)] transition">
+                <div className="pt-2.5 px-0.5 space-y-0.5">
+                  <button
+                    type="button"
+                    onClick={() => onOpenPlaylist(pl.id)}
+                    className="w-full text-left text-[13.5px] font-semibold text-[var(--kova-text)] truncate cursor-pointer hover:text-[var(--kova-signal-text)] transition"
+                  >
                     {pl.name}
-                  </h2>
-                  <div className="text-xs text-[var(--kova-muted)] truncate tabular-nums">
-                    {plTracks.length} songs · {formatTotalDuration(totalDurationSec)}
+                  </button>
+                  <div className="text-[11px] text-[var(--kova-muted)] truncate tabular-nums">
+                    {resolvedTracks.length} {resolvedTracks.length === 1 ? 'track' : 'tracks'}
+                    {totalSec > 0 ? ` · ${formatTotalDuration(totalSec)}` : ''}
                   </div>
-                </button>
-              </RevealItem>
+                </div>
+              </div>
             );
           })}
         </div>

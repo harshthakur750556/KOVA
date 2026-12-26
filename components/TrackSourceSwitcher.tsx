@@ -1,10 +1,27 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, Loader2, Radio, RefreshCw, SlidersHorizontal, X } from 'lucide-react';
+import {
+  Check,
+  Headphones,
+  Loader2,
+  Monitor,
+  Radio,
+  RefreshCw,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
 import type { AudioSourceConfig, AudioSourceId } from '@/lib/types';
+
+export interface SourceAvailabilityStatus {
+  id: AudioSourceId;
+  available: boolean;
+  backgroundPlay: boolean;
+  qualityTag: string;
+  detail: string;
+}
 
 interface TrackSourceSwitcherProps {
   sources: AudioSourceConfig[];
@@ -13,8 +30,10 @@ interface TrackSourceSwitcherProps {
   disabled?: boolean;
   placement?: 'top' | 'bottom';
   compact?: boolean;
-  /** Render the picker inside a document.body portal modal so overflow-hidden/y-auto sheets never clip it. */
   usePortal?: boolean;
+  availability?: SourceAvailabilityStatus[];
+  availabilityLoading?: boolean;
+  onProbeAvailability?: () => void;
   onSwitchSource: (target: AudioSourceId | 'next_match') => void;
   onOpenSettings?: () => void;
 }
@@ -27,7 +46,7 @@ function getShortSourceName(label: string | null): string {
   if (/invidious/i.test(label)) return 'Invidious';
   if (/piped/i.test(label)) return 'Piped';
   if (/jamendo/i.test(label)) return 'Jamendo';
-  if (/yt[\s-]?dlp/i.test(label)) return 'yt-dlp';
+  if (/yt[\s-]?dlp|native/i.test(label)) return 'YT Native';
   if (/youtube/i.test(label)) return 'YouTube';
   if (/offline/i.test(label)) return 'Offline';
   if (/local/i.test(label)) return 'Local';
@@ -43,8 +62,159 @@ function isSourceActive(src: AudioSourceConfig, activeLabel: string | null): boo
   if (src.id === 'invidious') return low.includes('invidious');
   if (src.id === 'piped') return low.includes('piped');
   if (src.id === 'jamendo') return low.includes('jamendo');
-  if (src.id === 'youtube_music') return low.includes('youtube') || low.includes('yt-dlp');
+  if (src.id === 'youtube_music') return low.includes('youtube') || low.includes('yt-dlp') || low.includes('yt music');
   return false;
+}
+
+function isForegroundEmbedLabel(label: string | null): boolean {
+  return Boolean(label && /fg only|embed/i.test(label));
+}
+
+export function SourceAvailabilityPanel({
+  sources,
+  activeSourceLabel,
+  switching = false,
+  availability,
+  availabilityLoading = false,
+  onProbeAvailability,
+  onSwitchSource,
+}: {
+  sources: AudioSourceConfig[];
+  activeSourceLabel: string | null;
+  switching?: boolean;
+  availability?: SourceAvailabilityStatus[];
+  availabilityLoading?: boolean;
+  onProbeAvailability?: () => void;
+  onSwitchSource: (target: AudioSourceId | 'next_match') => void;
+}) {
+  const availMap = new Map<AudioSourceId, SourceAvailabilityStatus>();
+  for (const item of availability || []) availMap.set(item.id, item);
+  const availableCount = (availability || []).filter((a) => a.available).length;
+  const activeIsEmbed = isForegroundEmbedLabel(activeSourceLabel);
+
+  return (
+    <div className="space-y-2.5" data-testid="source-availability-panel">
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--kova-muted)]">
+            Source Availability
+          </div>
+          <div className="text-[11px] text-[var(--kova-muted)] mt-0.5">
+            {availabilityLoading
+              ? 'Checking streams for this song…'
+              : availability && availability.length > 0
+                ? `${availableCount} of ${sources.length} sources ready`
+                : 'Tap check to scan live streams'}
+          </div>
+        </div>
+        {onProbeAvailability && (
+          <button
+            type="button"
+            onClick={onProbeAvailability}
+            disabled={availabilityLoading}
+            className="h-7 px-2.5 rounded-full border border-white/12 bg-white/[0.05] hover:bg-white/[0.1] text-[10.5px] font-medium text-[#f5f4f0] inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50 shrink-0"
+          >
+            {availabilityLoading ? (
+              <Loader2 className="w-3 h-3 animate-spin" />
+            ) : (
+              <RefreshCw className="w-3 h-3" />
+            )}
+            Check
+          </button>
+        )}
+      </div>
+
+      {activeIsEmbed && (
+        <div className="rounded-xl border border-[#e86f3f]/35 bg-[#e86f3f]/10 px-3 py-2 text-[11px] text-[#f5c7b2] leading-snug flex items-start gap-2">
+          <Monitor className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#f08b5f]" />
+          <span>
+            YouTube Embed stops when the app closes. Switch to a <strong className="text-white">BG Play</strong> stream (like JioSaavn or Audius) for closed-app playback.
+          </span>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-1.5">
+        {sources.map((src) => {
+          const active = isSourceActive(src, activeSourceLabel);
+          const status = availMap.get(src.id);
+          const known = Boolean(status);
+          const isAvail = known ? Boolean(status?.available) : active || src.enabled;
+          const bgCapable = known ? Boolean(status?.backgroundPlay) : src.id !== 'youtube_music';
+          const qualityText = status?.qualityTag && status.qualityTag !== '—' ? status.qualityTag : src.badge;
+
+          return (
+            <button
+              key={src.id}
+              type="button"
+              data-testid={`avail-source-${src.id}`}
+              disabled={switching}
+              onClick={() => onSwitchSource(src.id)}
+              className={`w-full rounded-xl px-3 py-2.5 border text-left transition flex items-center justify-between gap-2.5 cursor-pointer disabled:opacity-50 ${
+                active
+                  ? 'border-[#e86f3f]/55 bg-[#e86f3f]/12 text-[#f5f4f0]'
+                  : isAvail
+                    ? 'border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-[#f5f4f0]'
+                    : 'border-white/[0.05] bg-white/[0.015] hover:bg-white/[0.04] text-[#9d9ca3] opacity-75'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <span
+                  aria-hidden="true"
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    active
+                      ? 'bg-[#e86f3f]'
+                      : availabilityLoading && !known
+                        ? 'bg-white/30 animate-pulse'
+                        : known
+                          ? isAvail
+                            ? 'bg-[#f5f4f0]'
+                            : 'bg-white/20'
+                          : 'bg-white/35'
+                  }`}
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-[12px] font-semibold truncate">{src.name}</span>
+                    {known && isAvail && (
+                      <span
+                        className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded-full text-[9px] font-semibold shrink-0 border ${
+                          bgCapable
+                            ? 'border-white/20 bg-white/10 text-[#f5f4f0]'
+                            : 'border-[#e86f3f]/35 bg-[#e86f3f]/12 text-[#f08b5f]'
+                        }`}
+                      >
+                        {bgCapable ? (
+                          <>
+                            <Headphones className="w-2.5 h-2.5" />
+                            BG
+                          </>
+                        ) : (
+                          <>
+                            <Monitor className="w-2.5 h-2.5" />
+                            FG
+                          </>
+                        )}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[10.5px] text-[#9d9ca3] truncate mt-0.5">
+                    {status?.detail || (active ? 'Currently playing' : src.enabled ? 'Tap to try source' : 'Disabled in priority · Tap to try')}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-[10px] font-mono text-[#9d9ca3] whitespace-nowrap">
+                  {known && !isAvail ? 'N/A' : qualityText}
+                </span>
+                {active && <Check className="w-3.5 h-3.5 text-[#f08b5f]" />}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 export function TrackSourceSwitcher({
@@ -55,12 +225,27 @@ export function TrackSourceSwitcher({
   placement = 'top',
   compact = false,
   usePortal = false,
+  availability,
+  availabilityLoading = false,
+  onProbeAvailability,
   onSwitchSource,
   onOpenSettings,
 }: TrackSourceSwitcherProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const portalRef = useRef<HTMLDivElement | null>(null);
+
+  const handleToggle = useCallback(
+    (e: React.MouseEvent) => {
+      e.stopPropagation();
+      setOpen((prev) => {
+        const next = !prev;
+        if (next && onProbeAvailability) onProbeAvailability();
+        return next;
+      });
+    },
+    [onProbeAvailability],
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -82,20 +267,21 @@ export function TrackSourceSwitcher({
   }, [open]);
 
   const shortLabel = getShortSourceName(activeSourceLabel);
+  const fgOnly = isForegroundEmbedLabel(activeSourceLabel);
+  const readyCount = (availability || []).filter((a) => a.available).length;
 
   const pickerBody = (
     <>
-      {/* Header */}
-      <div className="px-4 py-3.5 border-b border-[var(--kova-line)] bg-[var(--kova-surface-alt)]/55 flex items-start justify-between gap-2">
+      <div className="px-4 py-3.5 border-b border-white/10 bg-[#18181b] flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-[var(--kova-text)]">Audio Source</span>
-            <span className="text-[10px] font-mono text-[var(--kova-signal-text)] truncate max-w-[150px]">
+            <span className="text-xs font-semibold text-[#f5f4f0]">Audio Sources</span>
+            <span className="text-[10px] font-mono text-[#f08b5f] truncate max-w-[140px]">
               {activeSourceLabel || 'Auto Select'}
             </span>
           </div>
-          <p className="text-[11px] text-[var(--kova-muted)] mt-0.5 leading-snug">
-            Wrong version or stalled? Try the next match or pick another source.
+          <p className="text-[11px] text-[#9d9ca3] mt-0.5 leading-snug">
+            <strong className="text-[#f5f4f0]">BG</strong> streams keep playing when closed. Switch anytime.
           </p>
         </div>
         {usePortal && (
@@ -103,15 +289,14 @@ export function TrackSourceSwitcher({
             type="button"
             onClick={() => setOpen(false)}
             aria-label="Close source switcher"
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface-alt)] shrink-0 cursor-pointer"
+            className="w-7 h-7 rounded-full flex items-center justify-center text-[#9d9ca3] hover:text-white hover:bg-white/10 shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         )}
       </div>
 
-      {/* Instant Fix Action */}
-      <div className="p-2.5 border-b border-[var(--kova-line)]">
+      <div className="p-2.5 border-b border-white/10 bg-[#141416]">
         <button
           type="button"
           data-testid="source-switcher-next-match"
@@ -120,63 +305,40 @@ export function TrackSourceSwitcher({
             onSwitchSource('next_match');
             setOpen(false);
           }}
-          className="w-full px-3 py-2.5 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.98] transition cursor-pointer disabled:opacity-50"
+          className="w-full h-9 px-3 rounded-full bg-[#e86f3f] text-[#111113] text-xs font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.98] transition cursor-pointer disabled:opacity-50"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${switching ? 'animate-spin' : ''}`} />
-          Wrong Song? Try Next Match
+          Try Next Available Match
         </button>
       </div>
 
-      {/* All Audio Sources List */}
-      <div className="p-1.5 max-h-[52vh] sm:max-h-64 overflow-y-auto space-y-0.5">
-        {sources.map((src) => {
-          const active = isSourceActive(src, activeSourceLabel);
-          return (
-            <button
-              key={src.id}
-              type="button"
-              data-testid={`switch-source-${src.id}`}
-              disabled={switching}
-              onClick={() => {
-                onSwitchSource(src.id);
-                setOpen(false);
-              }}
-              className={`w-full px-3 py-2.5 rounded-xl flex items-center justify-between gap-2 text-left transition cursor-pointer disabled:opacity-50 ${
-                active
-                  ? 'bg-[var(--kova-signal)]/12 text-[var(--kova-text)]'
-                  : 'hover:bg-[var(--kova-surface-alt)] active:bg-[var(--kova-surface-alt)] text-[var(--kova-text)]'
-              }`}
-            >
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-semibold truncate">{src.name}</span>
-                  <span className="text-[10px] font-mono text-[var(--kova-muted)] shrink-0">
-                    · {src.badge}
-                  </span>
-                </div>
-                <div className="text-[10px] text-[var(--kova-muted)] truncate">
-                  {src.enabled ? 'Enabled · Tap to switch' : 'Off in priority · Tap to try'}
-                </div>
-              </div>
-              {active && <Check className="w-4 h-4 text-[var(--kova-signal)] shrink-0" />}
-            </button>
-          );
-        })}
+      <div className="p-3 max-h-[52vh] sm:max-h-72 overflow-y-auto bg-[#121214]">
+        <SourceAvailabilityPanel
+          sources={sources}
+          activeSourceLabel={activeSourceLabel}
+          switching={switching}
+          availability={availability}
+          availabilityLoading={availabilityLoading}
+          onProbeAvailability={onProbeAvailability}
+          onSwitchSource={(target) => {
+            onSwitchSource(target);
+            setOpen(false);
+          }}
+        />
       </div>
 
-      {/* Footer Manage Link */}
       {onOpenSettings && (
-        <div className="p-2 border-t border-[var(--kova-line)] bg-[var(--kova-surface-alt)]/30">
+        <div className="p-2 border-t border-white/10 bg-[#18181b]">
           <button
             type="button"
             onClick={() => {
               setOpen(false);
               onOpenSettings();
             }}
-            className="w-full px-2.5 py-2 rounded-lg text-[11px] font-medium text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface-alt)] inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+            className="w-full px-2.5 py-2 rounded-full text-[11px] font-medium text-[#9d9ca3] hover:text-white hover:bg-white/[0.06] inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
-            Manage Sources &amp; Priority in Settings
+            Manage Source Priority
           </button>
         </div>
       )}
@@ -191,27 +353,33 @@ export function TrackSourceSwitcher({
         data-testid="player-source-switcher"
         aria-label={`Switch audio source (${activeSourceLabel || 'Auto'})`}
         aria-expanded={open}
-        title="Wrong song or low quality? Switch audio source"
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen((v) => !v);
-        }}
-        className={`h-8 rounded-xl border transition cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-40 disabled:cursor-default ${
-          compact ? 'px-2.5 text-[11px]' : 'px-2.5 text-xs'
+        title="View source availability & switch stream"
+        onClick={handleToggle}
+        className={`h-8 rounded-full border transition cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-40 disabled:cursor-default ${
+          compact ? 'px-2.5 text-[11px]' : 'px-3 text-xs'
         } ${
           open || switching
-            ? 'border-[var(--kova-signal)]/50 bg-[var(--kova-signal)]/14 text-[var(--kova-signal)] font-semibold'
-            : 'border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)]/70 text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:border-[var(--kova-signal)]/40'
+            ? 'border-[#e86f3f]/60 bg-[#e86f3f]/15 text-[#f08b5f] font-semibold'
+            : fgOnly
+              ? 'border-[#e86f3f]/40 bg-[#e86f3f]/10 text-[#f5c7b2]'
+              : 'border-white/14 bg-white/[0.07] text-[#f5f4f0] hover:bg-white/[0.12]'
         }`}
       >
         {switching ? (
-          <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--kova-signal)] shrink-0" />
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#f08b5f] shrink-0" />
+        ) : fgOnly ? (
+          <Monitor className="w-3.5 h-3.5 text-[#f08b5f] shrink-0" />
         ) : (
-          <Radio className="w-3.5 h-3.5 text-[var(--kova-signal)] shrink-0" />
+          <Radio className="w-3.5 h-3.5 text-[#f08b5f] shrink-0" />
         )}
-        <span className="max-w-[88px] truncate font-medium">
+        <span className="max-w-[84px] truncate font-medium">
           {switching ? 'Switching…' : shortLabel}
         </span>
+        {readyCount > 0 && !switching && (
+          <span className="px-1.5 py-[1px] rounded-full bg-white/12 text-[9px] font-mono text-[#f5f4f0]">
+            {readyCount}
+          </span>
+        )}
       </button>
 
       {usePortal && typeof document !== 'undefined'
@@ -227,7 +395,7 @@ export function TrackSourceSwitcher({
                     exit={{ opacity: 0 }}
                     transition={{ duration: 0.16 }}
                     onClick={() => setOpen(false)}
-                    className="absolute inset-0 bg-black/55 backdrop-blur-xs cursor-pointer"
+                    className="absolute inset-0 bg-black/70 cursor-pointer"
                   />
                   <motion.div
                     ref={portalRef}
@@ -236,7 +404,7 @@ export function TrackSourceSwitcher({
                     exit={{ opacity: 0, y: 18, scale: 0.97 }}
                     transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                     data-testid="source-switcher-popover"
-                    className="relative z-10 w-full max-w-sm rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] shadow-[0_28px_72px_rgba(0,0,0,0.45)] overflow-hidden"
+                    className="relative z-10 w-full max-w-sm rounded-3xl border border-white/12 bg-[#141416] shadow-[0_28px_72px_rgba(0,0,0,0.65)] overflow-hidden"
                   >
                     {pickerBody}
                   </motion.div>
@@ -254,7 +422,7 @@ export function TrackSourceSwitcher({
                 exit={{ opacity: 0, y: placement === 'top' ? 6 : -6, scale: 0.97 }}
                 transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
                 data-testid="source-switcher-popover"
-                className={`absolute right-0 z-50 w-72 rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] shadow-[0_20px_56px_rgba(0,0,0,0.28)] dark:shadow-[0_24px_64px_rgba(0,0,0,0.65)] overflow-hidden ${
+                className={`absolute right-0 z-50 w-80 rounded-2xl border border-white/12 bg-[#141416] shadow-[0_24px_64px_rgba(0,0,0,0.65)] overflow-hidden ${
                   placement === 'top' ? 'bottom-full mb-2.5' : 'top-full mt-2'
                 }`}
               >

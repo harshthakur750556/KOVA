@@ -2604,24 +2604,59 @@ async function fetchDeezerEditorialNewReleaseTracks(limit = 10): Promise<Track[]
   return resolved.filter((t): t is Track => Boolean(t && !isProxyAlbumName(t.album)));
 }
 
+function formatArtistFanCount(fans?: number, albums?: number): string {
+  if (typeof fans === 'number' && fans > 0) {
+    if (fans >= 1_000_000) return `${(fans / 1_000_000).toFixed(1)}M fans`;
+    if (fans >= 1_000) return `${Math.round(fans / 1_000)}K fans`;
+    return `${fans} fans`;
+  }
+  if (typeof albums === 'number' && albums > 0) {
+    return `${albums} ${albums === 1 ? 'release' : 'releases'}`;
+  }
+  return 'Featured';
+}
+
 async function fetchDeezerTopArtists(limit = 14): Promise<ArtistProfile[]> {
   const data = await fetchJsonWithTimeout<{ data?: DeezerChartArtistRaw[] }>(
     `https://api.deezer.com/chart/0/artists?limit=${Math.min(24, limit)}`,
     2500,
   );
   if (!data?.data) return [];
-  return data.data
+  const base = data.data
     .filter((a) => Boolean(a?.name && hasRealRemoteImage(a.picture_xl || a.picture_big || a.picture_medium)))
-    .map((a) => ({
-      id: `art-dz-${a.id}`,
-      name: cleanSpaces(a.name || ''),
-      imageUrl: a.picture_xl || a.picture_big || a.picture_medium || '',
-      genre: 'Global Chart',
-      fansCount: a.nb_fan || undefined,
-      monthlyLabel: a.nb_fan ? `${(a.nb_fan / 1_000_000).toFixed(1)}M fans` : 'Top Artist',
-      source: 'deezer' as const,
-      externalUrl: a.link || undefined,
-    }));
+    .slice(0, Math.min(18, limit));
+
+  const enriched = await Promise.all(
+    base.map(async (a, idx) => {
+      let fans = a.nb_fan;
+      let albums: number | undefined;
+      let image = a.picture_xl || a.picture_big || a.picture_medium || '';
+      if (!fans && idx < 14 && a.id) {
+        const detail = await fetchJsonWithTimeout<DeezerArtistFullRaw>(
+          `https://api.deezer.com/artist/${a.id}`,
+          2200,
+        );
+        if (detail) {
+          fans = detail.nb_fan || fans;
+          albums = detail.nb_album;
+          image = detail.picture_xl || detail.picture_big || detail.picture_medium || image;
+        }
+      }
+      return {
+        id: `art-dz-${a.id}`,
+        name: cleanSpaces(a.name || ''),
+        imageUrl: image,
+        genre: albums ? `${albums} releases` : `Chart #${idx + 1}`,
+        fansCount: fans || undefined,
+        albumCount: albums || undefined,
+        monthlyLabel: fans ? formatArtistFanCount(fans, albums) : albums ? formatArtistFanCount(undefined, albums) : `#${idx + 1} Trending`,
+        source: 'deezer' as const,
+        externalUrl: a.link || undefined,
+      };
+    }),
+  );
+
+  return enriched.filter((a) => Boolean(a.name && hasRealRemoteImage(a.imageUrl)));
 }
 
 async function fetchDeezerTopAlbums(limit = 14): Promise<LiveAlbumCard[]> {
@@ -3080,8 +3115,40 @@ export async function fetchArtistPageData(params: {
     .map((t) => normalizeItunesTrack(t, t.primaryGenreName || 'Latest Release'))
     .filter((t): t is Track => Boolean(t));
 
-  const topTracks = dedupeTracks([...topTracksRaw, ...itunesSorted], 16);
-  const latestReleases = dedupeTracks([...itunesSorted, ...topTracksRaw], 12);
+  let topTracks = dedupeTracks([...topTracksRaw, ...itunesSorted], 16);
+  let latestReleases = dedupeTracks([...itunesSorted, ...topTracksRaw], 12);
+
+  // Fallback: if strict artist graph returned sparse/empty tracks, widen to Deezer search + relaxed iTunes + YouTube Music
+  if (topTracks.length < 4 && resolvedName && resolvedName !== 'Artist') {
+    const [dzFallbackTracks, itunesRelaxed, ytFallbackTracks] = await Promise.all([
+      searchDeezerBackend(resolvedName, 14),
+      fetchJsonWithTimeout<{ results?: ItunesTrackRaw[] }>(
+        `https://itunes.apple.com/search?term=${encodeURIComponent(resolvedName)}&media=music&entity=song&limit=18`,
+        3600,
+      ),
+      scrapeYouTubeMusicTracks(`${resolvedName} official audio`, 10),
+    ]);
+    const relaxedNormalized = (itunesRelaxed?.results || [])
+      .filter((t) => Boolean(t.trackId && t.trackName && t.artistName && t.artworkUrl100))
+      .sort((a, b) => (b.releaseDate || '').localeCompare(a.releaseDate || ''))
+      .map((t) => normalizeItunesTrack(t, t.primaryGenreName || 'Artist Track'))
+      .filter((t): t is Track => Boolean(t));
+
+    const matchingDz = dzFallbackTracks.filter((t) => {
+      const a = t.artist.toLowerCase();
+      return a.includes(normArtistLower) || normArtistLower.includes(a);
+    });
+    const combinedFallback = [
+      ...matchingDz,
+      ...relaxedNormalized.filter((t) => t.artist.toLowerCase().includes(normArtistLower)),
+      ...ytFallbackTracks.filter((t) => t.artist.toLowerCase().includes(normArtistLower)),
+      ...dzFallbackTracks,
+      ...relaxedNormalized,
+      ...ytFallbackTracks,
+    ];
+    topTracks = dedupeTracks([...topTracks, ...combinedFallback], 16);
+    latestReleases = dedupeTracks([...latestReleases, ...relaxedNormalized, ...matchingDz, ...ytFallbackTracks], 12);
+  }
 
   // Merge & sort Albums newest-first
   const albumMap = new Map<string, LiveAlbumCard>();
@@ -3121,7 +3188,7 @@ export async function fetchArtistPageData(params: {
       imageUrl: a.picture_xl || a.picture_big || a.picture_medium || '',
       genre: 'Related Artist',
       fansCount: a.nb_fan || undefined,
-      monthlyLabel: a.nb_fan ? `${(a.nb_fan / 1_000_000).toFixed(1)}M fans` : undefined,
+      monthlyLabel: a.nb_fan ? formatArtistFanCount(a.nb_fan) : 'Related',
       source: 'deezer',
       externalUrl: a.link || undefined,
     }));
@@ -3132,6 +3199,7 @@ export async function fetchArtistPageData(params: {
     dzArtistInfo?.picture_medium ||
     topTracks[0]?.coverUrl ||
     latestReleases[0]?.coverUrl ||
+    albums[0]?.coverUrl ||
     '';
 
   const artist: ArtistProfile = {
@@ -3142,8 +3210,12 @@ export async function fetchArtistPageData(params: {
     fansCount: dzArtistInfo?.nb_fan || undefined,
     albumCount: dzArtistInfo?.nb_album || albums.length,
     monthlyLabel: dzArtistInfo?.nb_fan
-      ? `${(dzArtistInfo.nb_fan / 1_000_000).toFixed(1)}M fans`
-      : `${albums.length} releases`,
+      ? formatArtistFanCount(dzArtistInfo.nb_fan, dzArtistInfo.nb_album || albums.length)
+      : albums.length > 0
+        ? formatArtistFanCount(undefined, albums.length)
+        : topTracks.length > 0
+          ? `${topTracks.length} tracks`
+          : 'Featured',
     source: 'deezer',
     externalUrl: dzArtistInfo?.link || undefined,
   };

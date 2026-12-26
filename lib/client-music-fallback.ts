@@ -302,26 +302,33 @@ function summarizeArtistsAndAlbums(tracks: Track[]): {
   featuredAlbums: LiveAlbumCard[];
 } {
   const artistMap = new Map<string, ArtistProfile>();
+  const artistCounts = new Map<string, number>();
   const albumMap = new Map<string, LiveAlbumCard>();
 
   for (const t of tracks) {
-    const aKey = t.artist.trim().toLowerCase();
-    if (aKey && !artistMap.has(aKey)) {
-      artistMap.set(aKey, {
-        id: `artist_${artistMap.size + 1}`,
-        name: t.artist,
-        imageUrl: t.coverUrl,
-        genre: t.genre || 'Music',
-        source: 'itunes',
-      });
+    const rawArtist = (t.artist || '').split(/,|&|\bfeat\.|\bft\./i)[0]?.trim() || t.artist?.trim() || '';
+    const aKey = rawArtist.toLowerCase();
+    const hasCover = Boolean(t.coverUrl && /^https?:\/\//i.test(t.coverUrl.trim()));
+    if (aKey) {
+      artistCounts.set(aKey, (artistCounts.get(aKey) || 0) + 1);
+      if (!artistMap.has(aKey) && hasCover) {
+        artistMap.set(aKey, {
+          id: `artist_${artistMap.size + 1}`,
+          name: rawArtist,
+          imageUrl: t.coverUrl,
+          genre: t.genre || 'Trending',
+          monthlyLabel: t.genre || 'Featured',
+          source: 'itunes',
+        });
+      }
     }
-    const alKey = `${t.album.trim().toLowerCase()}__${aKey}`;
-    if (t.album && !albumMap.has(alKey)) {
+    const alKey = `${(t.album || '').trim().toLowerCase()}__${aKey}`;
+    if (t.album && hasCover && !albumMap.has(alKey)) {
       albumMap.set(alKey, {
         id: `album_${albumMap.size + 1}`,
         title: t.album,
-        artist: t.artist,
-        year: t.year || 2025,
+        artist: rawArtist || t.artist,
+        year: t.year || new Date().getFullYear(),
         coverUrl: t.coverUrl,
         trackCount: tracks.filter((x) => x.album === t.album && x.artist === t.artist).length || 1,
         source: 'itunes',
@@ -329,9 +336,16 @@ function summarizeArtistsAndAlbums(tracks: Track[]): {
     }
   }
 
+  for (const [key, prof] of artistMap.entries()) {
+    const count = artistCounts.get(key) || 1;
+    if (count > 1) {
+      prof.monthlyLabel = `${count} top tracks`;
+    }
+  }
+
   return {
-    topArtists: Array.from(artistMap.values()).slice(0, 12),
-    featuredAlbums: Array.from(albumMap.values()).slice(0, 12),
+    topArtists: Array.from(artistMap.values()).slice(0, 14),
+    featuredAlbums: Array.from(albumMap.values()).slice(0, 14),
   };
 }
 

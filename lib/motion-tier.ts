@@ -1,9 +1,9 @@
 export type MotionTier = 'smooth' | 'lite';
 
 let cachedLowPower: boolean | null = null;
-let cachedSignalColor = '#9b7bff';
+let cachedSignalColor = '#e86f3f';
 let cachedIsDark = true;
-let cachedRgb: [number, number, number] = [155, 123, 255];
+let cachedRgb: [number, number, number] = [232, 111, 63];
 let themeObserverInstalled = false;
 let motionMqInstalled = false;
 let cachedReducedMotion = false;
@@ -30,7 +30,7 @@ export function parseCssColorToRgb(color: string): [number, number, number] {
   if (rgbMatch) {
     return [Number(rgbMatch[1]), Number(rgbMatch[2]), Number(rgbMatch[3])];
   }
-  return [155, 123, 255];
+  return [232, 111, 63];
 }
 
 /**

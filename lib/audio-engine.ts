@@ -2347,13 +2347,29 @@ export class KovaAudioEngine {
     const switchTrackId = track.id;
     this.isResolvingTrack = true;
 
+    const matchesSource = (c: DirectAudioCandidate, src: AudioSourceId): boolean => {
+      const sid = (c.sourceId || '').toLowerCase();
+      const lbl = (c.sourceLabel || '').toLowerCase();
+      if (src === 'saavn_mirror') return sid === 'saavn_mirror' || lbl.includes('mirror');
+      if (src === 'jiosaavn') return sid === 'jiosaavn' || (lbl.includes('jiosaavn') && !lbl.includes('mirror'));
+      if (src === 'audius') return sid === 'audius' || lbl.includes('audius');
+      if (src === 'invidious') return sid === 'invidious' || lbl.includes('invidious');
+      if (src === 'piped') return sid === 'piped' || lbl.includes('piped');
+      if (src === 'jamendo') return sid === 'jamendo' || lbl.includes('jamendo');
+      if (src === 'youtube_music') {
+        return sid === 'android_ytdlp' || sid === 'ytdlp' || lbl.includes('yt-dlp') || lbl.includes('youtube');
+      }
+      return sid === src;
+    };
+
     try {
+      // Query broadly without strictSource filter so we can inspect all available candidates & avoid false negatives
       const audioRes = await this.fetchFullAudioFromApi(
         track,
         true,
         preferred,
         true,
-        Boolean(preferred),
+        false,
       );
       if (this.disposed || this.currentTrack?.id !== switchTrackId || this.loadSeq !== startLoadSeq) {
         return { ok: false, sourceLabel: this.activeSourceLabel };
@@ -2361,29 +2377,16 @@ export class KovaAudioEngine {
 
       const directList = this.normalizeDirectCandidates(audioRes);
       const ytList = Array.isArray(audioRes?.videoIds) ? Array.from(new Set(audioRes.videoIds)) : [];
+      if (ytList.length > 0) this.ytCandidates = ytList;
       this.isResolvingTrack = false;
 
       if (preferred === 'youtube_music') {
-        if (ytList.length > 0) {
-          const rotatedYt =
-            prevPlaybackMode === 'youtube_full' && prevYtId && ytList.length > 1 && ytList[0] === prevYtId
-              ? [...ytList.slice(1), ytList[0]]
-              : ytList;
-          this.loadSeq = seq;
-          this.activeAttemptId += 1;
-          this.nativeStreamHandedOff = false;
-          this.pendingSeekSec = resumeAt > 5 ? resumeAt : 0;
-          this.ytCandidates = rotatedYt;
-          this.ytCandidateIdx = 0;
-          this.activeSourceLabel = 'YouTube Music Full';
-          this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
-          await this.startYouTubeCandidatesPlayback(track, rotatedYt, shouldPlay, seq);
-          return { ok: true, sourceLabel: this.activeSourceLabel };
-        }
+        // 1. Prefer NATIVE background-capable direct streams FIRST (Android yt-dlp -> server yt-dlp -> Piped/Invidious)
+        //    so closing the app keeps playing just like JioSaavn instead of dying inside a YouTube WebView iframe!
         if (isAndroidYtDlpAvailable()) {
           const androidDirectUrl = await this.resolveAndroidYtDlpWithCancel(
             {
-              videoId: this.ytCandidates[0] || track.youtubeVideoId,
+              videoId: ytList[0] || this.ytCandidates[0] || track.youtubeVideoId,
               query: `${track.artist} ${track.title}`.trim(),
               title: track.title,
               artist: track.artist,
@@ -2406,18 +2409,19 @@ export class KovaAudioEngine {
               {
                 url: androidDirectUrl,
                 sourceId: 'android_ytdlp',
-                sourceLabel: 'Android yt-dlp',
+                sourceLabel: 'YT Music Native (BG)',
                 durationSec: track.durationSec || null,
               },
             ];
             this.directCandidateIdx = 0;
-            this.activeSourceLabel = 'Android yt-dlp';
+            this.activeSourceLabel = 'YT Music Native (BG)';
             this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
             this.onDirectStreamResolvedCallback?.(track, androidDirectUrl, androidDirectUrl);
             await this.loadHtmlAudioUrl(androidDirectUrl, shouldPlay, seq, true);
             return { ok: true, sourceLabel: this.activeSourceLabel };
           }
         }
+
         const ytdlpInfo = await this.checkYtDlpAvailable();
         if (this.disposed || this.currentTrack?.id !== switchTrackId || this.loadSeq !== startLoadSeq) {
           return { ok: false, sourceLabel: prevSourceLabel };
@@ -2428,8 +2432,8 @@ export class KovaAudioEngine {
           this.nativeStreamHandedOff = false;
           this.stopAllOutputs(true);
           this.pendingSeekSec = resumeAt > 5 ? resumeAt : 0;
-          const ytdlpUrl = this.buildYtDlpStreamUrl(track, this.getActiveYouTubeVideoId());
-          const label = ytdlpInfo.downloader === 'yt-dlp+aria2c' ? 'yt-dlp + aria2c' : 'yt-dlp Stream';
+          const ytdlpUrl = this.buildYtDlpStreamUrl(track, ytList[0] || this.getActiveYouTubeVideoId());
+          const label = ytdlpInfo.downloader === 'yt-dlp+aria2c' ? 'YT Music · yt-dlp + aria2c' : 'YT Music Native (BG)';
           this.directCandidates = [
             { url: ytdlpUrl, sourceId: 'ytdlp', sourceLabel: label, durationSec: track.durationSec || null },
           ];
@@ -2439,15 +2443,64 @@ export class KovaAudioEngine {
           await this.loadHtmlAudioUrl(ytdlpUrl, shouldPlay, seq, true);
           return { ok: true, sourceLabel: this.activeSourceLabel };
         }
+
+        // Check direct YT-proxy streams (Piped / Invidious) that DO support background audio
+        const ytDirectProxy = directList.find(
+          (c) => matchesSource(c, 'piped') || matchesSource(c, 'invidious') || matchesSource(c, 'youtube_music'),
+        );
+        if (ytDirectProxy) {
+          this.loadSeq = seq;
+          this.activeAttemptId += 1;
+          this.nativeStreamHandedOff = false;
+          this.stopAllOutputs(true);
+          this.pendingSeekSec = resumeAt > 5 ? resumeAt : 0;
+          this.directCandidates = [ytDirectProxy, ...directList.filter((c) => c.url !== ytDirectProxy.url)];
+          this.directCandidateIdx = 0;
+          this.activeSourceLabel = `${ytDirectProxy.sourceLabel} (BG)`;
+          this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
+          const streamUrl = this.getPreferredStreamUrl(ytDirectProxy.url);
+          this.onDirectStreamResolvedCallback?.(track, streamUrl, ytDirectProxy.url);
+          await this.loadHtmlAudioUrl(streamUrl, shouldPlay, seq, true);
+          return { ok: true, sourceLabel: this.activeSourceLabel };
+        }
+
+        // Last resort: YouTube iframe embed (foreground only — Android WebView suspends iframes on close)
+        if (ytList.length > 0) {
+          const rotatedYt =
+            prevPlaybackMode === 'youtube_full' && prevYtId && ytList.length > 1 && ytList[0] === prevYtId
+              ? [...ytList.slice(1), ytList[0]]
+              : ytList;
+          this.loadSeq = seq;
+          this.activeAttemptId += 1;
+          this.nativeStreamHandedOff = false;
+          this.pendingSeekSec = resumeAt > 5 ? resumeAt : 0;
+          this.ytCandidates = rotatedYt;
+          this.ytCandidateIdx = 0;
+          this.activeSourceLabel = 'YouTube Embed (FG only)';
+          this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
+          await this.startYouTubeCandidatesPlayback(track, rotatedYt, shouldPlay, seq);
+          return { ok: true, sourceLabel: this.activeSourceLabel };
+        }
         return { ok: false, sourceLabel: prevSourceLabel };
       }
 
       if (preferred) {
-        let exactMatch = directList.find((c) => c.sourceId === preferred);
+        let exactMatch =
+          directList.find((c) => matchesSource(c, preferred)) ||
+          this.directCandidates.find((c) => matchesSource(c, preferred));
+
+        // Direct client-side fallback for JioSaavn / Saavn Mirror when API missed it
         if (!exactMatch && (preferred === 'jiosaavn' || preferred === 'saavn_mirror')) {
           const fallbackHits = await this.resolveClientDirectFallback(track, preferred);
           exactMatch = fallbackHits[0];
         }
+        // Cross-fallback between JioSaavn and Saavn Edge Mirror if the user explicitly picked either
+        if (!exactMatch && preferred === 'jiosaavn') {
+          exactMatch = directList.find((c) => matchesSource(c, 'saavn_mirror'));
+        } else if (!exactMatch && preferred === 'saavn_mirror') {
+          exactMatch = directList.find((c) => matchesSource(c, 'jiosaavn'));
+        }
+
         if (this.disposed || this.currentTrack?.id !== switchTrackId || this.loadSeq !== startLoadSeq) {
           return { ok: false, sourceLabel: prevSourceLabel };
         }
@@ -2457,7 +2510,7 @@ export class KovaAudioEngine {
           this.nativeStreamHandedOff = false;
           this.stopAllOutputs(true);
           this.pendingSeekSec = resumeAt > 5 ? resumeAt : 0;
-          this.directCandidates = [exactMatch, ...this.directCandidates.filter((c) => c.url !== exactMatch.url)];
+          this.directCandidates = [exactMatch, ...directList.filter((c) => c.url !== exactMatch.url)];
           this.directCandidateIdx = 0;
           this.activeSourceLabel = exactMatch.sourceLabel;
           this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
@@ -2502,7 +2555,7 @@ export class KovaAudioEngine {
           this.pendingSeekSec = resumeAt > 5 ? resumeAt : 0;
           this.ytCandidates = nextYtList;
           this.ytCandidateIdx = 0;
-          this.activeSourceLabel = 'YouTube Music Full';
+          this.activeSourceLabel = 'YouTube Embed (FG only)';
           this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
           await this.startYouTubeCandidatesPlayback(track, nextYtList, shouldPlay, seq);
           return { ok: true, sourceLabel: this.activeSourceLabel };
@@ -2537,6 +2590,122 @@ export class KovaAudioEngine {
         this.isResolvingTrack = false;
       }
     }
+  }
+
+  /**
+   * Probes live availability across all configured audio sources for the current (or given) track,
+   * reporting whether each source supports true background playback when the app is closed.
+   */
+  public async probeSourceAvailability(targetTrack?: Track | null): Promise<
+    Array<{
+      id: AudioSourceId;
+      available: boolean;
+      backgroundPlay: boolean;
+      qualityTag: string;
+      detail: string;
+    }>
+  > {
+    const track = targetTrack || this.currentTrack;
+    if (!track) return [];
+
+    const [audioRes, ytdlpInfo] = await Promise.all([
+      this.fetchFullAudioFromApi(track, true, undefined, false, false).catch(() => null),
+      this.checkYtDlpAvailable().catch(() => ({ available: false, downloader: 'yt-dlp' as const })),
+    ]);
+
+    const allDirect = [
+      ...this.normalizeDirectCandidates(audioRes),
+      ...this.directCandidates,
+    ];
+    const hasYtIds =
+      (Array.isArray(audioRes?.videoIds) && audioRes.videoIds.length > 0) ||
+      this.ytCandidates.length > 0 ||
+      Boolean(track.youtubeVideoId);
+
+    const findFor = (id: AudioSourceId): DirectAudioCandidate | undefined =>
+      allDirect.find((c) => {
+        const sid = (c.sourceId || '').toLowerCase();
+        const lbl = (c.sourceLabel || '').toLowerCase();
+        if (id === 'saavn_mirror') return sid === 'saavn_mirror' || lbl.includes('mirror');
+        if (id === 'jiosaavn') return sid === 'jiosaavn' || (lbl.includes('jiosaavn') && !lbl.includes('mirror'));
+        if (id === 'audius') return sid === 'audius' || lbl.includes('audius');
+        if (id === 'invidious') return sid === 'invidious' || lbl.includes('invidious');
+        if (id === 'piped') return sid === 'piped' || lbl.includes('piped');
+        if (id === 'jamendo') return sid === 'jamendo' || lbl.includes('jamendo');
+        return false;
+      });
+
+    const extractQuality = (label?: string, fallback = 'HD') => {
+      if (!label) return fallback;
+      const m = label.match(/(320|256|192|160|128|96)\s*k/i);
+      return m ? `${m[1]} kbps` : fallback;
+    };
+
+    const nativeYtReady = isAndroidYtDlpAvailable() || ytdlpInfo.available;
+    const pipedHit = findFor('piped');
+    const invHit = findFor('invidious');
+    const jioHit = findFor('jiosaavn');
+    const mirrorHit = findFor('saavn_mirror');
+    const audiusHit = findFor('audius');
+    const jamendoHit = findFor('jamendo');
+
+    return [
+      {
+        id: 'jiosaavn',
+        available: Boolean(jioHit),
+        backgroundPlay: true,
+        qualityTag: jioHit ? extractQuality(jioHit.sourceLabel, '320 kbps') : '—',
+        detail: jioHit ? 'Direct stream · Runs when closed' : 'Not matched on JioSaavn',
+      },
+      {
+        id: 'saavn_mirror',
+        available: Boolean(mirrorHit),
+        backgroundPlay: true,
+        qualityTag: mirrorHit ? extractQuality(mirrorHit.sourceLabel, '320 kbps') : '—',
+        detail: mirrorHit ? 'Mirror direct stream · Runs when closed' : 'Not matched on mirror',
+      },
+      {
+        id: 'audius',
+        available: Boolean(audiusHit),
+        backgroundPlay: true,
+        qualityTag: audiusHit ? extractQuality(audiusHit.sourceLabel, '320 kbps') : '—',
+        detail: audiusHit ? 'Open MP3 stream · Runs when closed' : 'Not uploaded on Audius',
+      },
+      {
+        id: 'invidious',
+        available: Boolean(invHit),
+        backgroundPlay: true,
+        qualityTag: invHit ? extractQuality(invHit.sourceLabel, '160 kbps') : '—',
+        detail: invHit ? 'Proxied audio · Runs when closed' : 'No Invidious audio stream',
+      },
+      {
+        id: 'piped',
+        available: Boolean(pipedHit),
+        backgroundPlay: true,
+        qualityTag: pipedHit ? extractQuality(pipedHit.sourceLabel, '160 kbps') : '—',
+        detail: pipedHit ? 'Proxied audio · Runs when closed' : 'No Piped audio stream',
+      },
+      {
+        id: 'jamendo',
+        available: Boolean(jamendoHit),
+        backgroundPlay: true,
+        qualityTag: jamendoHit ? extractQuality(jamendoHit.sourceLabel, '192 kbps') : '—',
+        detail: jamendoHit ? 'Direct MP3 · Runs when closed' : 'Not in Jamendo catalog',
+      },
+      {
+        id: 'youtube_music',
+        available: Boolean(nativeYtReady || pipedHit || invHit || hasYtIds),
+        backgroundPlay: Boolean(nativeYtReady || pipedHit || invHit),
+        qualityTag: nativeYtReady ? 'Native Opus' : pipedHit || invHit ? '160 kbps' : hasYtIds ? 'Embed' : '—',
+        detail: nativeYtReady
+          ? 'yt-dlp native stream · Background play ready'
+          : pipedHit || invHit
+            ? 'Direct stream proxy · Background play ready'
+            : hasYtIds
+              ? 'YouTube iframe embed · Stops when app closes'
+              : 'No YouTube Music match',
+      },
+    ];
   }
 
   private async startYouTubeCandidatesPlayback(

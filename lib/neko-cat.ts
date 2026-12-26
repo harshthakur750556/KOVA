@@ -361,22 +361,20 @@ export function computeNekoPose({
     whiskerVib = Math.sin(t * 1.6) * 0.7;
     tailSwing = Math.sin(wavePhase) * 0.82;
   } else {
-    // Rich autonomous 30-second resting life cycle:
-    // 0.0..6.0: Curious look-around  | 6.0..12.2: Face groom with raised white paw
-    // 12.2..16.2: Big stretch        | 16.2..19.6: Cozy yawn
-    // 19.6..28.8: Curled breathing nap with Zzzs | 28.8..30.0: Soft wake-up
+    // Smooth autonomous 30-second resting life cycle (no licking/grooming):
+    // 0.0..11.2: Curious look-around  | 11.2..16.1: Big stretch
+    // 16.2..19.6: Cozy yawn           | 19.6..28.8: Curled breathing nap with Zzzs | 28.8..30.0: Soft wake-up
     const iq = ((t % 30) + 30) % 30;
-    look = pulse(iq, 0.0, 0.7, 5.2, 6.2) + pulse(iq, 28.6, 29.3, 29.8, 30.0);
-    lookDir = Math.sin((iq / 6.0) * Math.PI * 2.15) * 0.82 * clamp(look, 0, 1);
+    look = pulse(iq, 0.0, 0.7, 10.8, 12.1) + pulse(iq, 28.6, 29.3, 29.8, 30.0);
+    lookDir = Math.sin((iq / 6.0) * Math.PI * 1.45) * 0.82 * clamp(look, 0, 1);
 
-    groom = pulse(iq, 5.9, 6.8, 11.2, 12.2);
-    groomPhase = (iq - 5.9) * 2.4;
+    groom = 0;
+    groomPhase = 0;
 
-    // Slight chest/hip perch during grooming so the paw sits cleanly beside the cheek
-    chest = groom * 0.48;
-    hips = groom * 0.25;
+    chest = 0;
+    hips = 0;
 
-    meow = pulse(iq, 1.8, 2.3, 3.0, 3.6) * 0.38;
+    meow = pulse(iq, 1.8, 2.3, 3.0, 3.6) * 0.34;
     stretch = pulse(iq, 12.2, 13.3, 14.9, 16.1) * 0.92;
     yawn = pulse(iq, 16.2, 17.4, 18.4, 19.6);
     sleep = pulse(iq, 19.5, 21.1, 27.6, 29.0);
@@ -386,7 +384,7 @@ export function computeNekoPose({
     earTwitchLeft = clamp(Math.max(0, Math.sin(t * 1.8 - 1.8)) ** 20 + lookPerk, 0, 0.8);
     earTwitchRight = clamp(Math.max(0, Math.sin(t * 1.8 + 1.8)) ** 20, 0, 0.8);
     whiskerVib = Math.sin(t * 2.0) * (sleep > 0.5 ? 0.35 : 1.0);
-    tailSwing = Math.sin(wavePhase) * (sleep > 0.5 ? 0.55 : groom > 0.2 ? 0.72 : 0.92);
+    tailSwing = Math.sin(wavePhase) * (sleep > 0.5 ? 0.55 : 0.92);
   }
 
   const breath =

@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   ChevronDown,
   Cloud,
@@ -16,18 +17,10 @@ import {
 import type { User } from 'firebase/auth';
 import type { AppRuntimeKind } from '@/lib/platform-env';
 import type { UserRole } from '@/lib/rbac';
-import { KovaLogo } from './KovaLogo';
 import { GoogleLogo } from './GoogleLogo';
-import { ScrollReveal } from './ScrollReveal';
+import { KovaLogo } from './KovaLogo';
 
 type AuthTab = 'signin' | 'signup' | 'reset';
-
-const SHOWCASE_COVERS = [
-  '/covers/solstice-drift.jpg',
-  '/covers/chrome-nocturne.jpg',
-  '/covers/velvet-static.jpg',
-  '/covers/mineral-echoes.jpg',
-];
 
 interface InAppSignInViewProps {
   user: User | null;
@@ -86,21 +79,87 @@ function formatFirebaseAuthError(err: unknown): { message: string; needsEmailPro
       message: 'Sign-in window was closed before completing.',
     };
   }
-  if (
-    code === 'auth/inapp-webview-google-blocked' ||
-    code === 'auth/inapp-popup-failed' ||
-    code === 'auth/popup-blocked' ||
-    code === 'auth/unauthorized-domain'
-  ) {
+  if (code === 'auth/inapp-webview-google-blocked' || /disallowed_useragent/i.test(raw)) {
     return {
       needsEmailProviderSetup: false,
-      message: raw,
+      message: 'Google blocks embedded webviews. Use browser sign-in or email below.',
     };
   }
   return {
     needsEmailProviderSetup: false,
-    message: raw.replace(/^Firebase:\s*/i, '').replace(/\s*\(auth\/[^)]+\)\.?/i, '').trim() || raw,
+    message: raw.replace(/^Firebase:\s*/i, '').trim() || 'Authentication failed.',
   };
+}
+
+/**
+ * Minimal cream-white + terracotta-orange starburst brand mark matching the uploaded reference aesthetic.
+ */
+function KovaTerracottaBurst({ className = 'w-7 h-7' }: { className?: string }) {
+  const rays = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
+  return (
+    <svg viewBox="0 0 36 36" fill="none" className={className} aria-hidden="true">
+      <g transform="translate(18 18)" stroke="#d97757" strokeLinecap="round">
+        {rays.map((deg, idx) => (
+          <line
+            key={deg}
+            x1="0"
+            y1="3.4"
+            x2="0"
+            y2={idx % 2 === 0 ? 14.5 : 11.4}
+            strokeWidth={idx % 2 === 0 ? 2.5 : 2.1}
+            transform={`rotate(${deg})`}
+          />
+        ))}
+      </g>
+      <circle cx="18" cy="18" r="3.4" fill="#d97757" />
+    </svg>
+  );
+}
+
+/**
+ * Bespoke abstract editorial music artwork inspired by the uploaded Claude login card,
+ * adapted specifically for KOVA: connected terracotta acoustic nodes + continuous cream soundwave.
+ */
+function KovaEditorialMusicArt() {
+  return (
+    <svg
+      viewBox="0 0 340 280"
+      fill="none"
+      aria-hidden="true"
+      className="w-full h-full max-w-[300px] sm:max-w-[330px] mx-auto block"
+    >
+      {/* Terracotta acoustic hub & harmonic node rays */}
+      <g stroke="#d97757" strokeWidth="6.5" strokeLinecap="round" strokeLinejoin="round">
+        <line x1="148" y1="112" x2="86" y2="96" />
+        <line x1="148" y1="112" x2="108" y2="54" />
+        <line x1="148" y1="112" x2="168" y2="34" />
+        <line x1="148" y1="112" x2="262" y2="86" />
+        <line x1="148" y1="112" x2="220" y2="122" />
+        <line x1="148" y1="112" x2="148" y2="164" />
+        <line x1="148" y1="112" x2="176" y2="176" />
+      </g>
+      <g fill="#d97757">
+        <circle cx="148" cy="112" r="19" />
+        <circle cx="84" cy="96" r="13.5" />
+        <circle cx="107" cy="54" r="12.5" />
+        <circle cx="169" cy="34" r="14" />
+        <circle cx="264" cy="86" r="15" />
+        <circle cx="148" cy="166" r="13" />
+        <circle cx="177" cy="176" r="11.5" />
+      </g>
+
+      {/* Cream-white organic continuous vinyl-wave / treble ribbon */}
+      <path
+        d="M52 198 C50 154, 62 154, 66 198 C70 218, 78 140, 84 140 C90 140, 92 212, 100 208 C108 204, 110 132, 118 134 C126 136, 126 206, 138 204 C150 202, 160 180, 174 188 C186 196, 184 238, 224 238 C264 238, 286 204, 270 170 C258 146, 226 146, 212 122 C196 96, 206 58, 240 44"
+        stroke="#f4f3ee"
+        strokeWidth="6.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {/* Delicate acoustic pulse dot */}
+      <circle cx="240" cy="44" r="4.5" fill="#f4f3ee" />
+    </svg>
+  );
 }
 
 export function InAppSignInView({
@@ -120,496 +179,428 @@ export function InAppSignInView({
   onBackToPlayer,
 }: InAppSignInViewProps) {
   const [tab, setTab] = useState<AuthTab>('signin');
-  const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [showPasswordStep, setShowPasswordStep] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [googleBusy, setGoogleBusy] = useState(false);
-  const [syncingNow, setSyncingNow] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [needsEmailSetup, setNeedsEmailSetup] = useState(false);
-  const [showAltOptions, setShowAltOptions] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [tokenOpen, setTokenOpen] = useState(false);
   const [tokenInput, setTokenInput] = useState('');
+
+  const handleEmailAdvance = () => {
+    setError(null);
+    setNotice(null);
+    const trimmed = email.trim();
+    if (!trimmed || !trimmed.includes('@')) {
+      setError('Enter a valid email address to continue.');
+      return;
+    }
+    setShowPasswordStep(true);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim()) {
-      setErrorMessage('Enter your email address.');
-      return;
-    }
-    if (tab !== 'reset' && password.length < 6) {
-      setErrorMessage('Password must be at least 6 characters.');
+    setError(null);
+    setNotice(null);
+
+    if (!showPasswordStep && tab !== 'reset') {
+      handleEmailAdvance();
       return;
     }
 
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setError('Enter a valid email address.');
+      return;
+    }
     setBusy(true);
-    setErrorMessage(null);
-    setStatusMessage(null);
-    setNeedsEmailSetup(false);
     try {
-      if (tab === 'signin') {
-        await onEmailSignIn(email.trim(), password);
-        setPassword('');
-        setStatusMessage('Signed in to your KOVA vault.');
+      if (tab === 'reset') {
+        await onPasswordReset(cleanEmail);
+        setNotice('Password reset link sent. Check your inbox and spam folder.');
       } else if (tab === 'signup') {
-        await onEmailRegister(email.trim(), password, displayName.trim() || undefined);
-        setPassword('');
-        setStatusMessage('Account created and synced.');
+        await onEmailRegister(cleanEmail, password, displayName.trim() || undefined);
+        setNotice('Account created and cloud vault connected.');
       } else {
-        await onPasswordReset(email.trim());
-        setStatusMessage('Password reset email sent. Check your inbox.');
+        await onEmailSignIn(cleanEmail, password);
+        setNotice('Signed in successfully.');
       }
     } catch (err) {
-      const formatted = formatFirebaseAuthError(err);
-      setErrorMessage(formatted.message);
-      setNeedsEmailSetup(formatted.needsEmailProviderSetup);
+      const parsed = formatFirebaseAuthError(err);
+      setError(parsed.message);
     } finally {
       setBusy(false);
     }
   };
 
   const handleGoogle = async () => {
-    setGoogleBusy(true);
-    setErrorMessage(null);
-    setStatusMessage(null);
-    setNeedsEmailSetup(false);
+    setError(null);
+    setNotice(null);
+    setBusy(true);
     try {
       await onGoogleSignIn();
     } catch (err) {
-      const code = (err as { code?: string })?.code || '';
-      const formatted = formatFirebaseAuthError(err);
-      setErrorMessage(formatted.message);
-      if (code === 'auth/inapp-webview-google-blocked' || code === 'auth/inapp-popup-failed') {
-        setShowAltOptions(true);
-      }
+      const parsed = formatFirebaseAuthError(err);
+      setError(parsed.message);
     } finally {
-      setGoogleBusy(false);
-    }
-  };
-
-  const handleBrowserHandoff = async () => {
-    if (!onGoogleBrowserFallback) return;
-    setGoogleBusy(true);
-    setErrorMessage(null);
-    try {
-      await onGoogleBrowserFallback();
-    } catch (err) {
-      const formatted = formatFirebaseAuthError(err);
-      setErrorMessage(formatted.message);
-    } finally {
-      setGoogleBusy(false);
+      setBusy(false);
     }
   };
 
   const handleTokenSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!onTokenSignIn || !tokenInput.trim()) return;
+    setError(null);
     setBusy(true);
-    setErrorMessage(null);
     try {
       await onTokenSignIn(tokenInput.trim());
       setTokenInput('');
-      setStatusMessage('Signed in with pasted token.');
+      setNotice('Signed in via recovery token.');
     } catch (err) {
-      const formatted = formatFirebaseAuthError(err);
-      setErrorMessage(formatted.message);
+      setError(err instanceof Error ? err.message : 'Invalid sign-in token.');
     } finally {
       setBusy(false);
     }
   };
 
-  const handleManualSync = () => {
-    if (!onForceSync) return;
-    setSyncingNow(true);
-    onForceSync();
-    window.setTimeout(() => {
-      setSyncingNow(false);
-      setStatusMessage('Playlists, likes, and settings synced to your vault.');
-    }, 550);
-  };
-
-  const runtimeLabel =
-    appRuntimeKind === 'mobile_app'
-      ? 'Android App'
-      : appRuntimeKind === 'desktop_app'
-        ? 'Desktop App'
-        : 'Web Studio';
-
-  return (
-    <div className="w-full max-w-5xl mx-auto space-y-5" data-testid="inapp-signin-page">
-      {onBackToPlayer && (
-        <div className="flex items-center justify-between gap-4">
-          <button
-            type="button"
-            onClick={onBackToPlayer}
-            data-testid="signin-back-player-btn"
-            className="h-11 px-3 -ml-3 rounded-xl text-sm font-medium text-[var(--kova-muted)] hover:text-[var(--kova-text)] inline-flex items-center gap-2 cursor-pointer transition whitespace-nowrap shrink-0"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Back to Player
-          </button>
-          <span className="text-xs text-[var(--kova-muted)] whitespace-nowrap">
-            {runtimeLabel} · {cloudConnected ? 'Vault connected' : 'Local mode'}
-          </span>
+  // Signed-in Account Vault view styled cohesively in matte #141413 + terracotta-orange
+  if (user) {
+    return (
+      <div
+        data-testid="signin-account-view"
+        className="max-w-4xl mx-auto py-4 sm:py-8 px-1 space-y-6"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <KovaTerracottaBurst className="w-7 h-7" />
+            <span className="font-editorial text-[26px] tracking-[-0.02em] text-[var(--kova-text)] leading-none">
+              KOVA Account
+            </span>
+          </div>
+          {onBackToPlayer && (
+            <button
+              type="button"
+              onClick={onBackToPlayer}
+              className="h-9 px-4 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:bg-[var(--kova-surface-alt)] text-xs font-medium text-[var(--kova-text)] inline-flex items-center gap-1.5 cursor-pointer transition"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Back
+            </button>
+          )}
         </div>
-      )}
 
-      {user ? (
-        <ScrollReveal
-          as="section"
-          immediate
-          y={10}
-          className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-6 sm:p-10 shadow-[0_24px_64px_rgba(0,0,0,0.18)] space-y-8"
-        >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 pb-8 border-b border-[var(--kova-line)]">
-            <div className="flex items-center gap-4 min-w-0">
-              {user.photoURL ? (
-                <img
-                  src={user.photoURL}
-                  alt={user.displayName || 'Account'}
-                  referrerPolicy="no-referrer"
-                  className="w-16 h-16 rounded-2xl object-cover shrink-0 border border-[var(--kova-line)]"
-                />
-              ) : (
-                <div className="w-16 h-16 rounded-2xl bg-[var(--kova-signal)]/14 flex items-center justify-center text-2xl font-semibold text-[var(--kova-signal-text)] shrink-0">
-                  {(user.displayName || user.email || 'K')[0]?.toUpperCase()}
-                </div>
-              )}
-              <div className="min-w-0 space-y-1">
-                <h1 className="font-shoulders text-3xl sm:text-4xl uppercase tracking-tight text-[var(--kova-text)] leading-none truncate">
-                  {user.displayName || 'KOVA Listener'}
-                </h1>
-                <p className="text-sm text-[var(--kova-muted)] truncate">
-                  {user.email || 'Authenticated session'}
-                </p>
-                <p className="text-xs text-[var(--kova-signal-text)]">
-                  Vault active
-                  {userRole === 'admin' ? ' · Creator access' : userRole === 'vip' ? ' · Chosen Circle' : ''}
-                </p>
+        <div className="rounded-[28px] border border-[var(--kova-glass-border)] bg-[#1f1f1d] dark:bg-[#1f1f1d] text-[#f4f3ee] p-6 sm:p-8 flex flex-col md:flex-row md:items-center gap-6 justify-between">
+          <div className="flex items-center gap-4 min-w-0">
+            {user.photoURL ? (
+              <img
+                src={user.photoURL}
+                alt={user.displayName || 'Profile'}
+                className="w-16 h-16 rounded-full object-cover border border-white/15 shrink-0"
+              />
+            ) : (
+              <div className="w-16 h-16 rounded-full bg-[#d97757]/20 border border-[#d97757]/35 text-[#f08b5f] font-editorial text-2xl flex items-center justify-center shrink-0">
+                {(user.displayName || user.email || 'K')[0]?.toUpperCase()}
               </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-              {onForceSync && (
-                <button
-                  type="button"
-                  onClick={handleManualSync}
-                  disabled={syncingNow}
-                  className="h-11 px-5 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-sm font-semibold inline-flex items-center gap-2 hover:brightness-105 cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
-                >
-                  <RefreshCw className={`w-4 h-4 ${syncingNow ? 'animate-spin' : ''}`} />
-                  {syncingNow ? 'Syncing…' : 'Sync Library'}
-                </button>
-              )}
-              {onOpenSync && (
-                <button
-                  type="button"
-                  onClick={onOpenSync}
-                  className="h-11 px-4 rounded-xl border border-[var(--kova-line)] bg-transparent text-sm font-medium text-[var(--kova-text)] inline-flex items-center gap-2 hover:bg-[var(--kova-glass)] cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <Cloud className="w-4 h-4" />
-                  Open Sync
-                </button>
-              )}
+            )}
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="font-editorial text-2xl tracking-[-0.02em] truncate">
+                  {user.displayName || 'KOVA Listener'}
+                </h2>
+                <span className="px-2.5 py-0.5 rounded-full bg-[#d97757]/18 border border-[#d97757]/35 text-[10px] font-mono uppercase tracking-wider text-[#f08b5f]">
+                  {userRole}
+                </span>
+              </div>
+              <p className="text-sm text-[#a6a59f] truncate mt-0.5">{user.email || 'Cloud Vault Connected'}</p>
+              <div className="inline-flex items-center gap-1.5 text-xs text-[#d6d5ce] mt-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#d97757]" />
+                {cloudConnected ? 'Cloud sync active across devices' : 'Offline — changes queued locally'}
+              </div>
             </div>
           </div>
 
-          {statusMessage && (
-            <div className="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>{statusMessage}</span>
-            </div>
-          )}
-
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <p className="text-sm text-[var(--kova-muted)]">
-              Your playlists, likes, listening history, and audio preferences stay synced across every signed-in device.
-            </p>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {onForceSync && (
+              <button
+                type="button"
+                onClick={onForceSync}
+                className="h-10 px-5 rounded-full bg-white text-[#141413] text-xs font-semibold inline-flex items-center gap-2 hover:bg-[#f4f3ee] transition cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Sync Now
+              </button>
+            )}
+            {onOpenSync && (
+              <button
+                type="button"
+                onClick={onOpenSync}
+                className="h-10 px-5 rounded-full border border-white/15 bg-white/[0.06] hover:bg-white/[0.1] text-xs font-medium text-[#f4f3ee] inline-flex items-center gap-2 transition cursor-pointer"
+              >
+                <Cloud className="w-3.5 h-3.5" />
+                Cloud Vault
+              </button>
+            )}
             <button
               type="button"
-              data-testid="signin-page-signout-btn"
               onClick={() => void onSignOut()}
-              className="h-11 px-4 rounded-xl border border-[var(--kova-line)] hover:bg-rose-500/10 hover:border-rose-500/40 text-sm font-medium text-rose-500 inline-flex items-center justify-center gap-2 cursor-pointer transition whitespace-nowrap shrink-0"
+              className="h-10 px-5 rounded-full border border-white/12 hover:bg-red-500/15 hover:border-red-400/35 text-xs font-medium text-[#f4f3ee] hover:text-red-300 inline-flex items-center gap-2 transition cursor-pointer"
             >
-              <LogOut className="w-4 h-4" />
+              <LogOut className="w-3.5 h-3.5" />
               Sign Out
             </button>
           </div>
-        </ScrollReveal>
-      ) : (
-        <ScrollReveal
-          as="section"
-          immediate
-          y={10}
-          className="grid lg:grid-cols-12 rounded-3xl overflow-hidden border border-[var(--kova-line)] bg-[var(--kova-surface)] shadow-[0_24px_64px_rgba(0,0,0,0.22)]"
-        >
-          {/* Left Editorial Album Mosaic */}
-          <div className="relative lg:col-span-5 min-h-[220px] lg:min-h-[580px] flex flex-col justify-between p-7 sm:p-9 overflow-hidden bg-neutral-950 text-white">
-            <div className="absolute inset-0 grid grid-cols-2 grid-rows-2 gap-1.5 opacity-85 scale-105">
-              {SHOWCASE_COVERS.map((src, i) => (
-                <div key={src} className="relative overflow-hidden bg-neutral-900">
-                  <img
-                    src={src}
-                    alt=""
-                    aria-hidden="true"
-                    className={`w-full h-full object-cover ${
-                      i % 2 === 0 ? 'scale-105' : 'scale-110'
-                    }`}
-                  />
-                </div>
-              ))}
-            </div>
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-neutral-950/75 to-neutral-950/45"
-            />
+        </div>
+      </div>
+    );
+  }
 
-            <div className="relative z-10 flex items-center gap-2.5">
-              <KovaLogo size={26} className="text-white" />
-              <span className="font-calligraphy text-[30px] leading-none pt-0.5 text-white">
-                Kova
+  return (
+    <div
+      data-testid="inapp-signin-page"
+      className="min-h-[calc(100dvh-7.5rem)] w-full flex items-center justify-center py-3 sm:py-6 px-1"
+    >
+      <div className="w-full max-w-[440px] lg:max-w-[920px] rounded-[28px] bg-[#141413] border border-white/[0.07] p-5 sm:p-7 lg:p-8 shadow-[0_28px_80px_rgba(0,0,0,0.65)] text-[#f4f3ee]">
+        {/* Top Brand Row: Terracotta Burst + Editorial Serif KOVA */}
+        <div className="flex items-center justify-between mb-6 lg:mb-8">
+          <div className="flex items-center gap-2.5">
+            <KovaTerracottaBurst className="w-7 h-7" />
+            <span className="font-editorial text-[28px] tracking-[-0.025em] leading-none text-[#f4f3ee]">
+              KOVA
+            </span>
+            <KovaLogo size={16} animated={false} className="text-[#f4f3ee]/60 hidden sm:block ml-1" />
+          </div>
+          {onBackToPlayer && (
+            <button
+              type="button"
+              onClick={onBackToPlayer}
+              aria-label="Back to player"
+              className="h-9 px-3.5 rounded-full border border-white/12 bg-white/[0.04] hover:bg-white/[0.09] text-xs font-medium text-[#d6d5ce] inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Back
+            </button>
+          )}
+        </div>
+
+        {/* Mobile stacked layout / Desktop sleek 2-column split */}
+        <div className="grid grid-cols-1 lg:grid-cols-[1.06fr_1fr] gap-7 lg:gap-10 items-center">
+          {/* Center Reference-Matched Art Card */}
+          <div className="rounded-[28px] bg-[#2a2a28] border border-white/[0.05] px-6 py-8 sm:py-10 lg:py-14 flex items-center justify-center aspect-[1/1.02] lg:aspect-auto lg:min-h-[420px]">
+            <KovaEditorialMusicArt />
+          </div>
+
+          {/* Auth Column */}
+          <div className="space-y-5 flex flex-col justify-center">
+            <div className="space-y-2">
+              <h1 className="font-editorial text-[36px] sm:text-[42px] leading-[1.06] tracking-[-0.025em] text-[#f4f3ee] font-normal">
+                {tab === 'signup' ? (
+                  <>
+                    Start your
+                    <br />
+                    sound vault
+                  </>
+                ) : tab === 'reset' ? (
+                  <>
+                    Reset your
+                    <br />
+                    access key
+                  </>
+                ) : (
+                  <>
+                    Music made for
+                    <br />
+                    deep listening
+                  </>
+                )}
+              </h1>
+            </div>
+
+            {/* Solid Crisp White Continue with Google Pill */}
+            <button
+              type="button"
+              data-testid="signin-google-btn"
+              disabled={busy}
+              onClick={() => void handleGoogle()}
+              className="w-full h-[52px] rounded-full bg-white text-[#141413] hover:bg-[#f4f3ee] active:scale-[0.985] text-[15px] font-medium inline-flex items-center justify-center gap-2.5 transition cursor-pointer disabled:opacity-60 shadow-sm"
+            >
+              {busy ? (
+                <Loader2 className="w-4 h-4 animate-spin text-[#141413]" />
+              ) : (
+                <GoogleLogo className="w-[18px] h-[18px]" />
+              )}
+              Continue with Google
+            </button>
+
+            {onGoogleBrowserFallback && appRuntimeKind !== 'web' && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void onGoogleBrowserFallback()}
+                className="w-full h-9 rounded-full border border-white/12 text-xs text-[#c7c6bf] hover:text-white hover:bg-white/[0.05] inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                Open Google sign-in in browser
+              </button>
+            )}
+
+            {/* Subtle OR Divider */}
+            <div className="flex items-center justify-center">
+              <span className="text-[11px] font-medium uppercase tracking-[0.18em] text-[#9d9c95]">
+                OR
               </span>
             </div>
 
-            <div className="relative z-10 space-y-4 pt-12 lg:pt-0">
-              <h1
-                className="font-shoulders text-4xl sm:text-5xl uppercase tracking-tight leading-[0.95] text-white"
-                style={{ textWrap: 'balance' }}
-              >
-                Your music, without the interruptions.
-              </h1>
-              <p className="text-sm text-white/75 leading-relaxed max-w-sm">
-                Sign in directly inside KOVA to keep your playlists, offline vault, and playback state ready everywhere you listen.
-              </p>
-              <p className="text-xs text-white/65 tracking-wide">
-                Adaptive streaming · Offline vault · Live sync
-              </p>
-            </div>
-          </div>
-
-          {/* Right Clean Auth Workspace */}
-          <div className="lg:col-span-7 p-6 sm:p-10 lg:p-12 flex flex-col justify-center gap-6">
-            <div className="space-y-1.5">
-              <h2 className="font-shoulders text-3xl sm:text-4xl uppercase tracking-tight text-[var(--kova-text)] leading-none">
-                {tab === 'signup'
-                  ? 'Create account'
-                  : tab === 'reset'
-                    ? 'Reset password'
-                    : 'Welcome back'}
-              </h2>
-              <p className="text-sm text-[var(--kova-muted)]">
-                {tab === 'signup'
-                  ? 'Set up your personal vault directly inside the app.'
-                  : tab === 'reset'
-                    ? 'We will email you a link to choose a new password.'
-                    : 'Sign in with Google or your email and password.'}
-              </p>
-            </div>
-
-            {/* Segmented Tab Switcher */}
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--kova-bg)] border border-[var(--kova-line)]">
-              {(
-                [
-                  ['signin', 'Sign In'],
-                  ['signup', 'Sign Up'],
-                  ['reset', 'Reset'],
-                ] as Array<[AuthTab, string]>
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  data-testid={`signin-tab-${id}`}
-                  onClick={() => {
-                    setTab(id);
-                    setErrorMessage(null);
-                    setStatusMessage(null);
-                    setNeedsEmailSetup(false);
-                  }}
-                  className={`h-10 rounded-lg text-xs sm:text-sm font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
-                    tab === id
-                      ? 'bg-[var(--kova-surface)] text-[var(--kova-text)] shadow-sm border border-[var(--kova-line)]'
-                      : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            {/* Primary Google In-App Action */}
-            {tab !== 'reset' && (
-              <>
-                <button
-                  type="button"
-                  disabled={busy || googleBusy}
-                  data-testid="signin-google-inapp-btn"
-                  onClick={() => void handleGoogle()}
-                  className="w-full h-12 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-bg)] hover:bg-[var(--kova-glass)] hover:border-[var(--kova-text)]/30 text-sm font-semibold text-[var(--kova-text)] inline-flex items-center justify-center gap-3 transition cursor-pointer disabled:opacity-60 whitespace-nowrap"
-                >
-                  {googleBusy ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <GoogleLogo className="w-4.5 h-4.5 shrink-0" />
-                  )}
-                  Continue with Google
-                </button>
-                {appRuntimeKind === 'mobile_app' && (
-                  <p className="text-xs text-[var(--kova-muted)] text-center -mt-3">
-                    Uses your Android Google account or a secure in-app sign-in window.
-                  </p>
-                )}
-
-                <div className="flex items-center gap-3 text-xs text-[var(--kova-muted)]">
-                  <div className="h-px flex-1 bg-[var(--kova-line)]" />
-                  <span className="whitespace-nowrap">or continue with email</span>
-                  <div className="h-px flex-1 bg-[var(--kova-line)]" />
-                </div>
-              </>
-            )}
-
-            {/* Email & Password Form */}
-            <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
-              {tab === 'signup' && (
-                <label className="block space-y-1.5">
-                  <span className="text-xs font-medium text-[var(--kova-muted)]">Display name</span>
-                  <input
-                    type="text"
-                    data-testid="signin-displayname-input"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="Your name"
-                    autoComplete="name"
-                    className="w-full h-12 px-4 rounded-xl bg-[var(--kova-bg)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none text-sm text-[var(--kova-text)] placeholder:text-[var(--kova-muted)]/70 transition"
-                  />
-                </label>
-              )}
-
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium text-[var(--kova-muted)]">Email address</span>
+            {/* Outline Rounded-Full Email Pill + Circular Arrow Submit */}
+            <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
+              <div className="relative flex items-center rounded-full border border-white/18 focus-within:border-[#d97757]/75 bg-transparent transition-colors">
                 <input
                   type="email"
+                  autoComplete="email"
                   data-testid="signin-email-input"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  autoComplete="email"
-                  className="w-full h-12 px-4 rounded-xl bg-[var(--kova-bg)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none text-sm text-[var(--kova-text)] placeholder:text-[var(--kova-muted)]/70 transition"
+                  placeholder="Enter your email"
+                  aria-label="Email address"
+                  className="w-full h-[54px] pl-5 pr-14 rounded-full bg-transparent outline-none text-[15px] text-[#f4f3ee] placeholder:text-[#8f8e88]"
                 />
-              </label>
+                <button
+                  type="submit"
+                  data-testid="signin-email-next-btn"
+                  disabled={busy}
+                  aria-label={showPasswordStep ? 'Submit sign in' : 'Continue with email'}
+                  className="absolute right-2 w-10 h-10 rounded-full bg-[#3a3a36] hover:bg-[#d97757] text-[#f4f3ee] hover:text-[#141413] flex items-center justify-center transition cursor-pointer disabled:opacity-50"
+                >
+                  {busy ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <ArrowRight className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
 
-              {tab !== 'reset' && (
-                <label className="block space-y-1.5">
-                  <span className="text-xs font-medium text-[var(--kova-muted)]">Password</span>
-                  <div className="relative">
+              {(showPasswordStep || tab === 'signup' || tab === 'reset') && (
+                <div className="space-y-2.5 pt-1">
+                  {tab === 'signup' && (
                     <input
-                      type={showPassword ? 'text' : 'password'}
-                      data-testid="signin-password-input"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="At least 6 characters"
-                      autoComplete={tab === 'signup' ? 'new-password' : 'current-password'}
-                      className="w-full h-12 pl-4 pr-12 rounded-xl bg-[var(--kova-bg)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none text-sm text-[var(--kova-text)] placeholder:text-[var(--kova-muted)]/70 transition"
+                      type="text"
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                      placeholder="Display name (optional)"
+                      aria-label="Display name"
+                      className="w-full h-[46px] px-5 rounded-full border border-white/15 bg-white/[0.03] focus:border-[#d97757]/70 outline-none text-sm text-[#f4f3ee] placeholder:text-[#8f8e88]"
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((v) => !v)}
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 rounded-lg inline-flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] cursor-pointer transition"
-                    >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </label>
-              )}
+                  )}
 
-              {errorMessage && (
-                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs sm:text-sm text-rose-700 dark:text-rose-300 space-y-1.5 leading-relaxed">
-                  <div>{errorMessage}</div>
-                  {needsEmailSetup && (
-                    <div className="text-xs opacity-90">
-                      Enable <strong>Email/Password</strong> in Firebase Console under Authentication → Sign-in method.
+                  {tab !== 'reset' && (
+                    <div className="relative flex items-center">
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete={tab === 'signup' ? 'new-password' : 'current-password'}
+                        data-testid="signin-password-input"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder={tab === 'signup' ? 'Create password (6+ chars)' : 'Enter password'}
+                        aria-label="Password"
+                        className="w-full h-[46px] pl-5 pr-12 rounded-full border border-white/15 bg-white/[0.03] focus:border-[#d97757]/70 outline-none text-sm text-[#f4f3ee] placeholder:text-[#8f8e88]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((s) => !s)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-3.5 text-[#8f8e88] hover:text-[#f4f3ee] cursor-pointer"
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
                     </div>
                   )}
-                </div>
-              )}
 
-              {statusMessage && (
-                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs sm:text-sm text-emerald-700 dark:text-emerald-300">
-                  {statusMessage}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={busy || googleBusy}
-                data-testid="signin-email-submit-btn"
-                className="w-full h-12 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-sm font-semibold hover:brightness-105 active:scale-[0.99] transition cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2 whitespace-nowrap"
-              >
-                {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-                {tab === 'signup'
-                  ? 'Create account'
-                  : tab === 'reset'
-                    ? 'Send reset email'
-                    : 'Sign in'}
-              </button>
-            </form>
-
-            {/* Collapsed Optional Fallback Disclosure (Desktop / Mobile only) */}
-            {(appRuntimeKind === 'desktop_app' || appRuntimeKind === 'mobile_app') &&
-              (onGoogleBrowserFallback || onTokenSignIn) && (
-                <div className="pt-4 border-t border-[var(--kova-line)] space-y-3">
                   <button
-                    type="button"
-                    onClick={() => setShowAltOptions((v) => !v)}
-                    className="w-full min-h-[40px] flex items-center justify-between text-xs font-medium text-[var(--kova-muted)] hover:text-[var(--kova-text)] cursor-pointer transition"
+                    type="submit"
+                    data-testid="signin-submit-btn"
+                    disabled={busy}
+                    className="w-full h-[46px] rounded-full bg-[#d97757] text-[#141413] text-sm font-semibold hover:brightness-105 active:scale-[0.985] transition cursor-pointer disabled:opacity-60"
                   >
-                    <span>Other sign-in options</span>
-                    <ChevronDown
-                      className={`w-4 h-4 transition-transform ${showAltOptions ? 'rotate-180' : ''}`}
-                    />
+                    {tab === 'signup'
+                      ? 'Create Account'
+                      : tab === 'reset'
+                        ? 'Send Reset Link'
+                        : 'Sign In'}
                   </button>
 
-                  {showAltOptions && (
-                    <div className="space-y-3 pt-1">
-                      {onGoogleBrowserFallback && (
-                        <button
-                          type="button"
-                          onClick={() => void handleBrowserHandoff()}
-                          disabled={googleBusy}
-                          className="w-full h-11 px-4 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-bg)] text-xs font-medium text-[var(--kova-text)] inline-flex items-center justify-center gap-2 hover:border-[var(--kova-signal)] cursor-pointer transition whitespace-nowrap"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                          Connect Google via browser
-                        </button>
-                      )}
-
-                      {onTokenSignIn && (
-                        <form onSubmit={(e) => void handleTokenSubmit(e)} className="flex gap-2">
-                          <input
-                            type="text"
-                            value={tokenInput}
-                            onChange={(e) => setTokenInput(e.target.value)}
-                            placeholder="Paste sign-in token"
-                            className="flex-1 h-11 px-3.5 rounded-xl bg-[var(--kova-bg)] border border-[var(--kova-line)] text-xs font-mono text-[var(--kova-text)] outline-none focus:border-[var(--kova-signal)]"
-                          />
-                          <button
-                            type="submit"
-                            disabled={busy || !tokenInput.trim()}
-                            className="h-11 px-4 rounded-xl bg-[var(--kova-text)] text-[var(--kova-bg)] text-xs font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-                          >
-                            Apply
-                          </button>
-                        </form>
-                      )}
-                    </div>
-                  )}
+                  <div className="flex items-center justify-center gap-4 text-[11.5px] text-[#9d9c95] pt-0.5">
+                    {tab !== 'signin' && (
+                      <button type="button" onClick={() => setTab('signin')} className="hover:text-white cursor-pointer underline-offset-4 hover:underline">
+                        Sign in instead
+                      </button>
+                    )}
+                    {tab !== 'signup' && (
+                      <button type="button" onClick={() => setTab('signup')} className="hover:text-white cursor-pointer underline-offset-4 hover:underline">
+                        Create account
+                      </button>
+                    )}
+                    {tab !== 'reset' && (
+                      <button type="button" onClick={() => setTab('reset')} className="hover:text-white cursor-pointer underline-offset-4 hover:underline">
+                        Forgot password?
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
+
+              {error && (
+                <div className="rounded-2xl border border-red-400/25 bg-red-500/10 px-4 py-2.5 text-xs text-red-200 leading-snug">
+                  {error}
+                </div>
+              )}
+              {notice && (
+                <div className="rounded-2xl border border-[#d97757]/30 bg-[#d97757]/12 px-4 py-2.5 text-xs text-[#f5c7b2] leading-snug">
+                  {notice}
+                </div>
+              )}
+            </form>
+
+            {/* Optional Advanced Recovery Token Disclosure */}
+            {onTokenSignIn && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => setTokenOpen((v) => !v)}
+                  className="mx-auto flex items-center gap-1 text-[11px] text-[#8f8e88] hover:text-[#d6d5ce] cursor-pointer"
+                >
+                  Recovery token
+                  <ChevronDown className={`w-3 h-3 transition-transform ${tokenOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {tokenOpen && (
+                  <form onSubmit={(e) => void handleTokenSubmit(e)} className="mt-2 flex gap-2">
+                    <input
+                      type="text"
+                      value={tokenInput}
+                      onChange={(e) => setTokenInput(e.target.value)}
+                      placeholder="Paste Firebase custom token"
+                      className="flex-1 h-9 px-3 rounded-full border border-white/12 bg-white/[0.03] text-xs text-[#f4f3ee] placeholder:text-[#7c7b75] outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={busy || !tokenInput.trim()}
+                      className="h-9 px-4 rounded-full bg-white/12 hover:bg-white/20 text-xs font-medium text-white cursor-pointer disabled:opacity-40"
+                    >
+                      Apply
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
+
+            {/* Centered Muted Footer Disclaimer matching reference */}
+            <p className="text-[11.5px] leading-relaxed text-[#94938d] text-center pt-1">
+              By continuing, you sync playlists, likes, and listening history across your KOVA devices.
+            </p>
           </div>
-        </ScrollReveal>
-      )}
+        </div>
+      </div>
     </div>
   );
 }

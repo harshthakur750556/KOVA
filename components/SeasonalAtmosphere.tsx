@@ -56,7 +56,7 @@ export function KovaAmbientBackdrop({
 }) {
   const isObsidianDefault = (!skinId || skinId === 'xeno') && theme === 'dark';
   const backdropBackground = isObsidianDefault
-    ? 'radial-gradient(ellipse 68% 42% at 50% 0%, rgba(155, 123, 255, 0.055), transparent 72%), #0c0c0e'
+    ? 'radial-gradient(ellipse 72% 40% at 50% 0%, rgba(232, 111, 63, 0.045), transparent 72%), #0b0b0c'
     : skinId && skinId !== 'xeno'
       ? getSkinBackdropStyle(skinId, theme)
       : getSeasonalBackdropStyle(theme, season);

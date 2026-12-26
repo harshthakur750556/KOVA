@@ -708,11 +708,9 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
     const drawMouth = (x: number, y: number, t: number, s: NekoPose) => {
       local(x, y, () => {
         const audioChirp = s.play > 0.2 && s.meow > 0.08 ? Math.min(0.22, s.meow * 0.85) : 0;
-        const groomLick = s.groom > 0.45 ? max(0, sin(s.groomPhase * PI * 2)) * 0.22 : 0;
         const open = max(
           s.yawn,
           audioChirp,
-          groomLick,
           s.yawn < 0.1 && s.play < 0.2 ? s.meow * max(0, sin(t * 5)) * 0.55 : 0,
         );
 
@@ -743,7 +741,6 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
           if (isSmallChirp) {
             rect(-2, 6, 5, 3, p.mouthInterior);
             rect(-1, 8, 3, 2, p.T);
-            if (groomLick > 0.1) rect(0, 9, 2, 1, p.tongueLight);
           } else {
             const h = 4 + R(open * 11);
             const w = 4 + R(open * 4);
@@ -1287,7 +1284,8 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
 
       drawTail(t, s, true);
       drawHead(t, s);
-      drawGroomingForearm(s);
+      // Grooming/licking animation intentionally disabled
+      void drawGroomingForearm;
 
       c = screen;
       composite();

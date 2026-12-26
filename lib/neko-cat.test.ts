@@ -59,14 +59,14 @@ test('idle life cycle cycles through look, groom, stretch, yawn, and sleep', () 
   assert.ok(lookPose.look > 0.8, 'idle starts looking around curiously');
   assert.equal(lookPose.sleep, 0);
 
-  const groomPose = computeNekoPose({
+  const calmPose = computeNekoPose({
     timeSec: 8.8,
     sceneQ: 8.8,
     catState: 'idle',
     manualOverride: false,
   });
-  assert.ok(groomPose.groom > 0.8, 'idle enters face-grooming pose with raised paw');
-  assert.ok(groomPose.up > 0.35, 'grooming gently perches the chest');
+  assert.equal(calmPose.groom, 0, 'licking/grooming animation is disabled');
+  assert.ok(calmPose.look > 0.8, 'idle stays in calm look-around pose instead of licking');
 
   const stretchPose = computeNekoPose({
     timeSec: 14.0,
@@ -215,24 +215,17 @@ test('computeNearForelegPose smoothly lifts the single near foreleg to the cheek
   assert.equal(idleForeleg.pawInFrontOfHead, false);
   assert.ok(idleForeleg.py >= 109, 'resting foreleg stays planted on the ledge');
 
-  const groomPose = computeNekoPose({
+  const calmLaterPose = computeNekoPose({
     timeSec: 8.6,
     sceneQ: 8.6,
     catState: 'idle',
     manualOverride: false,
   });
-  const groomForeleg = computeNearForelegPose(groomPose);
-  assert.ok(groomForeleg.groomBlend > 0.9, 'near foreleg blends fully into grooming motion');
-  assert.equal(groomForeleg.pawInFrontOfHead, true, 'grooming forearm & paw layer cleanly in front of head');
-  assert.ok(groomForeleg.py < 92, 'grooming paw rises cleanly beside the face instead of resting on the ledge');
-  assert.ok(
-    Math.hypot(groomForeleg.px - (groomPose.hx - 7.5), groomForeleg.py - (groomPose.hy + 11.5)) < 8,
-    'grooming paw tracks close to mouth/cheek for licking',
-  );
-  assert.ok(
-    groomForeleg.px <= groomForeleg.ex + 4 && groomForeleg.py <= groomForeleg.ey + 16,
-    'elbow stays neatly anchored below/behind paw so forearm curves monotonically without S-kinks',
-  );
+  const calmLaterForeleg = computeNearForelegPose(calmLaterPose);
+  assert.equal(calmLaterPose.groom, 0, 'grooming/licking animation remains disabled');
+  assert.equal(calmLaterForeleg.groomBlend, 0, 'foreleg does not lift to lick face');
+  assert.equal(calmLaterForeleg.pawInFrontOfHead, false);
+  assert.ok(calmLaterForeleg.py >= 109, 'foreleg stays resting on the ledge');
 });
 
 test('shouldDrawNearHindleg keeps near hindleg connected during stretch as well as upright poses', () => {

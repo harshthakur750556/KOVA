@@ -1,6 +1,15 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { motion } from 'motion/react';
+import {
+  getLogoConduitSegments,
+  KOVA_LOGO_FRAMES,
+  KOVA_LOGO_VIEWBOX,
+  KOVA_MORPH_SEQUENCE,
+  mapLogoBlockCenter,
+  type LogoMorphPhase,
+} from '@/lib/pixel-hero';
 
 interface KovaLogoProps {
   className?: string;
@@ -8,31 +17,193 @@ interface KovaLogoProps {
   animated?: boolean;
 }
 
+const PHASE_DURATIONS_MS: Record<LogoMorphPhase, number> = {
+  infinity: 2400,
+  trident: 1950,
+  bird_up: 390,
+  bird_down: 390,
+  infinity_loop: 2800,
+};
+
 /**
- * Lightweight KOVA spark mark matching the matte obsidian UI design.
- * Uses pure SVG/CSS with zero timers or Framer Motion loops for minimal CPU overhead.
+ * Restored original kinetic KOVA emblem morphing smoothly between
+ * Infinity, Poseidon Trident, Bird wing-flap, and pulsing Infinity Loop.
+ * Pauses timers automatically when tab is hidden or reduced-motion is preferred.
  */
 export function KovaLogo({ className = '', size = 24, animated = true }: KovaLogoProps) {
+  const width = Math.round(size * 2);
+  const [seqIndex, setSeqIndex] = useState(0);
+  const [pulseTick, setPulseTick] = useState(0);
+  const [hovered, setHovered] = useState(false);
+  const [scatterTick, setScatterTick] = useState(0);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [pageHidden, setPageHidden] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReducedMotion(mq.matches);
+    const onVis = () => setPageHidden(document.hidden);
+    update();
+    onVis();
+    mq.addEventListener?.('change', update);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      mq.removeEventListener?.('change', update);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, []);
+
+  const isAnimated = animated && !reducedMotion && !pageHidden;
+  const activePhase: LogoMorphPhase = animated && !reducedMotion ? KOVA_MORPH_SEQUENCE[seqIndex] : 'infinity';
+
+  useEffect(() => {
+    if (!isAnimated) return;
+    const dur = PHASE_DURATIONS_MS[activePhase];
+    const timer = window.setTimeout(() => {
+      setSeqIndex((prev) => (prev + 1) % KOVA_MORPH_SEQUENCE.length);
+    }, dur);
+    return () => window.clearTimeout(timer);
+  }, [activePhase, isAnimated]);
+
+  useEffect(() => {
+    if (!isAnimated) return;
+    const intervalMs = activePhase === 'infinity_loop' ? 120 : 240;
+    const iv = window.setInterval(() => {
+      setPulseTick((p) => (p + 1) % 16);
+    }, intervalMs);
+    return () => window.clearInterval(iv);
+  }, [activePhase, isAnimated]);
+
+  const blocks = KOVA_LOGO_FRAMES[activePhase];
+  const conduits = useMemo(() => getLogoConduitSegments(activePhase), [activePhase]);
+  const halfNode = KOVA_LOGO_VIEWBOX.nodeSize / 2;
+
   return (
     <svg
-      viewBox="0 0 32 32"
-      width={size}
+      viewBox={`0 0 ${KOVA_LOGO_VIEWBOX.width} ${KOVA_LOGO_VIEWBOX.height}`}
+      width={width}
       height={size}
       fill="none"
       aria-hidden="true"
       data-testid="kova-animated-logo"
-      className={`shrink-0 block ${animated ? 'kova-spark-mark' : ''} ${className}`}
+      data-morph-phase={activePhase}
+      onMouseEnter={() => {
+        setHovered(true);
+        setScatterTick((t) => t + 1);
+      }}
+      onMouseLeave={() => setHovered(false)}
+      className={`shrink-0 overflow-visible block ${className}`}
     >
-      <rect x="2" y="2" width="28" height="28" rx="9" fill="currentColor" fillOpacity="0.08" stroke="currentColor" strokeOpacity="0.14" strokeWidth="1.2" />
-      <path
-        d="M15.6 6.5c.35 4.2 1.7 5.55 5.9 5.9-4.2.35-5.55 1.7-5.9 5.9-.35-4.2-1.7-5.55-5.9-5.9 4.2-.35 5.55-1.7 5.9-5.9Z"
-        fill="currentColor"
-      />
-      <path
-        d="M22.5 18.2c.2 2 .85 2.65 2.85 2.85-2 .2-2.65.85-2.85 2.85-.2-2-.85-2.65-2.85-2.85 2-.2 2.65-.85 2.85-2.85Z"
-        fill="var(--kova-signal)"
-        fillOpacity="0.92"
-      />
+      {/* Subtle Clean Vector Conduits Connecting Voxel Nodes */}
+      <g>
+        {conduits.map((seg, idx) => (
+          <motion.line
+            key={`c-${idx}`}
+            x1={seg.x1}
+            y1={seg.y1}
+            x2={seg.x2}
+            y2={seg.y2}
+            stroke={seg.accent ? 'var(--kova-signal)' : 'currentColor'}
+            strokeWidth={1.05}
+            strokeLinecap="round"
+            initial={false}
+            animate={{
+              x1: seg.x1,
+              y1: seg.y1,
+              x2: seg.x2,
+              y2: seg.y2,
+              strokeOpacity: activePhase === 'infinity_loop' ? 0.42 : hovered ? 0.46 : 0.2,
+            }}
+            transition={{ type: 'spring', stiffness: 260, damping: 22 }}
+          />
+        ))}
+      </g>
+
+      {/* 16 Kinetic Voxel Nodes (Poseidon Trident, Bird Flap, Infinity Loop) */}
+      <g>
+        {blocks.map((block, idx) => {
+          const { cx, cy } = mapLogoBlockCenter(block);
+          const pulseDist = (idx - pulseTick + 16) % 16;
+          const isLoopTrail = activePhase === 'infinity_loop' && pulseDist < 5;
+          const isIdleWave =
+            isAnimated && activePhase !== 'infinity_loop' && pulseDist < 3;
+          const isSignal = activePhase === 'infinity_loop' ? isLoopTrail : Boolean(block.accent);
+
+          const angle = ((idx + scatterTick) / 16) * Math.PI * 2;
+          const scatterX = hovered ? Math.cos(angle) * 2.0 : 0;
+          const scatterY = hovered ? Math.sin(angle) * 1.8 : 0;
+
+          const nodeRotate =
+            activePhase === 'bird_up'
+              ? idx < 8
+                ? -18
+                : 18
+              : activePhase === 'bird_down'
+                ? idx < 8
+                  ? 16
+                  : -16
+                : activePhase === 'trident'
+                  ? idx % 2 === 0
+                    ? 45
+                    : 0
+                  : hovered
+                    ? idx % 2 === 0
+                      ? 45
+                      : -45
+                    : 0;
+
+          const targetScale =
+            isLoopTrail && pulseDist === 0
+              ? 1.24
+              : isLoopTrail
+                ? 1.1
+                : isIdleWave && pulseDist === 0
+                  ? 1.15
+                  : hovered
+                    ? 1.06
+                    : 1;
+
+          return (
+            <motion.g
+              key={idx}
+              initial={false}
+              animate={{
+                x: cx + scatterX,
+                y: cy + scatterY,
+                scale: targetScale,
+                rotate: nodeRotate,
+              }}
+              transition={{
+                type: 'spring',
+                stiffness: activePhase.startsWith('bird') ? 400 : 320,
+                damping: activePhase.startsWith('bird') ? 14 : 16,
+                mass: 0.45 + (idx % 4) * 0.08,
+                delay: activePhase === 'infinity_loop' ? 0 : idx * 0.011,
+              }}
+            >
+              <rect
+                x={-halfNode}
+                y={-halfNode}
+                width={KOVA_LOGO_VIEWBOX.nodeSize}
+                height={KOVA_LOGO_VIEWBOX.nodeSize}
+                rx={1.25}
+                fill={isSignal ? 'var(--kova-signal)' : 'currentColor'}
+                className="transition-colors duration-150"
+              />
+              <rect
+                x={-1.05}
+                y={-1.05}
+                width={2.1}
+                height={2.1}
+                rx={0.5}
+                fill={isSignal ? 'var(--kova-on-signal)' : 'var(--kova-signal)'}
+                fillOpacity={isIdleWave || isLoopTrail ? 0.92 : 0.48}
+              />
+            </motion.g>
+          );
+        })}
+      </g>
     </svg>
   );
 }

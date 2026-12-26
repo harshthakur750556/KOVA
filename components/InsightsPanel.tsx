@@ -1,29 +1,27 @@
 'use client';
 
-import React, { useMemo } from 'react';
-import { motion } from 'motion/react';
+import React, { useMemo, useState } from 'react';
 import {
+  Activity,
   BarChart3,
-  Disc3,
   Clock,
   Cloud,
   CloudOff,
-  Play,
+  Disc3,
+  Headphones,
+  Loader2,
   Pause,
+  Play,
   SkipBack,
   SkipForward,
-  PictureInPicture2,
-  ArrowRightLeft,
   Trash2,
-  Loader2,
-  Music2,
-  Headphones,
+  TrendingUp,
 } from 'lucide-react';
-import type { HeadphoneProfile, ListeningEvent, Playlist, QualityMode, Track } from '@/lib/types';
+import type { HeadphoneProfile, ListeningEvent, Playlist, QualityMode, SeasonId, Track } from '@/lib/types';
 import { computeListeningInsights } from '@/lib/platinum-analytics';
 import { formatTime } from '@/lib/audio-utils';
 import { AlbumArt } from './AlbumArt';
-import { RevealItem, ScrollReveal } from './ScrollReveal';
+import { WinterSnowCap } from './WinterSnowCap';
 
 interface InsightsPanelProps {
   events: ListeningEvent[];
@@ -51,6 +49,7 @@ interface InsightsPanelProps {
   onSeek?: (sec: number) => void;
   onCyclePlaylist?: () => void;
   onToggleWidget?: () => void;
+  season?: SeasonId | null;
 }
 
 export function InsightsPanel({
@@ -70,34 +69,41 @@ export function InsightsPanel({
   currentTime = 0,
   durationSec = 0,
   playlists = [],
-  activePlaylistId = null,
-  activePlaylistName = 'Library',
-  widgetOpen = false,
   onTogglePlay,
   onPrev,
   onNext,
-  onSeek,
-  onCyclePlaylist,
-  onToggleWidget,
+  season = null,
 }: InsightsPanelProps) {
-  const [clearing, setClearing] = React.useState(false);
+  const [clearing, setClearing] = useState(false);
   const insights = useMemo(() => computeListeningInsights(events), [events]);
-  const offlineTracks = useMemo(() => tracks.filter((t) => t.offlineCached).length, [tracks]);
+  const offlineCount = useMemo(() => tracks.filter((t) => t.offlineCached).length, [tracks]);
 
-  const effectiveDuration = Math.max(1, durationSec || currentTrack?.durationSec || 1);
-  const deckProgressPct = currentTrack
-    ? Math.max(0, Math.min(100, (currentTime / effectiveDuration) * 100))
-    : 0;
-  const resolvedPlaylistName = useMemo(() => {
-    if (activePlaylistId) {
-      const found = playlists.find((p) => p.id === activePlaylistId);
-      if (found) return `${found.name} (${found.trackIds.length})`;
+  const hourlyCounts = useMemo(() => {
+    const buckets = new Array<number>(24).fill(0);
+    for (const ev of events) {
+      const dt = new Date(ev.playedAt);
+      if (!Number.isNaN(dt.getTime())) {
+        buckets[dt.getHours()] += 1;
+      }
     }
-    return activePlaylistName || 'Library';
-  }, [activePlaylistId, activePlaylistName, playlists]);
+    return buckets.map((count, hour) => ({ hour, count }));
+  }, [events]);
 
-  const handleReset = async () => {
-    if (clearing) return;
+  const maxHourPlays = Math.max(1, ...hourlyCounts.map((b) => b.count));
+  const maxArtistPlays = Math.max(1, insights.topArtists[0]?.plays || 1);
+  const safeDur = Math.max(1, durationSec || currentTrack?.durationSec || 1);
+  const progressPct = Math.max(0, Math.min(100, (currentTime / safeDur) * 100));
+
+  const coverByTrackId = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const t of tracks) {
+      if (t.id && t.coverUrl) m.set(t.id, t.coverUrl);
+    }
+    return m;
+  }, [tracks]);
+
+  const handleClear = async () => {
+    if (clearing || events.length === 0) return;
     setClearing(true);
     try {
       await onClearHistory();
@@ -106,343 +112,245 @@ export function InsightsPanel({
     }
   };
 
-  const timeFormatted = useMemo(() => {
-    if (insights.totalSeconds === 0) return '0m';
-    if (insights.totalSeconds < 60) return `${insights.totalSeconds}s`;
-    const hrs = Math.floor(insights.totalMinutes / 60);
-    const mins = insights.totalMinutes % 60;
-    return hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
-  }, [insights.totalSeconds, insights.totalMinutes]);
-
   return (
-    <div className="space-y-6 max-w-5xl" data-testid="insights-panel">
-      {/* Header + Firestore Live Sync Banner */}
-      <ScrollReveal as="header" immediate y={12} className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+    <div className="space-y-6 max-w-6xl mx-auto pb-6" data-testid="insights-panel">
+      {/* Editorial Header */}
+      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[var(--kova-line)] pb-5">
         <div className="space-y-1.5">
-          <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[var(--kova-signal-text)] flex items-center gap-1.5">
-            <BarChart3 className="w-3.5 h-3.5" />
-            <span>Firestore Listening Telemetry</span>
+          <div className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-[0.16em] text-[var(--kova-signal-text)]">
+            <Activity className="w-3.5 h-3.5" />
+            Listening Analytics
           </div>
-          <h1 className="font-shoulders text-4xl sm:text-5xl uppercase tracking-tight text-[var(--kova-text)]">
-            Listening Insights
+          <h1 className="font-editorial text-[36px] sm:text-[46px] font-normal tracking-[-0.025em] leading-none text-[var(--kova-text)]">
+            Your Insights
           </h1>
-          <p className="text-sm text-[var(--kova-muted)]">
-            Backed directly by your real playback sessions in Firebase Firestore — zero dummy or estimated stats.
+          <p className="text-xs sm:text-sm text-[var(--kova-muted)]">
+            Live breakdown of what you play, when you listen, and how your library sounds.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {cloudUserEmail ? (
-            <div className="h-9 px-3.5 rounded-xl border border-[var(--kova-signal)]/40 bg-[var(--kova-signal)]/10 font-mono text-[11px] text-[var(--kova-signal-text)] inline-flex items-center gap-2">
-              <Cloud className="w-3.5 h-3.5" />
-              <span className="truncate max-w-[190px]">Firestore Synced · xeno</span>
-            </div>
-          ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onSignInCloud}
+            className="relative h-9 px-4 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:bg-[var(--kova-surface-alt)] text-xs font-medium text-[var(--kova-text)] inline-flex items-center gap-2 transition cursor-pointer"
+          >
+            <WinterSnowCap season={season} variant="button" />
+            {firestoreConnected && cloudUserEmail ? (
+              <Cloud className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
+            ) : (
+              <CloudOff className="w-3.5 h-3.5 text-[var(--kova-muted)]" />
+            )}
+            {cloudUserEmail ? 'Cloud Synced' : 'Connect Cloud'}
+          </button>
+
+          {events.length > 0 && (
             <button
               type="button"
-              data-testid="insights-signin-firestore"
-              onClick={onSignInCloud}
-              className="h-10 px-4 rounded-xl bg-[var(--kova-signal)] text-[#050505] font-mono text-[11px] font-semibold uppercase tracking-[0.08em] inline-flex items-center gap-2 hover:brightness-110 active:scale-[0.98] transition cursor-pointer"
-            >
-              <CloudOff className="w-3.5 h-3.5" />
-              Sign In to Sync Firestore
-            </button>
-          )}
-          {(events.length > 0 || cloudUserEmail) && (
-            <button
-              type="button"
-              data-testid="insights-reset-btn"
               disabled={clearing}
-              onClick={() => void handleReset()}
-              aria-label="Clear all listening history"
-              className="h-10 px-3 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface)] text-[var(--kova-muted)] hover:text-red-500 hover:border-red-500/40 font-mono text-[11px] uppercase inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60"
+              onClick={() => void handleClear()}
+              className="h-9 px-4 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:border-red-400/40 hover:text-red-400 text-xs font-medium text-[var(--kova-muted)] inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
             >
               {clearing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-              {clearing ? 'Resetting...' : 'Reset'}
+              Clear History
             </button>
           )}
         </div>
-      </ScrollReveal>
+      </header>
 
-      {/* Synced Widget & Background Playback Control Deck */}
-      <section
-        data-testid="insights-widget-deck"
-        className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-4 sm:p-5 space-y-4"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-0.5 min-w-0">
-            <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--kova-signal-text)] flex items-center gap-1.5">
-              <PictureInPicture2 className="w-3.5 h-3.5" />
-              <span>Widget &amp; Background Deck</span>
-            </div>
-            <div className="text-xs text-[var(--kova-muted)] truncate">
-              Playlist: <span className="text-[var(--kova-text)] font-medium">{resolvedPlaylistName}</span> ·{' '}
-              {isBuffering ? 'Buffering stream' : isPlaying ? 'Synced & Playing' : 'Paused / Ready'}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            {onCyclePlaylist && playlists.length > 1 && (
-              <button
-                type="button"
-                onClick={onCyclePlaylist}
-                className="h-8 px-3 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)]/60 text-xs font-medium text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer"
-              >
-                <ArrowRightLeft className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
-                Switch Playlist
-              </button>
-            )}
-            {onToggleWidget && (
-              <button
-                type="button"
-                data-testid="insights-toggle-widget-btn"
-                onClick={onToggleWidget}
-                className={`h-8 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
-                  widgetOpen
-                    ? 'border-[var(--kova-signal)] bg-[var(--kova-signal)] text-[var(--kova-on-signal)]'
-                    : 'border-[var(--kova-line)] bg-[var(--kova-surface-alt)] text-[var(--kova-text)] hover:border-[var(--kova-signal)]/60'
-                }`}
-              >
-                <PictureInPicture2 className="w-3.5 h-3.5" />
-                {widgetOpen ? 'Hide Widget' : 'Open Widget'}
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-          <div className="flex items-center gap-3.5 min-w-0 flex-1">
-            <div className="relative w-12 h-12 rounded-xl overflow-hidden border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] shrink-0">
-              {currentTrack ? (
-                <AlbumArt
-                  src={currentTrack.coverUrl || '/covers/solstice-drift.jpg'}
-                  alt={currentTrack.title}
-                  sizes="48px"
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-[var(--kova-muted)]">
-                  <Disc3 className="w-5 h-5" />
-                </div>
-              )}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-sm font-semibold text-[var(--kova-text)] truncate">
-                {currentTrack ? currentTrack.title : 'No active widget track'}
-              </div>
-              <div className="text-xs text-[var(--kova-muted)] truncate">
-                {currentTrack ? currentTrack.artist : 'Start playback from the app or widget to sync controls'}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={onPrev}
-              disabled={!onPrev || !currentTrack}
-              aria-label="Previous widget track"
-              className="w-9 h-9 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)]/60 text-[var(--kova-text)] disabled:opacity-40 flex items-center justify-center transition cursor-pointer"
-            >
-              <SkipBack className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={onTogglePlay}
-              disabled={!onTogglePlay}
-              aria-label={isPlaying ? 'Pause widget playback' : 'Play widget playback'}
-              className="h-9 px-4 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-1.5 hover:brightness-105 active:scale-95 disabled:opacity-50 transition cursor-pointer"
-            >
-              {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
-              {isPlaying ? 'Pause' : 'Play'}
-            </button>
-            <button
-              type="button"
-              onClick={onNext}
-              disabled={!onNext || !currentTrack}
-              aria-label="Next widget track"
-              className="w-9 h-9 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)]/60 text-[var(--kova-text)] disabled:opacity-40 flex items-center justify-center transition cursor-pointer"
-            >
-              <SkipForward className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        <div className="space-y-1.5">
-          <div className="relative h-4 flex items-center">
-            <div className="w-full h-1.5 rounded-full bg-[var(--kova-surface-alt)] overflow-hidden">
-              <div
-                className="h-full rounded-full bg-[var(--kova-signal)] transition-[width] duration-150"
-                style={{ width: `${deckProgressPct}%` }}
-              />
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={effectiveDuration}
-              step={1}
-              value={Math.min(currentTime, effectiveDuration)}
-              disabled={!onSeek || !currentTrack}
-              onChange={(e) => onSeek?.(Number(e.target.value))}
-              aria-label="Seek synchronized playback timeline"
-              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-default"
-            />
-          </div>
-          <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-[var(--kova-muted)]">
-            <span>{formatTime(currentTrack ? currentTime : 0)}</span>
-            <span className="font-sans text-[11px] text-[var(--kova-muted)]">
-              App, tray &amp; home widgets stay synchronized automatically
-            </span>
-            <span>{formatTime(currentTrack ? effectiveDuration : 0)}</span>
-          </div>
-        </div>
-      </section>
-
-      {/* Top 4 Real KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* Bento KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {[
           {
-            label: 'Real Plays Logged',
+            label: 'Total Plays',
             value: String(insights.totalPlays),
-            sub: cloudUserEmail
-              ? 'Stored in Firestore'
-              : firestoreConnected
-                ? 'Local session (Sign in to sync)'
-                : 'Local session',
-            accent: false,
+            sub: `${insights.uniqueArtists} unique artists`,
+            icon: BarChart3,
           },
           {
-            label: 'Actual Time Listened',
-            value: timeFormatted,
-            sub: `Peak hour: ${insights.peakHourLabel}`,
-            accent: false,
+            label: 'Listening Time',
+            value: insights.totalMinutes >= 60 ? `${(insights.totalMinutes / 60).toFixed(1)}h` : `${insights.totalMinutes}m`,
+            sub: `${insights.hiResPercent}% high quality`,
+            icon: Clock,
           },
           {
-            label: 'Studio Master Share',
-            value: `${insights.hiResPercent}%`,
-            sub: `Active tier: ${qualityMode.replace('_', ' ')}`,
-            accent: true,
+            label: 'Library Saved',
+            value: `${tracks.length}`,
+            sub: `${offlineCount} cached offline`,
+            icon: Disc3,
           },
           {
-            label: 'Unique Artists Played',
-            value: String(insights.uniqueArtists),
-            sub: `${offlineTracks} offline · ${headphoneProfile.replace('_', ' ')}${spatialAudio ? ' · 3D' : ''}`,
-            accent: false,
+            label: 'Audio Setup',
+            value: qualityMode.replace(/_/g, ' ').toUpperCase().slice(0, 10),
+            sub: `${playlists.length} ${playlists.length === 1 ? 'playlist' : 'playlists'} · ${spatialAudio ? 'Spatial On' : headphoneProfile}`,
+            icon: Headphones,
           },
-        ].map((card, i) => (
-          <motion.div
-            key={card.label}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.25, delay: i * 0.04 }}
-            className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-4 space-y-1"
-          >
-            <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--kova-muted)]">
-              {card.label}
-            </div>
+        ].map((card) => {
+          const Icon = card.icon;
+          return (
             <div
-              className={`font-shoulders text-4xl tabular-nums ${
-                card.accent ? 'text-[var(--kova-signal-text)]' : 'text-[var(--kova-text)]'
-              }`}
+              key={card.label}
+              className="relative rounded-[22px] border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-4 sm:p-5 flex flex-col justify-between gap-3"
             >
-              {card.value}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10.5px] font-mono uppercase tracking-[0.14em] text-[var(--kova-muted)]">
+                  {card.label}
+                </span>
+                <Icon className="w-4 h-4 text-[var(--kova-signal)] shrink-0" />
+              </div>
+              <div>
+                <div className="font-editorial text-[28px] sm:text-[34px] leading-none text-[var(--kova-text)] tabular-nums">
+                  {card.value}
+                </div>
+                <div className="text-[11px] text-[var(--kova-muted)] mt-1.5 truncate">
+                  {card.sub}
+                </div>
+              </div>
             </div>
-            <div className="text-xs text-[var(--kova-muted)] truncate">{card.sub}</div>
-          </motion.div>
-        ))}
+          );
+        })}
       </div>
 
-      {/* Top Tracks & Top Artists from Firestore */}
-      <ScrollReveal y={18} className="grid lg:grid-cols-2 gap-5">
-        {/* Most Played Tracks */}
-        <section className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-mono text-xs uppercase tracking-[0.14em] text-[var(--kova-muted)] flex items-center gap-2">
-              <Music2 className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
-              Top Played Songs
-            </h2>
-            <span className="font-mono text-[10px] text-[var(--kova-muted)] tabular-nums">
-              {insights.topTracks.length} tracked
+      {/* Compact Live Session Deck (when track active) */}
+      {currentTrack && (
+        <div className="rounded-[24px] border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center gap-4 justify-between">
+          <div className="flex items-center gap-3.5 min-w-0 flex-1">
+            <div className="relative w-12 h-12 rounded-xl overflow-hidden border border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)] shrink-0">
+              <AlbumArt src={currentTrack.coverUrl} alt={currentTrack.title} sizes="48px" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-[var(--kova-signal-text)]">
+                Active Session
+              </div>
+              <div className="text-sm font-semibold text-[var(--kova-text)] truncate">{currentTrack.title}</div>
+              <div className="text-xs text-[var(--kova-muted)] truncate">{currentTrack.artist}</div>
+              <div className="mt-2 h-1 rounded-full bg-[var(--kova-surface-alt)] overflow-hidden max-w-md">
+                <div
+                  className="h-full bg-[var(--kova-signal)] rounded-full transition-[width] duration-150"
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+            <span className="text-[11px] font-mono text-[var(--kova-muted)] mr-1 tabular-nums">
+              {formatTime(currentTime)} / {formatTime(safeDur)}
+            </span>
+            {onPrev && (
+              <button
+                type="button"
+                onClick={onPrev}
+                aria-label="Previous track"
+                className="w-9 h-9 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)] flex items-center justify-center text-[var(--kova-text)] cursor-pointer hover:brightness-110 transition"
+              >
+                <SkipBack className="w-4 h-4 fill-current" />
+              </button>
+            )}
+            {onTogglePlay && (
+              <button
+                type="button"
+                onClick={onTogglePlay}
+                aria-label={isPlaying ? 'Pause' : 'Play'}
+                className="w-10 h-10 rounded-full bg-[var(--kova-text)] text-[var(--kova-bg)] flex items-center justify-center cursor-pointer hover:brightness-95 transition"
+              >
+                {isBuffering && !isPlaying ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : isPlaying ? (
+                  <Pause className="w-4 h-4 fill-current" />
+                ) : (
+                  <Play className="w-4 h-4 fill-current ml-0.5" />
+                )}
+              </button>
+            )}
+            {onNext && (
+              <button
+                type="button"
+                onClick={onNext}
+                aria-label="Next track"
+                className="w-9 h-9 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)] flex items-center justify-center text-[var(--kova-text)] cursor-pointer hover:brightness-110 transition"
+              >
+                <SkipForward className="w-4 h-4 fill-current" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Main Analytics Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+        <section className="lg:col-span-7 rounded-[24px] border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-5 sm:p-6 space-y-5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--kova-text)]">Daily Listening Rhythm</h2>
+              <p className="text-[11.5px] text-[var(--kova-muted)] mt-0.5">Plays distributed across 24 hours</p>
+            </div>
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--kova-surface-alt)] text-[10.5px] font-mono text-[var(--kova-muted)]">
+              <TrendingUp className="w-3 h-3 text-[var(--kova-signal)]" />
+              Peak {insights.peakHourLabel}
             </span>
           </div>
 
-          {insights.topTracks.length === 0 ? (
-            <div className="py-10 px-4 text-center text-xs text-[var(--kova-muted)] border border-dashed border-[var(--kova-line)] rounded-xl">
-              No plays recorded yet. Play any full song from XenoSong or Discover — your real listening stats will log here automatically.
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {insights.topTracks.map((item, idx) => (
-                <RevealItem key={item.trackId} index={idx % 8} y={8} scale={0.994}>
-                  <button
-                    type="button"
-                    onClick={() => onPlayTrackById(item.trackId)}
-                    className="w-full p-2 rounded-xl hover:bg-[var(--kova-surface-alt)] transition flex items-center gap-3 text-left group cursor-pointer"
-                  >
-                    <span className="font-mono text-xs text-[var(--kova-muted)] w-5 text-center tabular-nums">
-                      {idx + 1}
+          <div className="h-[170px] flex items-end gap-[5px] sm:gap-2 pt-4">
+            {hourlyCounts.map((bucket) => {
+              const pct = Math.max(6, Math.round((bucket.count / maxHourPlays) * 100));
+              const isPeak = bucket.count === maxHourPlays && bucket.count > 0;
+              return (
+                <div
+                  key={bucket.hour}
+                  title={`${bucket.hour}:00 — ${bucket.count} plays`}
+                  className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end group"
+                >
+                  <div
+                    className={`w-full rounded-t-md transition-all duration-300 ${
+                      bucket.count === 0
+                        ? 'bg-[var(--kova-surface-alt)]'
+                        : isPeak
+                          ? 'bg-[var(--kova-signal)]'
+                          : 'bg-[var(--kova-text)]/70 group-hover:bg-[var(--kova-signal)]'
+                    }`}
+                    style={{ height: `${bucket.count === 0 ? 6 : pct}%` }}
+                  />
+                  {bucket.hour % 6 === 0 && (
+                    <span className="text-[9.5px] font-mono text-[var(--kova-muted)]">
+                      {bucket.hour}h
                     </span>
-                    <div className="relative w-10 h-10 rounded-lg overflow-hidden border border-[var(--kova-line)] shrink-0 bg-[var(--kova-bg)]">
-                      <AlbumArt src={item.coverUrl || '/covers/solstice-drift.jpg'} alt={item.title} sizes="40px" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-medium text-[var(--kova-text)] truncate group-hover:text-[var(--kova-signal)] transition">
-                        {item.title}
-                      </div>
-                      <div className="text-xs text-[var(--kova-muted)] truncate">{item.artist}</div>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <div className="font-mono text-xs text-[var(--kova-text)] tabular-nums">
-                        {item.plays} {item.plays === 1 ? 'play' : 'plays'}
-                      </div>
-                      <div className="font-mono text-[10px] text-[var(--kova-muted)] tabular-nums">
-                        {formatTime(item.totalSec)}
-                      </div>
-                    </div>
-                  </button>
-                </RevealItem>
-              ))}
-            </div>
-          )}
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </section>
 
-        {/* Top Played Artists */}
-        <section className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-mono text-xs uppercase tracking-[0.14em] text-[var(--kova-muted)] flex items-center gap-2">
-              <Disc3 className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
-              Top Played Artists
-            </h2>
-            <span className="font-mono text-[10px] text-[var(--kova-muted)] flex items-center gap-1">
-              <Headphones className="w-3 h-3 text-[var(--kova-signal)]" />
-              {cloudUserEmail ? 'FIRESTORE LIVE' : 'SESSION LIVE'}
-            </span>
+        <section className="lg:col-span-5 rounded-[24px] border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-5 sm:p-6 space-y-4">
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--kova-text)]">Most Played Artists</h2>
+            <p className="text-[11.5px] text-[var(--kova-muted)] mt-0.5">Ranked by completed plays</p>
           </div>
 
           {insights.topArtists.length === 0 ? (
-            <div className="py-10 px-4 text-center text-xs text-[var(--kova-muted)] border border-dashed border-[var(--kova-line)] rounded-xl">
-              Your top artists appear here once you start playing tracks.
+            <div className="py-10 text-center text-xs text-[var(--kova-muted)]">
+              Play a few tracks to unlock your artist ranking.
             </div>
           ) : (
-            <div className="space-y-3.5">
-              {insights.topArtists.map((item, idx) => {
-                const maxPlays = insights.topArtists[0]?.plays || 1;
-                const widthPct = Math.max(12, Math.round((item.plays / maxPlays) * 100));
+            <div className="space-y-3">
+              {insights.topArtists.slice(0, 6).map((artist, idx) => {
+                const widthPct = Math.max(8, Math.round((artist.plays / maxArtistPlays) * 100));
                 return (
-                  <div key={item.name} className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs gap-2">
+                  <div key={artist.name} className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="font-medium text-[var(--kova-text)] truncate">
-                        {idx + 1}. {item.name}
+                        <span className="font-mono text-[var(--kova-muted)] mr-2">0{idx + 1}</span>
+                        {artist.name}
                       </span>
-                      <span className="font-mono text-[11px] text-[var(--kova-muted)] tabular-nums shrink-0">
-                        {item.plays} {item.plays === 1 ? 'play' : 'plays'} · {formatTime(item.totalSec)}
+                      <span className="font-mono text-[11px] text-[var(--kova-muted)] shrink-0">
+                        {artist.plays} plays
                       </span>
                     </div>
-                    <div className="h-2 rounded-full bg-[var(--kova-surface-alt)] overflow-hidden">
-                      <motion.div
-                        initial={{ width: 0 }}
-                        animate={{ width: `${widthPct}%` }}
-                        transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-                        className="h-full bg-[var(--kova-signal)] rounded-full"
+                    <div className="h-1.5 rounded-full bg-[var(--kova-surface-alt)] overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${idx === 0 ? 'bg-[var(--kova-signal)]' : 'bg-[var(--kova-text)]/65'}`}
+                        style={{ width: `${widthPct}%` }}
                       />
                     </div>
                   </div>
@@ -451,61 +359,58 @@ export function InsightsPanel({
             </div>
           )}
         </section>
-      </ScrollReveal>
+      </div>
 
-      {/* Real Chronological Firestore Play History */}
-      <ScrollReveal as="section" y={18} className="rounded-2xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="font-mono text-xs uppercase tracking-[0.14em] text-[var(--kova-muted)] flex items-center gap-2">
-            <Clock className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
-            Recent Listening History
-          </h2>
-          <span className="font-mono text-[10px] text-[var(--kova-muted)] tabular-nums">
-            Last {insights.recentHistory.length} plays
+      {/* Top Tracks Leaderboard */}
+      <section className="rounded-[24px] border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-5 sm:p-6 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--kova-text)]">Top Tracks</h2>
+            <p className="text-[11.5px] text-[var(--kova-muted)] mt-0.5">Tap any song to replay immediately</p>
+          </div>
+          <span className="text-[11px] font-mono text-[var(--kova-muted)]">
+            {insights.topTracks.length} entries
           </span>
         </div>
 
-        {insights.recentHistory.length === 0 ? (
-          <div className="py-8 text-center text-xs text-[var(--kova-muted)]">
-            Nothing played yet in this Firestore history.
+        {insights.topTracks.length === 0 ? (
+          <div className="py-12 text-center text-xs text-[var(--kova-muted)]">
+            Your listening history will appear here automatically.
           </div>
         ) : (
-          <div className="divide-y divide-[var(--kova-line)]/70">
-            {insights.recentHistory.map((ev, idx) => (
-              <RevealItem key={ev.id} index={idx % 8} y={8} scale={0.994} className="py-2.5 flex items-center justify-between gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            {insights.topTracks.slice(0, 8).map((item, idx) => {
+              const cover = item.coverUrl || coverByTrackId.get(item.trackId) || '';
+              return (
                 <button
+                  key={`${item.trackId}-${idx}`}
                   type="button"
-                  onClick={() => onPlayTrackById(ev.trackId)}
-                  className="flex items-center gap-3 min-w-0 flex-1 text-left group cursor-pointer"
+                  onClick={() => onPlayTrackById(item.trackId)}
+                  className="group flex items-center gap-3 p-2.5 rounded-2xl border border-transparent hover:border-[var(--kova-glass-border)] hover:bg-[var(--kova-surface-alt)] text-left transition cursor-pointer"
                 >
-                  <div className="relative w-9 h-9 rounded-lg overflow-hidden border border-[var(--kova-line)] shrink-0 bg-[var(--kova-bg)]">
-                    <AlbumArt src={ev.coverUrl || '/covers/solstice-drift.jpg'} alt={ev.title} sizes="36px" />
+                  <span className="w-6 text-center text-[11px] font-mono text-[var(--kova-muted)] shrink-0">
+                    {idx + 1}
+                  </span>
+                  <div className="relative w-11 h-11 rounded-xl overflow-hidden bg-[var(--kova-surface-alt)] border border-[var(--kova-glass-border)] shrink-0">
+                    <AlbumArt src={cover} alt={item.title} sizes="44px" />
                   </div>
-                  <div className="min-w-0">
-                    <div className="text-sm font-medium text-[var(--kova-text)] truncate group-hover:text-[var(--kova-signal)] transition">
-                      {ev.title}
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13px] font-semibold text-[var(--kova-text)] truncate">
+                      {item.title}
                     </div>
-                    <div className="text-xs text-[var(--kova-muted)] truncate">
-                      {ev.artist} · {ev.codec}
+                    <div className="text-[11px] text-[var(--kova-muted)] truncate">
+                      {item.artist}
                     </div>
+                  </div>
+                  <div className="text-[11px] font-mono text-[var(--kova-muted)] shrink-0 pr-1">
+                    {item.plays}×
                   </div>
                 </button>
-                <div className="flex items-center gap-3 shrink-0 font-mono text-[11px] text-[var(--kova-muted)] tabular-nums">
-                  <span>{formatTime(ev.durationListenedSec)}</span>
-                  <button
-                    type="button"
-                    onClick={() => onPlayTrackById(ev.trackId)}
-                    aria-label={`Play ${ev.title}`}
-                    className="w-8 h-8 rounded-lg border border-[var(--kova-line)] hover:border-[var(--kova-signal)] hover:text-[var(--kova-signal)] flex items-center justify-center transition cursor-pointer"
-                  >
-                    <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-                  </button>
-                </div>
-              </RevealItem>
-            ))}
+              );
+            })}
           </div>
         )}
-      </ScrollReveal>
+      </section>
     </div>
   );
 }
