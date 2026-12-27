@@ -3911,12 +3911,11 @@ public class KovaMediaPlaybackService extends Service {
                 // Fast phone-IP JioSaavn 320K check BEFORE Worker or slow Python yt-dlp
                 if (!safeTitle.isEmpty()) {
                     try {
-                        String jioRaw = resolveDirectJioSaavnJson(safeTitle, safeArtist, expectedDurSec);
+                        JSONObject jioObj = resolveDirectJioSaavnJson(safeTitle, safeArtist, expectedDurSec, "original");
                         if (myGen != PREFETCH_GEN.get()) return;
-                        if (jioRaw != null && !jioRaw.isEmpty()) {
-                            JSONObject jioObj = new JSONObject(jioRaw);
+                        if (jioObj != null && jioObj.optBoolean("ok", false)) {
                             String jioUrl = unwrapDirectCdnUrl(jioObj.optString("url", ""));
-                            if (jioUrl.startsWith("https://")) {
+                            if (jioUrl.startsWith("https://") && !KovaWidgetStore.isKnownPreviewUrl(jioUrl)) {
                                 putCachedStreamUrl(cacheKey, jioUrl);
                                 KovaBetaLogger.logWithTrace(app, "INFO", "PREFETCH", "prefetch_jiosaavn_hit", "Prefetched JioSaavn 320K trackId=" + safeTrackId + " host=" + KovaYtDlpEngine.extractUrlHostSafe(jioUrl), traceId, null, false);
                                 return;
