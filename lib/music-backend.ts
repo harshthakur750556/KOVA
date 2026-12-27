@@ -1215,13 +1215,21 @@ async function resolveAudiusFullAudio(
     recordUpstreamHostFailure(host, res.status, res.error);
     searchRes = res;
   }
-  if (!searchRes || searchRes.outcome !== 'ok') {
+  if (!searchRes) {
     diagnostics?.push({
       source: 'audius',
-      outcome: searchRes?.outcome || 'circuit_open',
-      host: searchRes?.host || 'api.audius.co',
-      ...(searchRes?.status !== null && searchRes?.status !== undefined ? { status: searchRes.status } : {}),
-      ...(searchRes?.error ? { error: searchRes.error } : {}),
+      outcome: 'circuit_open',
+      host: 'api.audius.co',
+    });
+    return null;
+  }
+  if (searchRes.outcome !== 'ok') {
+    diagnostics?.push({
+      source: 'audius',
+      outcome: searchRes.outcome,
+      host: searchRes.host,
+      ...(searchRes.status !== null ? { status: searchRes.status } : {}),
+      ...(searchRes.error ? { error: searchRes.error } : {}),
     });
     return null;
   }
