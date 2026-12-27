@@ -81,10 +81,28 @@ export async function dispatchKovaAnalyticsEvent(
     createdAt,
   };
 
+  let idToken: string | null = null;
+  try {
+    const { getFirebaseAuth } = await import('@/lib/firebase');
+    const user = getFirebaseAuth().currentUser;
+    if (user) {
+      idToken = await user.getIdToken();
+    }
+  } catch {
+    idToken = null;
+  }
+
+  if (!idToken) {
+    return;
+  }
+
   try {
     const res = await fetch(resolveApiUrl('/api/analytics/collect'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
       body: JSON.stringify(fullEvent),
       keepalive: true,
       cache: 'no-store',

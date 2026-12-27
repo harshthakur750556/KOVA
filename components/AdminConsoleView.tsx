@@ -38,7 +38,7 @@ import { SEASONS, getMoodTheme, getSeasonDisplayName } from '@/lib/atmosphere';
 import type { InterfaceSkinId, MoodThemeId, SeasonId, SeasonMode, ThemeMode } from '@/lib/types';
 import { KovaLogo } from './KovaLogo';
 import { KovaAmbientBackdrop } from './SeasonalAtmosphere';
-import { ScrollReveal } from './ScrollReveal';
+import { WinterSnowCap } from './WinterSnowCap';
 import { VercelAnalyticsPanel } from './VercelAnalyticsPanel';
 
 export interface AdminOverviewPayload {
@@ -279,13 +279,14 @@ export function AdminConsoleView({
   const TABS: Array<{
     id: AdminTab;
     label: string;
+    shortLabel: string;
     icon: React.ComponentType<{ className?: string }>;
     count?: number;
   }> = [
-    { id: 'vercel', label: 'Vercel Analytics', icon: LineChart, count: vercelQuick.activeVisitorsNow },
-    { id: 'chosen', label: 'Chosen Ones', icon: Crown, count: overview.invites.length },
-    { id: 'listeners', label: 'Online Members', icon: Radio, count: Math.max(onlineMembersFiltered.length, overview.analytics.activeUsersCount) },
-    { id: 'feedback', label: 'Feedback', icon: Star, count: overview.feedback.length },
+    { id: 'vercel', label: 'Vercel Analytics', shortLabel: 'Analytics', icon: LineChart, count: vercelQuick.activeVisitorsNow },
+    { id: 'chosen', label: 'Chosen Ones', shortLabel: 'Chosen', icon: Crown, count: overview.invites.length },
+    { id: 'listeners', label: 'Online Members', shortLabel: 'Online', icon: Radio, count: Math.max(onlineMembersFiltered.length, overview.analytics.activeUsersCount) },
+    { id: 'feedback', label: 'Feedback', shortLabel: 'Feedback', icon: Star, count: overview.feedback.length },
   ];
 
   return (
@@ -478,31 +479,8 @@ export function AdminConsoleView({
             </div>
           </header>
 
-          {/* Mobile Section Navigation */}
-          <div className="lg:hidden px-4 py-2.5 border-b border-[var(--kova-line)] bg-[var(--kova-bg)] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
-            {TABS.map((item) => {
-              const Icon = item.icon;
-              const active = tab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setTab(item.id)}
-                  className={`h-8.5 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer border ${
-                    active
-                      ? 'bg-[var(--kova-signal)] border-transparent text-[var(--kova-on-signal)]'
-                      : 'border-[var(--kova-glass-border)] bg-[var(--kova-surface)] text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  {item.label}
-                </button>
-              );
-            })}
-          </div>
-
           <main className="flex-1 overflow-y-auto">
-            <div className="max-w-6xl mx-auto px-4 sm:px-8 py-7 space-y-6">
+            <div className="max-w-6xl mx-auto px-4 sm:px-8 pt-6 pb-28 lg:py-8 space-y-6">
               {/* Editorial Header Line */}
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-[var(--kova-line)] pb-5">
                 <div className="space-y-1.5">
@@ -518,6 +496,24 @@ export function AdminConsoleView({
                   <h1 className="font-editorial text-[36px] sm:text-[44px] font-normal tracking-[-0.025em] text-[var(--kova-text)] leading-none">
                     {TABS.find((t) => t.id === tab)?.label}
                   </h1>
+                </div>
+
+                {/* Mobile quick atmosphere switch */}
+                <div className="lg:hidden flex items-center gap-2">
+                  <select
+                    aria-label="Atmosphere"
+                    value={seasonMode}
+                    onChange={(e) => onChangeSeasonMode(e.target.value as SeasonMode)}
+                    className="h-8.5 px-3.5 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] text-[11px] font-medium text-[var(--kova-text)] outline-none focus:border-[var(--kova-signal)] cursor-pointer"
+                  >
+                    <option value="auto">Auto ({seasonLabel})</option>
+                    {SEASONS.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.label}
+                      </option>
+                    ))}
+                    <option value="none">Minimal Obsidian</option>
+                  </select>
                 </div>
               </div>
 
@@ -549,8 +545,8 @@ export function AdminConsoleView({
                   role="status"
                   className={`px-4 py-3 rounded-2xl border text-xs font-medium ${
                     banner.kind === 'ok'
-                      ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                      : 'border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+                      ? 'border-[var(--kova-signal)]/40 bg-[var(--kova-signal)]/12 text-[var(--kova-signal-text)]'
+                      : 'border-[#e06c65]/40 bg-[#e06c65]/12 text-[#f09b95]'
                   }`}
                 >
                   {banner.text}
@@ -597,7 +593,7 @@ export function AdminConsoleView({
                             value={inviteEmail}
                             onChange={(e) => setInviteEmail(e.target.value)}
                             placeholder="friend@gmail.com"
-                            className="w-full h-10 px-3.5 rounded-xl bg-[var(--kova-surface)] border border-[var(--kova-glass-border)] focus:border-[var(--kova-signal)] outline-none text-xs text-[var(--kova-text)]"
+                            className="w-full h-10 px-4 rounded-full bg-[var(--kova-bg)]/60 border border-[var(--kova-glass-border)] focus:border-[var(--kova-signal)] outline-none text-xs text-[var(--kova-text)]"
                           />
                         </label>
                         <label className="block space-y-1">
@@ -610,7 +606,7 @@ export function AdminConsoleView({
                             onChange={(e) => setInviteNote(e.target.value)}
                             maxLength={120}
                             placeholder="e.g. Close friend"
-                            className="w-full h-10 px-3.5 rounded-xl bg-[var(--kova-surface)] border border-[var(--kova-glass-border)] focus:border-[var(--kova-signal)] outline-none text-xs text-[var(--kova-text)]"
+                            className="w-full h-10 px-4 rounded-full bg-[var(--kova-bg)]/60 border border-[var(--kova-glass-border)] focus:border-[var(--kova-signal)] outline-none text-xs text-[var(--kova-text)]"
                           />
                         </label>
                       </div>
@@ -618,7 +614,7 @@ export function AdminConsoleView({
                       <button
                         type="submit"
                         disabled={submitting}
-                        className="h-10 px-5 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] shadow-[0_6px_18px_var(--kova-glow-a)] text-xs font-semibold inline-flex items-center gap-2 hover:brightness-105 disabled:opacity-50 transition cursor-pointer whitespace-nowrap"
+                        className="h-10 px-5 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-2 hover:brightness-105 disabled:opacity-50 transition cursor-pointer whitespace-nowrap"
                       >
                         <Crown className="w-3.5 h-3.5" />
                         {submitting ? 'Adding...' : 'Add to Chosen Ones'}
@@ -635,14 +631,14 @@ export function AdminConsoleView({
                           </span>
                         </div>
                         <div className="relative w-full sm:w-56">
-                          <Search className="w-3.5 h-3.5 text-[var(--kova-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <Search className="w-3.5 h-3.5 text-[var(--kova-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                           <input
                             type="search"
                             value={chosenSearch}
                             onChange={(e) => setChosenSearch(e.target.value)}
                             placeholder="Filter Chosen Ones..."
                             aria-label="Filter Chosen Ones"
-                            className="w-full h-8.5 pl-8.5 pr-3 rounded-xl bg-[var(--kova-surface)] border border-[var(--kova-glass-border)] focus:border-[var(--kova-signal)] outline-none text-xs text-[var(--kova-text)]"
+                            className="w-full h-8.5 pl-9 pr-3.5 rounded-full bg-[var(--kova-bg)]/60 border border-[var(--kova-glass-border)] focus:border-[var(--kova-signal)] outline-none text-xs text-[var(--kova-text)]"
                           />
                         </div>
                       </div>
@@ -682,7 +678,7 @@ export function AdminConsoleView({
                                         status?.state === 'listening'
                                           ? 'text-[var(--kova-signal-text)] font-medium'
                                           : status?.isOnline
-                                            ? 'text-emerald-600 dark:text-emerald-400 font-medium'
+                                            ? 'text-[var(--kova-text)] font-medium'
                                             : ''
                                       }
                                     >
@@ -700,7 +696,7 @@ export function AdminConsoleView({
                                 <button
                                   type="button"
                                   onClick={() => void handleRevoke(inv.email, matchedUser?.uid)}
-                                  className="h-8 px-3 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500 hover:text-white text-rose-600 dark:text-rose-400 text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer shrink-0 self-start sm:self-center whitespace-nowrap"
+                                  className="h-8 px-3.5 rounded-full border border-[#e06c65]/35 bg-[#e06c65]/10 hover:bg-[#e06c65] hover:text-white text-[#f09b95] text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer shrink-0 self-start sm:self-center whitespace-nowrap"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                   Remove
@@ -726,13 +722,13 @@ export function AdminConsoleView({
                         </span>
                       </div>
                       <div className="relative">
-                        <Search className="w-3.5 h-3.5 text-[var(--kova-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <Search className="w-3.5 h-3.5 text-[var(--kova-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
                           type="search"
                           value={userPickerSearch}
                           onChange={(e) => setUserPickerSearch(e.target.value)}
                           placeholder="Search registered users by name or email..."
-                          className="w-full h-9 pl-8.5 pr-3 rounded-xl bg-[var(--kova-surface)] border border-[var(--kova-glass-border)] focus:border-[var(--kova-signal)] outline-none text-xs text-[var(--kova-text)]"
+                          className="w-full h-9 pl-9 pr-3.5 rounded-full bg-[var(--kova-bg)]/60 border border-[var(--kova-glass-border)] focus:border-[var(--kova-signal)] outline-none text-xs text-[var(--kova-text)]"
                         />
                       </div>
                     </div>
@@ -758,7 +754,7 @@ export function AdminConsoleView({
                               type="button"
                               disabled={submitting}
                               onClick={() => void handleGrant(u.email, 'Added from Creator Console')}
-                              className="h-8 px-3 rounded-xl border border-[var(--kova-signal)]/40 bg-[var(--kova-signal)]/10 hover:bg-[var(--kova-signal)] hover:text-[var(--kova-on-signal)] text-[var(--kova-signal-text)] text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer shrink-0 whitespace-nowrap"
+                              className="h-8 px-3.5 rounded-full border border-[var(--kova-signal)]/40 bg-[var(--kova-signal)]/10 hover:bg-[var(--kova-signal)] hover:text-[var(--kova-on-signal)] text-[var(--kova-signal-text)] text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer shrink-0 whitespace-nowrap"
                             >
                               <UserPlus className="w-3 h-3" />
                               Add
@@ -785,14 +781,14 @@ export function AdminConsoleView({
                         </p>
                       </div>
                       <div className="relative w-full sm:w-64">
-                        <Search className="w-3.5 h-3.5 text-[var(--kova-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <Search className="w-3.5 h-3.5 text-[var(--kova-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
                           type="search"
                           value={listenerSearch}
                           onChange={(e) => setListenerSearch(e.target.value)}
                           placeholder="Find member, guest, song, or section..."
                           aria-label="Find online members"
-                          className="w-full h-9 pl-8.5 pr-3 rounded-xl bg-[var(--kova-surface)] border border-[var(--kova-glass-border)] focus:border-[var(--kova-signal)] outline-none text-xs text-[var(--kova-text)]"
+                          className="w-full h-9 pl-9 pr-3.5 rounded-full bg-[var(--kova-bg)]/60 border border-[var(--kova-glass-border)] focus:border-[var(--kova-signal)] outline-none text-xs text-[var(--kova-text)]"
                         />
                       </div>
                     </div>
@@ -839,7 +835,7 @@ export function AdminConsoleView({
                                 </div>
                               </div>
                             </div>
-                            <span className="text-[11px] font-mono tabular-nums text-emerald-600 dark:text-emerald-400 shrink-0">
+                            <span className="text-[11px] font-mono tabular-nums text-[var(--kova-signal-text)] shrink-0">
                               {formatRelativeLastSeen(m.lastSeenAt)}
                             </span>
                           </div>
@@ -878,7 +874,7 @@ export function AdminConsoleView({
                 </div>
               )}
 
-              {/* TAB 5: LISTENER FEEDBACK */}
+              {/* TAB 4: LISTENER FEEDBACK */}
               {tab === 'feedback' && (
                 <section className="rounded-[24px] border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] overflow-hidden">
                   <div className="px-6 py-4 border-b border-[var(--kova-glass-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -904,10 +900,10 @@ export function AdminConsoleView({
                           key={f.id}
                           type="button"
                           onClick={() => setRatingFilter(f.id)}
-                          className={`h-8 px-3 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                          className={`h-8 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer border ${
                             ratingFilter === f.id
-                              ? 'bg-[var(--kova-signal)] text-[var(--kova-on-signal)]'
-                              : 'bg-[var(--kova-surface)] text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
+                              ? 'bg-[var(--kova-signal)] border-transparent text-[var(--kova-on-signal)]'
+                              : 'bg-[var(--kova-bg)]/50 border-[var(--kova-glass-border)] text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
                           }`}
                         >
                           {f.label}
@@ -932,7 +928,7 @@ export function AdminConsoleView({
                               <span aria-hidden="true" className="text-[var(--kova-muted)]">·</span>
                               <span className="text-[var(--kova-muted)]">{fb.category}</span>
                             </div>
-                            <span className="font-mono font-semibold text-amber-500 shrink-0">
+                            <span className="font-mono font-semibold text-[var(--kova-signal)] shrink-0">
                               {'★'.repeat(Math.max(1, Math.min(5, Math.round(fb.rating))))}
                             </span>
                           </div>
@@ -950,6 +946,63 @@ export function AdminConsoleView({
               )}
             </div>
           </main>
+        </div>
+      </div>
+
+      {/* Mobile / Tablet Fixed Bottom Capsule Tab Dock (matching MobileBottomBar) */}
+      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 pointer-events-none">
+        <div className="bg-gradient-to-t from-[var(--kova-bg)] via-[var(--kova-bg)]/96 to-transparent pt-3">
+          <nav
+            data-testid="admin-mobile-bottom-nav"
+            aria-label="Admin Mobile Navigation"
+            className="pointer-events-auto border-t border-[var(--kova-line)] bg-[var(--kova-bg)]/98 px-2.5 pt-2 pb-[max(0.6rem,env(safe-area-inset-bottom))]"
+          >
+            <div className="relative flex items-center justify-between max-w-[440px] mx-auto gap-1">
+              {TABS.map((item) => {
+                const Icon = item.icon;
+                const active = tab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-testid={`admin-mobile-tab-${item.id}`}
+                    aria-label={item.label}
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => setTab(item.id)}
+                    className={`relative flex-1 min-w-0 h-[50px] px-1.5 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[var(--kova-surface-alt)] text-[var(--kova-text)] border border-[var(--kova-glass-border)]'
+                        : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)] border border-transparent'
+                    }`}
+                  >
+                    {active && <WinterSnowCap season={activeSeason} variant="button" />}
+                    <span className="relative flex items-center justify-center">
+                      <Icon className={`w-[18px] h-[18px] ${active ? 'text-[var(--kova-signal)]' : ''}`} />
+                      {typeof item.count === 'number' && item.count > 0 && (
+                        <span className="absolute -top-1.5 -right-3 min-w-[15px] h-[15px] px-1 rounded-full bg-[var(--kova-signal)]/20 text-[var(--kova-signal-text)] font-mono text-[9px] font-semibold leading-none flex items-center justify-center tabular-nums">
+                          {item.count > 99 ? '99+' : item.count}
+                        </span>
+                      )}
+                    </span>
+                    <span className={`text-[10px] leading-none truncate max-w-full ${active ? 'font-semibold text-[var(--kova-text)]' : 'font-medium'}`}>
+                      {item.shortLabel}
+                    </span>
+                  </button>
+                );
+              })}
+              <Link
+                href="/"
+                data-testid="admin-mobile-tab-player"
+                aria-label="Back to Player"
+                className="relative flex-1 min-w-0 h-[50px] px-1.5 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-colors text-[var(--kova-muted)] hover:text-[var(--kova-text)] border border-transparent"
+              >
+                <ArrowLeft className="w-[18px] h-[18px]" />
+                <span className="text-[10px] leading-none font-medium truncate max-w-full">
+                  Player
+                </span>
+              </Link>
+            </div>
+          </nav>
         </div>
       </div>
     </div>

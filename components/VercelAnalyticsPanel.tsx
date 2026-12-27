@@ -371,7 +371,7 @@ export function VercelAnalyticsPanel({
               {kpi.accent && <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />}
               {kpi.label}
             </div>
-            <div className="font-shoulders text-3xl font-semibold tabular-nums text-[var(--kova-text)]">
+            <div className="font-editorial text-3xl sm:text-[34px] font-normal leading-none tabular-nums text-[var(--kova-text)]">
               {kpi.value}
             </div>
             <div className="text-[11px] text-[var(--kova-muted)]">{kpi.sub}</div>
@@ -644,7 +644,7 @@ export function VercelAnalyticsPanel({
                     {v.rating === 'no-data' ? 'Pending' : v.rating.replace('-', ' ')}
                   </span>
                 </div>
-                <div className="font-shoulders text-2xl font-semibold tabular-nums text-[var(--kova-text)]">
+                <div className="font-editorial text-2xl font-normal leading-none tabular-nums text-[var(--kova-text)]">
                   {v.p75 === null ? '—' : `${v.p75}${v.unit}`}
                 </div>
                 <div className="text-[10px] font-mono text-[var(--kova-muted)]">

@@ -2,16 +2,18 @@
 
 import dynamic from 'next/dynamic';
 import React from 'react';
-import { Loader2 } from 'lucide-react';
+import { KovaLogo } from './KovaLogo';
 
 const AppLoginClient = dynamic(() => import('./AppLoginClient'), {
   ssr: false,
   loading: () => (
     <div
       data-testid="app-login-boot-shell"
-      className="min-h-dvh w-full bg-[var(--kova-bg)] text-[var(--kova-text)] flex items-center justify-center"
+      role="status"
+      aria-label="Starting KOVA Auth"
+      className="min-h-dvh w-full bg-[#141413] text-[#f4f3ee] flex flex-col items-center justify-center gap-5 px-6 select-none"
     >
-      <Loader2 className="w-6 h-6 text-[var(--kova-signal)] animate-spin" />
+      <KovaLogo size={44} animated bootSequence className="text-[#f4f3ee]" />
     </div>
   ),
 });

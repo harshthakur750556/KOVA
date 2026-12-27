@@ -100,7 +100,7 @@ export function CreatorProfileCard({
             Creator & Architect
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="font-shoulders text-3xl sm:text-4xl uppercase tracking-tight text-[var(--kova-text)] leading-none">
+            <h2 className="font-editorial text-3xl sm:text-4xl font-normal tracking-[-0.025em] text-[var(--kova-text)] leading-none">
               xeno
             </h2>
             <span className="font-mono text-xs text-[var(--kova-muted)]">@{profile.handle}</span>

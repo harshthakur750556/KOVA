@@ -93,21 +93,31 @@ test('idle life cycle cycles through look, groom, stretch, yawn, and sleep', () 
   assert.ok(sleepPose.sleep > 0.9, 'idle curls into breathing nap with Zzzs');
 
   const manualSleep = computeNekoPose({
-    timeSec: 29.0,
-    sceneQ: 29.0,
+    timeSec: 23.0,
+    sceneQ: 23.0,
     catState: 'playing',
     manualOverride: true,
   });
   assert.ok(manualSleep.sleep > 0.9, 'manual tap override cycles cleanly to nap');
   assert.equal(manualSleep.play, 0);
+  assert.equal(manualSleep.groom, 0);
+
+  const manualNoGroom = computeNekoPose({
+    timeSec: 7.0,
+    sceneQ: 7.0,
+    catState: 'idle',
+    manualOverride: true,
+  });
+  assert.equal(manualNoGroom.groom, 0, 'manual tap override never enters grooming/licking');
+  assert.ok(manualNoGroom.play > 0.8, 'manual tap override advances directly from look to play yarn');
 });
 
-test('getNextSceneMarker advances through look, groom, play, stretch, yawn, nap and wraps to 0', () => {
-  assert.equal(NEKO_SCENE_MARKERS.length, 6);
+test('getNextSceneMarker advances through look, play, stretch, yawn, nap and wraps to 0', () => {
+  assert.equal(NEKO_SCENE_MARKERS.length, 5);
   assert.equal(getNextSceneMarker(0), NEKO_SCENE_MARKERS[1]);
   assert.equal(getNextSceneMarker(5.4), NEKO_SCENE_MARKERS[2]);
-  assert.equal(getNextSceneMarker(26.2), 0);
-  assert.equal(getNextSceneMarker(33.9), 0);
+  assert.equal(getNextSceneMarker(20.4), 0);
+  assert.equal(getNextSceneMarker(27.9), 0);
 });
 
 test('computeNekoPose stays calm on silent playback frames and drives yarn bounce, squash, tail & ears with audio', () => {

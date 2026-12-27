@@ -171,7 +171,7 @@ export function ArtistDetailView({
             <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--kova-muted)]">
               Verified Live Artist Catalog · {artist?.genre || 'Global Artist'}
             </div>
-            <h1 className="font-shoulders text-4xl sm:text-6xl uppercase tracking-tight text-[var(--kova-text)] leading-none truncate">
+            <h1 className="font-editorial text-4xl sm:text-5xl font-normal tracking-[-0.025em] text-[var(--kova-text)] leading-[1.02] truncate">
               {artist?.name || artistName}
             </h1>
             <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-[var(--kova-muted)] tabular-nums pt-0.5">

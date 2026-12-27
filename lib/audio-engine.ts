@@ -29,7 +29,11 @@ import {
   isAndroidYtDlpAvailable,
   resolveAndroidYtDlpAudioUrl,
 } from './android-ytdlp-bridge';
-import { handoffNativeStreamPlayback } from './widget-bridge';
+import {
+  handoffNativeStreamPlayback,
+  isAndroidJioSaavnDirectAvailable,
+  resolveAndroidJioSaavnDirect,
+} from './widget-bridge';
 import {
   isConstrainedNetwork,
   readNetworkSignals,
@@ -209,6 +213,7 @@ export class KovaAudioEngine {
   private loadSeq = 0;
   private activeAttemptId = 0;
   private isResolvingTrack = false;
+  private pendingSwitchInFlight = false;
   private disposed = false;
 
   private isPlaying = false;
@@ -364,6 +369,41 @@ export class KovaAudioEngine {
     const quality = resolveEffectiveApiQuality(this.qualityMode, readNetworkSignals(), {
       batteryDataSaver: this.batteryDataSaver,
     });
+
+    // On Android app, query www.jiosaavn.com directly via native Java (phone's own IP, zero CORS,
+    // bypasses US Cloudflare Worker geo-filtering that hides licensed English tracks like Espresso/rockstar!).
+    if (
+      (!preferred || preferred === 'jiosaavn' || preferred === 'saavn_mirror') &&
+      isAndroidJioSaavnDirectAvailable()
+    ) {
+      const nativeHit = await resolveAndroidJioSaavnDirect({
+        title: track.title,
+        artist: track.artist,
+        durationSec: track.durationSec,
+        quality,
+        timeoutMs: 5500,
+      }).catch(() => null);
+      if (nativeHit?.url) {
+        const srcId = preferred === 'saavn_mirror' ? 'saavn_mirror' : 'jiosaavn';
+        const srcLabel =
+          srcId === 'saavn_mirror'
+            ? `Saavn Edge Mirror ${nativeHit.bitrateTag}`
+            : `JioSaavn HD ${nativeHit.bitrateTag}`;
+        logBetaEvent(
+          'API',
+          'android_jiosaavn_direct_hit',
+          { trackId: track.id, bitrate: nativeHit.bitrateTag, srcId },
+          'info',
+        );
+        results.push({
+          url: nativeHit.url,
+          durationSec: nativeHit.durationSec || track.durationSec || null,
+          sourceId: srcId,
+          sourceLabel: srcLabel,
+        });
+        return results;
+      }
+    }
 
     const hosts =
       preferred === 'saavn_mirror' || !preferred || preferred === 'jiosaavn'
@@ -647,6 +687,8 @@ export class KovaAudioEngine {
           } else if (
             (documentHidden || this.ytHiddenPausedTicks >= 2) &&
             !this.freshRefetchAttempted &&
+            !this.activeYtDlpRequestId &&
+            !this.pendingSwitchInFlight &&
             this.currentTrack
           ) {
             // Try one non-destructive fresh lookup for a native <audio> stream (which survives backgrounding)
@@ -1526,6 +1568,11 @@ export class KovaAudioEngine {
         /* continue to error handler below */
       }
     }
+    if (this.activeYtDlpRequestId) {
+      // An on-device yt-dlp resolve is already running for this track (e.g. from backgroundHeartbeatTick).
+      // Do NOT call handleFullSongUnavailable, which would cancel the active resolve!
+      return;
+    }
     if (isAndroidYtDlpAvailable() && this.ytdlpTriedForSeq !== seq && this.currentTrack) {
       void this.tryAndroidYtDlpAfterYouTubeFailure(seq);
       return;
@@ -1551,6 +1598,7 @@ export class KovaAudioEngine {
       () => seq === this.loadSeq && !this.disposed && this.currentTrack?.id === track.id,
     );
     if (seq !== this.loadSeq || this.disposed || this.currentTrack?.id !== track.id) return;
+    if (this.pendingSwitchInFlight) return;
     if (androidDirectUrl) {
       this.directCandidates = [
         {
@@ -1570,7 +1618,7 @@ export class KovaAudioEngine {
   }
 
   private handleFullSongUnavailable(seq: number): void {
-    if (this.disposed || seq !== this.loadSeq) return;
+    if (this.disposed || seq !== this.loadSeq || this.pendingSwitchInFlight) return;
     logBetaEvent(
       'AUDIO',
       'full_song_unavailable',
@@ -2406,10 +2454,17 @@ export class KovaAudioEngine {
     const prevYtId = this.ytCandidates[this.ytCandidateIdx] || null;
     const prevPlaybackMode = this.playbackMode;
     const preferred = target === 'next_match' ? undefined : target;
-    const startLoadSeq = this.loadSeq;
+    let startLoadSeq = this.loadSeq;
     const seq = startLoadSeq + 1;
+    // If nothing is currently playing and a prior loadTrack is still resolving, supersede it immediately
+    // so cancelling its yt-dlp request won't trigger handleFullSongUnavailable against this switch!
+    if (prevPlaybackMode === 'idle' && this.isResolvingTrack) {
+      this.loadSeq = seq;
+      startLoadSeq = seq;
+    }
     const switchTrackId = track.id;
     this.isResolvingTrack = true;
+    this.pendingSwitchInFlight = true;
 
     const matchesSource = (c: DirectAudioCandidate, src: AudioSourceId): boolean => {
       const sid = (c.sourceId || '').toLowerCase();
@@ -2650,6 +2705,7 @@ export class KovaAudioEngine {
       );
       return { ok: false, sourceLabel: prevSourceLabel };
     } finally {
+      this.pendingSwitchInFlight = false;
       if (this.loadSeq === startLoadSeq) {
         this.isResolvingTrack = false;
       }
@@ -2672,9 +2728,12 @@ export class KovaAudioEngine {
     const track = targetTrack || this.currentTrack;
     if (!track) return [];
 
-    const [audioRes, ytdlpInfo] = await Promise.all([
+    const [audioRes, ytdlpInfo, clientDirectHits] = await Promise.all([
       this.fetchFullAudioFromApi(track, true, undefined, false, false, true).catch(() => null),
       this.checkYtDlpAvailable().catch(() => ({ available: false, downloader: 'yt-dlp' as const })),
+      isAndroidJioSaavnDirectAvailable()
+        ? this.resolveClientDirectFallback(track, 'jiosaavn').catch(() => [] as DirectAudioCandidate[])
+        : Promise.resolve([] as DirectAudioCandidate[]),
     ]);
 
     const diagBySource = new Map<string, { outcome: string; status?: number; error?: string }>();
@@ -2706,6 +2765,7 @@ export class KovaAudioEngine {
     };
 
     const allDirect = [
+      ...clientDirectHits,
       ...this.normalizeDirectCandidates(audioRes),
       ...this.directCandidates,
     ];

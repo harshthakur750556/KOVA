@@ -492,9 +492,17 @@ export function scoreTrackMatch(
   }
 
   const minTitleRequired = targetTitleTokens.length <= 2 ? 1.0 : 0.65;
+  const distinctiveTitleOnlyOk =
+    targetTitleTokens.length >= 3 &&
+    titleCoverage >= 0.85 &&
+    exactTitlePhrase &&
+    typeof candidate.durationSec === 'number' &&
+    typeof target.durationSec === 'number' &&
+    target.durationSec >= 65 &&
+    Math.abs(candidate.durationSec - target.durationSec) <= 18;
   const accepted =
     (exactTitlePhrase || titleCoverage >= minTitleRequired) &&
-    artistMatched &&
+    (artistMatched || distinctiveTitleOnlyOk) &&
     score >= 55;
 
   return {

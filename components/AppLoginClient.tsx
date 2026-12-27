@@ -10,6 +10,7 @@ import {
 } from 'firebase/auth';
 import {
   ArrowLeft,
+  ArrowRight,
   Check,
   CheckCircle2,
   Copy,
@@ -33,16 +34,12 @@ import {
 import { useKovaThemeSync } from '@/hooks/use-kova-theme';
 import { KovaLogo } from '@/components/KovaLogo';
 import { GoogleLogo } from '@/components/GoogleLogo';
-import { KovaAmbientBackdrop } from '@/components/SeasonalAtmosphere';
+import {
+  KovaEditorialMusicArt,
+  KovaTerracottaBurst,
+} from '@/components/InAppSignInView';
 
 type AuthTab = 'signin' | 'signup' | 'reset';
-
-const SHOWCASE_COVERS = [
-  '/covers/solstice-drift.jpg',
-  '/covers/chrome-nocturne.jpg',
-  '/covers/velvet-static.jpg',
-  '/covers/mineral-echoes.jpg',
-];
 
 function isSafeLoopbackCallback(raw: string | null): raw is string {
   if (!raw) return false;
@@ -59,7 +56,7 @@ function isSafeLoopbackCallback(raw: string | null): raw is string {
 }
 
 function AppLoginContent() {
-  const { theme, activeSeason, moodTheme, uiSkin } = useKovaThemeSync();
+  const { activeSeason, moodTheme, uiSkin } = useKovaThemeSync();
   const searchParams = useSearchParams();
   const mode =
     searchParams.get('mode') === 'android'
@@ -77,6 +74,7 @@ function AppLoginContent() {
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPasswordStep, setShowPasswordStep] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
@@ -152,8 +150,21 @@ function AppLoginContent() {
 
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim()) {
-      setError('Enter your email address.');
+    setError(null);
+    setStatusMessage(null);
+
+    if (!showPasswordStep && tab !== 'reset') {
+      const trimmed = email.trim();
+      if (!trimmed || !trimmed.includes('@')) {
+        setError('Enter a valid email address to continue.');
+        return;
+      }
+      setShowPasswordStep(true);
+      return;
+    }
+
+    if (!email.trim() || !email.includes('@')) {
+      setError('Enter a valid email address.');
       return;
     }
     if (tab !== 'reset' && password.length < 6) {
@@ -162,8 +173,6 @@ function AppLoginContent() {
     }
 
     setBusy(true);
-    setError(null);
-    setStatusMessage(null);
     try {
       if (tab === 'signin') {
         const user = await signInWithEmailVault(email.trim(), password);
@@ -209,7 +218,9 @@ function AppLoginContent() {
 
   const modeCaption =
     mode === 'android'
-      ? 'Android handoff'
+      ? deepLinkScheme === 'kova-beta'
+        ? 'Android Beta handoff'
+        : 'Android handoff'
       : mode === 'desktop'
         ? 'Desktop handoff'
         : 'Web studio';
@@ -219,84 +230,66 @@ function AppLoginContent() {
       data-skin={uiSkin}
       data-mood={moodTheme}
       data-season={activeSeason ?? 'none'}
-      className="relative min-h-dvh bg-[var(--kova-bg)] text-[var(--kova-text)] flex flex-col items-center justify-center px-4 sm:px-8 py-8 overflow-hidden"
+      className="relative min-h-dvh w-full bg-[#0e0e0d] text-[#f4f3ee] flex items-center justify-center px-4 sm:px-6 py-8 overflow-hidden"
     >
-      <KovaAmbientBackdrop season={activeSeason} theme={theme} skinId={uiSkin} />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_22%_18%,rgba(217,119,87,0.14),transparent_42%),radial-gradient(circle_at_82%_85%,rgba(217,119,87,0.08),transparent_46%)]"
+      />
 
-      <div className="relative z-10 w-full max-w-5xl space-y-5">
-        <div className="flex items-center justify-between gap-4">
-          <Link
-            href="/"
-            className="h-11 px-3 -ml-3 rounded-xl text-sm font-medium text-[var(--kova-muted)] hover:text-[var(--kova-text)] inline-flex items-center gap-2 transition whitespace-nowrap shrink-0"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Back to Player
-          </Link>
-          <span className="text-xs text-[var(--kova-muted)] whitespace-nowrap">
-            {modeCaption} · Firebase Auth
-          </span>
+      <section
+        data-testid="app-login-card"
+        className="relative z-10 w-full max-w-[440px] lg:max-w-[920px] rounded-[28px] bg-[#141413] border border-white/[0.08] p-5 sm:p-7 lg:p-8 shadow-[0_28px_80px_rgba(0,0,0,0.65)] text-[#f4f3ee]"
+      >
+        {/* Top Brand Row: Terracotta Burst + Editorial Serif KOVA + Back link */}
+        <div className="flex items-center justify-between gap-3 mb-6 lg:mb-8">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <KovaTerracottaBurst className="w-7 h-7 shrink-0" />
+            <span className="font-editorial text-[28px] tracking-[-0.025em] leading-none text-[#f4f3ee]">
+              KOVA
+            </span>
+            <KovaLogo size={18} animated className="text-[#f4f3ee]/70 hidden sm:block ml-1" />
+          </div>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <span className="hidden sm:inline text-[11px] font-mono uppercase tracking-[0.12em] text-[#9d9c95]">
+              {modeCaption}
+            </span>
+            <Link
+              href="/"
+              aria-label="Back to player"
+              className="h-9 px-3.5 rounded-full border border-white/12 bg-white/[0.04] hover:bg-white/[0.09] text-xs font-medium text-[#d6d5ce] inline-flex items-center gap-1.5 transition whitespace-nowrap"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Back
+            </Link>
+          </div>
         </div>
 
-        <section
-          data-testid="app-login-card"
-          className="grid lg:grid-cols-12 rounded-3xl overflow-hidden border border-[var(--kova-line)] bg-[var(--kova-surface)] shadow-[0_24px_64px_rgba(0,0,0,0.22)]"
-        >
-          {/* Left Showcase */}
-          <div className="relative lg:col-span-5 min-h-[210px] lg:min-h-[560px] flex flex-col justify-between p-7 sm:p-9 overflow-hidden bg-neutral-950 text-white">
-            <div className="absolute inset-0 grid grid-cols-2 grid-rows-2 gap-1.5 opacity-85 scale-105">
-              {SHOWCASE_COVERS.map((src, i) => (
-                <div key={src} className="relative overflow-hidden bg-neutral-900">
-                  <img
-                    src={src}
-                    alt=""
-                    aria-hidden="true"
-                    className={`w-full h-full object-cover ${i % 2 === 0 ? 'scale-105' : 'scale-110'}`}
-                  />
-                </div>
-              ))}
-            </div>
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-neutral-950/75 to-neutral-950/45"
-            />
-
-            <div className="relative z-10 flex items-center gap-2.5">
-              <KovaLogo size={26} className="text-white" />
-              <span className="font-calligraphy text-[30px] leading-none pt-0.5 text-white">
-                Kova
-              </span>
-            </div>
-
-            <div className="relative z-10 space-y-4 pt-10 lg:pt-0">
-              <h1
-                className="font-shoulders text-4xl sm:text-5xl uppercase tracking-tight leading-[0.95] text-white"
-                style={{ textWrap: 'balance' }}
-              >
-                Connect your KOVA vault.
-              </h1>
-              <p className="text-sm text-white/75 leading-relaxed max-w-sm">
-                {mode === 'android'
-                  ? 'Sign in once with Google to send your session straight back to the KOVA Android app.'
-                  : mode === 'desktop'
-                    ? 'Sign in once with Google to hand your session straight back to the KOVA Desktop app.'
-                    : 'Sign in with Google or your email and password to sync playlists and listening preferences across devices.'}
-              </p>
-              <p className="text-xs text-white/65 tracking-wide">
-                Adaptive streaming · Offline vault · Live sync
-              </p>
-            </div>
+        {/* Mobile stacked / Desktop sleek 2-column split matching InAppSignInView */}
+        <div className="grid grid-cols-1 lg:grid-cols-[1.06fr_1fr] gap-7 lg:gap-10 items-center">
+          {/* Editorial Acoustic Artwork Card */}
+          <div className="rounded-[28px] bg-[#2a2a28] border border-white/[0.05] px-6 py-8 sm:py-10 lg:py-14 flex flex-col items-center justify-center gap-4 aspect-[1/0.92] lg:aspect-auto lg:min-h-[430px]">
+            <KovaEditorialMusicArt />
+            <p className="text-[11px] font-mono uppercase tracking-[0.16em] text-[#a6a59f]">
+              {modeCaption} · Adaptive sync
+            </p>
           </div>
 
-          {/* Right Form */}
-          <div className="lg:col-span-7 p-6 sm:p-10 lg:p-12 flex flex-col justify-center gap-6">
+          {/* Auth Column */}
+          <div className="space-y-5 flex flex-col justify-center">
             {creds ? (
               <div className="space-y-5">
-                <div className="space-y-2">
-                  <div className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-600 dark:text-emerald-400">
-                    <CheckCircle2 className="w-5 h-5 shrink-0" />
+                <div className="space-y-2.5">
+                  <div className="inline-flex items-center gap-2 text-sm font-medium text-[#f5c7b2]">
+                    <CheckCircle2 className="w-5 h-5 text-[#d97757] shrink-0" />
                     Signed in{creds.email ? ` as ${creds.email}` : ''}
                   </div>
-                  <p className="text-sm text-[var(--kova-muted)] leading-relaxed">
+                  <h1 className="font-editorial text-[34px] sm:text-[40px] leading-[1.06] tracking-[-0.025em] text-[#f4f3ee] font-normal">
+                    Ready to return
+                    <br />
+                    to KOVA
+                  </h1>
+                  <p className="text-sm text-[#a6a59f] leading-relaxed">
                     {mode === 'android'
                       ? 'Tap below to reopen the KOVA Android app, or copy your one-time sign-in token if your browser blocked the app link.'
                       : 'Returning your credentials to the KOVA Desktop app.'}
@@ -306,7 +299,7 @@ function AppLoginContent() {
                 {mode === 'android' && (
                   <a
                     href={deepLinkUrl}
-                    className="w-full h-12 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-sm font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 transition whitespace-nowrap"
+                    className="w-full h-[52px] rounded-full bg-white text-[#141413] hover:bg-[#f4f3ee] text-[15px] font-medium inline-flex items-center justify-center gap-2 transition whitespace-nowrap"
                   >
                     <ExternalLink className="w-4 h-4" />
                     Open KOVA Android App
@@ -317,157 +310,192 @@ function AppLoginContent() {
                   <button
                     type="button"
                     onClick={() => void copyToken()}
-                    className="w-full h-12 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-bg)] text-sm font-medium text-[var(--kova-text)] inline-flex items-center justify-center gap-2 hover:border-[var(--kova-signal)] transition cursor-pointer whitespace-nowrap"
+                    className="w-full h-[48px] rounded-full border border-white/16 bg-white/[0.04] hover:bg-white/[0.09] text-sm font-medium text-[#f4f3ee] inline-flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap"
                   >
-                    {copied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
+                    {copied ? <Check className="w-4 h-4 text-[#d97757]" /> : <Copy className="w-4 h-4" />}
                     {copied ? 'Sign-In Token Copied' : 'Copy Sign-In Token'}
                   </button>
                 )}
               </div>
             ) : (
               <>
-                <div className="space-y-1.5">
-                  <h2 className="font-shoulders text-3xl sm:text-4xl uppercase tracking-tight text-[var(--kova-text)] leading-none">
+                <div className="space-y-2">
+                  <h1 className="font-editorial text-[36px] sm:text-[42px] leading-[1.06] tracking-[-0.025em] text-[#f4f3ee] font-normal">
                     {mode === 'web'
                       ? tab === 'signup'
-                        ? 'Create account'
+                        ? (
+                          <>
+                            Start your
+                            <br />
+                            sound vault
+                          </>
+                        )
                         : tab === 'reset'
-                          ? 'Reset password'
-                          : 'Welcome back'
-                      : 'Continue with Google'}
-                  </h2>
-                  <p className="text-sm text-[var(--kova-muted)]">
-                    {mode === 'web'
-                      ? 'No redirects — sign in right here.'
-                      : 'Authenticate with Google to return securely to your app.'}
+                          ? (
+                            <>
+                              Reset your
+                              <br />
+                              access key
+                            </>
+                          )
+                          : (
+                            <>
+                              Music made for
+                              <br />
+                              deep listening
+                            </>
+                          )
+                      : (
+                        <>
+                          Connect your
+                          <br />
+                          KOVA vault
+                        </>
+                      )}
+                  </h1>
+                  <p className="text-sm text-[#9d9c95] leading-relaxed">
+                    {mode === 'android'
+                      ? 'Sign in once with Google to hand your session straight back to the Android app.'
+                      : mode === 'desktop'
+                        ? 'Sign in once with Google to hand your session straight back to the Desktop app.'
+                        : 'Sign in with Google or email to sync playlists and listening state.'}
                   </p>
                 </div>
 
+                {/* Solid Crisp White Continue with Google Pill */}
                 <button
                   type="button"
                   data-testid="app-login-google-btn"
                   disabled={googleBusy || busy}
                   onClick={() => void handleGoogleSignIn()}
-                  className="w-full h-12 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-bg)] hover:bg-[var(--kova-glass)] hover:border-[var(--kova-text)]/30 text-sm font-semibold text-[var(--kova-text)] inline-flex items-center justify-center gap-3 transition cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                  className="w-full h-[52px] rounded-full bg-white text-[#141413] hover:bg-[#f4f3ee] active:scale-[0.985] text-[15px] font-medium inline-flex items-center justify-center gap-2.5 transition cursor-pointer disabled:opacity-60 shadow-sm whitespace-nowrap"
                 >
                   {googleBusy ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <Loader2 className="w-4 h-4 animate-spin text-[#141413]" />
                   ) : (
-                    <GoogleLogo className="w-4.5 h-4.5 shrink-0" />
+                    <GoogleLogo className="w-[18px] h-[18px] shrink-0" />
                   )}
                   Continue with Google
                 </button>
 
                 {mode === 'web' && (
                   <>
-                    <div className="flex items-center gap-3 text-xs text-[var(--kova-muted)]">
-                      <div className="h-px flex-1 bg-[var(--kova-line)]" />
-                      <span className="whitespace-nowrap">or use email</span>
-                      <div className="h-px flex-1 bg-[var(--kova-line)]" />
+                    <div className="flex items-center justify-center">
+                      <span className="text-[11px] font-medium uppercase tracking-[0.18em] text-[#9d9c95]">
+                        OR
+                      </span>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--kova-bg)] border border-[var(--kova-line)]">
-                      {(
-                        [
-                          ['signin', 'Sign In'],
-                          ['signup', 'Sign Up'],
-                          ['reset', 'Reset'],
-                        ] as Array<[AuthTab, string]>
-                      ).map(([id, label]) => (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => {
-                            setTab(id);
-                            setError(null);
-                            setStatusMessage(null);
-                          }}
-                          className={`h-10 rounded-lg text-xs sm:text-sm font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
-                            tab === id
-                              ? 'bg-[var(--kova-surface)] text-[var(--kova-text)] shadow-sm border border-[var(--kova-line)]'
-                              : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-
-                    <form onSubmit={(e) => void handleEmailSubmit(e)} className="space-y-4">
-                      {tab === 'signup' && (
-                        <label className="block space-y-1.5">
-                          <span className="text-xs font-medium text-[var(--kova-muted)]">Display name</span>
-                          <input
-                            type="text"
-                            value={displayName}
-                            onChange={(e) => setDisplayName(e.target.value)}
-                            placeholder="Your name"
-                            className="w-full h-12 px-4 rounded-xl bg-[var(--kova-bg)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none text-sm text-[var(--kova-text)]"
-                          />
-                        </label>
-                      )}
-                      <label className="block space-y-1.5">
-                        <span className="text-xs font-medium text-[var(--kova-muted)]">Email address</span>
+                    <form onSubmit={(e) => void handleEmailSubmit(e)} className="space-y-3">
+                      <div className="relative flex items-center rounded-full border border-white/18 focus-within:border-[#d97757]/75 bg-transparent transition-colors">
                         <input
                           type="email"
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
-                          placeholder="you@example.com"
+                          placeholder="Enter your email"
                           autoComplete="email"
-                          className="w-full h-12 px-4 rounded-xl bg-[var(--kova-bg)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none text-sm text-[var(--kova-text)]"
+                          aria-label="Email address"
+                          className="w-full h-[54px] pl-5 pr-14 rounded-full bg-transparent outline-none text-[15px] text-[#f4f3ee] placeholder:text-[#8f8e88]"
                         />
-                      </label>
-                      {tab !== 'reset' && (
-                        <label className="block space-y-1.5">
-                          <span className="text-xs font-medium text-[var(--kova-muted)]">Password</span>
-                          <div className="relative">
+                        <button
+                          type="submit"
+                          disabled={busy || googleBusy}
+                          aria-label={showPasswordStep ? 'Submit sign in' : 'Continue with email'}
+                          className="absolute right-2 w-10 h-10 rounded-full bg-[#3a3a36] hover:bg-[#d97757] text-[#f4f3ee] hover:text-[#141413] flex items-center justify-center transition cursor-pointer disabled:opacity-50"
+                        >
+                          {busy ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <ArrowRight className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+
+                      {(showPasswordStep || tab === 'signup' || tab === 'reset') && (
+                        <div className="space-y-2.5 pt-1">
+                          {tab === 'signup' && (
                             <input
-                              type={showPassword ? 'text' : 'password'}
-                              value={password}
-                              onChange={(e) => setPassword(e.target.value)}
-                              placeholder="At least 6 characters"
-                              autoComplete={tab === 'signup' ? 'new-password' : 'current-password'}
-                              className="w-full h-12 pl-4 pr-12 rounded-xl bg-[var(--kova-bg)] border border-[var(--kova-line)] focus:border-[var(--kova-signal)] outline-none text-sm text-[var(--kova-text)]"
+                              type="text"
+                              value={displayName}
+                              onChange={(e) => setDisplayName(e.target.value)}
+                              placeholder="Display name (optional)"
+                              aria-label="Display name"
+                              className="w-full h-[46px] px-5 rounded-full border border-white/15 bg-white/[0.03] focus:border-[#d97757]/70 outline-none text-sm text-[#f4f3ee] placeholder:text-[#8f8e88]"
                             />
-                            <button
-                              type="button"
-                              onClick={() => setShowPassword((v) => !v)}
-                              aria-label={showPassword ? 'Hide password' : 'Show password'}
-                              className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 rounded-lg inline-flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] cursor-pointer"
-                            >
-                              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                            </button>
+                          )}
+                          {tab !== 'reset' && (
+                            <div className="relative flex items-center">
+                              <input
+                                type={showPassword ? 'text' : 'password'}
+                                value={password}
+                                onChange={(e) => setPassword(e.target.value)}
+                                placeholder={tab === 'signup' ? 'Create password (6+ chars)' : 'Enter password'}
+                                autoComplete={tab === 'signup' ? 'new-password' : 'current-password'}
+                                aria-label="Password"
+                                className="w-full h-[46px] pl-5 pr-12 rounded-full border border-white/15 bg-white/[0.03] focus:border-[#d97757]/70 outline-none text-sm text-[#f4f3ee] placeholder:text-[#8f8e88]"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowPassword((v) => !v)}
+                                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                className="absolute right-3.5 text-[#8f8e88] hover:text-[#f4f3ee] cursor-pointer"
+                              >
+                                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                              </button>
+                            </div>
+                          )}
+                          <button
+                            type="submit"
+                            disabled={busy || googleBusy}
+                            className="w-full h-[46px] rounded-full bg-[#d97757] text-[#141413] text-sm font-semibold hover:brightness-105 active:scale-[0.985] transition cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2 whitespace-nowrap"
+                          >
+                            {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+                            {tab === 'signup' ? 'Create Account' : tab === 'reset' ? 'Send Reset Link' : 'Sign In'}
+                          </button>
+
+                          <div className="flex items-center justify-center gap-4 text-[11.5px] text-[#9d9c95] pt-0.5">
+                            {tab !== 'signin' && (
+                              <button type="button" onClick={() => setTab('signin')} className="hover:text-white cursor-pointer underline-offset-4 hover:underline">
+                                Sign in instead
+                              </button>
+                            )}
+                            {tab !== 'signup' && (
+                              <button type="button" onClick={() => setTab('signup')} className="hover:text-white cursor-pointer underline-offset-4 hover:underline">
+                                Create account
+                              </button>
+                            )}
+                            {tab !== 'reset' && (
+                              <button type="button" onClick={() => setTab('reset')} className="hover:text-white cursor-pointer underline-offset-4 hover:underline">
+                                Forgot password?
+                              </button>
+                            )}
                           </div>
-                        </label>
+                        </div>
                       )}
-                      <button
-                        type="submit"
-                        disabled={busy || googleBusy}
-                        className="w-full h-12 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-sm font-semibold hover:brightness-105 transition cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2 whitespace-nowrap"
-                      >
-                        {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-                        {tab === 'signup' ? 'Create account' : tab === 'reset' ? 'Send reset email' : 'Sign in'}
-                      </button>
                     </form>
                   </>
                 )}
 
                 {error && (
-                  <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs sm:text-sm text-rose-700 dark:text-rose-300 leading-relaxed">
+                  <div className="rounded-2xl border border-red-400/25 bg-red-500/10 px-4 py-2.5 text-xs text-red-200 leading-snug">
                     {error}
                   </div>
                 )}
 
                 {statusMessage && (
-                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs sm:text-sm text-emerald-700 dark:text-emerald-300">
+                  <div className="rounded-2xl border border-[#d97757]/30 bg-[#d97757]/12 px-4 py-2.5 text-xs text-[#f5c7b2] leading-snug">
                     {statusMessage}
                   </div>
                 )}
+
+                <p className="text-[11.5px] leading-relaxed text-[#94938d] text-center pt-1">
+                  By continuing, you sync playlists, likes, and listening history across your KOVA devices.
+                </p>
               </>
             )}
           </div>
-        </section>
-      </div>
+        </div>
+      </section>
     </div>
   );
 }
@@ -476,8 +504,8 @@ export default function AppLoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-dvh bg-neutral-950 text-white flex items-center justify-center">
-          <Loader2 className="w-6 h-6 animate-spin" />
+        <div className="min-h-dvh bg-[#141413] text-[#f4f3ee] flex items-center justify-center">
+          <KovaLogo size={44} animated bootSequence className="text-[#f4f3ee]" />
         </div>
       }
     >

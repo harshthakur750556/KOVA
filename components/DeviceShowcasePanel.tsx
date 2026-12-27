@@ -170,7 +170,7 @@ export function DeviceShowcasePanel({
             Installers &amp; Releases · {release?.tagName || 'latest'}
             {publishedDate ? ` · ${publishedDate}` : ''}
           </div>
-          <h1 className="font-shoulders text-4xl sm:text-5xl uppercase tracking-tight text-[var(--kova-text)] leading-none">
+          <h1 className="font-editorial text-[36px] sm:text-[44px] font-normal tracking-[-0.025em] text-[var(--kova-text)] leading-none">
             Download KOVA
           </h1>
           <p className="text-xs sm:text-sm text-[var(--kova-muted)] max-w-2xl">

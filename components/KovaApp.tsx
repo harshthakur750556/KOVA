@@ -4694,8 +4694,14 @@ export function KovaApp() {
       }
     };
 
+    const onBgHandoffStarted = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ trackId?: string } | undefined>).detail;
+      daemonRef.current?.markHandedOffToNative(detail?.trackId ?? currentTrackIdRef.current ?? null);
+      engineRef.current?.pauseForNativeHandoff();
+    };
     window.addEventListener('kova-bg-recover', onBgRecover);
     window.addEventListener('kova-bg-foreground', onBgForeground);
+    window.addEventListener('kova-bg-handoff-started', onBgHandoffStarted as EventListener);
     window.addEventListener('kova-widget-state-sync', onWidgetStateSync as EventListener);
     window.addEventListener('kova-widget-cycle-playlist', onWidgetCyclePlaylistEvent);
     window.addEventListener('kova-media-play', onMediaPlay);
@@ -4782,6 +4788,7 @@ export function KovaApp() {
     return () => {
       window.removeEventListener('kova-bg-recover', onBgRecover);
       window.removeEventListener('kova-bg-foreground', onBgForeground);
+      window.removeEventListener('kova-bg-handoff-started', onBgHandoffStarted as EventListener);
       window.removeEventListener('kova-widget-state-sync', onWidgetStateSync as EventListener);
       window.removeEventListener('kova-widget-cycle-playlist', onWidgetCyclePlaylistEvent);
       window.removeEventListener('kova-media-play', onMediaPlay);
@@ -6532,7 +6539,7 @@ export function KovaApp() {
                           <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--kova-signal-text)]">
                             Synced Playlist · {defaultPlaylistTracks.length} Songs
                           </div>
-                          <h2 className="font-shoulders text-3xl sm:text-4xl uppercase tracking-tight text-[var(--kova-text)] leading-none">
+                          <h2 className="font-editorial text-3xl sm:text-[36px] font-normal tracking-[-0.025em] text-[var(--kova-text)] leading-none">
                             {defaultPlaylist.name}
                           </h2>
                           <p className="text-xs sm:text-sm text-[var(--kova-muted)] max-w-xl">
@@ -6874,7 +6881,7 @@ export function KovaApp() {
                       <span className="w-2 h-2 rounded-full bg-[var(--kova-signal)] animate-pulse" />
                       Global Live Radar · Spotify &amp; Web Charts
                     </div>
-                    <h1 className="font-shoulders text-4xl sm:text-5xl uppercase tracking-tight text-[var(--kova-text)] leading-none">
+                    <h1 className="font-editorial text-[36px] sm:text-[44px] font-normal tracking-[-0.025em] text-[var(--kova-text)] leading-none">
                       Discover
                     </h1>
                     <p className="text-xs sm:text-sm text-[var(--kova-muted)] max-w-xl">
@@ -7310,7 +7317,7 @@ export function KovaApp() {
                   <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--kova-signal-text)]">
                     Creator Profile
                   </div>
-                  <h1 className="font-shoulders text-4xl sm:text-5xl uppercase tracking-tight text-[var(--kova-text)] leading-none">
+                  <h1 className="font-editorial text-[36px] sm:text-[44px] font-normal tracking-[-0.025em] text-[var(--kova-text)] leading-none">
                     About xeno
                   </h1>
                 </header>

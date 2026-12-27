@@ -118,6 +118,7 @@ export class KovaBackgroundDaemon {
   private keepAliveAudio: HTMLAudioElement | null = null;
   private keepAliveBlobUrl: string | null = null;
   private heartbeatWorker: Worker | null = null;
+  private heartbeatInterval: ReturnType<typeof setInterval> | null = null;
   private heartbeatBlobUrl: string | null = null;
   private recoveryBurstTimers: ReturnType<typeof setTimeout>[] = [];
   private androidStopTimer: ReturnType<typeof setTimeout> | null = null;
@@ -675,27 +676,53 @@ export class KovaBackgroundDaemon {
   }
 
   private startWorkerHeartbeat() {
-    if (typeof window === 'undefined' || typeof Worker === 'undefined' || this.heartbeatWorker) return;
-    try {
-      const code = `let t = setInterval(() => postMessage('tick'), 2500); self.onmessage = (e) => { if (e.data === 'stop') { clearInterval(t); close(); } };`;
-      const blob = new Blob([code], { type: 'application/javascript' });
-      this.heartbeatBlobUrl = URL.createObjectURL(blob);
-      const worker = new Worker(this.heartbeatBlobUrl);
-      worker.onmessage = () => {
-        if (this.enabled && (this.isPlaying || this.workerStopTimer)) {
-          this.onHeartbeatTick?.();
+    if (typeof window === 'undefined' || this.heartbeatWorker || this.heartbeatInterval) return;
+    const tick = () => {
+      if (this.enabled && (this.isPlaying || this.workerStopTimer)) {
+        if (this.isPlaying && typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+          try {
+            if (navigator.mediaSession.playbackState !== 'playing') {
+              navigator.mediaSession.playbackState = 'playing';
+            }
+          } catch {
+            // ignore unsupported playbackState setter
+          }
         }
-      };
-      this.heartbeatWorker = worker;
-    } catch {
-      /* ignore restricted CSP environments */
+        this.onHeartbeatTick?.();
+      }
+    };
+    if (typeof Worker !== 'undefined') {
+      try {
+        const code = `let t = setInterval(() => postMessage('tick'), 2500); self.onmessage = (e) => { if (e.data === 'stop') { clearInterval(t); close(); } };`;
+        const blob = new Blob([code], { type: 'application/javascript' });
+        this.heartbeatBlobUrl = URL.createObjectURL(blob);
+        const worker = new Worker(this.heartbeatBlobUrl);
+        worker.onmessage = tick;
+        this.heartbeatWorker = worker;
+        return;
+      } catch {
+        if (this.heartbeatBlobUrl) {
+          try {
+            URL.revokeObjectURL(this.heartbeatBlobUrl);
+          } catch {
+            /* ignore */
+          }
+          this.heartbeatBlobUrl = null;
+        }
+        /* fall back to setInterval in restricted CSP/WebView environments */
+      }
     }
+    this.heartbeatInterval = setInterval(tick, 2500);
   }
 
   private stopWorkerHeartbeat() {
     if (this.workerStopTimer) {
       clearTimeout(this.workerStopTimer);
       this.workerStopTimer = null;
+    }
+    if (this.heartbeatInterval) {
+      clearInterval(this.heartbeatInterval);
+      this.heartbeatInterval = null;
     }
     if (this.heartbeatWorker) {
       try {

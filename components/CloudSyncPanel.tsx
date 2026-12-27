@@ -141,7 +141,7 @@ export function CloudSyncPanel({
     <div className="space-y-7 max-w-4xl" data-testid="cloud-sync-panel">
       <ScrollReveal as="header" immediate y={10} className="space-y-1.5 border-b border-[var(--kova-line)] pb-5">
         <div className="text-xs font-medium text-[var(--kova-signal-text)]">Account &amp; Sync</div>
-        <h1 className="font-shoulders text-4xl sm:text-5xl uppercase tracking-tight text-[var(--kova-text)] leading-none">
+        <h1 className="font-editorial text-[36px] sm:text-[44px] font-normal tracking-[-0.025em] text-[var(--kova-text)] leading-none">
           Cloud Sync
         </h1>
         <p className="text-sm text-[var(--kova-muted)] max-w-2xl">

@@ -5,14 +5,14 @@ import {
   parseUserAgentInfo,
   type WebVitalMetricName,
 } from '@/lib/vercel-analytics-bridge';
-import { firestoreCreatePublicDoc } from '@/lib/server-auth';
+import { firestoreSetDoc } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
 
 export async function OPTIONS() {
@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
 
     const nowMs = Date.now();
     const rawId = typeof body.id === 'string' ? body.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120) : '';
-    const safeId = rawId.length >= 4 ? rawId : buildInvertedEventId('va', nowMs);
+    const safeId = /^va_[0-9]{13}_[a-zA-Z0-9_-]{1,12}$/.test(rawId) ? rawId : buildInvertedEventId('va', nowMs);
 
     const ua = req.headers.get('user-agent') || '';
     const viewportWidthRaw =
@@ -145,11 +145,21 @@ export async function POST(req: NextRequest) {
       payload.propsSummary = body.propsSummary.trim().slice(0, 300);
     }
 
-    const result = await firestoreCreatePublicDoc('analyticsEvents', safeId, payload);
+    const authHeader = req.headers.get('authorization') || '';
+    const bearerMatch = authHeader.match(/^Bearer\s+(\S+)$/i);
+    const idToken = bearerMatch ? bearerMatch[1] : '';
+    if (!idToken) {
+      return NextResponse.json(
+        { ok: true, id: safeId, region, skipped: 'unauthenticated' },
+        { status: 202, headers: { ...CORS_HEADERS, 'Cache-Control': 'no-store' } },
+      );
+    }
+
+    const result = await firestoreSetDoc(`analyticsEvents/${safeId}`, payload, idToken);
     if (!result.ok) {
       return NextResponse.json(
         { ok: false, error: 'Failed to persist analytics event', status: result.status },
-        { status: 502, headers: CORS_HEADERS },
+        { status: result.status === 401 || result.status === 403 ? result.status : 502, headers: CORS_HEADERS },
       );
     }
 

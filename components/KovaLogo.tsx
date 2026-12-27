@@ -15,6 +15,7 @@ interface KovaLogoProps {
   className?: string;
   size?: number;
   animated?: boolean;
+  bootSequence?: boolean;
 }
 
 const PHASE_DURATIONS_MS: Record<LogoMorphPhase, number> = {
@@ -25,13 +26,37 @@ const PHASE_DURATIONS_MS: Record<LogoMorphPhase, number> = {
   infinity_loop: 2800,
 };
 
+const BOOT_MORPH_SEQUENCE: LogoMorphPhase[] = [
+  'trident',
+  'bird_up',
+  'bird_down',
+  'bird_up',
+  'infinity_loop',
+];
+
+const BOOT_PHASE_DURATIONS_MS: Record<LogoMorphPhase, number> = {
+  trident: 820,
+  bird_up: 300,
+  bird_down: 300,
+  infinity_loop: 1700,
+  infinity: 900,
+};
+
 /**
  * Restored original kinetic KOVA emblem morphing smoothly between
  * Infinity, Poseidon Trident, Bird wing-flap, and pulsing Infinity Loop.
  * Pauses timers automatically when tab is hidden or reduced-motion is preferred.
+ * With `bootSequence`, starts directly from Poseidon Trident -> Bird -> Infinity Loop.
  */
-export function KovaLogo({ className = '', size = 24, animated = true }: KovaLogoProps) {
+export function KovaLogo({
+  className = '',
+  size = 24,
+  animated = true,
+  bootSequence = false,
+}: KovaLogoProps) {
   const width = Math.round(size * 2);
+  const sequence = bootSequence ? BOOT_MORPH_SEQUENCE : KOVA_MORPH_SEQUENCE;
+  const durations = bootSequence ? BOOT_PHASE_DURATIONS_MS : PHASE_DURATIONS_MS;
   const [seqIndex, setSeqIndex] = useState(0);
   const [pulseTick, setPulseTick] = useState(0);
   const [hovered, setHovered] = useState(false);
@@ -55,20 +80,23 @@ export function KovaLogo({ className = '', size = 24, animated = true }: KovaLog
   }, []);
 
   const isAnimated = animated && !reducedMotion && !pageHidden;
-  const activePhase: LogoMorphPhase = animated && !reducedMotion ? KOVA_MORPH_SEQUENCE[seqIndex] : 'infinity';
+  const activePhase: LogoMorphPhase =
+    animated && !reducedMotion
+      ? sequence[seqIndex % sequence.length]
+      : 'infinity';
 
   useEffect(() => {
     if (!isAnimated) return;
-    const dur = PHASE_DURATIONS_MS[activePhase];
+    const dur = durations[activePhase];
     const timer = window.setTimeout(() => {
-      setSeqIndex((prev) => (prev + 1) % KOVA_MORPH_SEQUENCE.length);
+      setSeqIndex((prev) => (prev + 1) % sequence.length);
     }, dur);
     return () => window.clearTimeout(timer);
-  }, [activePhase, isAnimated]);
+  }, [activePhase, durations, isAnimated, sequence.length]);
 
   useEffect(() => {
     if (!isAnimated) return;
-    const intervalMs = activePhase === 'infinity_loop' ? 120 : 240;
+    const intervalMs = activePhase === 'infinity_loop' ? 110 : 220;
     const iv = window.setInterval(() => {
       setPulseTick((p) => (p + 1) % 16);
     }, intervalMs);

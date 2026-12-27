@@ -69,7 +69,7 @@ export function AudioSourcesPanel({
       {/* Header matching clean BitChord Sources architecture with upgraded KOVA precision */}
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div className="space-y-1">
-          <h2 className="font-shoulders text-3xl sm:text-4xl uppercase tracking-tight text-[var(--kova-text)] leading-none">
+          <h2 className="font-editorial text-3xl sm:text-[36px] font-normal tracking-[-0.025em] text-[var(--kova-text)] leading-none">
             Sources
           </h2>
           <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--kova-muted)]">

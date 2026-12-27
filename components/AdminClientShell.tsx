@@ -2,17 +2,18 @@
 
 import dynamic from 'next/dynamic';
 import React from 'react';
-import { Loader2 } from 'lucide-react';
+import { KovaLogo } from './KovaLogo';
 
 const AdminConsoleClient = dynamic(() => import('./AdminConsoleClient'), {
   ssr: false,
   loading: () => (
     <div
       data-testid="admin-boot-shell"
-      className="min-h-dvh w-full bg-[var(--kova-bg)] text-[var(--kova-text)] flex flex-col items-center justify-center gap-3 px-6"
+      role="status"
+      aria-label="Starting Creator Console"
+      className="min-h-dvh w-full bg-[var(--kova-bg)] text-[var(--kova-text)] flex flex-col items-center justify-center gap-5 px-6 select-none"
     >
-      <Loader2 className="w-6 h-6 text-[var(--kova-signal)] animate-spin" />
-      <p className="text-xs text-[var(--kova-muted)]">Loading creator console...</p>
+      <KovaLogo size={44} animated bootSequence className="text-[var(--kova-text)]" />
     </div>
   ),
 });

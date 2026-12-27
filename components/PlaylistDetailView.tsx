@@ -144,7 +144,7 @@ export function PlaylistDetailView({
               )}
             </div>
 
-            <h1 className="font-shoulders text-4xl sm:text-6xl uppercase tracking-tight text-[var(--kova-text)] leading-[0.95] truncate">
+            <h1 className="font-editorial text-4xl sm:text-5xl font-normal tracking-[-0.025em] text-[var(--kova-text)] leading-[1.02] truncate">
               {playlist.name}
             </h1>
 

@@ -5,9 +5,9 @@ export const NEKO_WIDTH = 224;
 export const NEKO_HEIGHT = 148;
 export const NEKO_LEDGE_Y = 116;
 export const NEKO_OVERHANG_PX = NEKO_HEIGHT - NEKO_LEDGE_Y; // 32 logical px below banner edge
-export const NEKO_TIMELINE_DURATION = 34;
-// Scene markers: Look (0), Groom (5.4), Play Yarn (11.2), Stretch (18.6), Yawn (22.0), Nap (26.2)
-export const NEKO_SCENE_MARKERS = [0, 5.4, 11.2, 18.6, 22.0, 26.2] as const;
+export const NEKO_TIMELINE_DURATION = 28;
+// Scene markers: Look (0), Play Yarn (5.4), Stretch (12.8), Yawn (16.2), Nap (20.4) — grooming/licking removed
+export const NEKO_SCENE_MARKERS = [0, 5.4, 12.8, 16.2, 20.4] as const;
 
 export type NekoCatState = 'idle' | 'playing' | 'buffering';
 
@@ -217,24 +217,24 @@ export function computeNekoPose({
   let eyeBoost = 0;
 
   if (manualOverride) {
-    // Interactive 34-second showcase loop:
-    // 0.0..5.4: Look around  | 5.4..11.2: Groom face  | 11.2..18.6: Play yarn
-    // 18.6..22.0: Stretch    | 22.0..26.2: Yawn       | 26.2..34.0: Nap
+    // Interactive 28-second showcase loop (no licking/grooming):
+    // 0.0..5.4: Look around  | 5.4..12.8: Play yarn
+    // 12.8..16.2: Stretch    | 16.2..20.4: Yawn       | 20.4..28.0: Nap
     look = pulse(q, 0.0, 0.6, 4.6, 5.4);
     lookDir = Math.sin((q / 5.4) * Math.PI * 2.2) * 0.85 * look;
 
-    groom = pulse(q, 5.2, 6.0, 10.2, 11.2);
-    groomPhase = (q - 5.2) * 2.4;
+    groom = 0;
+    groomPhase = 0;
 
-    hips = pulse(q, 5.0, 6.0, 10.5, 11.1) * 0.35 + pulse(q, 10.8, 11.5, 17.6, 18.7);
-    chest = pulse(q, 5.0, 5.9, 10.4, 11.1) * 0.45 + pulse(q, 10.9, 11.6, 17.4, 18.6);
-    play = pulse(q, 11.1, 11.8, 17.0, 18.0);
-    stretch = pulse(q, 18.4, 19.4, 20.8, 21.9);
-    yawn = pulse(q, 21.9, 22.9, 24.4, 25.8);
-    sleep = pulse(q, 25.9, 27.4, 32.2, 33.8);
+    hips = pulse(q, 5.0, 5.7, 11.8, 12.9);
+    chest = pulse(q, 5.1, 5.8, 11.6, 12.8);
+    play = pulse(q, 5.3, 6.0, 11.2, 12.2);
+    stretch = pulse(q, 12.6, 13.6, 15.0, 16.1);
+    yawn = pulse(q, 16.1, 17.1, 18.6, 20.0);
+    sleep = pulse(q, 20.1, 21.6, 26.4, 27.8);
     meow = pulse(q, 1.0, 1.5, 2.2, 2.9) * 0.42;
 
-    const u = ((((q - 11.2) % 2.15) + 2.15) % 2.15) / 2.15;
+    const u = ((((q - 5.4) % 2.15) + 2.15) % 2.15) / 2.15;
     reach = play * pulse(u, 0.14, 0.36, 0.43, 0.62);
     lift = play * pulse(u, 0.1, 0.29, 0.37, 0.58) * 16;
     const hit = clamp((u - 0.39) / 0.46);
@@ -503,29 +503,16 @@ export interface NekoNearForelegPose {
 export function computeNearForelegPose(s: NekoPose): NekoNearForelegPose {
   const sx = s.shoulder - 4;
   const sy = s.chest - 2;
-  const groomBlend = ease(clamp((s.groom - 0.12) / 0.52, 0, 1));
-  const pawInFrontOfHead = groomBlend >= 0.35;
+  // Grooming/licking animation permanently disabled — keep near foreleg grounded or batting yarn.
+  const groomBlend = 0;
+  const pawInFrontOfHead = false;
 
-  const lickWave = Math.sin(s.groomPhase * Math.PI * 2);
-  const rubCos = Math.cos(s.groomPhase * Math.PI * 2);
+  const px = 61 + 23 * s.up - 19 * s.stretch - 38 * s.reach;
+  const py = 110 - s.lift * 0.85;
+  const ex = mix(sx, px, 0.5) + mix(6, 2, s.up);
+  const ey = mix(sy, py, 0.5) - 2 * s.reach;
 
-  // Unified near foreleg tracks grounded stance, play batting reach (-38), OR smoothly lifts cheek-side for licking
-  const groundPx = 61 + 23 * s.up - 19 * s.stretch - 38 * s.reach;
-  const groundPy = 110 - s.lift * 0.85;
-  const groundEx = mix(sx, groundPx, 0.5) + mix(6, 2, s.up);
-  const groundEy = mix(sy, groundPy, 0.5) - 2 * s.reach;
-
-  const groomEx = s.shoulder - 8;
-  const groomEy = s.chest + 12;
-  const groomPx = s.hx - 7.5 + lickWave * 2.8 + rubCos * 1.1;
-  const groomPy = s.hy + 11.5 + lickWave * 3.0 + rubCos * 0.6;
-
-  const px = mix(groundPx, groomPx, groomBlend);
-  const py = mix(groundPy, groomPy, groomBlend);
-  const ex = mix(groundEx, groomEx, groomBlend);
-  const ey = mix(groundEy, groomEy, groomBlend);
-
-  const pawRaised = !pawInFrontOfHead && s.lift > 7.5;
+  const pawRaised = s.lift > 7.5;
   const showBeans = pawRaised && s.reach > 0.25;
 
   return {

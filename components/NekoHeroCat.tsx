@@ -108,14 +108,13 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
     let lastHeadCacheKey = '';
     let lastHeadUsedRotation = false;
 
-    // Smoothly interpolated pose envelope (zero pops between look / groom / play / stretch / yawn / sleep)
+    // Smoothly interpolated pose envelope (zero pops between look / play / stretch / yawn / sleep)
     let smoothUp = stateRef.current === 'playing' ? 1 : 0;
     let smoothPlay = stateRef.current === 'playing' ? 1 : 0;
     let smoothSleep = 0;
     let smoothYawn = 0;
     let smoothStretch = 0;
     let smoothMeow = 0;
-    let smoothGroom = 0;
     let smoothLook = stateRef.current === 'idle' ? 1 : 0;
     let smoothReach = 0;
     let smoothLift = 0;
@@ -328,23 +327,6 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
       });
     };
 
-    /* COMPACT CURLED GROOMING MITTEN — tidy sideways fist held next to mouth/cheek while licking */
-    const drawGroomingMitten = (x: number, y: number, showPinkPad = false) => {
-      local(x, y, () => {
-        oval(0, 0, 5.5, 4.5, p.W);
-        rect(-5, -2, 10, 5, p.W);
-        rect(-4, 3, 8, 2, p.S);
-        // Glossy top knuckle & neat vertical toe divisions
-        rect(-3, -4, 5, 1, '#ffffff');
-        rect(-3, -1, 1, 3, p.D);
-        rect(0, -1, 1, 3, p.D);
-        rect(3, 0, 1, 2, p.D);
-        if (showPinkPad) {
-          oval(-1, 1, 2.2, 1.5, p.G);
-        }
-      });
-    };
-
     /* TAPERED GINGER FORELEG WITH CINNAMON STRIPES & WHITE SOCK */
     const drawSegment = (
       x1: number,
@@ -401,76 +383,32 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
         return;
       }
 
-      // Unified single near foreleg (repose/play OR smoothly lifted to cheek for grooming)
       const fg = computeNearForelegPose(s);
-      const elbowRadius = mix(7, 5.5, fg.groomBlend);
-      drawSegment(fg.sx, fg.sy, 11, fg.ex, fg.ey, elbowRadius, p.F);
+      drawSegment(fg.sx, fg.sy, 11, fg.ex, fg.ey, 7, p.F);
       oval(fg.sx, fg.sy, 11, 11, p.F);
-      oval(fg.ex, fg.ey, elbowRadius, elbowRadius, p.F);
+      oval(fg.ex, fg.ey, 7, 7, p.F);
 
-      if (fg.groomBlend < 0.25) {
-        line(fg.sx - 5, fg.sy + 6, fg.sx + 2, fg.sy + 7, p.M, 2);
-        const tx = mix(fg.sx, fg.ex, 0.65);
-        const ty = mix(fg.sy, fg.ey, 0.65);
-        line(tx - 4, ty, tx + 3, ty + 1, p.M, 2);
-      }
+      line(fg.sx - 5, fg.sy + 6, fg.sx + 2, fg.sy + 7, p.M, 2);
+      const tx = mix(fg.sx, fg.ex, 0.65);
+      const ty = mix(fg.sy, fg.ey, 0.65);
+      line(tx - 4, ty, tx + 3, ty + 1, p.M, 2);
 
-      if (!fg.pawInFrontOfHead) {
-        // Forearm + white sock stay behind head while grounded or batting yarn
-        drawSegment(fg.ex, fg.ey, elbowRadius, fg.px, fg.py, 5, p.F);
-        const wx = mix(fg.ex, fg.px, 0.42);
-        const wy = mix(fg.ey, fg.py, 0.42);
-        const sock = curve(
-          [wx, wy],
-          [mix(wx, fg.px, 0.4), mix(wy, fg.py, 0.4)],
-          [fg.px, fg.py - 2],
-          [fg.px, fg.py],
-          12,
-        );
-        strip(sock, 5, p.W);
-        drawPaw(fg.px, fg.py, false, fg.pawRaised, fg.showBeans);
-
-        if (s.up > 0.6 && s.reach < 0.2 && fg.groomBlend < 0.1) {
-          line(fg.ex + 6, fg.ey, fg.ex + 6, fg.ey + 4, p.D);
-        }
-      }
-    };
-
-    /* MONOTONIC TAPERED GROOMING FOREARM — continues from the unified near elbow cleanly in front of cheek */
-    const drawGroomingForearm = (s: NekoPose) => {
-      const fg = computeNearForelegPose(s);
-      if (!fg.pawInFrontOfHead) return;
-
-      const { ex, ey, px, py } = fg;
-      const midX = mix(ex, px, 0.42);
-      const midY = Math.max(ey, py) + 1;
-      const wristX = mix(ex, px, 0.78);
-      const wristY = mix(ey, py, 0.72) + 2;
-
-      const arm = curve(
-        [ex, ey],
-        [midX, midY],
-        [wristX, wristY],
-        [px + 1, py + 2],
-        16,
+      drawSegment(fg.ex, fg.ey, 7, fg.px, fg.py, 5, p.F);
+      const wx = mix(fg.ex, fg.px, 0.42);
+      const wy = mix(fg.ey, fg.py, 0.42);
+      const sock = curve(
+        [wx, wy],
+        [mix(wx, fg.px, 0.4), mix(wy, fg.py, 0.4)],
+        [fg.px, fg.py - 2],
+        [fg.px, fg.py],
+        12,
       );
+      strip(sock, 5, p.W);
+      drawPaw(fg.px, fg.py, false, fg.pawRaised, fg.showBeans);
 
-      for (let i = 0; i < arm.length; i++) {
-        const u = i / max(1, arm.length - 1);
-        const r = mix(5.2, 3.8, u);
-        oval(arm[i][0] + 1, arm[i][1] + 1, r, r, p.D);
+      if (s.up > 0.6 && s.reach < 0.2) {
+        line(fg.ex + 6, fg.ey, fg.ex + 6, fg.ey + 4, p.D);
       }
-
-      for (let i = 0; i < arm.length; i++) {
-        const u = i / max(1, arm.length - 1);
-        const r = mix(5.0, 3.7, u);
-        oval(arm[i][0], arm[i][1], r, r, u >= 0.45 ? p.W : p.F);
-      }
-
-      if (arm[6]) oval(arm[6][0], arm[6][1], 4, 2, p.M);
-
-      const lickPhase = sin(s.groomPhase * PI * 2);
-      drawGroomingMitten(px, py, lickPhase > 0.25);
     };
 
     /* HIND LEGS WITH WHITE SOCKS */
@@ -667,7 +605,7 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
     const drawEye = (x: number, y: number, wInput: number, s: NekoPose) => {
       const w = max(4, R(wInput));
       local(x, y, () => {
-        const close = max(s.sleep, s.blink, s.yawn * 1.4, s.groom * 0.72);
+        const close = max(s.sleep, s.blink, s.yawn * 1.4);
         if (close > 0.65) {
           const direction = s.yawn > 0.2 ? -1 : 1;
           line(-w, -direction, -w + 2, direction, p.K, 2);
@@ -963,8 +901,6 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
         R(s.blink * 10),
         R(s.yawn * 10),
         R(s.sleep * 10),
-        R(s.groom * 10),
-        R(sin(s.groomPhase * PI * 2) * 6),
         R(s.earTwitchLeft * 8),
         R(s.earTwitchRight * 8),
         R(s.whiskerVib * 4),
@@ -1144,9 +1080,7 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
             : 1.05
           : smoothSleep > 0.5
             ? 0.8
-            : smoothGroom > 0.3
-              ? 1.35
-              : 1.65;
+            : 1.65;
       tailPhase += dtSec * tailSpeed;
 
       const target = computeNekoPose({
@@ -1171,7 +1105,6 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
       smoothSleep += (target.sleep - smoothSleep) * poseRate;
       smoothYawn += (target.yawn - smoothYawn) * poseRate;
       smoothStretch += (target.stretch - smoothStretch) * poseRate;
-      smoothGroom += (target.groom - smoothGroom) * poseRate;
       smoothLook += (target.look - smoothLook) * poseRate;
       smoothMeow = audioBlend(smoothMeow, target.meow);
       smoothReach += (target.reach - smoothReach) * playSmoothRate;
@@ -1217,9 +1150,7 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
                 ? 'yawn'
                 : smoothStretch > 0.35
                   ? 'stretch'
-                  : smoothGroom > 0.35
-                    ? 'groom'
-                    : 'look';
+                  : 'look';
       }
 
       const s: NekoPose = {
@@ -1229,7 +1160,8 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
         sleep: smoothSleep,
         yawn: smoothYawn,
         stretch: smoothStretch,
-        groom: smoothGroom,
+        groom: 0,
+        groomPhase: 0,
         look: smoothLook,
         meow: smoothMeow,
         reach: smoothReach,
@@ -1258,7 +1190,7 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
       catCtx.clearRect(0, 0, NEKO_WIDTH, NEKO_HEIGHT);
       c = catCtx;
 
-      // Exact layered draw order: tail -> far legs -> body -> near legs -> chest ruff -> wrapped tail -> head -> grooming paw
+      // Exact layered draw order: tail -> far legs -> body -> near legs -> chest ruff -> wrapped tail -> head
       drawTail(t, s);
       drawHindleg(s, true);
       drawForeleg(s, true);
@@ -1284,8 +1216,6 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
 
       drawTail(t, s, true);
       drawHead(t, s);
-      // Grooming/licking animation intentionally disabled
-      void drawGroomingForearm;
 
       c = screen;
       composite();

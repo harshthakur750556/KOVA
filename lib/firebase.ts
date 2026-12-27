@@ -659,27 +659,40 @@ function sanitizeFirestoreUrl(raw?: string | null, maxLen = 600): string {
   const s = String(raw || '').trim();
   if (!s || s.length > maxLen) return '';
   if (/\s/.test(s)) return '';
-  if (/^https:\/\/[^\s]+$/i.test(s)) return s;
+  if (/^https:\/\/[^\s]+$/i.test(s)) return `https://${s.slice(8)}`;
   if (/^\/[^/\\\s][^\s]*$/.test(s)) return s;
   return '';
 }
 
+const VALID_CLOUD_CODECS = new Set(['FLAC', 'ALAC', 'WAV', 'AIFF', 'DSD64', 'DSD128', 'MP3', 'AAC', 'OPUS']);
+const VALID_CLOUD_SOURCES = new Set(['backend', 'vault', 'local', 'spotify', 'youtube', 'external']);
+const VALID_PLAYLIST_PROVIDERS = new Set(['spotify', 'youtube', 'apple_music', 'tidal', 'soundcloud', 'm3u']);
+
+function clampNum(raw: unknown, min: number, max: number, fallback: number, round = false): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  const clamped = Math.max(min, Math.min(max, n));
+  return round ? Math.round(clamped) : clamped;
+}
+
 function sanitizeTrackForCloudPlayback(track: Track): Record<string, unknown> {
   const safeCover = sanitizeFirestoreUrl(track.coverUrl, 600) || '/pwa-512x512.png';
+  const safeCodec = VALID_CLOUD_CODECS.has(String(track.codec || '')) ? track.codec : 'AAC';
+  const safeSource = VALID_CLOUD_SOURCES.has(String(track.source || '')) ? track.source : 'external';
   const safe: Record<string, unknown> = {
     id: String(track.id || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128),
     title: String(track.title || 'Untitled').slice(0, 180),
     artist: String(track.artist || 'Unknown').slice(0, 140),
     album: String(track.album || 'Single').slice(0, 160),
-    year: Number.isFinite(Number(track.year)) ? Math.round(Number(track.year)) : new Date().getFullYear(),
-    durationSec: Number.isFinite(Number(track.durationSec)) ? Math.max(1, Math.round(Number(track.durationSec))) : 180,
-    codec: track.codec || 'AAC',
-    bitDepth: Number.isFinite(Number(track.bitDepth)) ? Math.round(Number(track.bitDepth)) : 16,
-    sampleRateKhz: Number.isFinite(Number(track.sampleRateKhz)) ? Number(track.sampleRateKhz) : 44.1,
-    bitrateKbps: Number.isFinite(Number(track.bitrateKbps)) ? Math.round(Number(track.bitrateKbps)) : 320,
-    fileSizeBytes: Number.isFinite(Number(track.fileSizeBytes)) ? Math.max(0, Math.round(Number(track.fileSizeBytes))) : 0,
+    year: clampNum(track.year, 0, 2200, new Date().getFullYear(), true),
+    durationSec: clampNum(track.durationSec, 1, 604800, 180, true),
+    codec: safeCodec,
+    bitDepth: clampNum(track.bitDepth, 0, 128, 16, true),
+    sampleRateKhz: clampNum(track.sampleRateKhz, 0, 100000, 44.1),
+    bitrateKbps: clampNum(track.bitrateKbps, 0, 100000, 320, true),
+    fileSizeBytes: clampNum(track.fileSizeBytes, 0, 100_000_000_000, 0, true),
     coverUrl: safeCover,
-    source: track.source || 'external',
+    source: safeSource,
     synthPreset: String(track.synthPreset || 'solstice').slice(0, 40),
     liked: Boolean(track.liked),
     offlineCached: false,
@@ -863,22 +876,24 @@ export async function saveTrackToCloud(uid: string, track: Track): Promise<void>
   if (!safeId) return;
   try {
     const safeCover = sanitizeFirestoreUrl(track.coverUrl, 600) || '/pwa-512x512.png';
+    const safeCodec = VALID_CLOUD_CODECS.has(String(track.codec || '')) ? track.codec : 'AAC';
+    const safeSource = VALID_CLOUD_SOURCES.has(String(track.source || '')) ? track.source : 'external';
     const payload: Record<string, unknown> = {
       id: safeId,
       ownerUid: uid,
-      title: track.title.slice(0, 180),
-      artist: track.artist.slice(0, 140),
-      album: track.album.slice(0, 160),
-      year: Math.round(Number(track.year) || new Date().getFullYear()),
-      durationSec: Math.max(1, Math.round(track.durationSec)),
-      codec: track.codec,
-      bitDepth: Math.round(Number(track.bitDepth) || 16),
-      sampleRateKhz: track.sampleRateKhz,
-      bitrateKbps: Math.round(track.bitrateKbps ?? 1411),
-      fileSizeBytes: Math.max(0, Math.round(track.fileSizeBytes)),
+      title: String(track.title || 'Untitled').slice(0, 180),
+      artist: String(track.artist || 'Unknown').slice(0, 140),
+      album: String(track.album || 'Single').slice(0, 160),
+      year: clampNum(track.year, 0, 2200, new Date().getFullYear(), true),
+      durationSec: clampNum(track.durationSec, 1, 86400, 180, true),
+      codec: safeCodec,
+      bitDepth: clampNum(track.bitDepth, 0, 128, 16, true),
+      sampleRateKhz: clampNum(track.sampleRateKhz, 0, 100000, 44.1),
+      bitrateKbps: clampNum(track.bitrateKbps, 0, 100000, 1411, true),
+      fileSizeBytes: clampNum(track.fileSizeBytes, 0, 100_000_000_000, 0, true),
       coverUrl: safeCover,
-      source: track.source,
-      synthPreset: track.synthPreset,
+      source: safeSource,
+      synthPreset: String(track.synthPreset || 'solstice').slice(0, 40),
       liked: Boolean(track.liked),
       // offlineCached is strictly device-local (IndexedDB); never propagate true across devices.
       offlineCached: false,
@@ -892,7 +907,7 @@ export async function saveTrackToCloud(uid: string, track: Track): Promise<void>
     const safeVideoThumb = sanitizeFirestoreUrl(track.videoThumbnailUrl, 600);
     if (safeVideoThumb) payload.videoThumbnailUrl = safeVideoThumb;
     if (track.genre) payload.genre = track.genre.slice(0, 80);
-    if (typeof track.bpm === 'number') payload.bpm = track.bpm;
+    if (typeof track.bpm === 'number' && Number.isFinite(track.bpm)) payload.bpm = clampNum(track.bpm, 0, 500, 0);
     if (typeof track.explicit === 'boolean') payload.explicit = track.explicit;
     const safeExternal = sanitizeFirestoreUrl(track.externalUrl, 600);
     if (safeExternal) payload.externalUrl = safeExternal;
@@ -914,27 +929,33 @@ export async function deleteTrackFromCloud(uid: string, trackId: string): Promis
 
 export async function savePlaylistToCloud(uid: string, playlist: Playlist): Promise<void> {
   if (typeof window === 'undefined') return;
+  const safePlaylistId = String(playlist.id || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  if (!safePlaylistId) return;
   try {
     const payload: Record<string, unknown> = {
-      id: playlist.id,
+      id: safePlaylistId,
       ownerUid: uid,
-      name: playlist.name.slice(0, 80),
+      name: String(playlist.name || 'Playlist').slice(0, 80),
       description: (playlist.description || '').slice(0, 240),
       trackIds: playlist.trackIds.slice(0, 2000),
       createdAt: playlist.createdAt,
       updatedAt: playlist.updatedAt,
     };
-    if (playlist.coverUrl) payload.coverUrl = playlist.coverUrl.slice(0, 600);
-    if (playlist.sourceProvider) payload.sourceProvider = playlist.sourceProvider;
-    if (playlist.externalUrl) payload.externalUrl = playlist.externalUrl.slice(0, 600);
+    const safeCover = sanitizeFirestoreUrl(playlist.coverUrl, 600);
+    if (safeCover) payload.coverUrl = safeCover;
+    if (playlist.sourceProvider && VALID_PLAYLIST_PROVIDERS.has(playlist.sourceProvider)) {
+      payload.sourceProvider = playlist.sourceProvider;
+    }
+    const safeExternal = sanitizeFirestoreUrl(playlist.externalUrl, 600);
+    if (safeExternal) payload.externalUrl = safeExternal;
     if (typeof playlist.autoSync === 'boolean') payload.autoSync = playlist.autoSync;
     if (playlist.lastSyncedAt) payload.lastSyncedAt = playlist.lastSyncedAt;
     if (playlist.aiPrompt) payload.aiPrompt = playlist.aiPrompt.slice(0, 240);
     if (typeof playlist.isDefaultSet === 'boolean') payload.isDefaultSet = playlist.isDefaultSet;
     if (typeof playlist.cacheEnabled === 'boolean') payload.cacheEnabled = playlist.cacheEnabled;
-    await setDoc(doc(getFirebaseDb(), 'users', uid, 'playlists', playlist.id), payload, { merge: true });
+    await setDoc(doc(getFirebaseDb(), 'users', uid, 'playlists', safePlaylistId), payload, { merge: true });
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `users/${uid}/playlists/${playlist.id}`);
+    handleFirestoreError(err, OperationType.WRITE, `users/${uid}/playlists/${safePlaylistId}`);
   }
 }
 
@@ -1164,19 +1185,18 @@ export async function submitFeedbackToCloud(entry: {
   createdAt: string;
 }): Promise<void> {
   if (typeof window === 'undefined') return;
+  const currentUid = getFirebaseAuth().currentUser?.uid;
+  if (!currentUid) return;
   const safeId = entry.id.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 128) || `fb-${Date.now()}`;
   const payload: Record<string, unknown> = {
     id: safeId,
+    ownerUid: currentUid,
     rating: Math.max(1, Math.min(5, Math.round(entry.rating))),
     category: entry.category,
     message: entry.message.trim().slice(0, 1500),
     senderAlias: entry.senderAlias.trim().slice(0, 64) || 'Anonymous Listener',
     createdAt: entry.createdAt,
   };
-  const currentUid = getFirebaseAuth().currentUser?.uid;
-  if (currentUid) {
-    payload.ownerUid = currentUid;
-  }
   try {
     await setDoc(doc(getFirebaseDb(), 'feedback', safeId), payload);
   } catch (err) {
@@ -1355,7 +1375,8 @@ export async function reportPresenceHeartbeat(params: {
     payload.trackTitle = params.track.title.slice(0, 180);
     payload.trackArtist = params.track.artist.slice(0, 140);
     if (params.track.album) payload.trackAlbum = params.track.album.slice(0, 160);
-    if (params.track.coverUrl) payload.trackCoverUrl = params.track.coverUrl.slice(0, 600);
+    const safeCover = sanitizeFirestoreUrl(params.track.coverUrl, 600);
+    if (safeCover) payload.trackCoverUrl = safeCover;
     if (params.track.genre) payload.genre = params.track.genre.slice(0, 80);
   }
   try {
@@ -1469,11 +1490,12 @@ export async function upsertChosenMemberProfile(member: {
     isOnline: Boolean(member.isOnline),
     currentlyPlayingTitle: (member.currentlyPlayingTitle ?? '').trim().slice(0, 180),
     currentlyPlayingArtist: (member.currentlyPlayingArtist ?? '').trim().slice(0, 140),
-    currentlyPlayingCover: (member.currentlyPlayingCover ?? '').trim().slice(0, 600),
+    currentlyPlayingCover: sanitizeFirestoreUrl(member.currentlyPlayingCover, 600),
     currentlyPlayingGenre: (member.currentlyPlayingGenre ?? '').trim().slice(0, 80),
     updatedAt: new Date().toISOString(),
   };
-  if (member.avatarUrl) payload.avatarUrl = member.avatarUrl.slice(0, 600);
+  const safeAvatar = sanitizeFirestoreUrl(member.avatarUrl, 600);
+  if (safeAvatar) payload.avatarUrl = safeAvatar;
   if (member.currentSection) payload.currentSection = member.currentSection.trim().slice(0, 60);
   if (member.topTrackTitle) payload.topTrackTitle = member.topTrackTitle.slice(0, 180);
   if (member.topTrackArtist) payload.topTrackArtist = member.topTrackArtist.slice(0, 140);
@@ -1524,28 +1546,28 @@ export async function reportOnlineDirectoryHeartbeat(params: {
   track?: Track | null;
 }): Promise<void> {
   if (typeof window === 'undefined') return;
+  const currentUid = getFirebaseAuth().currentUser?.uid;
+  if (!currentUid) return;
   const safeSessionId = params.sessionId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
   if (!safeSessionId) return;
   const iso = new Date().toISOString();
   const payload: Record<string, unknown> = {
     sessionId: safeSessionId,
-    displayName: params.displayName.trim().slice(0, 64) || 'Guest Listener',
-    roleBadge: params.roleBadge,
+    uid: currentUid,
+    displayName: params.displayName.trim().slice(0, 64) || 'Member',
+    roleBadge: params.roleBadge === 'Guest' ? 'Member' : params.roleBadge,
     status: params.status,
     lastSeenAt: iso,
     updatedAt: iso,
   };
-  const currentUid = getFirebaseAuth().currentUser?.uid;
-  if (currentUid) {
-    payload.uid = currentUid;
-  }
   if (params.currentSection) {
     payload.currentSection = params.currentSection.trim().slice(0, 60);
   }
   if (params.status === 'listening' && params.track) {
     payload.trackTitle = params.track.title.slice(0, 180);
     payload.trackArtist = params.track.artist.slice(0, 140);
-    if (params.track.coverUrl) payload.trackCoverUrl = params.track.coverUrl.slice(0, 600);
+    const safeCover = sanitizeFirestoreUrl(params.track.coverUrl, 600);
+    if (safeCover) payload.trackCoverUrl = safeCover;
   }
   try {
     await setDoc(doc(getFirebaseDb(), 'onlineDirectory', safeSessionId), payload);

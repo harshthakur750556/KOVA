@@ -1752,6 +1752,11 @@ async function resolveJamendoFullAudio(
 ): Promise<VerifiedDirectCandidate | null> {
   const query = cleanSpaces(`${cleanTitle} ${primaryArtist}`);
   if (!query) return null;
+  const hostUrl = 'https://api.jamendo.com';
+  if (isUpstreamHostCoolingDown(hostUrl)) {
+    diagnostics?.push({ source: 'jamendo', outcome: 'circuit_open', host: 'api.jamendo.com' });
+    return null;
+  }
   const artistParam = primaryArtist ? `&artist_name=${encodeURIComponent(primaryArtist)}` : '';
   const clientId = process.env.JAMENDO_CLIENT_ID || '56d30c95';
   const searchRes = await fetchJsonWithStatus<{
@@ -1763,6 +1768,7 @@ async function resolveJamendoFullAudio(
     { noStore: true },
   );
   if (searchRes.outcome !== 'ok') {
+    recordUpstreamHostFailure(hostUrl, searchRes.status, searchRes.error);
     diagnostics?.push({
       source: 'jamendo',
       outcome: searchRes.outcome,
@@ -1775,11 +1781,17 @@ async function resolveJamendoFullAudio(
   const apiStatus = searchRes.data?.headers?.status;
   const apiCode = Number(searchRes.data?.headers?.code || 0);
   if (apiStatus === 'failed' || apiCode === 5 || apiCode === 11) {
+    const errCode = apiCode === 11 ? 'api_suspended' : apiCode === 5 ? 'invalid_client_id' : 'api_failed';
+    // Cool down suspended/invalid API key so we stop wasting latency on every track load
+    upstreamHostCooldowns.set(getHostFromUrl(hostUrl), {
+      until: Date.now() + 1000 * 60 * 60,
+      reason: errCode,
+    });
     diagnostics?.push({
       source: 'jamendo',
       outcome: 'http_error',
       host: searchRes.host,
-      error: apiCode === 11 ? 'api_suspended' : apiCode === 5 ? 'invalid_client_id' : 'api_failed',
+      error: errCode,
     });
     return null;
   }

@@ -94,7 +94,7 @@ function formatFirebaseAuthError(err: unknown): { message: string; needsEmailPro
 /**
  * Minimal cream-white + terracotta-orange starburst brand mark matching the uploaded reference aesthetic.
  */
-function KovaTerracottaBurst({ className = 'w-7 h-7' }: { className?: string }) {
+export function KovaTerracottaBurst({ className = 'w-7 h-7' }: { className?: string }) {
   const rays = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
   return (
     <svg viewBox="0 0 36 36" fill="none" className={className} aria-hidden="true">
@@ -117,10 +117,10 @@ function KovaTerracottaBurst({ className = 'w-7 h-7' }: { className?: string }) 
 }
 
 /**
- * Bespoke abstract editorial music artwork inspired by the uploaded Claude login card,
- * adapted specifically for KOVA: connected terracotta acoustic nodes + continuous cream soundwave.
+ * Bespoke abstract editorial music artwork inspired by the latest KOVA login design:
+ * connected terracotta acoustic nodes + continuous cream soundwave.
  */
-function KovaEditorialMusicArt() {
+export function KovaEditorialMusicArt() {
   return (
     <svg
       viewBox="0 0 340 280"

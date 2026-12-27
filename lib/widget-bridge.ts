@@ -117,6 +117,13 @@ interface WidgetAndroidBridge {
     youtubeVideoId: string,
   ) => void;
   stopHeadlessPlayback?: () => void;
+  resolveJioSaavnDirectAsync?: (
+    title: string,
+    artist: string,
+    durationSec: number,
+    quality: string,
+    requestId: string,
+  ) => void;
   consumePendingResumeSnapshot?: () => string;
   isIgnoringBatteryOptimizations?: () => boolean;
   requestBatteryOptimizationExemption?: () => boolean;
@@ -392,6 +399,88 @@ export function stopAndroidHeadlessPlayback(): void {
   } catch (err) {
     logBetaEvent('WIDGET', 'stop_android_headless_error', { error: err }, 'warn');
   }
+}
+
+export interface AndroidJioSaavnDirectHit {
+  url: string;
+  durationSec: number | null;
+  bitrateTag: string;
+  title?: string;
+  artist?: string;
+}
+
+export function isAndroidJioSaavnDirectAvailable(): boolean {
+  return Boolean(getWidgetAndroidBridge()?.resolveJioSaavnDirectAsync);
+}
+
+export function resolveAndroidJioSaavnDirect(params: {
+  title: string;
+  artist: string;
+  durationSec?: number;
+  quality?: string;
+  timeoutMs?: number;
+}): Promise<AndroidJioSaavnDirectHit | null> {
+  const android = getWidgetAndroidBridge();
+  if (!android?.resolveJioSaavnDirectAsync || typeof window === 'undefined') {
+    return Promise.resolve(null);
+  }
+  const requestId = `jio_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const timeoutMs = params.timeoutMs ?? 6000;
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (hit: AndroidJioSaavnDirectHit | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      window.removeEventListener('kova-android-saavn-result', handler as EventListener);
+      resolve(hit);
+    };
+
+    const handler = (ev: Event) => {
+      const detail = (
+        ev as CustomEvent<{
+          requestId?: string;
+          ok?: boolean;
+          url?: string;
+          durationSec?: number;
+          bitrateTag?: string;
+          title?: string;
+          artist?: string;
+        }>
+      ).detail;
+      if (!detail || detail.requestId !== requestId) return;
+      const url = (detail.url || '').trim();
+      if (!detail.ok || !/^https:\/\//i.test(url) || isKnownPreviewClipUrl(url)) {
+        finish(null);
+        return;
+      }
+      finish({
+        url,
+        durationSec:
+          typeof detail.durationSec === 'number' && Number.isFinite(detail.durationSec) && detail.durationSec > 0
+            ? Math.round(detail.durationSec)
+            : null,
+        bitrateTag: (detail.bitrateTag || '320K').trim(),
+        title: detail.title,
+        artist: detail.artist,
+      });
+    };
+
+    const timer = window.setTimeout(() => finish(null), timeoutMs);
+    window.addEventListener('kova-android-saavn-result', handler as EventListener);
+    try {
+      android.resolveJioSaavnDirectAsync?.(
+        params.title || '',
+        params.artist || '',
+        Math.max(0, Math.round(params.durationSec || 0)),
+        params.quality || 'original',
+        requestId,
+      );
+    } catch {
+      finish(null);
+    }
+  });
 }
 
 export interface WidgetSyncDecision {

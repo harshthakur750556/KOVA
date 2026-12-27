@@ -246,7 +246,7 @@ export function HarvestPanel({
         <div className="text-xs font-medium text-[var(--kova-signal-text)]">
           Music Services &amp; Importer
         </div>
-        <h1 className="font-shoulders text-4xl sm:text-5xl uppercase tracking-tight text-[var(--kova-text)] leading-none">
+        <h1 className="font-editorial text-[36px] sm:text-[44px] font-normal tracking-[-0.025em] text-[var(--kova-text)] leading-none">
           Services
         </h1>
         <p className="text-sm text-[var(--kova-muted)] max-w-2xl">
