@@ -4,6 +4,11 @@ export interface AndroidYtDlpBridge {
   cancelResolve?: (requestId: string) => boolean;
   downloadAudioToCache?: (videoId: string, query: string, trackId: string, requestId: string) => void;
   hasCachedAudio?: (trackId: string) => boolean;
+  deleteCachedAudio?: (trackId: string) => boolean;
+  beginOfflineWrite?: (trackId: string, ext: string) => string;
+  appendOfflineChunk?: (token: string, base64Chunk: string) => boolean;
+  commitOfflineWrite?: (token: string, expectedBytes: number) => boolean;
+  downloadUrlToOfflineCache?: (url: string, trackId: string, durationSec: number, requestId: string) => void;
   getCachedAudioBase64?: (trackId: string) => string;
 }
 
@@ -19,6 +24,125 @@ export function isAndroidYtDlpAvailable(): boolean {
   } catch {
     return false;
   }
+}
+
+export function hasAndroidNativeCachedAudio(trackId: string): boolean {
+  const bridge = getAndroidYtDlpBridge();
+  if (!bridge?.hasCachedAudio || !trackId.trim()) return false;
+  try {
+    return Boolean(bridge.hasCachedAudio(trackId.trim()));
+  } catch {
+    return false;
+  }
+}
+
+export function deleteAndroidNativeCachedAudio(trackId: string): boolean {
+  const bridge = getAndroidYtDlpBridge();
+  if (!bridge?.deleteCachedAudio || !trackId.trim()) return false;
+  try {
+    return Boolean(bridge.deleteCachedAudio(trackId.trim()));
+  } catch {
+    return false;
+  }
+}
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const step = 0x8000;
+  for (let i = 0; i < bytes.length; i += step) {
+    const slice = bytes.subarray(i, Math.min(i + step, bytes.length));
+    binary += String.fromCharCode(...slice);
+  }
+  return window.btoa(binary);
+}
+
+function extFromMimeOrType(mime?: string): string {
+  const m = (mime || '').toLowerCase();
+  if (m.includes('mpeg') || m.includes('mp3')) return 'mp3';
+  if (m.includes('webm')) return 'webm';
+  if (m.includes('opus')) return 'opus';
+  if (m.includes('ogg')) return 'ogg';
+  if (m.includes('flac')) return 'flac';
+  if (m.includes('wav')) return 'wav';
+  return 'm4a';
+}
+
+export async function stageOfflineBlobToAndroidNative(trackId: string, blob: Blob): Promise<boolean> {
+  const bridge = getAndroidYtDlpBridge();
+  if (
+    !trackId.trim() ||
+    !blob ||
+    blob.size < 262_144 ||
+    !bridge?.beginOfflineWrite ||
+    !bridge.appendOfflineChunk ||
+    !bridge.commitOfflineWrite
+  ) {
+    return false;
+  }
+  try {
+    if (bridge.hasCachedAudio?.(trackId.trim())) return true;
+    const ext = extFromMimeOrType(blob.type);
+    const token = bridge.beginOfflineWrite(trackId.trim(), ext);
+    if (!token) return false;
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const chunkSize = 192 * 1024;
+    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+      const slice = bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length));
+      const ok = bridge.appendOfflineChunk(token, uint8ToBase64(slice));
+      if (!ok) return false;
+    }
+    return Boolean(bridge.commitOfflineWrite(token, bytes.length));
+  } catch {
+    return false;
+  }
+}
+
+export function downloadAndroidDirectUrlToCache(params: {
+  url: string;
+  trackId: string;
+  durationSec?: number;
+  timeoutMs?: number;
+}): Promise<{ ok: boolean; mimeType?: string; bytes?: number; error?: string }> {
+  const bridge = getAndroidYtDlpBridge();
+  if (!bridge?.downloadUrlToOfflineCache || !params.url.startsWith('https://') || !params.trackId.trim()) {
+    return Promise.resolve({ ok: false, error: 'bridge_unavailable' });
+  }
+  const requestId = `natdl_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const timeoutMs = params.timeoutMs ?? 45_000;
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (res: { ok: boolean; mimeType?: string; bytes?: number; error?: string }) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      window.removeEventListener('kova-android-offline-download', handler as EventListener);
+      resolve(res);
+    };
+    const handler = (ev: Event) => {
+      const detail = (
+        ev as CustomEvent<{ requestId?: string; ok?: boolean; mimeType?: string; bytes?: number; error?: string }>
+      ).detail;
+      if (!detail || detail.requestId !== requestId) return;
+      finish({
+        ok: Boolean(detail.ok),
+        mimeType: detail.mimeType,
+        bytes: detail.bytes,
+        error: detail.error,
+      });
+    };
+    const timer = window.setTimeout(() => finish({ ok: false, error: 'timeout' }), timeoutMs);
+    window.addEventListener('kova-android-offline-download', handler as EventListener);
+    try {
+      bridge.downloadUrlToOfflineCache?.(
+        params.url.trim(),
+        params.trackId.trim(),
+        Math.max(0, Math.round(params.durationSec || 0)),
+        requestId,
+      );
+    } catch {
+      finish({ ok: false, error: 'bridge_throw' });
+    }
+  });
 }
 
 export function cancelAndroidYtDlpResolve(requestId?: string): boolean {

@@ -492,18 +492,29 @@ export function scoreTrackMatch(
   }
 
   const minTitleRequired = targetTitleTokens.length <= 2 ? 1.0 : 0.65;
-  const distinctiveTitleOnlyOk =
-    targetTitleTokens.length >= 3 &&
-    titleCoverage >= 0.85 &&
-    exactTitlePhrase &&
+  const targetCoreRaw = (target.title || '').replace(/\([^)]*\)/g, ' ').replace(/\[[^\]]*\]/g, ' ');
+  const targetCoreNorm = normalizeTrackMatchText(targetCoreRaw);
+  const targetCoreTokens = tokenizeMeaningful(targetCoreRaw);
+  let coreHits = 0;
+  for (const tok of targetCoreTokens) {
+    if (candTitleTokens.has(tok) || candCombinedTokens.has(tok)) coreHits += 1;
+  }
+  const coreTitleCoverage = targetCoreTokens.length > 0 ? coreHits / targetCoreTokens.length : 0;
+  const coreExactPhrase =
+    targetCoreNorm.length >= 6 && (candTitleNorm.includes(targetCoreNorm) || targetCoreNorm.includes(candTitleNorm));
+  const durWithinClose =
     typeof candidate.durationSec === 'number' &&
     typeof target.durationSec === 'number' &&
     target.durationSec >= 65 &&
     Math.abs(candidate.durationSec - target.durationSec) <= 18;
+  const distinctiveTitleOnlyOk =
+    durWithinClose &&
+    ((targetTitleTokens.length >= 3 && titleCoverage >= 0.85 && exactTitlePhrase) ||
+      (targetCoreTokens.length >= 3 && coreTitleCoverage >= 0.85 && (coreExactPhrase || coreTitleCoverage >= 1.0)));
   const accepted =
-    (exactTitlePhrase || titleCoverage >= minTitleRequired) &&
+    (exactTitlePhrase || coreExactPhrase || titleCoverage >= minTitleRequired || (distinctiveTitleOnlyOk && coreTitleCoverage >= 0.85)) &&
     (artistMatched || distinctiveTitleOnlyOk) &&
-    score >= 55;
+    score >= (distinctiveTitleOnlyOk ? 50 : 55);
 
   return {
     score: Math.round(score),

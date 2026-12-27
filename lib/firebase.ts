@@ -44,6 +44,7 @@ import {
 } from './auth-handoff';
 import { resolveAvailableAuthOrigin, resolveCurrentPublicWebOrigin } from './hosting';
 import { getAppRuntimeKind, readBrowserPlatformSignals } from './platform-env';
+import { isKnownPreviewClipUrl } from './sources-config';
 import type { ListeningEvent, Playlist, QualityMode, ThemeMode, Track } from './types';
 import {
   canAccessAdmin,
@@ -675,6 +676,14 @@ function clampNum(raw: unknown, min: number, max: number, fallback: number, roun
   return round ? Math.round(clamped) : clamped;
 }
 
+function toSafeIso(raw: unknown, fallback?: string): string {
+  const s = String(raw || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(s)) {
+    return s;
+  }
+  return fallback || new Date().toISOString();
+}
+
 function sanitizeTrackForCloudPlayback(track: Track): Record<string, unknown> {
   const safeCover = sanitizeFirestoreUrl(track.coverUrl, 600) || '/pwa-512x512.png';
   const safeCodec = VALID_CLOUD_CODECS.has(String(track.codec || '')) ? track.codec : 'AAC';
@@ -696,13 +705,13 @@ function sanitizeTrackForCloudPlayback(track: Track): Record<string, unknown> {
     synthPreset: String(track.synthPreset || 'solstice').slice(0, 40),
     liked: Boolean(track.liked),
     offlineCached: false,
-    addedAt: String(track.addedAt || new Date().toISOString()),
+    addedAt: toSafeIso(track.addedAt),
   };
   if (track.youtubeVideoId) safe.youtubeVideoId = String(track.youtubeVideoId).slice(0, 40);
   const safeStream = sanitizeFirestoreUrl(track.streamUrl, 900);
-  if (safeStream) safe.streamUrl = safeStream;
+  if (safeStream && !isKnownPreviewClipUrl(safeStream)) safe.streamUrl = safeStream;
   const safeDirect = sanitizeFirestoreUrl(track.directFullAudioUrl, 900);
-  if (safeDirect) safe.directFullAudioUrl = safeDirect;
+  if (safeDirect && !isKnownPreviewClipUrl(safeDirect)) safe.directFullAudioUrl = safeDirect;
   const safeExternal = sanitizeFirestoreUrl(track.externalUrl, 600);
   if (safeExternal) safe.externalUrl = safeExternal;
   if (track.genre) safe.genre = String(track.genre).slice(0, 80);
@@ -735,14 +744,16 @@ export async function savePlaybackStateToCloud(uid: string, state: CloudPlayback
           .map(sanitizeTrackForCloudPlayback)
       : [];
 
+    const safeCurrentTime = clampNum(state.currentTime, 0, 604800, 0);
+    const safeDurationSec = clampNum(state.durationSec, 0, 604800, 0, true);
     await setDoc(
       doc(getFirebaseDb(), 'users', uid),
       {
         uid,
         playbackState: {
           track: sanitizeTrackForCloudPlayback(state.track),
-          currentTime: Number.isFinite(state.currentTime) ? Math.max(0, Math.round(state.currentTime * 10) / 10) : 0,
-          durationSec: Number.isFinite(state.durationSec) ? Math.max(0, Math.round(state.durationSec)) : 0,
+          currentTime: Math.round(safeCurrentTime * 10) / 10,
+          durationSec: safeDurationSec,
           queue: safeQueue,
           userQueue: safeUserQueue,
           ...(safeQueueSource ? { queueSource: safeQueueSource } : {}),
@@ -750,12 +761,12 @@ export async function savePlaybackStateToCloud(uid: string, state: CloudPlayback
           repeat: state.repeat === 'all' || state.repeat === 'one' ? state.repeat : 'off',
           volume: Number.isFinite(state.volume) ? Math.max(0, Math.min(1, Number(state.volume.toFixed(3)))) : 1,
           isPlaying: Boolean(state.isPlaying),
-          savedAt: state.savedAt || new Date().toISOString(),
+          savedAt: toSafeIso(state.savedAt),
           deviceId: String(state.deviceId || 'unknown').slice(0, 64),
         },
         updatedAt: new Date().toISOString(),
       },
-      { merge: true },
+      { mergeFields: ['uid', 'playbackState', 'updatedAt'] },
     );
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
@@ -900,7 +911,7 @@ export async function saveTrackToCloud(uid: string, track: Track): Promise<void>
       addedAt: track.addedAt,
     };
     const safeStream = sanitizeFirestoreUrl(track.streamUrl, 900);
-    if (safeStream) payload.streamUrl = safeStream;
+    if (safeStream && !isKnownPreviewClipUrl(safeStream)) payload.streamUrl = safeStream;
     if (track.youtubeVideoId) payload.youtubeVideoId = track.youtubeVideoId.slice(0, 40);
     const safeVideoStream = sanitizeFirestoreUrl(track.videoStreamUrl, 900);
     if (safeVideoStream) payload.videoStreamUrl = safeVideoStream;
@@ -991,7 +1002,10 @@ export function subscribeUserTracks(uid: string, onTracks: (tracks: Track[]) => 
             fileSizeBytes: Number(data.fileSizeBytes || 0),
             coverUrl: String(data.coverUrl || '/covers/solstice-drift.jpg'),
             source: data.source || 'vault',
-            streamUrl: data.streamUrl ? String(data.streamUrl) : undefined,
+            streamUrl:
+              data.streamUrl && !isKnownPreviewClipUrl(String(data.streamUrl))
+                ? String(data.streamUrl)
+                : undefined,
             youtubeVideoId: data.youtubeVideoId ? String(data.youtubeVideoId) : undefined,
             videoStreamUrl: data.videoStreamUrl ? String(data.videoStreamUrl) : undefined,
             videoThumbnailUrl: data.videoThumbnailUrl ? String(data.videoThumbnailUrl) : undefined,
@@ -1655,6 +1669,9 @@ export async function recordVercelAnalyticsEvent(
   if (event.propsSummary) payload.propsSummary = event.propsSummary.slice(0, 300);
 
   if (typeof window === 'undefined') return;
+  const authUid = getFirebaseAuth().currentUser?.uid;
+  if (!authUid) return;
+  payload.uid = authUid;
   try {
     await setDoc(doc(getFirebaseDb(), 'analyticsEvents', safeId), payload);
   } catch {

@@ -129,7 +129,7 @@ function normalizeItunesTrack(raw: ItunesTrackRaw, genreOverride?: string): Trac
     fileSizeBytes,
     coverUrl: highResCover,
     source: 'backend',
-    streamUrl: raw.previewUrl || undefined,
+    streamUrl: undefined,
     genre: genreOverride || raw.primaryGenreName || 'Music',
     bpm: 84 + (hash % 54),
     explicit: raw.trackExplicitness === 'explicit',
@@ -165,7 +165,7 @@ function normalizeDeezerTrack(raw: DeezerTrackRaw, genreOverride?: string): Trac
     fileSizeBytes,
     coverUrl,
     source: 'backend',
-    streamUrl: raw.preview || undefined,
+    streamUrl: undefined,
     genre: genreOverride || 'Global Chart',
     bpm: 88 + (hash % 52),
     explicit: Boolean(raw.explicit_lyrics),
@@ -651,7 +651,7 @@ async function fetchSpotifyPublicPlaylistUncached(
             fileSizeBytes,
             coverUrl: bestCover,
             source: 'spotify',
-            streamUrl: previewByUri.get(uri) || undefined,
+            streamUrl: undefined,
             genre: playlistName,
             bpm: 92 + (hash % 46),
             explicit: td.contentRating?.label === 'EXPLICIT',
@@ -695,7 +695,7 @@ async function fetchSpotifyPublicPlaylistUncached(
           fileSizeBytes,
           coverUrl: playlistCover,
           source: 'spotify',
-          streamUrl: item.audioPreview?.url || undefined,
+          streamUrl: undefined,
           genre: playlistName,
           bpm: 92 + (hash % 46),
           explicit: Boolean(item.isExplicit),
@@ -1198,17 +1198,30 @@ async function resolveAudiusFullAudio(
 ): Promise<VerifiedDirectCandidate | null> {
   const query = cleanSpaces(`${cleanTitle} ${primaryArtist}`);
   if (!query) return null;
-  const searchRes = await fetchJsonWithStatus<{ data?: AudiusTrackRaw[] }>(
-    `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=KOVA`,
-    3200,
-  );
-  if (searchRes.outcome !== 'ok') {
+  const audiusHosts = ['https://api.audius.co', 'https://discoveryprovider.audius.co'];
+  let activeAudiusHost = audiusHosts[0];
+  let searchRes: Awaited<ReturnType<typeof fetchJsonWithStatus<{ data?: AudiusTrackRaw[] }>>> | null = null;
+  for (const host of audiusHosts) {
+    if (isUpstreamHostCoolingDown(host)) continue;
+    const res = await fetchJsonWithStatus<{ data?: AudiusTrackRaw[] }>(
+      `${host}/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=KOVA`,
+      3200,
+    );
+    if (res.outcome === 'ok') {
+      activeAudiusHost = host;
+      searchRes = res;
+      break;
+    }
+    recordUpstreamHostFailure(host, res.status, res.error);
+    searchRes = res;
+  }
+  if (!searchRes || searchRes.outcome !== 'ok') {
     diagnostics?.push({
       source: 'audius',
-      outcome: searchRes.outcome,
-      host: searchRes.host,
-      ...(searchRes.status !== null ? { status: searchRes.status } : {}),
-      ...(searchRes.error ? { error: searchRes.error } : {}),
+      outcome: searchRes?.outcome || 'circuit_open',
+      host: searchRes?.host || 'api.audius.co',
+      ...(searchRes?.status !== null && searchRes?.status !== undefined ? { status: searchRes.status } : {}),
+      ...(searchRes?.error ? { error: searchRes.error } : {}),
     });
     return null;
   }
@@ -1262,7 +1275,7 @@ async function resolveAudiusFullAudio(
   ranked.sort((a, b) => b.score - a.score);
   let unprobedFallback: VerifiedDirectCandidate | null = null;
   for (const cand of ranked.slice(0, 2)) {
-    const streamUrl = `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(cand.id)}/stream?app_name=KOVA`;
+    const streamUrl = `${activeAudiusHost}/v1/tracks/${encodeURIComponent(cand.id)}/stream?app_name=KOVA`;
     const probe = await probeFullAudioStreamUrl(streamUrl);
     if (probe === 'verified') {
       diagnostics?.push({ source: 'audius', outcome: 'hit', host: searchRes.host });
@@ -1619,7 +1632,7 @@ async function resolveInvidiousFullAudio(
 ): Promise<VerifiedDirectCandidate | null> {
   const query = cleanSpaces(`${primaryArtist} ${cleanTitle} audio`);
   if (!query) return null;
-  const instances = ['https://invidious.nerdvpn.de', 'https://invidious.tiekoetter.com'];
+  const instances = ['https://invidious.nerdvpn.de'];
 
   for (const host of instances) {
     const hostName = getHostFromUrl(host);
@@ -1758,7 +1771,16 @@ async function resolveJamendoFullAudio(
     return null;
   }
   const artistParam = primaryArtist ? `&artist_name=${encodeURIComponent(primaryArtist)}` : '';
-  const clientId = process.env.JAMENDO_CLIENT_ID || '56d30c95';
+  const clientId = (process.env.JAMENDO_CLIENT_ID || '').trim();
+  if (!clientId) {
+    diagnostics?.push({
+      source: 'jamendo',
+      outcome: 'circuit_open',
+      host: 'api.jamendo.com',
+      error: 'jamendo_key_not_configured',
+    });
+    return null;
+  }
   const searchRes = await fetchJsonWithStatus<{
     headers?: { status?: string; code?: number; error_message?: string };
     results?: JamendoTrackRaw[];
@@ -2241,13 +2263,20 @@ interface JioSaavnSearchSong {
 async function searchJioSaavnSongs(query: string, limit = 12): Promise<Track[]> {
   const q = query.trim();
   if (!q) return [];
-  const data = await fetchJsonWithTimeout<{
-    data?: { results?: JioSaavnSearchSong[] };
-  }>(
-    `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(q)}&limit=${Math.min(20, limit)}`,
-    2200,
-  );
-  const results = data?.data?.results || [];
+  const direct = await fetchJioSaavnDirectSearch(q, Math.min(20, limit), 2600).catch(() => null);
+  let results: JioSaavnSearchSong[] =
+    direct?.ok && Array.isArray(direct.results) ? (direct.results as unknown as JioSaavnSearchSong[]) : [];
+  if (results.length === 0 && !isUpstreamHostCoolingDown('https://saavn.sumit.co')) {
+    const mirror = await fetchJsonWithStatus<{ data?: { results?: JioSaavnSearchSong[] } }>(
+      `https://saavn.sumit.co/api/search/songs?query=${encodeURIComponent(q)}&limit=${Math.min(20, limit)}`,
+      2200,
+    );
+    if (mirror.outcome === 'ok' && Array.isArray(mirror.data?.data?.results)) {
+      results = mirror.data.data.results;
+    } else {
+      recordUpstreamHostFailure('https://saavn.sumit.co', mirror.status, mirror.error);
+    }
+  }
   const tracks: Track[] = [];
 
   for (const s of results) {

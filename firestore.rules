@@ -13,6 +13,8 @@ rules_version = '2';
 //           displayName (opt, 1..64), email (opt, matches verified auth email),
 //           theme (opt, dark|light), qualityMode (opt, enum),
 //           historyClearedAt (opt, ISO), playbackState (opt, validated map).
+//   Create enforces full strict schema; update validates affectedKeys() per-field
+//   so untouched legacy fields or legacy playbackState do not block profile syncs.
 //
 // Subcollection: users/{userId}/tracks/{trackId}
 //   Owner-only read/create/update/delete. trackId matches ^[a-zA-Z0-9_-]+$.
@@ -56,7 +58,7 @@ rules_version = '2';
 //
 // Collection: activityLogs/{logId}
 //   Admin read/delete. Signed-in owner append-only create (uid == request.auth.uid).
-//   logId must match act_(visit|play)_<13-digit-inverted-ms>_<suffix> within [-1h, +10m].
+//   logId must match act_(visit|play)_<13-digit-inverted-ms>_<suffix> within [-1h, +2m].
 //   Recent UTC createdAt & dayKey enforced. No update allowed.
 //
 // Collection: feedback/{feedbackId}
@@ -64,9 +66,9 @@ rules_version = '2';
 //   feedbackId must match fb-<suffix>. Recent UTC createdAt enforced. No update allowed.
 //
 // Collection: analyticsEvents/{eventId}
-//   Admin read/delete. Signed-in append-only create.
-//   eventId must match va_<13-digit-inverted-ms>_<suffix> within [-31d, +10m].
-//   UTC createdAt within [-31d, +10m] enforced. No update allowed.
+//   Admin read/delete. Signed-in owner append-only create (uid == request.auth.uid).
+//   eventId must match va_<13-digit-inverted-ms>_<suffix> within [-31d, +2m].
+//   UTC createdAt within [-31d, +2m] enforced. No update allowed.
 //
 // ===============================================================
 
@@ -109,7 +111,8 @@ service cloud.firestore {
     function hasVipInvite() {
       return hasVerifiedEmail()
         && exists(/databases/$(database)/documents/vipInvites/$(emailDocKey(request.auth.token.email)))
-        && get(/databases/$(database)/documents/vipInvites/$(emailDocKey(request.auth.token.email))).data.role == 'vip'
+        && get(/databases/$(database)/documents/vipInvites/$(emailDocKey(request.auth.token.email))).data.get('role', '') == 'vip'
+        && 'email' in get(/databases/$(database)/documents/vipInvites/$(emailDocKey(request.auth.token.email))).data
         && get(/databases/$(database)/documents/vipInvites/$(emailDocKey(request.auth.token.email))).data.email is string
         && get(/databases/$(database)/documents/vipInvites/$(emailDocKey(request.auth.token.email))).data.email.trim().lower() == request.auth.token.email.trim().lower();
     }
@@ -117,7 +120,7 @@ service cloud.firestore {
     function isUidVip() {
       return hasVerifiedEmail()
         && exists(/databases/$(database)/documents/roles/$(request.auth.uid))
-        && get(/databases/$(database)/documents/roles/$(request.auth.uid)).data.role == 'vip';
+        && get(/databases/$(database)/documents/roles/$(request.auth.uid)).data.get('role', '') == 'vip';
     }
 
     function isChosenOrAdmin() {
@@ -246,6 +249,7 @@ service cloud.firestore {
         && email.size() <= 160
         && (email == ''
           || (hasVerifiedEmail()
+            && email == email.trim()
             && email.trim().lower() == request.auth.token.email.trim().lower()));
     }
 
@@ -306,9 +310,17 @@ service cloud.firestore {
         && isValidId(t.id, 1, 128)
         && isStr(t.title, 1, 180)
         && isStr(t.artist, 1, 140)
+        && isStr(t.album, 1, 160)
         && isValidCodec(t.codec)
         && isValidTrackSource(t.source)
-        && isSafeUrl(t.coverUrl, 600);
+        && isSafeUrl(t.coverUrl, 600)
+        && isStr(t.synthPreset, 0, 40)
+        && isIsoDate(t.addedAt)
+        && isOptStr(t, 'youtubeVideoId', 40)
+        && isOptSafeUrl(t, 'streamUrl', 900)
+        && isOptSafeUrl(t, 'directFullAudioUrl', 900)
+        && isOptSafeUrl(t, 'externalUrl', 600)
+        && isOptStr(t, 'genre', 80);
     }
 
     function isValidPlaybackState(ps) {
@@ -370,6 +382,26 @@ service cloud.firestore {
         && isOptIsoDate(d, 'historyClearedAt')
         && (!('playbackState' in d) || isValidPlaybackState(d.playbackState))
         && isIsoDate(d.updatedAt);
+    }
+
+    // Validates partial/merge updates against affectedKeys() so pre-existing legacy
+    // top-level fields or an older playbackState do not permanently brick owner writes.
+    // Every added, modified, or removed key must be allowlisted and strictly validated.
+    function isValidUserProfileUpdate(existing, d, userId) {
+      let changed = d.diff(existing).affectedKeys();
+      return (!('uid' in existing) || existing.uid == userId)
+        && 'uid' in d && d.uid == userId
+        && 'updatedAt' in d && isIsoDate(d.updatedAt)
+        && changed.hasOnly([
+          'uid', 'displayName', 'email', 'theme', 'qualityMode',
+          'historyClearedAt', 'playbackState', 'updatedAt'
+        ])
+        && (!('displayName' in changed) || !('displayName' in d) || isStr(d.displayName, 1, 64))
+        && (!('email' in changed) || !('email' in d) || matchesAuthEmail(d.email))
+        && (!('theme' in changed) || !('theme' in d) || d.theme in ['dark', 'light'])
+        && (!('qualityMode' in changed) || !('qualityMode' in d) || isValidQualityMode(d.qualityMode))
+        && (!('historyClearedAt' in changed) || !('historyClearedAt' in d) || isIsoDate(d.historyClearedAt))
+        && (!('playbackState' in changed) || !('playbackState' in d) || isValidPlaybackState(d.playbackState));
     }
 
     function isValidTrack(d, userId, trackId) {
@@ -555,7 +587,7 @@ service cloud.firestore {
         && d.type in ['visit', 'play']
         && ((d.type == 'visit' && logId.matches('^act_visit_[0-9]{13}_[a-zA-Z0-9_-]{1,12}$'))
           || (d.type == 'play' && logId.matches('^act_play_[0-9]{13}_[a-zA-Z0-9_-]{1,12}$')))
-        && isValidInvertedMs(logId.split('_')[2], 3600000, 600000)
+        && isValidInvertedMs(logId.split('_')[2], 3600000, 120000)
         && isValidId(d.sessionId, 4, 128)
         && d.uid == request.auth.uid
         && isStr(d.displayName, 1, 64)
@@ -564,7 +596,7 @@ service cloud.firestore {
         && isOptStr(d, 'genre', 80)
         && isNearUtcDayKey(d.dayKey)
         && d.hourUtc is int && d.hourUtc >= 0 && d.hourUtc <= 23
-        && isUtcIsoInWindow(d.createdAt, duration.value(60, 'm'), duration.value(10, 'm'));
+        && isUtcIsoInWindow(d.createdAt, duration.value(60, 'm'), duration.value(2, 'm'));
     }
 
     function isValidFeedback(d, feedbackId) {
@@ -610,18 +642,19 @@ service cloud.firestore {
 
     function isValidAnalyticsEvent(d, eventId) {
       return d.keys().hasAll([
-          'id', 'kind', 'name', 'route', 'referrer', 'device', 'os',
+          'id', 'uid', 'kind', 'name', 'route', 'referrer', 'device', 'os',
           'browser', 'region', 'viewportWidth', 'sessionId', 'visitorId', 'createdAt'
         ])
         && d.keys().hasOnly([
-          'id', 'kind', 'name', 'route', 'referrer', 'utmSource', 'utmMedium', 'utmCampaign',
+          'id', 'uid', 'kind', 'name', 'route', 'referrer', 'utmSource', 'utmMedium', 'utmCampaign',
           'device', 'os', 'browser', 'region', 'viewportWidth', 'sessionId', 'visitorId',
           'durationMs', 'vitalName', 'vitalValue', 'propsSummary', 'createdAt'
         ])
         && isValidId(eventId, 18, 128)
         && eventId.matches('^va_[0-9]{13}_[a-zA-Z0-9_-]{1,12}$')
-        && isValidInvertedMs(eventId.split('_')[1], 2678400000, 600000)
+        && isValidInvertedMs(eventId.split('_')[1], 2678400000, 120000)
         && d.id == eventId
+        && d.uid == request.auth.uid
         && d.kind in ['pageview', 'event', 'vital']
         && isStr(d.name, 1, 80)
         && isStr(d.route, 1, 200)
@@ -640,7 +673,7 @@ service cloud.firestore {
         && (!('vitalName' in d) || d.vitalName in ['LCP', 'INP', 'CLS', 'FCP', 'TTFB'])
         && isOptNum(d, 'vitalValue', 0, 600000)
         && isOptStr(d, 'propsSummary', 300)
-        && isUtcIsoInWindow(d.createdAt, duration.value(31, 'd'), duration.value(10, 'm'));
+        && isUtcIsoInWindow(d.createdAt, duration.value(31, 'd'), duration.value(2, 'm'));
     }
 
     // -------------------------------------------------------------------------
@@ -651,8 +684,7 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isOwner(userId) && isValidUserProfile(request.resource.data, userId);
       allow update: if isOwner(userId)
-        && isValidUserProfile(request.resource.data, userId)
-        && (!('uid' in resource.data) || resource.data.uid == userId);
+        && isValidUserProfileUpdate(resource.data, request.resource.data, userId);
       allow delete: if isOwner(userId);
 
       match /tracks/{trackId} {
@@ -713,7 +745,8 @@ service cloud.firestore {
         || (hasVerifiedEmail()
           && inviteId == emailDocKey(request.auth.token.email)
           && (resource == null
-            || (resource.data.email is string
+            || ('email' in resource.data
+              && resource.data.email is string
               && resource.data.email.trim().lower() == request.auth.token.email.trim().lower())));
       allow list, delete: if isAdmin();
       allow create: if isAdmin() && isValidVipInvite(request.resource.data, inviteId);
@@ -744,7 +777,7 @@ service cloud.firestore {
         && isValidPresence(request.resource.data, sessionId)
         && ('uid' in resource.data)
         && resource.data.uid == request.auth.uid
-        && request.resource.data.sessionId == resource.data.sessionId;
+        && (!('sessionId' in resource.data) || request.resource.data.sessionId == resource.data.sessionId);
     }
 
     match /onlineDirectory/{sessionId} {
@@ -754,7 +787,7 @@ service cloud.firestore {
         && isValidOnlineDirectory(request.resource.data, sessionId)
         && ('uid' in resource.data)
         && resource.data.uid == request.auth.uid
-        && request.resource.data.sessionId == resource.data.sessionId;
+        && (!('sessionId' in resource.data) || request.resource.data.sessionId == resource.data.sessionId);
     }
 
     match /activityLogs/{logId} {

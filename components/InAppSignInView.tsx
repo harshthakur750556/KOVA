@@ -275,7 +275,7 @@ export function InAppSignInView({
       >
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <KovaTerracottaBurst className="w-7 h-7" />
+            <KovaLogo size={24} animated={false} className="text-[var(--kova-signal)]" />
             <span className="font-editorial text-[26px] tracking-[-0.02em] text-[var(--kova-text)] leading-none">
               KOVA Account
             </span>
@@ -363,14 +363,13 @@ export function InAppSignInView({
       className="min-h-[calc(100dvh-7.5rem)] w-full flex items-center justify-center py-3 sm:py-6 px-1"
     >
       <div className="w-full max-w-[440px] lg:max-w-[920px] rounded-[28px] bg-[#141413] border border-white/[0.07] p-5 sm:p-7 lg:p-8 shadow-[0_28px_80px_rgba(0,0,0,0.65)] text-[#f4f3ee]">
-        {/* Top Brand Row: Terracotta Burst + Editorial Serif KOVA */}
+        {/* Top Brand Row: Clean KOVA Infinity Mark + Editorial Serif KOVA */}
         <div className="flex items-center justify-between mb-6 lg:mb-8">
-          <div className="flex items-center gap-2.5">
-            <KovaTerracottaBurst className="w-7 h-7" />
+          <div className="flex items-center gap-2.5 dark [--kova-signal:#e86f3f] [--kova-on-signal:#111113]">
+            <KovaLogo size={22} animated={false} className="text-[#f4f3ee]" />
             <span className="font-editorial text-[28px] tracking-[-0.025em] leading-none text-[#f4f3ee]">
               KOVA
             </span>
-            <KovaLogo size={16} animated={false} className="text-[#f4f3ee]/60 hidden sm:block ml-1" />
           </div>
           {onBackToPlayer && (
             <button
@@ -387,9 +386,14 @@ export function InAppSignInView({
 
         {/* Mobile stacked layout / Desktop sleek 2-column split */}
         <div className="grid grid-cols-1 lg:grid-cols-[1.06fr_1fr] gap-7 lg:gap-10 items-center">
-          {/* Center Reference-Matched Art Card */}
-          <div className="rounded-[28px] bg-[#2a2a28] border border-white/[0.05] px-6 py-8 sm:py-10 lg:py-14 flex items-center justify-center aspect-[1/1.02] lg:aspect-auto lg:min-h-[420px]">
-            <KovaEditorialMusicArt />
+          {/* Center Animated KOVA Logo Card (Poseidon → Bird → Infinity) */}
+          <div className="dark [--kova-signal:#e86f3f] [--kova-on-signal:#111113] rounded-[28px] bg-[#2a2a28] border border-white/[0.06] px-6 py-10 sm:py-12 lg:py-16 flex flex-col items-center justify-center aspect-[16/10] lg:aspect-auto lg:min-h-[420px]">
+            <KovaLogo
+              size={120}
+              animated
+              bootSequence
+              className="w-full max-w-[260px] sm:max-w-[300px] h-auto text-[#f4f3ee]"
+            />
           </div>
 
           {/* Auth Column */}

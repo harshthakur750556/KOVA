@@ -1,3 +1,5 @@
+import { deleteAndroidNativeCachedAudio } from './android-ytdlp-bridge';
+
 const DB_NAME = 'kova-offline-vault';
 const DB_VERSION = 2;
 const AUDIO_STORE = 'audio_blobs';
@@ -432,6 +434,11 @@ export async function touchOfflineAudioRecord(
 }
 
 export async function removeOfflineAudioBlob(trackId: string): Promise<boolean> {
+  try {
+    deleteAndroidNativeCachedAudio(trackId);
+  } catch {
+    /* ignore non-android */
+  }
   const db = await openVaultDb();
   if (!db) return false;
   return new Promise((resolve) => {
@@ -503,6 +510,7 @@ export async function removeOfflineTracksForPlaylist(
   const rows = await readAllMetaRows(db);
   if (!rows || rows.length === 0) return 0;
   const targetSet = new Set(trackIds);
+  const deletedIds: string[] = [];
   return new Promise((resolve) => {
     let purgedCount = 0;
     try {
@@ -520,10 +528,20 @@ export async function removeOfflineTracksForPlaylist(
         } else {
           audioStore.delete(row.trackId);
           metaStore.delete(row.trackId);
+          deletedIds.push(row.trackId);
           purgedCount += 1;
         }
       }
-      tx.oncomplete = () => resolve(purgedCount);
+      tx.oncomplete = () => {
+        for (const id of deletedIds) {
+          try {
+            deleteAndroidNativeCachedAudio(id);
+          } catch {
+            /* ignore non-android */
+          }
+        }
+        resolve(purgedCount);
+      };
       tx.onerror = () => resolve(0);
       tx.onabort = () => resolve(0);
     } catch {
@@ -564,7 +582,16 @@ export async function evictIfOverBudget(incomingBytes: number): Promise<void> {
         audioStore.delete(id);
         metaStore.delete(id);
       }
-      tx.oncomplete = () => resolve();
+      tx.oncomplete = () => {
+        for (const id of victims) {
+          try {
+            deleteAndroidNativeCachedAudio(id);
+          } catch {
+            /* ignore non-android */
+          }
+        }
+        resolve();
+      };
       tx.onerror = () => resolve();
       tx.onabort = () => resolve();
     } catch {

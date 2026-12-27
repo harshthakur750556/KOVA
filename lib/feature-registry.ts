@@ -97,8 +97,8 @@ export const FEATURE_REGISTRY: readonly FeatureRegistryEntry[] = [
     category: 'sources',
     channel: 'stable_and_beta',
     platforms: ['web', 'desktop', 'android'],
-    description: 'Primary high-bitrate Indian & international catalog search and stream resolver.',
-    bridgeOrApi: '/api/saavn',
+    description: 'Primary high-bitrate Indian & international catalog search and stream resolver (direct DES on phone IP).',
+    bridgeOrApi: '/api/full-audio',
   },
   {
     id: 'source_audius',

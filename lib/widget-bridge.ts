@@ -207,17 +207,24 @@ export function buildWidgetStateSnapshot(params: {
   };
 
   if (activePl) {
-    for (const id of activePl.trackIds) {
+    const validPlIds = activePl.trackIds.filter((id) => Boolean(id && trackMap.has(id)));
+    const curPlIdx = params.currentTrack ? validPlIds.indexOf(params.currentTrack.id) : -1;
+    let startIdx = 0;
+    if (curPlIdx >= MAX_WIDGET_TRACKS_PER_SNAPSHOT) {
+      // Slide window to keep the active track and its surrounding neighbors in true playlist order
+      const half = Math.floor(MAX_WIDGET_TRACKS_PER_SNAPSHOT / 2);
+      startIdx = Math.max(0, Math.min(curPlIdx - half, validPlIds.length - MAX_WIDGET_TRACKS_PER_SNAPSHOT));
+    }
+    for (let i = startIdx; i < validPlIds.length; i++) {
       if (orderedIds.length >= MAX_WIDGET_TRACKS_PER_SNAPSHOT) break;
-      pushTrackId(id);
+      pushTrackId(validPlIds[i]);
     }
   }
   if (params.currentTrack && trackMap.has(params.currentTrack.id) && !seen.has(params.currentTrack.id)) {
     if (orderedIds.length >= MAX_WIDGET_TRACKS_PER_SNAPSHOT) {
-      const removed = orderedIds.pop();
-      if (removed) seen.delete(removed);
+      orderedIds.pop();
     }
-    orderedIds.unshift(params.currentTrack.id);
+    orderedIds.push(params.currentTrack.id);
     seen.add(params.currentTrack.id);
   }
   for (const t of params.allTracks) {
@@ -270,11 +277,18 @@ export function buildWidgetStateSnapshot(params: {
   };
 }
 
-export function buildAndroidWidgetPayloadJson(snapshot: WidgetStateSnapshot): string {
+export function buildAndroidWidgetPayloadJson(snapshot: WidgetStateSnapshot, allTracks?: Track[]): string {
   const activeTrackIdx = snapshot.currentTrack
     ? snapshot.tracks.findIndex((t) => t.id === snapshot.currentTrack!.id)
     : -1;
   const trackMap = new Map(snapshot.tracks.map((t) => [t.id, t]));
+  if (allTracks && allTracks.length > 0) {
+    for (const t of allTracks) {
+      if (!trackMap.has(t.id)) {
+        trackMap.set(t.id, toWidgetTrackSnapshot(t));
+      }
+    }
+  }
   const playlists = snapshot.playlists.slice(0, MAX_WIDGET_PLAYLISTS).map((pl) => ({
     id: pl.id,
     name: pl.name,

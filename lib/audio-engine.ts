@@ -8,6 +8,7 @@ import {
   buildPreferredSourceOrder,
   getDefaultSourcesState,
   isFullLengthDuration,
+  isKnownPreviewClipUrl,
   serializeSourcesQueryParams,
 } from './sources-config';
 import { resolveApiUrl } from './api-url';
@@ -26,8 +27,10 @@ import {
 import { shouldAutoRecoverBackgroundPause } from './background-daemon';
 import {
   cancelAndroidYtDlpResolve,
+  hasAndroidNativeCachedAudio,
   isAndroidYtDlpAvailable,
   resolveAndroidYtDlpAudioUrl,
+  stageOfflineBlobToAndroidNative,
 } from './android-ytdlp-bridge';
 import {
   handoffNativeStreamPlayback,
@@ -121,7 +124,11 @@ export function loadYouTubeIframeApi(): Promise<YTNamespace | null> {
   if (ytApiPromise) return ytApiPromise;
 
   ytApiPromise = new Promise((resolve) => {
-    const timeout = setTimeout(() => resolve(window.YT?.Player ? window.YT : null), 6500);
+    const finishFail = () => {
+      ytApiPromise = null;
+      resolve(window.YT?.Player ? window.YT : null);
+    };
+    const timeout = setTimeout(finishFail, 6500);
     const prevReady = window.onYouTubeIframeAPIReady;
     window.onYouTubeIframeAPIReady = () => {
       clearTimeout(timeout);
@@ -135,7 +142,12 @@ export function loadYouTubeIframeApi(): Promise<YTNamespace | null> {
       tag.async = true;
       tag.onerror = () => {
         clearTimeout(timeout);
-        resolve(null);
+        try {
+          tag.remove();
+        } catch {
+          /* ignore */
+        }
+        finishFail();
       };
       document.head.appendChild(tag);
     }
@@ -464,7 +476,7 @@ export class KovaAudioEngine {
                 ? findBitrate(/96/) || findBitrate(/128/) || dl[0]
                 : findBitrate(/320/) || findBitrate(/160/) || dl[dl.length - 1];
             const link = (best?.url || best?.link || '').trim().replace(/^http:\/\//i, 'https://');
-            if (!link.startsWith('https://')) continue;
+            if (!link.startsWith('https://') || isKnownPreviewClipUrl(link)) continue;
             const bitrateTag = /_320\b/.test(link)
               ? '320K'
               : /_160\b/.test(link)
@@ -1966,6 +1978,9 @@ export class KovaAudioEngine {
               'info',
             );
             this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
+            if (typeof window !== 'undefined' && (window as unknown as { KovaAndroidYtDlp?: unknown }).KovaAndroidYtDlp && !hasAndroidNativeCachedAudio(track.id)) {
+              void stageOfflineBlobToAndroidNative(track.id, cachedBlob);
+            }
             await this.loadHtmlAudioUrl(this.activeObjectUrl, autoPlay, seq, false);
             return;
           }
@@ -2378,7 +2393,7 @@ export class KovaAudioEngine {
    */
   public async switchTrackSource(
     target: AudioSourceId | 'next_match',
-  ): Promise<{ ok: boolean; sourceLabel: string | null }> {
+  ): Promise<{ ok: boolean; sourceLabel: string | null; cancelled?: boolean }> {
     const track = this.currentTrack;
     if (!track || this.disposed || typeof window === 'undefined') {
       return { ok: false, sourceLabel: this.activeSourceLabel };
@@ -2491,7 +2506,7 @@ export class KovaAudioEngine {
         false,
       );
       if (this.disposed || this.currentTrack?.id !== switchTrackId || this.loadSeq !== startLoadSeq) {
-        return { ok: false, sourceLabel: this.activeSourceLabel };
+        return { ok: false, sourceLabel: this.activeSourceLabel, cancelled: true };
       }
 
       const directList = this.normalizeDirectCandidates(audioRes);
@@ -2503,20 +2518,21 @@ export class KovaAudioEngine {
         // 1. Prefer NATIVE background-capable direct streams FIRST (Android yt-dlp -> server yt-dlp -> Piped/Invidious)
         //    so closing the app keeps playing just like JioSaavn instead of dying inside a YouTube WebView iframe!
         if (isAndroidYtDlpAvailable()) {
+          const targetVid = ytList[0] || this.ytCandidates[0] || track.youtubeVideoId;
           const androidDirectUrl = await this.resolveAndroidYtDlpWithCancel(
             {
-              videoId: ytList[0] || this.ytCandidates[0] || track.youtubeVideoId,
+              videoId: targetVid,
               query: `${track.artist} ${track.title}`.trim(),
               title: track.title,
               artist: track.artist,
               durationSec: track.durationSec,
-              timeoutMs: 45_000,
+              timeoutMs: targetVid ? 35_000 : 15_000,
             },
             seq,
             () => !this.disposed && this.currentTrack?.id === switchTrackId && this.loadSeq === startLoadSeq,
           );
           if (this.disposed || this.currentTrack?.id !== switchTrackId || this.loadSeq !== startLoadSeq) {
-            return { ok: false, sourceLabel: prevSourceLabel };
+            return { ok: false, sourceLabel: prevSourceLabel, cancelled: true };
           }
           if (androidDirectUrl) {
             this.loadSeq = seq;
@@ -2600,6 +2616,16 @@ export class KovaAudioEngine {
           await this.startYouTubeCandidatesPlayback(track, rotatedYt, shouldPlay, seq);
           return { ok: true, sourceLabel: this.activeSourceLabel };
         }
+        logBetaEvent(
+          'SOURCE_SWITCH',
+          'switch_track_source_no_match',
+          {
+            trackId: track.id,
+            target: 'youtube_music',
+            keptSource: prevSourceLabel,
+          },
+          'warn',
+        );
         return { ok: false, sourceLabel: prevSourceLabel };
       }
 
@@ -2621,7 +2647,7 @@ export class KovaAudioEngine {
         }
 
         if (this.disposed || this.currentTrack?.id !== switchTrackId || this.loadSeq !== startLoadSeq) {
-          return { ok: false, sourceLabel: prevSourceLabel };
+          return { ok: false, sourceLabel: prevSourceLabel, cancelled: true };
         }
         if (exactMatch) {
           this.loadSeq = seq;

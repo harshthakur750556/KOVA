@@ -134,6 +134,8 @@ export class KovaBackgroundDaemon {
   private lastPositionSec = 0;
   private lastPositionSyncAtMs = 0;
   private lastPlaybackRate = 1;
+  private hasSyncedPlayingToAndroid = false;
+  private lastAndroidSyncSig = '';
   private boundVisibilityHandler: (() => void) | null = null;
   private boundBlurHandler: (() => void) | null = null;
   private boundPageHideHandler: (() => void) | null = null;
@@ -208,7 +210,6 @@ export class KovaBackgroundDaemon {
         );
         const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
         if (hasNativeAndroidBridge || /Android|iPhone|iPad|iPod|Mobile|wv|Capacitor/i.test(ua)) {
-          this.syncNativeBridges();
           return;
         }
         this.syncKeepAliveForEnvironment();
@@ -528,6 +529,12 @@ export class KovaBackgroundDaemon {
 
       if (this.enabled && this.isPlaying) {
         this.cancelPendingAndroidStop();
+        const sig = `1|1|${this.lastTrack?.id || ''}|${this.lastStreamUrl || ''}`;
+        if (!immediateStop && sig === this.lastAndroidSyncSig) {
+          return;
+        }
+        this.hasSyncedPlayingToAndroid = true;
+        this.lastAndroidSyncSig = sig;
         pushSync(
           true,
           true,
@@ -540,6 +547,16 @@ export class KovaBackgroundDaemon {
 
       if (!this.enabled || immediateStop) {
         this.cancelPendingAndroidStop();
+        // Never spam ACTION_BG_STOP on cold boot before any playing state was ever sent.
+        if (!this.hasSyncedPlayingToAndroid && !immediateStop) {
+          return;
+        }
+        const sig = `${this.enabled ? '1' : '0'}|0|${this.lastTrack?.id || ''}`;
+        if (!immediateStop && sig === this.lastAndroidSyncSig) {
+          return;
+        }
+        this.hasSyncedPlayingToAndroid = false;
+        this.lastAndroidSyncSig = sig;
         pushSync(
           this.enabled,
           false,
@@ -550,11 +567,18 @@ export class KovaBackgroundDaemon {
         return;
       }
 
+      // Cold boot paused state: don't schedule ACTION_BG_STOP if we never started the service.
+      if (!this.hasSyncedPlayingToAndroid) {
+        return;
+      }
+
       // Debounce stopping KovaMediaPlaybackService so transient buffering/track switches don't kill background audio
       if (!this.androidStopTimer) {
         this.androidStopTimer = setTimeout(() => {
           this.androidStopTimer = null;
-          if ((this.enabled && this.isPlaying) || this.handedOffToNative) return;
+          if ((this.enabled && this.isPlaying) || this.handedOffToNative || !this.hasSyncedPlayingToAndroid) return;
+          this.hasSyncedPlayingToAndroid = false;
+          this.lastAndroidSyncSig = `${this.enabled ? '1' : '0'}|0|${this.lastTrack?.id || ''}`;
           try {
             const bridge = (window as unknown as { KovaAndroidBackground?: AndroidBackgroundBridge })
               .KovaAndroidBackground;
@@ -588,18 +612,20 @@ export class KovaBackgroundDaemon {
     }
   }
 
-  public syncStreamPosition(streamUrl: string | null | undefined, positionSec: number) {
+  public syncStreamPosition(streamUrl: string | null | undefined, positionSec: number, force = false) {
     if (typeof window === 'undefined' || !this.enabled || !this.isPlaying || this.handedOffToNative) return;
     const cleanUrl = streamUrl && streamUrl.startsWith('https://') ? streamUrl : null;
     const urlChanged = Boolean(cleanUrl && cleanUrl !== this.lastStreamUrl);
     if (cleanUrl) {
       this.lastStreamUrl = cleanUrl;
     }
+    const prevPos = this.lastPositionSec;
     if (Number.isFinite(positionSec) && positionSec >= 0) {
       this.lastPositionSec = positionSec;
     }
     const nowMs = Date.now();
-    if (!urlChanged && nowMs - this.lastPositionSyncAtMs < 15_000) return;
+    const firstMeaningfulTick = this.lastPositionSec >= 1 && (prevPos < 1 || this.lastPositionSyncAtMs === 0);
+    if (!force && !urlChanged && !firstMeaningfulTick && nowMs - this.lastPositionSyncAtMs < 3_500) return;
     this.lastPositionSyncAtMs = nowMs;
 
     try {
