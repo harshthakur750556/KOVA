@@ -1386,7 +1386,7 @@ export async function handleClientIndependentApiFallback(
         name,
         imageUrl: topTracks[0]?.coverUrl || '/pwa-512x512.png',
         genre: topTracks[0]?.genre || 'Music',
-        source: strictItunes.length > 0 ? 'itunes' : 'audius',
+        source: 'itunes',
         topTracks,
       },
       latestReleases: [...topTracks].sort((a, b) => (b.year || 0) - (a.year || 0)).slice(0, 10),
