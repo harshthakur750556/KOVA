@@ -445,6 +445,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Cache Gradle dependencies & wrapper
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: android-gradle-${{ runner.os }}-${{ hashFiles('package.json', 'scripts/configure-android-project.mjs') }}
+          restore-keys: |
+            android-gradle-${{ runner.os }}-
       - name: Install dependencies & Capacitor Android toolchain
         run: |
           set -euo pipefail
@@ -553,7 +562,26 @@ jobs:
           set -euo pipefail
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          GRADLE_LOG="$(mktemp)"
+          GRADLE_OK=false
+          for attempt in 1 2 3; do
+            if ./gradlew assembleRelease --no-daemon 2>&1 | tee "$GRADLE_LOG"; then
+              GRADLE_OK=true
+              break
+            fi
+            if [ "$attempt" -lt 3 ] && grep -Eq "429|Too Many Requests|502|503|504|Read timed out|Connection reset|Connect timed out|Could not GET" "$GRADLE_LOG"; then
+              WAIT_SEC=$((attempt * 30))
+              echo "::warning::Gradle hit transient Maven/network error on attempt ${attempt}/3 (e.g. HTTP 429). Retrying in ${WAIT_SEC}s..."
+              sleep "$WAIT_SEC"
+            else
+              break
+            fi
+          done
+          rm -f "$GRADLE_LOG"
+          if [ "$GRADLE_OK" != "true" ]; then
+            echo "Error: Gradle assembleRelease failed."
+            exit 1
+          fi
           APK_FILE=$(find app/build/outputs/apk/release -name "*.apk" ! -name "*-unsigned.apk" | head -n 1)
           if [ -z "$APK_FILE" ]; then
             echo "Error: Signed release APK was not produced in app/build/outputs/apk/release"
@@ -583,7 +611,7 @@ jobs:
             echo "Verifying APK signature with $BUILD_TOOLS_DIR/apksigner..."
             VERIFY_OUT="$("$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 24 --verbose --print-certs "$APK_FILE")"
             printf '%s\n' "$VERIFY_OUT"
-            SIGNING_CERT_SHA256="$(printf '%s\n' "$VERIFY_OUT" | sed -nE 's/^[[:space:]]*Signer #1 certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*/\1/ip' | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+            SIGNING_CERT_SHA256="$(printf '%s\n' "$VERIFY_OUT" | sed -nE 's/.*certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*/\1/ip' | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
             if ! printf '%s' "$SIGNING_CERT_SHA256" | grep -Eq '^[0-9a-f]{64}$'; then
               echo "::warning::Could not parse 64-char hex signingCertSha256 from apksigner output."
               SIGNING_CERT_SHA256=""
@@ -653,6 +681,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Cache Gradle dependencies & wrapper
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: android-gradle-${{ runner.os }}-${{ hashFiles('package.json', 'scripts/configure-android-project.mjs') }}
+          restore-keys: |
+            android-gradle-${{ runner.os }}-
       - name: Install dependencies & Capacitor Android toolchain
         run: |
           set -euo pipefail
@@ -760,7 +797,26 @@ jobs:
           set -euo pipefail
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          GRADLE_LOG="$(mktemp)"
+          GRADLE_OK=false
+          for attempt in 1 2 3; do
+            if ./gradlew assembleRelease --no-daemon 2>&1 | tee "$GRADLE_LOG"; then
+              GRADLE_OK=true
+              break
+            fi
+            if [ "$attempt" -lt 3 ] && grep -Eq "429|Too Many Requests|502|503|504|Read timed out|Connection reset|Connect timed out|Could not GET" "$GRADLE_LOG"; then
+              WAIT_SEC=$((attempt * 30))
+              echo "::warning::Gradle hit transient Maven/network error on attempt ${attempt}/3 (e.g. HTTP 429). Retrying in ${WAIT_SEC}s..."
+              sleep "$WAIT_SEC"
+            else
+              break
+            fi
+          done
+          rm -f "$GRADLE_LOG"
+          if [ "$GRADLE_OK" != "true" ]; then
+            echo "Error: Gradle assembleRelease failed."
+            exit 1
+          fi
           APK_FILE=$(find app/build/outputs/apk/release -name "*.apk" ! -name "*-unsigned.apk" | head -n 1)
           if [ -z "$APK_FILE" ]; then
             echo "Error: Signed Beta release APK was not produced in app/build/outputs/apk/release"
@@ -787,7 +843,7 @@ jobs:
             fi
             VERIFY_OUT="$("$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 24 --verbose --print-certs "$APK_FILE")"
             printf '%s\n' "$VERIFY_OUT"
-            SIGNING_CERT_SHA256="$(printf '%s\n' "$VERIFY_OUT" | sed -nE 's/^[[:space:]]*Signer #1 certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*/\1/ip' | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+            SIGNING_CERT_SHA256="$(printf '%s\n' "$VERIFY_OUT" | sed -nE 's/.*certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*/\1/ip' | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
             if ! printf '%s' "$SIGNING_CERT_SHA256" | grep -Eq '^[0-9a-f]{64}$'; then
               echo "::warning::Could not parse 64-char hex signingCertSha256 from Beta apksigner output."
               SIGNING_CERT_SHA256=""
