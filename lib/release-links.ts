@@ -108,6 +108,16 @@ export function buildCanonicalLatestDownloadUrl(repo: string, fileName: string):
   return `https://github.com/${cleanRepo}/releases/latest/download/${encodeURIComponent(fileName)}`;
 }
 
+export function buildDirectTagLatestDownloadUrl(repo: string, fileName: string): string {
+  const cleanRepo = repo.replace(/^\/+|\/+$/g, '');
+  return `https://github.com/${cleanRepo}/releases/download/latest/${encodeURIComponent(fileName)}`;
+}
+
+export function buildCanonicalManifestUrl(repo: string, isBeta: boolean): string {
+  const manifestName = isBeta ? 'android-beta-version.json' : 'android-version.json';
+  return buildCanonicalLatestDownloadUrl(repo, manifestName);
+}
+
 export function buildGitHubReleasesPageUrl(repo: string): string {
   const cleanRepo = repo.replace(/^\/+|\/+$/g, '');
   return `https://github.com/${cleanRepo}/releases`;
@@ -471,125 +481,384 @@ export function resolveReleaseTargets(params: {
   });
 }
 
+export interface ExtendedAndroidManifestInfo extends AndroidReleaseVersionInfo {
+  sizeBytes?: number | null;
+  sha256?: string | null;
+  minSdkVersion?: number | null;
+  releaseNotes?: string | null;
+}
+
+export function isTrustedGitHubHttpsUrl(rawUrl: string | null | undefined): boolean {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    return (
+      parsed.hostname === 'github.com' ||
+      parsed.hostname.endsWith('.githubusercontent.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeManifestFileName(raw: string | null | undefined): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.includes('/') || trimmed.includes('\\') || trimmed.includes('..')) {
+    return null;
+  }
+  return trimmed;
+}
+
+function sanitizeReleaseNotes(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return null;
+  return cleaned.length > 160 ? `${cleaned.slice(0, 157).trimEnd()}...` : cleaned;
+}
+
+export function parseAndroidVersionManifest(
+  raw: unknown,
+  options: {
+    repo: string;
+    fallbackFileName: string;
+    fallbackDownloadUrl?: string | null;
+    defaultBeta: boolean;
+  },
+): ExtendedAndroidManifestInfo | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const rawVersionName = typeof obj.versionName === 'string' ? obj.versionName.trim() : '';
+  if (!rawVersionName) return null;
+
+  const expectedPkg = options.defaultBeta ? 'com.xeno.kova.beta' : 'com.xeno.kova';
+  const rawPkg = typeof obj.packageName === 'string' ? obj.packageName.trim() : '';
+  const rawIsBeta = typeof obj.isBetaClone === 'boolean' ? obj.isBetaClone : null;
+
+  // Enforce strict dual-channel isolation between stable and beta manifests
+  if (options.defaultBeta) {
+    if (rawPkg === 'com.xeno.kova' || rawIsBeta === false) return null;
+  } else {
+    if (rawPkg === 'com.xeno.kova.beta' || rawIsBeta === true) return null;
+  }
+
+  const fileName =
+    sanitizeManifestFileName(obj.fileName as string | undefined) || options.fallbackFileName;
+
+  const rawDownloadUrl = typeof obj.downloadUrl === 'string' ? obj.downloadUrl.trim() : '';
+  const downloadUrl = isTrustedGitHubHttpsUrl(rawDownloadUrl)
+    ? rawDownloadUrl
+    : isTrustedGitHubHttpsUrl(options.fallbackDownloadUrl)
+      ? String(options.fallbackDownloadUrl)
+      : buildDirectTagLatestDownloadUrl(options.repo, fileName);
+
+  const versionCode =
+    typeof obj.versionCode === 'number' && Number.isFinite(obj.versionCode)
+      ? Math.trunc(obj.versionCode)
+      : null;
+
+  const buildDate =
+    typeof obj.buildDate === 'string' && obj.buildDate.trim() ? obj.buildDate.trim() : null;
+
+  const sizeBytes =
+    typeof obj.sizeBytes === 'number' && Number.isFinite(obj.sizeBytes) && obj.sizeBytes > 0
+      ? Math.trunc(obj.sizeBytes)
+      : null;
+
+  const rawSha = typeof obj.sha256 === 'string' ? obj.sha256.trim().toLowerCase() : '';
+  const sha256 = /^[a-f0-9]{64}$/.test(rawSha) ? rawSha : null;
+
+  const minSdkVersion =
+    typeof obj.minSdkVersion === 'number' &&
+    Number.isFinite(obj.minSdkVersion) &&
+    obj.minSdkVersion > 0
+      ? Math.trunc(obj.minSdkVersion)
+      : null;
+
+  const releaseNotes = sanitizeReleaseNotes(obj.releaseNotes);
+
+  const result: ExtendedAndroidManifestInfo = {
+    versionName: rawVersionName,
+    versionCode,
+    buildDate,
+    fileName,
+    downloadUrl,
+    packageName: rawPkg || expectedPkg,
+    isBetaClone: rawIsBeta ?? options.defaultBeta,
+    sizeBytes,
+    sha256,
+    minSdkVersion,
+    releaseNotes,
+  };
+
+  if (typeof obj.persistentKeystore === 'boolean') {
+    result.persistentKeystore = obj.persistentKeystore;
+  }
+
+  return result;
+}
+
+export async function fetchCanonicalAndroidManifest(params: {
+  repo: string;
+  isBeta: boolean;
+  fallbackFileName: string;
+  fallbackDownloadUrl?: string | null;
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+}): Promise<ExtendedAndroidManifestInfo | null> {
+  const fetchFn = params.fetchImpl || fetch;
+  const manifestUrl = buildCanonicalManifestUrl(params.repo, params.isBeta);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), params.timeoutMs ?? 3500);
+  try {
+    const res = await fetchFn(manifestUrl, {
+      signal: ctrl.signal,
+      headers: { Accept: 'application/json', 'User-Agent': 'KOVA-App/2.2' },
+      cache: 'no-store',
+      redirect: 'follow',
+    }).catch(() => null);
+    if (!res?.ok) return null;
+    const json = await res.json().catch(() => null);
+    return parseAndroidVersionManifest(json, {
+      repo: params.repo,
+      fallbackFileName: params.fallbackFileName,
+      fallbackDownloadUrl: params.fallbackDownloadUrl,
+      defaultBeta: params.isBeta,
+    });
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function applyManifestToTarget(
+  targets: ResolvedReleaseTarget[],
+  targetId: 'android_apk' | 'android_beta_apk',
+  manifest: ExtendedAndroidManifestInfo | null,
+  repo: string,
+): void {
+  if (!manifest) return;
+  const idx = targets.findIndex((t) => t.id === targetId);
+  if (idx < 0) return;
+  const current = targets[idx];
+  const updated: ResolvedReleaseTarget = {
+    ...current,
+    available: true,
+    fileName: current.source === 'github_release' ? current.fileName : manifest.fileName,
+    source:
+      current.source === 'pending_release' ? 'github_latest_canonical' : current.source,
+    upstreamUrl:
+      current.source === 'github_release' && isTrustedGitHubHttpsUrl(current.upstreamUrl)
+        ? current.upstreamUrl
+        : manifest.downloadUrl,
+    downloadUrl: buildDirectDownloadEndpoint(targetId),
+    sizeBytes: current.sizeBytes ?? manifest.sizeBytes ?? null,
+    versionLabel: current.versionLabel || `v${manifest.versionName}`,
+    releasesUrl: current.releasesUrl || buildGitHubReleasesPageUrl(repo),
+    workflowUrl: current.workflowUrl || buildGitHubWorkflowUrl(repo),
+  };
+  targets[idx] = updated;
+}
+
 let cachedClientRelease: { atMs: number; release: GitHubReleaseInfo } | null = null;
 let inFlightClientRelease: Promise<GitHubReleaseInfo | null> | null = null;
 
-async function fetchDirectGitHubReleaseFallback(repo = 'harshthakur750556/KOVA'): Promise<GitHubReleaseInfo | null> {
+export async function fetchDirectGitHubReleaseFallback(
+  repo = 'harshthakur750556/KOVA',
+  fetchImpl: typeof fetch = fetch,
+): Promise<GitHubReleaseInfo | null> {
+  const cleanRepo = repo.replace(/^\/+|\/+$/g, '');
+  const releasesUrl = buildGitHubReleasesPageUrl(cleanRepo);
+
   try {
+    let rawList: RawGitHubRelease[] | null = null;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
-    const res = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=10`, {
-      signal: controller.signal,
-      headers: { Accept: 'application/vnd.github+json' },
-      cache: 'no-store',
-    }).catch(() => null);
-    clearTimeout(timer);
-    if (!res?.ok) return null;
-    const rawList = (await res.json().catch(() => null)) as RawGitHubRelease[] | null;
-    if (!Array.isArray(rawList) || rawList.length === 0) return null;
+    try {
+      const res = await fetchImpl(`https://api.github.com/repos/${cleanRepo}/releases?per_page=10`, {
+        signal: controller.signal,
+        headers: { Accept: 'application/vnd.github+json' },
+        cache: 'no-store',
+      }).catch(() => null);
+      if (res?.ok) {
+        const parsed = await res.json().catch(() => null);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          rawList = parsed as RawGitHubRelease[];
+        }
+      }
+    } finally {
+      clearTimeout(timer);
+    }
 
-    const { primaryRelease, freshestAssets, assetReleaseUrls } = selectFreshestReleaseAndAssets(rawList);
-    if (!primaryRelease) return null;
+    if (rawList) {
+      const { primaryRelease, freshestAssets, assetReleaseUrls } =
+        selectFreshestReleaseAndAssets(rawList);
+      if (primaryRelease) {
+        const resolvedTargets = resolveReleaseTargets({
+          repo: cleanRepo,
+          assets: freshestAssets,
+          assetReleaseUrls,
+        });
 
-    const resolvedTargets = resolveReleaseTargets({
-      repo,
-      assets: freshestAssets,
-      assetReleaseUrls,
-    });
+        const resolveAndroidManifest = async (
+          target: ResolvedReleaseTarget | undefined,
+          manifestFileName: string,
+          defaultBeta: boolean,
+        ): Promise<ExtendedAndroidManifestInfo | null> => {
+          const fallbackFileName =
+            target?.fileName ||
+            (defaultBeta ? 'KOVA-beta-android-latest.apk' : 'KOVA-android-latest.apk');
+          const fallbackDownloadUrl =
+            target?.available && isTrustedGitHubHttpsUrl(target.upstreamUrl)
+              ? target.upstreamUrl
+              : null;
 
-    const resolveAndroidManifest = async (
-      target: ResolvedReleaseTarget | undefined,
-      manifestFileName: string,
-    ): Promise<AndroidReleaseVersionInfo | null> => {
-      if (!target?.available) return null;
-      let resolved: AndroidReleaseVersionInfo | null = null;
-      const manifestAsset = rawList
-        .flatMap((rel) => rel.assets || [])
-        .find((a) => a.name.toLowerCase() === manifestFileName.toLowerCase() && a.browser_download_url);
-      if (manifestAsset?.browser_download_url) {
-        try {
-          const mCtrl = new AbortController();
-          const mTimer = setTimeout(() => mCtrl.abort(), 3000);
-          const mRes = await fetch(manifestAsset.browser_download_url, {
-            signal: mCtrl.signal,
-            cache: 'no-store',
-          }).catch(() => null);
-          clearTimeout(mTimer);
-          if (mRes?.ok) {
-            const mJson = (await mRes.json().catch(() => null)) as {
-              versionName?: string;
-              versionCode?: number;
-              buildDate?: string;
-              fileName?: string;
-              persistentKeystore?: boolean;
-              packageName?: string;
-              isBetaClone?: boolean;
-            } | null;
-            if (mJson?.versionName) {
+          let resolved: ExtendedAndroidManifestInfo | null = null;
+          const manifestAsset = rawList!
+            .flatMap((rel) => rel.assets || [])
+            .find(
+              (a) =>
+                a.name.toLowerCase() === manifestFileName.toLowerCase() &&
+                isTrustedGitHubHttpsUrl(a.browser_download_url),
+            );
+          if (manifestAsset?.browser_download_url) {
+            const mCtrl = new AbortController();
+            const mTimer = setTimeout(() => mCtrl.abort(), 3000);
+            try {
+              const mRes = await fetchImpl(manifestAsset.browser_download_url, {
+                signal: mCtrl.signal,
+                cache: 'no-store',
+              }).catch(() => null);
+              if (mRes?.ok) {
+                const mJson = await mRes.json().catch(() => null);
+                resolved = parseAndroidVersionManifest(mJson, {
+                  repo: cleanRepo,
+                  fallbackFileName,
+                  fallbackDownloadUrl,
+                  defaultBeta,
+                });
+              }
+            } catch {
+              /* ignore manifest parse error */
+            } finally {
+              clearTimeout(mTimer);
+            }
+          }
+
+          if (!resolved) {
+            resolved = await fetchCanonicalAndroidManifest({
+              repo: cleanRepo,
+              isBeta: defaultBeta,
+              fallbackFileName,
+              fallbackDownloadUrl,
+              fetchImpl,
+            });
+          }
+
+          if (!resolved && target?.available) {
+            const parsed = parseAndroidVersionFromAssetName(target.fileName);
+            if (parsed) {
               resolved = {
-                versionName: String(mJson.versionName),
-                versionCode:
-                  typeof mJson.versionCode === 'number' && Number.isFinite(mJson.versionCode)
-                    ? mJson.versionCode
-                    : null,
-                buildDate: typeof mJson.buildDate === 'string' ? mJson.buildDate : null,
-                fileName:
-                  typeof mJson.fileName === 'string' && mJson.fileName
-                    ? mJson.fileName
-                    : target.fileName,
-                downloadUrl: target.upstreamUrl || target.downloadUrl,
-                persistentKeystore: Boolean(mJson.persistentKeystore),
-                packageName: typeof mJson.packageName === 'string' ? mJson.packageName : null,
-                isBetaClone: Boolean(mJson.isBetaClone),
+                versionName: parsed.versionName,
+                versionCode: parsed.versionCode,
+                buildDate: parsed.buildDate,
+                fileName: target.fileName,
+                downloadUrl:
+                  fallbackDownloadUrl || buildDirectTagLatestDownloadUrl(cleanRepo, target.fileName),
+                sizeBytes: target.sizeBytes ?? null,
+                isBetaClone: defaultBeta,
+                packageName: defaultBeta ? 'com.xeno.kova.beta' : 'com.xeno.kova',
               };
             }
           }
-        } catch {
-          /* ignore manifest parse error */
-        }
-      }
-      if (!resolved) {
-        const parsed = parseAndroidVersionFromAssetName(target.fileName);
-        if (parsed) {
-          resolved = {
-            versionName: parsed.versionName,
-            versionCode: parsed.versionCode,
-            buildDate: parsed.buildDate,
-            fileName: target.fileName,
-            downloadUrl: target.upstreamUrl || target.downloadUrl,
-            isBetaClone: target.id === 'android_beta_apk',
-            packageName:
-              target.id === 'android_beta_apk' ? 'com.xeno.kova.beta' : 'com.xeno.kova',
-          };
-        }
-      }
-      if (resolved && !target.versionLabel) {
-        target.versionLabel = `v${resolved.versionName}`;
-      }
-      return resolved;
-    };
 
+          if (resolved && target) {
+            if (resolved.sizeBytes == null && target.sizeBytes != null) {
+              resolved.sizeBytes = target.sizeBytes;
+            }
+            applyManifestToTarget(
+              resolvedTargets,
+              defaultBeta ? 'android_beta_apk' : 'android_apk',
+              resolved,
+              cleanRepo,
+            );
+          }
+          return resolved;
+        };
+
+        const [androidVersion, androidBetaVersion] = await Promise.all([
+          resolveAndroidManifest(
+            resolvedTargets.find((t) => t.id === 'android_apk'),
+            'android-version.json',
+            false,
+          ),
+          resolveAndroidManifest(
+            resolvedTargets.find((t) => t.id === 'android_beta_apk'),
+            'android-beta-version.json',
+            true,
+          ),
+        ]);
+
+        return {
+          tagName: primaryRelease.tag_name || 'latest',
+          releaseName: primaryRelease.name || 'KOVA Official Installers',
+          publishedAt: primaryRelease.published_at || primaryRelease.created_at || null,
+          liveFromGitHub: true,
+          repoUrl: `https://github.com/${cleanRepo}`,
+          actionsUrl: primaryRelease.html_url || releasesUrl,
+          androidVersion,
+          androidBetaVersion,
+          targets: resolvedTargets,
+        };
+      }
+    }
+
+    // Direct canonical manifest fallback (bypasses api.github.com 60 req/hr rate limit)
     const [androidVersion, androidBetaVersion] = await Promise.all([
-      resolveAndroidManifest(
-        resolvedTargets.find((t) => t.id === 'android_apk'),
-        'android-version.json',
-      ),
-      resolveAndroidManifest(
-        resolvedTargets.find((t) => t.id === 'android_beta_apk'),
-        'android-beta-version.json',
-      ),
+      fetchCanonicalAndroidManifest({
+        repo: cleanRepo,
+        isBeta: false,
+        fallbackFileName: 'KOVA-android-latest.apk',
+        fetchImpl,
+      }),
+      fetchCanonicalAndroidManifest({
+        repo: cleanRepo,
+        isBeta: true,
+        fallbackFileName: 'KOVA-beta-android-latest.apk',
+        fetchImpl,
+      }),
     ]);
 
+    if (!androidVersion && !androidBetaVersion) {
+      return null;
+    }
+
+    const targets = resolveReleaseTargets({
+      repo: cleanRepo,
+      canonicalReachable: {
+        android_apk: Boolean(androidVersion),
+        android_beta_apk: Boolean(androidBetaVersion),
+      },
+    });
+    applyManifestToTarget(targets, 'android_apk', androidVersion, cleanRepo);
+    applyManifestToTarget(targets, 'android_beta_apk', androidBetaVersion, cleanRepo);
+
+    const latestVersion = androidVersion?.versionName || androidBetaVersion?.versionName;
     return {
-      tagName: primaryRelease.tag_name || 'latest',
-      releaseName: primaryRelease.name || 'KOVA Official Installers',
-      publishedAt: primaryRelease.published_at || primaryRelease.created_at || null,
-      liveFromGitHub: true,
-      repoUrl: `https://github.com/${repo}`,
-      actionsUrl: primaryRelease.html_url || buildGitHubReleasesPageUrl(repo),
+      tagName: 'latest',
+      releaseName: latestVersion ? `KOVA v${latestVersion}` : 'KOVA Official Installers',
+      publishedAt: null,
+      liveFromGitHub: false,
+      repoUrl: `https://github.com/${cleanRepo}`,
+      actionsUrl: releasesUrl,
       androidVersion,
       androidBetaVersion,
-      targets: resolvedTargets,
+      targets,
     };
   } catch {
     return null;

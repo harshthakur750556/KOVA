@@ -21,6 +21,8 @@ export type AudioSourceId =
   | 'jiosaavn'
   | 'saavn_mirror'
   | 'audius'
+  | 'archive_org'
+  | 'soundcloud'
   | 'invidious'
   | 'piped'
   | 'jamendo'
@@ -251,6 +253,10 @@ export interface AndroidReleaseVersionInfo {
   persistentKeystore?: boolean;
   packageName?: string | null;
   isBetaClone?: boolean;
+  sizeBytes?: number | null;
+  sha256?: string | null;
+  minSdkVersion?: number | null;
+  releaseNotes?: string | null;
 }
 
 export interface GitHubReleaseTarget {

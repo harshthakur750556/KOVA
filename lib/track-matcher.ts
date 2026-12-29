@@ -105,6 +105,15 @@ const NOISE_VERSION_WORDS = [
   'stems',
 ];
 
+function escapeRegex(input: string): string {
+  return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const NOISE_VERSION_WORD_RULES = NOISE_VERSION_WORDS.map((word) => ({
+  word,
+  regex: new RegExp(`\\b${escapeRegex(word)}\\b`, 'i'),
+}));
+
 const NOISE_REGEX_RULES: Array<{ label: string; regex: RegExp; targetBypass: RegExp }> = [
   {
     label: 'instrumental tag',
@@ -185,15 +194,39 @@ const STOP_WORDS = new Set([
   'vevo',
 ]);
 
+export function stripTrackTitleMetadataNoise(title: string): string {
+  const original = (title || '').replace(/\s+/g, ' ').trim();
+  if (!original) return '';
+  let cleaned = original
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(
+      /\((?:(?:feat|ft)(?:\.|\b)|(?:with|from|official|remastered|deluxe|original motion picture)\b)[^)]*\)/gi,
+      ' ',
+    )
+    .replace(/\s[-–—]\s(?:from\b.*|original\s+motion\s+picture\b.*|soundtrack\b.*|theme\s+from\b.*)$/i, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  // Trim stray surrounding quotes or dangling separator dashes introduced after stripping noise
+  cleaned = cleaned
+    .replace(/^[\s\-–—]+|[\s\-–—]+$/g, '')
+    .replace(/^(["'“”‘’])(.*)\1$/, '$2')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned || original;
+}
+
 export function normalizeTrackMatchText(input: string): string {
-  return (input || '')
+  return stripTrackTitleMetadataNoise(input || '')
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
-    .replace(/\((?:feat\.?|ft\.?|with|official[^)]*|audio|video|lyrics?|hd|4k|remaster(?:ed)?|deluxe|explicit)[^)]*\)/gi, ' ')
+    .replace(
+      /\((?:(?:feat|ft)(?:\.|\b)|(?:with|official|audio|video|lyrics?|hd|4k|remaster(?:ed)?|deluxe|explicit)\b)[^)]*\)/gi,
+      ' ',
+    )
     .replace(/\[[^\]]*\]/g, ' ')
-    .replace(/feat\.?\s+.*$/gi, ' ')
-    .replace(/ft\.?\s+.*$/gi, ' ')
+    .replace(/\bfeat\.?\s+.*$/gi, ' ')
+    .replace(/\bft\.?\s+.*$/gi, ' ')
     .replace(/[^a-z0-9]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -415,9 +448,9 @@ export function scoreTrackMatch(
   if (candidate.origFilename && /\[[a-zA-Z0-9_-]{11}\]/.test(candidate.origFilename)) {
     return { score: -65, accepted: false, reason: 'rejected youtube rip filename' };
   }
-  for (const noise of NOISE_VERSION_WORDS) {
-    if (rawCandLower.includes(noise) && !rawTargetLower.includes(noise)) {
-      return { score: -50, accepted: false, reason: `rejected ${noise}` };
+  for (const { word, regex } of NOISE_VERSION_WORD_RULES) {
+    if (regex.test(rawCandLower) && !regex.test(rawTargetLower)) {
+      return { score: -50, accepted: false, reason: `rejected ${word}` };
     }
   }
   for (const rule of NOISE_REGEX_RULES) {
@@ -426,9 +459,9 @@ export function scoreTrackMatch(
     }
   }
   if (
-    (rawCandLower.includes('remix') && !rawTargetLower.includes('remix')) ||
-    (rawCandLower.includes('acoustic') && !rawTargetLower.includes('acoustic')) ||
-    (rawCandLower.includes('live') && !rawTargetLower.includes('live')) ||
+    (/\bremix(?:ed|es)?\b/i.test(rawCandLower) && !/\bremix(?:ed|es)?\b/i.test(rawTargetLower)) ||
+    (/\bacoustic\b/i.test(rawCandLower) && !/\bacoustic\b/i.test(rawTargetLower)) ||
+    (/\blive\b/i.test(rawCandLower) && !/\blive\b/i.test(rawTargetLower)) ||
     (/\b(?:mix|flip)\b/i.test(rawCandLower) && !/\b(?:mix|flip|remix)\b/i.test(rawTargetLower))
   ) {
     return { score: -25, accepted: false, reason: 'variant mismatch' };

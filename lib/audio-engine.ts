@@ -8,11 +8,10 @@ import {
   buildPreferredSourceOrder,
   getDefaultSourcesState,
   isFullLengthDuration,
-  isKnownPreviewClipUrl,
   serializeSourcesQueryParams,
 } from './sources-config';
 import { resolveApiUrl } from './api-url';
-import { scoreTrackMatch } from './track-matcher';
+import { stripTrackTitleMetadataNoise } from './track-matcher';
 import {
   buildClockSyncedWaveFrame,
   computeTimeDomainAmplitude,
@@ -43,6 +42,11 @@ import {
   resolveEffectiveApiQuality,
   shouldPrefetchUpcomingTrack,
 } from './network-policy';
+import {
+  resolveArchiveOrgDirectClient,
+  resolveAudiusDirectClient,
+  resolveSaavnMirrorDirectClient,
+} from './client-music-fallback';
 import { logBetaEvent } from './beta-logger';
 
 export interface YTPlayerInstance {
@@ -286,6 +290,8 @@ export class KovaAudioEngine {
   private activeYtDlpRequestId: string | null = null;
   private nativeStreamHandedOff = false;
   private inFlightApiFetches = new Map<string, Promise<FullAudioApiPayload | null>>();
+  private fullAudioApiCache = new Map<string, { payload: FullAudioApiPayload | null; expiresAt: number }>();
+  private probeApiCache = new Map<string, { payload: FullAudioApiPayload | null; expiresAt: number }>();
   private prefetchedAudio = new Map<
     string,
     {
@@ -365,35 +371,46 @@ export class KovaAudioEngine {
     }
   }
 
+  private isHlsStreamUrl(url: string | null | undefined): boolean {
+    if (!url) return false;
+    return /\.m3u8(?:[?#]|$)/i.test(url) || /\/hls\/.*m3u8/i.test(url);
+  }
+
+  private canBrowserPlayNativeHls(el?: HTMLAudioElement | null): boolean {
+    if (typeof document === 'undefined') return false;
+    const probe = el || this.htmlAudio || document.createElement('audio');
+    if (!probe || typeof probe.canPlayType !== 'function') return false;
+    return (
+      probe.canPlayType('application/vnd.apple.mpegurl') !== '' ||
+      probe.canPlayType('application/x-mpegURL') !== ''
+    );
+  }
+
   private async resolveClientDirectFallback(
     track: Track,
     preferred?: AudioSourceId,
+    bypassCache = false,
   ): Promise<DirectAudioCandidate[]> {
     if (typeof window === 'undefined') return [];
     const results: DirectAudioCandidate[] = [];
-    const cleanTitle = track.title
-      .replace(/\((?:feat\.?|ft\.?|with|from|official|remastered|deluxe)[^)]*\)/gi, '')
-      .replace(/\[[^\]]*\]/g, '')
-      .replace(/\s+/g, ' ')
-      .trim() || track.title.trim();
-    const primaryArtist = (track.artist.split(',')[0] || track.artist || '').trim();
-    const q = encodeURIComponent(`${cleanTitle} ${primaryArtist}`.trim());
+    const cleanTitle = stripTrackTitleMetadataNoise(track.title) || track.title.trim();
     const quality = resolveEffectiveApiQuality(this.qualityMode, readNetworkSignals(), {
       batteryDataSaver: this.batteryDataSaver,
     });
 
-    // On Android app, query www.jiosaavn.com directly via native Java (phone's own IP, zero CORS,
+    // 1. On Android app, query www.jiosaavn.com directly via native Java (phone's own IP, zero CORS,
     // bypasses US Cloudflare Worker geo-filtering that hides licensed English tracks like Espresso/rockstar!).
     if (
       (!preferred || preferred === 'jiosaavn' || preferred === 'saavn_mirror') &&
       isAndroidJioSaavnDirectAvailable()
     ) {
       const nativeHit = await resolveAndroidJioSaavnDirect({
-        title: track.title,
+        title: cleanTitle,
         artist: track.artist,
         durationSec: track.durationSec,
         quality,
         timeoutMs: 5500,
+        bypassCache,
       }).catch(() => null);
       if (nativeHit?.url) {
         const srcId = preferred === 'saavn_mirror' ? 'saavn_mirror' : 'jiosaavn';
@@ -417,98 +434,64 @@ export class KovaAudioEngine {
       }
     }
 
-    const hosts =
-      preferred === 'saavn_mirror' || !preferred || preferred === 'jiosaavn'
-        ? ['https://saavn.sumit.co']
-        : [];
+    // 2. Targeted direct CORS-verified client resolvers
+    if (preferred === 'jiosaavn' || preferred === 'saavn_mirror') {
+      return resolveSaavnMirrorDirectClient({
+        title: cleanTitle,
+        artist: track.artist,
+        durationSec: track.durationSec,
+        quality,
+        asSourceId: preferred === 'jiosaavn' ? 'jiosaavn' : 'saavn_mirror',
+      }).catch(() => []);
+    }
 
-    if (hosts.length > 0) {
-      for (const host of hosts) {
-        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const timer = setTimeout(() => ctrl?.abort(), 3200);
-        try {
-          const resp = await fetch(`${host}/api/search/songs?query=${q}&limit=10`, {
-            signal: ctrl?.signal,
-          });
-          if (!resp.ok) continue;
-          const json = (await resp.json()) as {
-            data?: {
-              results?: Array<{
-                name?: string;
-                title?: string;
-                duration?: number | string;
-                language?: string;
-                label?: string;
-                album?: { name?: string };
-                primaryArtists?: string;
-                artists?: { primary?: Array<{ name?: string }> };
-                downloadUrl?: Array<{ quality?: string; url?: string; link?: string }>;
-              }>;
-            };
-          };
-          const list = json?.data?.results || [];
-          const ranked: Array<{ score: number; link: string; dur: number; bitrateTag: string }> = [];
-          for (const item of list) {
-            const dur = Number(item?.duration || 0);
-            if (!isFullLengthDuration(dur, track.durationSec)) continue;
-            const rawTitle = (item.name || item.title || '').trim();
-            const rawArtists =
-              Array.isArray(item.artists?.primary) && item.artists.primary.length > 0
-                ? item.artists.primary.map((a) => a.name || '').filter(Boolean).join(', ')
-                : (item.primaryArtists || '');
-            const match = scoreTrackMatch(
-              { title: cleanTitle, artist: primaryArtist, durationSec: track.durationSec },
-              {
-                title: rawTitle,
-                channelOrArtist: rawArtists,
-                durationSec: dur,
-                isLive: false,
-                language: item.language,
-                albumOrLabel: `${item.album?.name || ''} ${item.label || ''}`.trim(),
-              },
-            );
-            if (!match.accepted || match.score < 62) continue;
+    if (preferred === 'audius') {
+      return resolveAudiusDirectClient({
+        title: cleanTitle,
+        artist: track.artist,
+        durationSec: track.durationSec,
+      }).catch(() => []);
+    }
 
-            const dl = item.downloadUrl || [];
-            const findBitrate = (re: RegExp) => dl.find((d) => re.test(String(d?.quality || '')));
-            const best =
-              quality === 'data_saver'
-                ? findBitrate(/96/) || findBitrate(/128/) || dl[0]
-                : findBitrate(/320/) || findBitrate(/160/) || dl[dl.length - 1];
-            const link = (best?.url || best?.link || '').trim().replace(/^http:\/\//i, 'https://');
-            if (!link.startsWith('https://') || isKnownPreviewClipUrl(link)) continue;
-            const bitrateTag = /_320\b/.test(link)
-              ? '320K'
-              : /_160\b/.test(link)
-                ? '160K'
-                : /_96\b/.test(link)
-                  ? '96K'
-                  : 'HD';
-            ranked.push({ score: match.score, link, dur, bitrateTag });
-          }
+    if (preferred === 'archive_org') {
+      return resolveArchiveOrgDirectClient({
+        title: cleanTitle,
+        artist: track.artist,
+        durationSec: track.durationSec,
+      }).catch(() => []);
+    }
 
-          ranked.sort((a, b) => b.score - a.score);
-          const pick = ranked[0];
-          if (pick) {
-            const srcId = preferred === 'saavn_mirror' ? 'saavn_mirror' : 'jiosaavn';
-            const srcLabel =
-              srcId === 'saavn_mirror'
-                ? `Saavn Edge Mirror ${pick.bitrateTag}`
-                : `JioSaavn HD ${pick.bitrateTag}`;
-            results.push({
-              url: pick.link,
-              durationSec: Math.round(pick.dur) || track.durationSec || null,
-              sourceId: srcId,
-              sourceLabel: srcLabel,
-            });
-            break;
-          }
-        } catch {
-          /* try next host */
-        } finally {
-          clearTimeout(timer);
-        }
-      }
+    // 3. No direct browser CORS resolver exists for Invidious / Piped / Jamendo / SoundCloud when Worker missed
+    if (preferred) {
+      return [];
+    }
+
+    // 4. Broad automatic fallback: race Saavn multi-mirror, Audius 2-tier, and Archive.org in parallel
+    const [saavnHits, audiusHits, archiveHits] = await Promise.all([
+      resolveSaavnMirrorDirectClient({
+        title: cleanTitle,
+        artist: track.artist,
+        durationSec: track.durationSec,
+        quality,
+        asSourceId: 'saavn_mirror',
+      }).catch(() => []),
+      resolveAudiusDirectClient({
+        title: cleanTitle,
+        artist: track.artist,
+        durationSec: track.durationSec,
+      }).catch(() => []),
+      resolveArchiveOrgDirectClient({
+        title: cleanTitle,
+        artist: track.artist,
+        durationSec: track.durationSec,
+      }).catch(() => []),
+    ]);
+
+    const seen = new Set<string>();
+    for (const hit of [...saavnHits, ...audiusHits, ...archiveHits]) {
+      if (!hit?.url || seen.has(hit.url)) continue;
+      seen.add(hit.url);
+      results.push(hit);
     }
 
     return results;
@@ -529,6 +512,7 @@ export class KovaAudioEngine {
   private getPreferredStreamUrl(rawUrl: string): string {
     const clean = (rawUrl || '').trim();
     if (!clean) return clean;
+    if (this.isHlsStreamUrl(clean)) return clean;
     const isHttpsCdn = /^https:\/\//i.test(clean);
     if ((this.shouldPreferNativeHtmlOutput() || this.backgroundRunning) && !this.mediaSource && isHttpsCdn && !this.triedDirectProxyFallback.has(clean)) {
       return clean;
@@ -1082,22 +1066,52 @@ export class KovaAudioEngine {
     const existing = this.prefetchedAudio.get(key);
     if (existing && existing.expiresAt > Date.now()) return;
     try {
-      const data = await this.fetchFullAudioFromApi(track, false);
-      if (!data) return;
-      const directList = this.normalizeDirectCandidates(data);
-      const videoIds = Array.isArray(data.videoIds) ? Array.from(new Set(data.videoIds)) : [];
+      const [data, androidDirect] = await Promise.all([
+        this.fetchFullAudioFromApi(track, false),
+        isAndroidJioSaavnDirectAvailable()
+          ? this.resolveClientDirectFallback(track, 'jiosaavn').catch(() => [] as DirectAudioCandidate[])
+          : Promise.resolve([] as DirectAudioCandidate[]),
+      ]);
+      const apiDirect = this.normalizeDirectCandidates(data);
+      const seenUrls = new Set<string>();
+      const directList: DirectAudioCandidate[] = [];
+      for (const cand of [...androidDirect, ...apiDirect]) {
+        if (!cand?.url || seenUrls.has(cand.url)) continue;
+        seenUrls.add(cand.url);
+        directList.push(cand);
+      }
+      const videoIds = Array.isArray(data?.videoIds) ? Array.from(new Set(data.videoIds)) : [];
       if (directList.length > 0 || videoIds.length > 0) {
         this.prefetchedAudio.set(key, {
           directAudioCandidates: directList,
           sourceLabel: directList[0]?.sourceLabel || (videoIds.length > 0 ? 'YouTube Music Full' : null),
           videoIds,
-          durationSec: data.durationSec || null,
+          durationSec: data?.durationSec || directList[0]?.durationSec || null,
           expiresAt: Date.now() + 1000 * 60 * 15,
         });
       }
     } catch {
       /* ignore background prefetch failures */
     }
+  }
+
+  private setFullAudioApiCacheEntry(key: string, payload: FullAudioApiPayload | null): void {
+    const hasHit = Boolean(
+      payload &&
+        (payload.directAudioUrl ||
+          (Array.isArray(payload.directAudioCandidates) && payload.directAudioCandidates.length > 0) ||
+          (Array.isArray(payload.videoIds) && payload.videoIds.length > 0)),
+    );
+    const ttlMs = hasHit ? 10 * 60_000 : 90_000;
+    if (this.fullAudioApiCache.has(key)) {
+      this.fullAudioApiCache.delete(key);
+    }
+    while (this.fullAudioApiCache.size >= 150) {
+      const oldestKey = this.fullAudioApiCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.fullAudioApiCache.delete(oldestKey);
+    }
+    this.fullAudioApiCache.set(key, { payload, expiresAt: Date.now() + ttlMs });
   }
 
   private async fetchFullAudioFromApi(
@@ -1124,11 +1138,19 @@ export class KovaAudioEngine {
       params.set('order', buildPreferredSourceOrder(this.sourceConfig, preferredSource).join(','));
       if (strictSource) params.set('strictSource', '1');
     }
+    const cacheKey = params.toString();
     if (bypassCache) params.set('bypassCache', '1');
     const qs = params.toString();
 
     if (!bypassCache) {
-      const existing = this.inFlightApiFetches.get(qs);
+      const cached = this.fullAudioApiCache.get(cacheKey);
+      if (cached) {
+        if (cached.expiresAt > Date.now()) {
+          return cached.payload;
+        }
+        this.fullAudioApiCache.delete(cacheKey);
+      }
+      const existing = this.inFlightApiFetches.get(cacheKey);
       if (existing) return existing;
     }
 
@@ -1153,9 +1175,11 @@ export class KovaAudioEngine {
             },
             'warn',
           );
+          this.setFullAudioApiCacheEntry(cacheKey, null);
           return null;
         }
         const payload = (await res.json()) as FullAudioApiPayload;
+        this.setFullAudioApiCacheEntry(cacheKey, payload);
         logBetaEvent(
           'API',
           'full_audio_resolved',
@@ -1190,16 +1214,19 @@ export class KovaAudioEngine {
           },
           'warn',
         );
+        this.setFullAudioApiCacheEntry(cacheKey, null);
         return null;
       } finally {
         clearTimeout(timer);
       }
     })().finally(() => {
-      this.inFlightApiFetches.delete(qs);
+      if (!bypassCache && this.inFlightApiFetches.get(cacheKey) === reqPromise) {
+        this.inFlightApiFetches.delete(cacheKey);
+      }
     });
 
     if (!bypassCache) {
-      this.inFlightApiFetches.set(qs, reqPromise);
+      this.inFlightApiFetches.set(cacheKey, reqPromise);
     }
     return reqPromise;
   }
@@ -2017,30 +2044,95 @@ export class KovaAudioEngine {
           candidates = [...prefetched.videoIds];
           resolvedDur = prefetched.durationSec;
         } else {
-          let audioRes = await this.fetchFullAudioFromApi(track, false);
-          if (seq !== this.loadSeq || this.disposed) return;
-
-          directList = this.normalizeDirectCandidates(audioRes);
-          candidates = Array.isArray(audioRes?.videoIds) ? Array.from(new Set(audioRes.videoIds)) : [];
-          resolvedDur = audioRes?.durationSec || null;
-
-          // Automatic 2nd-pass broad search if strict pass yielded zero full sources
-          if (directList.length === 0 && candidates.length === 0) {
-            audioRes = await this.fetchFullAudioFromApi(track, true);
+          if (isAndroidJioSaavnDirectAvailable()) {
+            // Fire strict edge API lookup and fast phone-IP JioSaavn direct in parallel.
+            // If Android direct hits (~200ms), start playback immediately without waiting on
+            // slow/geo-filtered US Worker round-trips; let the edge lookup warm caches and
+            // attach fallback videoIds in the background.
+            const apiPromise = this.fetchFullAudioFromApi(track, false).catch(() => null);
+            const androidDirect = await this.resolveClientDirectFallback(track, 'jiosaavn').catch(
+              () => [] as DirectAudioCandidate[],
+            );
             if (seq !== this.loadSeq || this.disposed) return;
+
+            if (androidDirect.length > 0) {
+              directList = androidDirect;
+              resolvedDur = androidDirect[0]?.durationSec || null;
+              void apiPromise.then((bgApiRes) => {
+                if (!bgApiRes || this.disposed) return;
+                const bgDirect = this.normalizeDirectCandidates(bgApiRes);
+                const bgYt = Array.isArray(bgApiRes.videoIds) ? Array.from(new Set(bgApiRes.videoIds)) : [];
+                const seen = new Set(androidDirect.map((c) => c.url));
+                const mergedDirect = [...androidDirect];
+                for (const c of bgDirect) {
+                  if (c?.url && !seen.has(c.url)) {
+                    seen.add(c.url);
+                    mergedDirect.push(c);
+                  }
+                }
+                if (mergedDirect.length > 0 || bgYt.length > 0) {
+                  this.prefetchedAudio.set(prefetchKey, {
+                    directAudioCandidates: mergedDirect,
+                    sourceLabel: mergedDirect[0]?.sourceLabel || (bgYt.length > 0 ? 'YouTube Music Full' : null),
+                    videoIds: bgYt,
+                    durationSec: bgApiRes.durationSec || resolvedDur,
+                    expiresAt: Date.now() + 1000 * 60 * 15,
+                  });
+                }
+                if (seq === this.loadSeq && this.currentTrack?.id === track.id) {
+                  if (this.ytCandidates.length === 0 && bgYt.length > 0) {
+                    this.ytCandidates = bgYt;
+                  }
+                  const activeSeen = new Set(this.directCandidates.map((c) => c.url));
+                  for (const c of bgDirect) {
+                    if (c?.url && !activeSeen.has(c.url)) {
+                      activeSeen.add(c.url);
+                      this.directCandidates.push(c);
+                    }
+                  }
+                }
+              });
+            } else {
+              let audioRes = await apiPromise;
+              if (seq !== this.loadSeq || this.disposed) return;
+              directList = this.normalizeDirectCandidates(audioRes);
+              candidates = Array.isArray(audioRes?.videoIds) ? Array.from(new Set(audioRes.videoIds)) : [];
+              resolvedDur = audioRes?.durationSec || null;
+
+              if (directList.length === 0 && candidates.length === 0) {
+                audioRes = await this.fetchFullAudioFromApi(track, true);
+                if (seq !== this.loadSeq || this.disposed) return;
+                directList = this.normalizeDirectCandidates(audioRes);
+                candidates = Array.isArray(audioRes?.videoIds) ? Array.from(new Set(audioRes.videoIds)) : [];
+                resolvedDur = audioRes?.durationSec || null;
+              }
+            }
+          } else {
+            let audioRes = await this.fetchFullAudioFromApi(track, false);
+            if (seq !== this.loadSeq || this.disposed) return;
+
             directList = this.normalizeDirectCandidates(audioRes);
             candidates = Array.isArray(audioRes?.videoIds) ? Array.from(new Set(audioRes.videoIds)) : [];
             resolvedDur = audioRes?.durationSec || null;
-          }
 
-          // Client direct fallback if edge API returned zero direct candidates
-          if (directList.length === 0) {
-            const clientDirect = await this.resolveClientDirectFallback(track);
-            if (seq !== this.loadSeq || this.disposed) return;
-            if (clientDirect.length > 0) {
-              directList = clientDirect;
-              if (!resolvedDur && clientDirect[0]?.durationSec) {
-                resolvedDur = clientDirect[0].durationSec;
+            // Automatic 2nd-pass broad search if strict pass yielded zero full sources
+            if (directList.length === 0 && candidates.length === 0) {
+              audioRes = await this.fetchFullAudioFromApi(track, true);
+              if (seq !== this.loadSeq || this.disposed) return;
+              directList = this.normalizeDirectCandidates(audioRes);
+              candidates = Array.isArray(audioRes?.videoIds) ? Array.from(new Set(audioRes.videoIds)) : [];
+              resolvedDur = audioRes?.durationSec || null;
+            }
+
+            // Client direct fallback if edge API returned zero direct candidates
+            if (directList.length === 0) {
+              const clientDirect = await this.resolveClientDirectFallback(track);
+              if (seq !== this.loadSeq || this.disposed) return;
+              if (clientDirect.length > 0) {
+                directList = clientDirect;
+                if (!resolvedDur && clientDirect[0]?.durationSec) {
+                  resolvedDur = clientDirect[0].durationSec;
+                }
               }
             }
           }
@@ -2393,7 +2485,7 @@ export class KovaAudioEngine {
    */
   public async switchTrackSource(
     target: AudioSourceId | 'next_match',
-  ): Promise<{ ok: boolean; sourceLabel: string | null; cancelled?: boolean }> {
+  ): Promise<{ ok: boolean; sourceLabel: string | null; cancelled?: boolean; error?: string }> {
     const track = this.currentTrack;
     if (!track || this.disposed || typeof window === 'undefined') {
       return { ok: false, sourceLabel: this.activeSourceLabel };
@@ -2487,6 +2579,8 @@ export class KovaAudioEngine {
       if (src === 'saavn_mirror') return sid === 'saavn_mirror' || lbl.includes('mirror');
       if (src === 'jiosaavn') return sid === 'jiosaavn' || (lbl.includes('jiosaavn') && !lbl.includes('mirror'));
       if (src === 'audius') return sid === 'audius' || lbl.includes('audius');
+      if (src === 'archive_org') return sid === 'archive_org' || lbl.includes('archive');
+      if (src === 'soundcloud') return sid === 'soundcloud' || lbl.includes('soundcloud');
       if (src === 'invidious') return sid === 'invidious' || lbl.includes('invidious');
       if (src === 'piped') return sid === 'piped' || lbl.includes('piped');
       if (src === 'jamendo') return sid === 'jamendo' || lbl.includes('jamendo');
@@ -2497,13 +2591,14 @@ export class KovaAudioEngine {
     };
 
     try {
-      // Query broadly without strictSource filter so we can inspect all available candidates & avoid false negatives
+      // Query broadly with probeAll=true so the preferred-source race never aborts early on another source hit
       const audioRes = await this.fetchFullAudioFromApi(
         track,
         true,
         preferred,
         true,
         false,
+        true,
       );
       if (this.disposed || this.currentTrack?.id !== switchTrackId || this.loadSeq !== startLoadSeq) {
         return { ok: false, sourceLabel: this.activeSourceLabel, cancelled: true };
@@ -2634,8 +2729,15 @@ export class KovaAudioEngine {
           directList.find((c) => matchesSource(c, preferred)) ||
           this.directCandidates.find((c) => matchesSource(c, preferred));
 
-        // Direct client-side fallback for JioSaavn / Saavn Mirror when API missed it
-        if (!exactMatch && (preferred === 'jiosaavn' || preferred === 'saavn_mirror')) {
+        // Direct client-side fallback for ALL direct-capable sources when Worker missed them
+        const isDirectCapable =
+          preferred === 'jiosaavn' ||
+          preferred === 'saavn_mirror' ||
+          preferred === 'audius' ||
+          preferred === 'archive_org' ||
+          preferred === 'invidious' ||
+          preferred === 'piped';
+        if (!exactMatch && isDirectCapable) {
           const fallbackHits = await this.resolveClientDirectFallback(track, preferred);
           exactMatch = fallbackHits[0];
         }
@@ -2650,6 +2752,45 @@ export class KovaAudioEngine {
           return { ok: false, sourceLabel: prevSourceLabel, cancelled: true };
         }
         if (exactMatch) {
+          const isHls = this.isHlsStreamUrl(exactMatch.url) || preferred === 'soundcloud' && /\.m3u8/i.test(exactMatch.url);
+          if (isHls && !this.canBrowserPlayNativeHls()) {
+            const handedOff = handoffNativeStreamPlayback({
+              streamUrl: exactMatch.url,
+              trackId: track.id,
+              title: track.title,
+              artist: track.artist,
+              positionMs: Math.max(0, resumeAt) * 1000,
+            });
+            if (handedOff) {
+              this.loadSeq = seq;
+              this.activeAttemptId += 1;
+              this.stopAllOutputs(true);
+              this.clearAllWatchdogs();
+              this.stopProgressTick();
+              this.nativeStreamHandedOff = true;
+              this.playbackMode = 'idle';
+              this.isPlaying = false;
+              this.wantsPlayback = false;
+              this.userPaused = false;
+              this.currentTimeSec = resumeAt > 5 ? resumeAt : 0;
+              this.directCandidates = [exactMatch, ...directList.filter((c) => c.url !== exactMatch.url)];
+              this.directCandidateIdx = 0;
+              this.activeSourceLabel = exactMatch.sourceLabel || 'SoundCloud HLS (Android)';
+              this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
+              this.onNativeHandoffCallback?.(track.id, this.currentTimeSec);
+              return { ok: true, sourceLabel: this.activeSourceLabel };
+            }
+            const msg = 'SoundCloud HLS requires Android or Safari native HLS playback.';
+            logBetaEvent(
+              'SOURCE_SWITCH',
+              'switch_track_source_hls_unsupported',
+              { trackId: track.id, target: preferred, url: exactMatch.url },
+              'warn',
+            );
+            this.onPlaybackErrorCallback?.(msg, track.id);
+            return { ok: false, sourceLabel: prevSourceLabel, error: msg };
+          }
+
           this.loadSeq = seq;
           this.activeAttemptId += 1;
           this.nativeStreamHandedOff = false;
@@ -2659,7 +2800,7 @@ export class KovaAudioEngine {
           this.directCandidateIdx = 0;
           this.activeSourceLabel = exactMatch.sourceLabel;
           this.onSourceResolvedCallback?.(this.activeSourceLabel, track.id);
-          const streamUrl = this.getPreferredStreamUrl(exactMatch.url);
+          const streamUrl = isHls ? exactMatch.url : this.getPreferredStreamUrl(exactMatch.url);
           this.onDirectStreamResolvedCallback?.(track, streamUrl, exactMatch.url);
           await this.loadHtmlAudioUrl(streamUrl, shouldPlay, seq, true);
           return { ok: true, sourceLabel: this.activeSourceLabel };
@@ -2742,7 +2883,10 @@ export class KovaAudioEngine {
    * Probes live availability across all configured audio sources for the current (or given) track,
    * reporting whether each source supports true background playback when the app is closed.
    */
-  public async probeSourceAvailability(targetTrack?: Track | null): Promise<
+  public async probeSourceAvailability(
+    targetTrack?: Track | null,
+    options?: { bypassCache?: boolean },
+  ): Promise<
     Array<{
       id: AudioSourceId;
       available: boolean;
@@ -2754,13 +2898,54 @@ export class KovaAudioEngine {
     const track = targetTrack || this.currentTrack;
     if (!track) return [];
 
-    const [audioRes, ytdlpInfo, clientDirectHits] = await Promise.all([
-      this.fetchFullAudioFromApi(track, true, undefined, false, false, true).catch(() => null),
-      this.checkYtDlpAvailable().catch(() => ({ available: false, downloader: 'yt-dlp' as const })),
-      isAndroidJioSaavnDirectAvailable()
-        ? this.resolveClientDirectFallback(track, 'jiosaavn').catch(() => [] as DirectAudioCandidate[])
-        : Promise.resolve([] as DirectAudioCandidate[]),
-    ]);
+    const bypassCache = Boolean(options?.bypassCache);
+    const probeKey = `${track.id}::${serializeSourcesQueryParams(this.sourceConfig)}`;
+    const cachedProbe = !bypassCache ? this.probeApiCache.get(probeKey) : undefined;
+    const useCachedProbe = Boolean(cachedProbe && cachedProbe.expiresAt > Date.now());
+
+    const activeJioCandidate =
+      !bypassCache && this.currentTrack?.id === track.id
+        ? this.directCandidates.find((c) => {
+            const sid = (c.sourceId || '').toLowerCase();
+            const lbl = (c.sourceLabel || '').toLowerCase();
+            return sid === 'jiosaavn' || (lbl.includes('jiosaavn') && !lbl.includes('mirror'));
+          })
+        : undefined;
+
+    const apiPromise = useCachedProbe
+      ? Promise.resolve(cachedProbe!.payload)
+      : this.fetchFullAudioFromApi(track, true, undefined, bypassCache, false, true)
+          .then((res) => {
+            if (this.probeApiCache.size >= 40) {
+              const oldest = this.probeApiCache.keys().next().value;
+              if (oldest !== undefined) this.probeApiCache.delete(oldest);
+            }
+            this.probeApiCache.set(probeKey, { payload: res, expiresAt: Date.now() + 10_000 });
+            return res;
+          })
+          .catch(() => null);
+
+    const [audioRes, ytdlpInfo, jioDirectHits, saavnMirrorHits, audiusDirectHits, archiveDirectHits] =
+      await Promise.all([
+        apiPromise,
+        this.checkYtDlpAvailable().catch(() => ({ available: false, downloader: 'yt-dlp' as const })),
+        activeJioCandidate
+          ? Promise.resolve([activeJioCandidate])
+          : isAndroidJioSaavnDirectAvailable()
+            ? this.resolveClientDirectFallback(track, 'jiosaavn', bypassCache).catch(
+                () => [] as DirectAudioCandidate[],
+              )
+            : Promise.resolve([] as DirectAudioCandidate[]),
+        this.resolveClientDirectFallback(track, 'saavn_mirror', bypassCache).catch(
+          () => [] as DirectAudioCandidate[],
+        ),
+        this.resolveClientDirectFallback(track, 'audius', bypassCache).catch(
+          () => [] as DirectAudioCandidate[],
+        ),
+        this.resolveClientDirectFallback(track, 'archive_org', bypassCache).catch(
+          () => [] as DirectAudioCandidate[],
+        ),
+      ]);
 
     const diagBySource = new Map<string, { outcome: string; status?: number; error?: string }>();
     const upstreamList = Array.isArray(audioRes?.diagnostics?.upstreams)
@@ -2777,27 +2962,45 @@ export class KovaAudioEngine {
     const formatUnavailableReason = (id: string, defaultMsg: string): string => {
       const d = diagBySource.get(id);
       if (!d) return defaultMsg;
-      if (d.error === 'api_suspended') return 'API key suspended by provider';
+      if (d.error === 'jamendo_key_not_configured' || d.error === 'api_suspended') {
+        return 'Requires JAMENDO_CLIENT_ID';
+      }
       if (d.error === 'invalid_client_id') return 'Invalid provider API key';
       if (d.error === 'non_json' && id.includes('saavn')) return 'Mirror quota limit (1027)';
+      if (id === 'invidious' || id === 'piped') {
+        if (
+          d.outcome === 'timeout' ||
+          d.outcome === 'circuit_open' ||
+          d.status === 403 ||
+          d.status === 429 ||
+          (d.status && d.status >= 500)
+        ) {
+          return 'Community mirrors rate-limited';
+        }
+      }
       if (d.outcome === 'timeout' || d.error === 'AbortError') return 'Upstream timed out';
       if (d.status === 403) return 'Blocked by host (403)';
       if (d.status === 429) return 'Rate limited (429)';
       if (d.status && d.status >= 500) return `Upstream error (${d.status})`;
-      if (d.outcome === 'circuit_open') return 'Temporarily cooling down';
+      if (d.outcome === 'circuit_open') {
+        return id === 'jamendo' ? 'Requires JAMENDO_CLIENT_ID' : 'Temporarily cooling down';
+      }
       if (d.outcome === 'network_error') return 'Network unreachable';
       if (d.outcome === 'unverified') return 'Stream check failed';
       return defaultMsg;
     };
 
     const allDirect = [
-      ...clientDirectHits,
+      ...jioDirectHits,
+      ...saavnMirrorHits,
+      ...audiusDirectHits,
+      ...archiveDirectHits,
       ...this.normalizeDirectCandidates(audioRes),
-      ...this.directCandidates,
+      ...(this.currentTrack?.id === track.id ? this.directCandidates : []),
     ];
     const hasYtIds =
       (Array.isArray(audioRes?.videoIds) && audioRes.videoIds.length > 0) ||
-      this.ytCandidates.length > 0 ||
+      (this.currentTrack?.id === track.id && this.ytCandidates.length > 0) ||
       Boolean(track.youtubeVideoId);
 
     const findFor = (id: AudioSourceId): DirectAudioCandidate | undefined =>
@@ -2807,6 +3010,8 @@ export class KovaAudioEngine {
         if (id === 'saavn_mirror') return sid === 'saavn_mirror' || lbl.includes('mirror');
         if (id === 'jiosaavn') return sid === 'jiosaavn' || (lbl.includes('jiosaavn') && !lbl.includes('mirror'));
         if (id === 'audius') return sid === 'audius' || lbl.includes('audius');
+        if (id === 'archive_org') return sid === 'archive_org' || lbl.includes('archive');
+        if (id === 'soundcloud') return sid === 'soundcloud' || lbl.includes('soundcloud');
         if (id === 'invidious') return sid === 'invidious' || lbl.includes('invidious');
         if (id === 'piped') return sid === 'piped' || lbl.includes('piped');
         if (id === 'jamendo') return sid === 'jamendo' || lbl.includes('jamendo');
@@ -2820,12 +3025,16 @@ export class KovaAudioEngine {
     };
 
     const nativeYtReady = isAndroidYtDlpAvailable() || ytdlpInfo.available;
+    const hlsCapable = this.canBrowserPlayNativeHls() || isAndroidYtDlpAvailable();
     const pipedHit = findFor('piped');
     const invHit = findFor('invidious');
     const jioHit = findFor('jiosaavn');
     const mirrorHit = findFor('saavn_mirror');
     const audiusHit = findFor('audius');
+    const archiveHit = findFor('archive_org');
+    const soundcloudHit = findFor('soundcloud');
     const jamendoHit = findFor('jamendo');
+    const soundcloudIsHls = Boolean(soundcloudHit && this.isHlsStreamUrl(soundcloudHit.url));
 
     return [
       {
@@ -2834,7 +3043,7 @@ export class KovaAudioEngine {
         backgroundPlay: true,
         qualityTag: jioHit ? extractQuality(jioHit.sourceLabel, '320 kbps') : '—',
         detail: jioHit
-          ? 'Direct stream · Runs when closed'
+          ? `Verified ${extractQuality(jioHit.sourceLabel, '320K').replace(' kbps', 'K')} · BG play`
           : formatUnavailableReason('jiosaavn', 'Not matched on JioSaavn'),
       },
       {
@@ -2843,7 +3052,7 @@ export class KovaAudioEngine {
         backgroundPlay: true,
         qualityTag: mirrorHit ? extractQuality(mirrorHit.sourceLabel, '320 kbps') : '—',
         detail: mirrorHit
-          ? 'Mirror direct stream · Runs when closed'
+          ? `Verified ${extractQuality(mirrorHit.sourceLabel, '320K').replace(' kbps', 'K')} mirror · BG play`
           : formatUnavailableReason('saavn_mirror', 'Not matched on mirror'),
       },
       {
@@ -2852,8 +3061,32 @@ export class KovaAudioEngine {
         backgroundPlay: true,
         qualityTag: audiusHit ? extractQuality(audiusHit.sourceLabel, '320 kbps') : '—',
         detail: audiusHit
-          ? 'Open MP3 stream · Runs when closed'
+          ? /verified/i.test(audiusHit.sourceLabel || '')
+            ? 'Audius Verified MP3 · BG'
+            : 'Audius Open MP3 · BG'
           : formatUnavailableReason('audius', 'Not uploaded on Audius'),
+      },
+      {
+        id: 'archive_org',
+        available: Boolean(archiveHit),
+        backgroundPlay: true,
+        qualityTag: archiveHit ? 'MP3' : '—',
+        detail: archiveHit
+          ? 'Archive.org MP3 · BG'
+          : formatUnavailableReason('archive_org', 'No verified Archive.org match'),
+      },
+      {
+        id: 'soundcloud',
+        available: Boolean(soundcloudHit),
+        backgroundPlay: Boolean(soundcloudHit && (!soundcloudIsHls || hlsCapable)),
+        qualityTag: soundcloudHit ? (soundcloudIsHls ? 'HLS' : 'MP3') : '—',
+        detail: soundcloudHit
+          ? soundcloudIsHls
+            ? hlsCapable
+              ? 'SoundCloud HLS (Android)'
+              : 'SoundCloud HLS (Android/Safari only)'
+            : 'SoundCloud MP3 · BG'
+          : formatUnavailableReason('soundcloud', 'No non-DRM SoundCloud stream'),
       },
       {
         id: 'invidious',
@@ -2861,8 +3094,8 @@ export class KovaAudioEngine {
         backgroundPlay: true,
         qualityTag: invHit ? extractQuality(invHit.sourceLabel, '160 kbps') : '—',
         detail: invHit
-          ? 'Proxied audio · Runs when closed'
-          : formatUnavailableReason('invidious', 'No Invidious audio stream'),
+          ? 'Proxied audio · BG play'
+          : formatUnavailableReason('invidious', 'Community mirrors rate-limited'),
       },
       {
         id: 'piped',
@@ -2870,8 +3103,8 @@ export class KovaAudioEngine {
         backgroundPlay: true,
         qualityTag: pipedHit ? extractQuality(pipedHit.sourceLabel, '160 kbps') : '—',
         detail: pipedHit
-          ? 'Proxied audio · Runs when closed'
-          : formatUnavailableReason('piped', 'No Piped audio stream'),
+          ? 'Proxied audio · BG play'
+          : formatUnavailableReason('piped', 'Community mirrors rate-limited'),
       },
       {
         id: 'jamendo',
@@ -2879,8 +3112,8 @@ export class KovaAudioEngine {
         backgroundPlay: true,
         qualityTag: jamendoHit ? extractQuality(jamendoHit.sourceLabel, '192 kbps') : '—',
         detail: jamendoHit
-          ? 'Direct MP3 · Runs when closed'
-          : formatUnavailableReason('jamendo', 'Not in Jamendo catalog'),
+          ? 'Direct MP3 · BG play'
+          : formatUnavailableReason('jamendo', 'Requires JAMENDO_CLIENT_ID'),
       },
       {
         id: 'youtube_music',
@@ -2968,6 +3201,49 @@ export class KovaAudioEngine {
     this.ensureContext();
     const audio = this.ensureHtmlAudioElement();
     if (!audio) return;
+
+    if (this.isHlsStreamUrl(url) && !this.canBrowserPlayNativeHls(audio)) {
+      const resumeAt = Math.max(0, this.pendingSeekSec ?? this.currentTimeSec ?? 0);
+      if (this.currentTrack && /^https:\/\//i.test(url)) {
+        const handedOff = handoffNativeStreamPlayback({
+          streamUrl: url,
+          trackId: this.currentTrack.id,
+          title: this.currentTrack.title,
+          artist: this.currentTrack.artist,
+          positionMs: resumeAt * 1000,
+        });
+        if (handedOff) {
+          this.activeAttemptId += 1;
+          this.clearAllWatchdogs();
+          this.stopProgressTick();
+          this.nativeStreamHandedOff = true;
+          this.playbackMode = 'idle';
+          this.isPlaying = false;
+          this.wantsPlayback = false;
+          this.userPaused = false;
+          this.currentTimeSec = resumeAt;
+          this.emitBuffering(false);
+          this.onNativeHandoffCallback?.(this.currentTrack.id, resumeAt);
+          return;
+        }
+      }
+      logBetaEvent(
+        'AUDIO',
+        'html_audio_hls_unsupported',
+        { trackId: this.currentTrack?.id || null, sourceLabel: this.activeSourceLabel },
+        'warn',
+      );
+      this.activeAttemptId += 1;
+      if (enforceFullLength) {
+        void this.failoverNextDirectOrYouTube(this.isPlaying || autoPlay, seq);
+      } else if (this.currentTrack) {
+        this.onPlaybackErrorCallback?.(
+          'HLS stream requires Android or Safari native HLS playback.',
+          this.currentTrack.id,
+        );
+      }
+      return;
+    }
 
     const verifyDurationAndApplySeek = () => {
       if (

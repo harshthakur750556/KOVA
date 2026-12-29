@@ -562,8 +562,16 @@ jobs:
           mkdir -p ../dist-android
           cp "$APK_FILE" "../dist-android/${APK_FILE_NAME}"
           cp "$APK_FILE" "../dist-android/${APK_LATEST_ALIAS}"
+          APK_RELEASE_NOTES="$(git -C .. log -1 --pretty=%s 2>/dev/null || true)"
+          export APK_RELEASE_NOTES
           node -e "
             const fs = require('node:fs');
+            const crypto = require('node:crypto');
+            const apkPath = '../dist-android/' + process.env.APK_FILE_NAME;
+            const stat = fs.statSync(apkPath);
+            const sha256 = crypto.createHash('sha256').update(fs.readFileSync(apkPath)).digest('hex').toLowerCase();
+            const rawNotes = (process.env.APK_RELEASE_NOTES || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+            const releaseNotes = rawNotes ? rawNotes.slice(0, 160) : null;
             fs.writeFileSync('../dist-android/android-version.json', JSON.stringify({
               versionName: process.env.APK_VERSION_NAME,
               versionCode: Number(process.env.APK_VERSION_CODE),
@@ -573,6 +581,10 @@ jobs:
               packageName: process.env.APK_PACKAGE_NAME,
               isBetaClone: false,
               channel: 'stable',
+              sizeBytes: stat.size,
+              sha256,
+              minSdkVersion: 24,
+              releaseNotes,
               persistentKeystore: process.env.PERSISTENT_KEYSTORE === 'true',
               publishedAt: new Date().toISOString()
             }, null, 2));
@@ -708,8 +720,16 @@ jobs:
           mkdir -p ../dist-android-beta
           cp "$APK_FILE" "../dist-android-beta/${APK_FILE_NAME}"
           cp "$APK_FILE" "../dist-android-beta/${APK_LATEST_ALIAS}"
+          APK_RELEASE_NOTES="$(git -C .. log -1 --pretty=%s 2>/dev/null || true)"
+          export APK_RELEASE_NOTES
           node -e "
             const fs = require('node:fs');
+            const crypto = require('node:crypto');
+            const apkPath = '../dist-android-beta/' + process.env.APK_FILE_NAME;
+            const stat = fs.statSync(apkPath);
+            const sha256 = crypto.createHash('sha256').update(fs.readFileSync(apkPath)).digest('hex').toLowerCase();
+            const rawNotes = (process.env.APK_RELEASE_NOTES || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+            const releaseNotes = rawNotes ? rawNotes.slice(0, 160) : null;
             fs.writeFileSync('../dist-android-beta/android-beta-version.json', JSON.stringify({
               versionName: process.env.APK_VERSION_NAME,
               versionCode: Number(process.env.APK_VERSION_CODE),
@@ -720,6 +740,10 @@ jobs:
               isBetaClone: true,
               channel: 'beta_dev',
               features: ['diagnostic_logging', 'native_log_vault', 'feature_registry'],
+              sizeBytes: stat.size,
+              sha256,
+              minSdkVersion: 24,
+              releaseNotes,
               persistentKeystore: process.env.PERSISTENT_KEYSTORE === 'true',
               publishedAt: new Date().toISOString()
             }, null, 2));

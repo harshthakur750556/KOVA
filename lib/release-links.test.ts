@@ -3,11 +3,15 @@ import assert from 'node:assert/strict';
 import {
   RELEASE_TARGET_SPECS,
   buildCanonicalLatestDownloadUrl,
+  buildCanonicalManifestUrl,
   buildDirectDownloadEndpoint,
+  buildDirectTagLatestDownloadUrl,
   buildGitHubWorkflowUrl,
+  fetchDirectGitHubReleaseFallback,
   getReleaseTargetSpec,
   isNewerAndroidRelease,
   parseAndroidVersionFromAssetName,
+  parseAndroidVersionManifest,
   readEnvReleaseOverrides,
   resolveReleaseTargets,
   selectFreshestReleaseAndAssets,
@@ -320,4 +324,236 @@ test('dual APK selection strictly isolates stable android_apk and developer andr
   });
   assert.equal(overrides.android_apk, 'https://cdn.example.com/stable.apk');
   assert.equal(overrides.android_beta_apk, 'https://cdn.example.com/beta.apk');
+});
+
+test('parseAndroidVersionManifest parses extended metadata, derives downloadUrl, and enforces channel isolation', () => {
+  const validSha = 'A'.repeat(64);
+  const longNote = `  Fix\nupdater\t ${'x'.repeat(200)}`;
+  const parsed = parseAndroidVersionManifest(
+    {
+      versionName: '0.1.38-2026.12.28',
+      versionCode: 1038,
+      buildDate: '2026.12.28',
+      fileName: 'KOVA-beta-android-v0.1.38-2026.12.28.apk',
+      packageName: 'com.xeno.kova.beta',
+      isBetaClone: true,
+      persistentKeystore: true,
+      sizeBytes: 124409960,
+      sha256: validSha,
+      minSdkVersion: 24,
+      releaseNotes: longNote,
+    },
+    {
+      repo: TEST_REPO,
+      fallbackFileName: 'KOVA-beta-android-latest.apk',
+      defaultBeta: true,
+    },
+  );
+
+  assert.ok(parsed);
+  assert.equal(parsed.versionName, '0.1.38-2026.12.28');
+  assert.equal(parsed.versionCode, 1038);
+  assert.equal(parsed.packageName, 'com.xeno.kova.beta');
+  assert.equal(parsed.isBetaClone, true);
+  assert.equal(parsed.persistentKeystore, true);
+  assert.equal(
+    parsed.downloadUrl,
+    buildDirectTagLatestDownloadUrl(TEST_REPO, 'KOVA-beta-android-v0.1.38-2026.12.28.apk'),
+  );
+  assert.equal(parsed.sizeBytes, 124409960);
+  assert.equal(parsed.sha256, 'a'.repeat(64));
+  assert.equal(parsed.minSdkVersion, 24);
+  assert.ok(parsed.releaseNotes && parsed.releaseNotes.length <= 160);
+  assert.equal(parsed.releaseNotes.includes('\n'), false);
+
+  // Rejects invalid sha256 and path-traversal fileName
+  const sanitized = parseAndroidVersionManifest(
+    {
+      versionName: '0.1.38-2026.12.28',
+      fileName: '../../evil.apk',
+      downloadUrl: 'http://evil.example.com/app.apk',
+      sha256: 'not-a-sha',
+      sizeBytes: -5,
+      minSdkVersion: 0,
+      packageName: 'com.xeno.kova',
+      isBetaClone: false,
+    },
+    {
+      repo: TEST_REPO,
+      fallbackFileName: 'KOVA-android-latest.apk',
+      defaultBeta: false,
+    },
+  );
+  assert.ok(sanitized);
+  assert.equal(sanitized.fileName, 'KOVA-android-latest.apk');
+  assert.equal(
+    sanitized.downloadUrl,
+    buildDirectTagLatestDownloadUrl(TEST_REPO, 'KOVA-android-latest.apk'),
+  );
+  assert.equal(sanitized.sha256, null);
+  assert.equal(sanitized.sizeBytes, null);
+  assert.equal(sanitized.minSdkVersion, null);
+  assert.equal(sanitized.persistentKeystore, undefined);
+
+  // Strict dual-channel isolation rejects mismatched packageName or isBetaClone
+  assert.equal(
+    parseAndroidVersionManifest(
+      { versionName: '0.1.38', packageName: 'com.xeno.kova', isBetaClone: false },
+      { repo: TEST_REPO, fallbackFileName: 'KOVA-beta-android-latest.apk', defaultBeta: true },
+    ),
+    null,
+  );
+  assert.equal(
+    parseAndroidVersionManifest(
+      { versionName: '0.1.38', packageName: 'com.xeno.kova.beta', isBetaClone: true },
+      { repo: TEST_REPO, fallbackFileName: 'KOVA-android-latest.apk', defaultBeta: false },
+    ),
+    null,
+  );
+});
+
+test('fetchDirectGitHubReleaseFallback uses canonical manifests when api.github.com is rate-limited', async () => {
+  const stableSha = 'b'.repeat(64);
+  const betaSha = 'c'.repeat(64);
+  const requestedUrls: string[] = [];
+
+  const mockFetch: typeof fetch = async (input) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    requestedUrls.push(url);
+    if (url.startsWith('https://api.github.com/')) {
+      return new Response(JSON.stringify({ message: 'API rate limit exceeded' }), { status: 403 });
+    }
+    if (url === buildCanonicalManifestUrl(TEST_REPO, false)) {
+      return new Response(
+        JSON.stringify({
+          versionName: '0.1.38-2026.12.28',
+          versionCode: 1038,
+          buildDate: '2026.12.28',
+          fileName: 'KOVA-android-v0.1.38-2026.12.28.apk',
+          packageName: 'com.xeno.kova',
+          isBetaClone: false,
+          persistentKeystore: false,
+          sizeBytes: 124397672,
+          sha256: stableSha,
+          minSdkVersion: 24,
+          releaseNotes: 'Hardened in-place updater',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    if (url === buildCanonicalManifestUrl(TEST_REPO, true)) {
+      return new Response(
+        JSON.stringify({
+          versionName: '0.1.39-2026.12.29',
+          versionCode: 1039,
+          buildDate: '2026.12.29',
+          fileName: 'KOVA-beta-android-v0.1.39-2026.12.29.apk',
+          packageName: 'com.xeno.kova.beta',
+          isBetaClone: true,
+          persistentKeystore: true,
+          sizeBytes: 124409960,
+          sha256: betaSha,
+          minSdkVersion: 24,
+          releaseNotes: 'Beta updater UI refresh',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    return new Response('not found', { status: 404 });
+  };
+
+  const result = await fetchDirectGitHubReleaseFallback(TEST_REPO, mockFetch);
+  assert.ok(result);
+  assert.equal(result.liveFromGitHub, false);
+  assert.ok(requestedUrls.includes(buildCanonicalManifestUrl(TEST_REPO, false)));
+  assert.ok(requestedUrls.includes(buildCanonicalManifestUrl(TEST_REPO, true)));
+
+  const stable = result.androidVersion as typeof result.androidVersion & {
+    sizeBytes?: number | null;
+    sha256?: string | null;
+    minSdkVersion?: number | null;
+    releaseNotes?: string | null;
+  };
+  const beta = result.androidBetaVersion as typeof result.androidBetaVersion & {
+    sizeBytes?: number | null;
+    sha256?: string | null;
+    minSdkVersion?: number | null;
+    releaseNotes?: string | null;
+  };
+
+  assert.equal(stable?.versionName, '0.1.38-2026.12.28');
+  assert.equal(stable?.packageName, 'com.xeno.kova');
+  assert.equal(stable?.persistentKeystore, false);
+  assert.equal(stable?.sizeBytes, 124397672);
+  assert.equal(stable?.sha256, stableSha);
+  assert.equal(stable?.minSdkVersion, 24);
+  assert.equal(stable?.releaseNotes, 'Hardened in-place updater');
+  assert.equal(
+    stable?.downloadUrl,
+    `https://github.com/${TEST_REPO}/releases/download/latest/KOVA-android-v0.1.38-2026.12.28.apk`,
+  );
+
+  assert.equal(beta?.versionName, '0.1.39-2026.12.29');
+  assert.equal(beta?.packageName, 'com.xeno.kova.beta');
+  assert.equal(beta?.persistentKeystore, true);
+  assert.equal(beta?.sizeBytes, 124409960);
+  assert.equal(beta?.sha256, betaSha);
+  assert.equal(
+    beta?.downloadUrl,
+    `https://github.com/${TEST_REPO}/releases/download/latest/KOVA-beta-android-v0.1.39-2026.12.29.apk`,
+  );
+
+  const stableTarget = result.targets.find((t) => t.id === 'android_apk');
+  const betaTarget = result.targets.find((t) => t.id === 'android_beta_apk');
+  assert.equal(stableTarget?.available, true);
+  assert.equal(stableTarget?.source, 'github_latest_canonical');
+  assert.equal(stableTarget?.sizeBytes, 124397672);
+  assert.equal(stableTarget?.versionLabel, 'v0.1.38-2026.12.28');
+  assert.equal(betaTarget?.available, true);
+  assert.equal(betaTarget?.sizeBytes, 124409960);
+  assert.equal(betaTarget?.versionLabel, 'v0.1.39-2026.12.29');
+});
+
+test('fetchDirectGitHubReleaseFallback returns null when both API and canonical manifests fail', async () => {
+  const failingFetch: typeof fetch = async () => new Response('down', { status: 503 });
+  const result = await fetchDirectGitHubReleaseFallback(TEST_REPO, failingFetch);
+  assert.equal(result, null);
+});
+
+test('fetchDirectGitHubReleaseFallback isolates channels when a canonical manifest has the wrong package', async () => {
+  const mockFetch: typeof fetch = async (input) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    if (url.startsWith('https://api.github.com/')) {
+      return new Response('', { status: 429 });
+    }
+    if (url === buildCanonicalManifestUrl(TEST_REPO, false)) {
+      return new Response(
+        JSON.stringify({
+          versionName: '0.1.40-2026.12.29',
+          versionCode: 1040,
+          packageName: 'com.xeno.kova',
+          isBetaClone: false,
+        }),
+        { status: 200 },
+      );
+    }
+    if (url === buildCanonicalManifestUrl(TEST_REPO, true)) {
+      // Mismatched package in beta manifest must be rejected
+      return new Response(
+        JSON.stringify({
+          versionName: '0.1.40-2026.12.29',
+          versionCode: 1040,
+          packageName: 'com.xeno.kova',
+          isBetaClone: false,
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response('', { status: 404 });
+  };
+
+  const result = await fetchDirectGitHubReleaseFallback(TEST_REPO, mockFetch);
+  assert.ok(result);
+  assert.equal(result.androidVersion?.versionName, '0.1.40-2026.12.29');
+  assert.equal(result.androidBetaVersion, null);
 });

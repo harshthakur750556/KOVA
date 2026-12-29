@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
+import { stripTrackTitleMetadataNoise } from './track-matcher';
 
 const execFileAsync = promisify(execFile);
 
@@ -89,8 +90,7 @@ function normalizeSearchText(raw: string): string {
 
 function stripTrackTitleNoise(raw: string): string {
   return normalizeSearchText(
-    raw
-      .replace(/\[[^\]]*\]/g, ' ')
+    stripTrackTitleMetadataNoise(raw)
       .replace(/\((?:feat|ft|with|prod|official|audio|video|lyrics|visualizer|hd|4k|hq|mv)[^)]*\)/gi, ' ')
       .replace(/\b(?:feat|ft)\.?\s+[^-|•]+/gi, ' '),
   );

@@ -1,3 +1,5 @@
+import { stripTrackTitleMetadataNoise } from './track-matcher';
+
 export interface AndroidYtDlpBridge {
   isAvailable?: () => boolean;
   resolveAudioUrl?: (videoId: string, query: string, requestId: string) => void;
@@ -161,15 +163,21 @@ export function encodeAndroidYtDlpQuery(params: {
   artist?: string;
   durationSec?: number;
 }): string {
-  const cleanTitle = (params.title || '').trim();
+  const rawTitle = (params.title || '').trim();
+  const cleanTitle = stripTrackTitleMetadataNoise(rawTitle);
   const cleanArtist = (params.artist || '').trim();
-  if (!cleanTitle && !cleanArtist) return params.query.trim();
+  const rawQuery = params.query.trim();
+  const cleanedQuery =
+    rawTitle && cleanTitle && rawTitle !== cleanTitle && rawQuery.includes(rawTitle)
+      ? rawQuery.replace(rawTitle, cleanTitle).replace(/\s+/g, ' ').trim()
+      : stripTrackTitleMetadataNoise(rawQuery);
+  if (!cleanTitle && !cleanArtist) return cleanedQuery || rawQuery;
   const durationSec =
     typeof params.durationSec === 'number' && Number.isFinite(params.durationSec)
       ? Math.max(0, Math.round(params.durationSec))
       : 0;
   return `kova_q::${JSON.stringify({
-    q: params.query.trim(),
+    q: cleanedQuery || rawQuery,
     title: cleanTitle,
     artist: cleanArtist,
     durationSec,

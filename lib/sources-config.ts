@@ -20,8 +20,22 @@ export const DEFAULT_AUDIO_SOURCES: AudioSourceConfig[] = [
   {
     id: 'audius',
     name: 'Audius Open',
-    subtitle: '320kbps Stream · Verified Official Artist Releases Only',
-    badge: '320K FULL',
+    subtitle: 'Open MP3 Stream · Verified Artist First, Safe Full-Length Fallback',
+    badge: 'OPEN MP3',
+    enabled: true,
+  },
+  {
+    id: 'archive_org',
+    name: 'Archive.org Open',
+    subtitle: 'Full-Length MP3 / M4A · Public Internet Archive Audio · CORS Ready',
+    badge: 'ARCHIVE MP3',
+    enabled: true,
+  },
+  {
+    id: 'soundcloud',
+    name: 'SoundCloud Open',
+    subtitle: 'Unencrypted HLS / MP3 Only · No DRM or 30s Previews · Best on Android',
+    badge: 'HLS / MP3',
     enabled: true,
   },
   {
@@ -255,6 +269,7 @@ const PREVIEW_ONLY_URL_PATTERNS = [
   'cdns-preview',
   'dzcdn.net/media',
   'audio-ssl.itunes.apple.com',
+  'cf-preview-media.sndcdn.com',
   '/mp3-preview/',
   'audiopreview',
 ];

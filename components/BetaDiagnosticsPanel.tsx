@@ -45,6 +45,11 @@ import {
 } from '@/lib/feature-registry';
 import { formatBytes } from '@/lib/audio-utils';
 import { getOfflineVaultStats } from '@/lib/offline-vault';
+import {
+  fetchSourceHealthSummary,
+  toFeatureRegistrySourceHealth,
+  type SourceHealthSummary,
+} from '@/lib/client-music-fallback';
 
 interface BetaDiagnosticsPanelProps {
   diagContext?: BetaDiagnosticReportContext;
@@ -101,6 +106,17 @@ export function BetaDiagnosticsPanel({
   const [copiedRegistry, setCopiedRegistry] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  const [sourceHealthSummary, setSourceHealthSummary] = useState<SourceHealthSummary | null>(null);
+
+  const loadSourceHealth = useCallback((forceRefresh = false) => {
+    void fetchSourceHealthSummary({ forceRefresh })
+      .then((res) => {
+        setSourceHealthSummary(res);
+      })
+      .catch(() => {
+        /* keep previous state */
+      });
+  }, []);
 
   const reloadLogs = useCallback(() => {
     setEntries(getBetaLogEntries());
@@ -110,12 +126,21 @@ export function BetaDiagnosticsPanel({
     } catch {
       setNativeLogs('');
     }
+    loadSourceHealth(true);
     setTick((t) => t + 1);
-  }, []);
+  }, [loadSourceHealth]);
 
   useEffect(() => {
     const initialTimer = window.setTimeout(() => {
-      reloadLogs();
+      setEntries(getBetaLogEntries());
+      try {
+        const rawNative = getNativeBetaLoggerBridge()?.getNativeLogs?.() || '';
+        setNativeLogs(rawNative);
+      } catch {
+        setNativeLogs('');
+      }
+      loadSourceHealth(false);
+      setTick((t) => t + 1);
     }, 0);
     const unsub = subscribeBetaLogs(() => {
       setEntries(getBetaLogEntries());
@@ -125,7 +150,7 @@ export function BetaDiagnosticsPanel({
       window.clearTimeout(initialTimer);
       unsub();
     };
-  }, [reloadLogs]);
+  }, [loadSourceHealth]);
 
   const summary = useMemo(() => {
     void tick;
@@ -170,6 +195,7 @@ export function BetaDiagnosticsPanel({
       totalTracks: diagContext?.totalTracks,
       cloudUserUid: diagContext?.cloudUserUid,
       firestoreReachable: diagContext?.firestoreReachable,
+      sourceHealth: toFeatureRegistrySourceHealth(sourceHealthSummary),
     });
   }, [
     tick,
@@ -179,6 +205,7 @@ export function BetaDiagnosticsPanel({
     diagContext?.totalTracks,
     diagContext?.cloudUserUid,
     diagContext?.firestoreReachable,
+    sourceHealthSummary,
   ]);
 
   const filteredRegistryEntries = useMemo(() => {
@@ -806,9 +833,11 @@ export function BetaDiagnosticsPanel({
                     ? 'text-emerald-500'
                     : item.status === 'unavailable'
                       ? 'text-rose-500'
-                      : item.status === 'beta_only'
-                        ? 'text-amber-500'
-                        : 'text-[var(--kova-muted)]';
+                      : item.status === 'degraded'
+                        ? 'text-orange-500'
+                        : item.status === 'beta_only'
+                          ? 'text-amber-500'
+                          : 'text-[var(--kova-muted)]';
                 return (
                   <div
                     key={item.id}

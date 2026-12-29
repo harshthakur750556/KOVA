@@ -47,6 +47,9 @@ function isAllowedMediaHost(hostname: string): boolean {
   ) {
     return true;
   }
+  if (h === 'archive.org' || h.endsWith('.archive.org')) return true;
+  if (h === 'cf-preview-media.sndcdn.com') return false;
+  if (h.endsWith('.sndcdn.com') || h.endsWith('.soundcloud.cloud')) return true;
   if (h.endsWith('.googlevideo.com')) return true;
   if (h.includes('piped') || h.includes('invidious')) return true;
   return false;

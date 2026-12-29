@@ -95,6 +95,7 @@ import {
 import {
   cacheDirectStreamForOffline,
   evictIfOverBudget,
+  getOfflineAudioBlob,
   getOfflineVaultStats,
   isCompleteHttpAudioResponse,
   listValidOfflineTrackIds,
@@ -114,10 +115,12 @@ import {
   clearAllListeningEventsFromCloud,
   getOrCreateClientSessionId,
   markChosenMemberOffline,
+  pauseFirestoreNetwork,
   processAuthRedirectResult,
   recordPlatformActivity,
   reportOnlineDirectoryHeartbeat,
   reportPresenceHeartbeat,
+  resumeFirestoreNetwork,
   saveHistoryClearedAtToCloud,
   saveListeningEventToCloud,
   savePlaybackStateToCloud,
@@ -170,6 +173,7 @@ import {
   getWidgetAndroidBridge,
   getWidgetElectronBridge,
   handoffPlaybackToAndroidWidget,
+  isAndroidJioSaavnDirectAvailable,
   parseWidgetDeepLinkExpand,
   prefetchAndroidNativeStream,
   publishWidgetState,
@@ -501,6 +505,8 @@ export function KovaApp() {
   const batteryDataSaverRef = useRef<boolean>(batteryDataSaver);
   const wifiOnlyAutoCacheRef = useRef<boolean>(wifiOnlyAutoCache);
   const lastBgSyncRef = useRef<number>(0);
+  const inFlightVaultCachesRef = useRef<Set<string>>(new Set());
+  const attemptedAutoCacheIdsRef = useRef<Set<string>>(new Set());
   const activeListeningSessionRef = useRef<ListeningEvent | null>(null);
   const lastSessionFlushSecRef = useRef<number>(0);
   const discoverRankingsInFlightRef = useRef<boolean>(false);
@@ -1067,10 +1073,12 @@ export function KovaApp() {
       track: Track,
       options?: { playlistId?: string; pinned?: boolean; signal?: AbortSignal },
     ): Promise<boolean> => {
+      if (options?.signal?.aborted) return false;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+      if (inFlightVaultCachesRef.current.has(track.id)) return false;
+      inFlightVaultCachesRef.current.add(track.id);
       try {
-        if (options?.signal?.aborted) return false;
-        if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
-
+        const isAndroidNativeApp = Boolean(getWidgetAndroidBridge());
         const resolvedPlaylistId =
           options?.playlistId ??
           (queueSourceRef.current.type === 'playlist'
@@ -1078,6 +1086,27 @@ export function KovaApp() {
             : playlistsRef.current.find(
                 (p) => p.cacheEnabled && p.trackIds.includes(track.id),
               )?.id);
+
+        const existingBlob = await getOfflineAudioBlob(track.id).catch(() => null);
+        const minBytes = minValidOfflineAudioBytes(track.durationSec);
+        const hasValidIdb = Boolean(existingBlob && existingBlob.size >= minBytes);
+        const hasNativeFile = isAndroidNativeApp && hasAndroidNativeCachedAudio(track.id);
+        if (hasValidIdb && existingBlob) {
+          if (isAndroidNativeApp && !hasNativeFile) {
+            void stageOfflineBlobToAndroidNative(track.id, existingBlob);
+          }
+          void touchOfflineAudioRecord(track.id, {
+            playlistId: resolvedPlaylistId,
+            title: track.title,
+            artist: track.artist,
+          });
+          setTracks((prev) =>
+            prev.some((t) => t.id === track.id && !t.offlineCached)
+              ? prev.map((t) => (t.id === track.id ? { ...t, offlineCached: true } : t))
+              : prev,
+          );
+          return true;
+        }
 
         const candidateUrls: string[] = [];
         let resolvedVideoId: string | null = null;
@@ -1103,6 +1132,25 @@ export function KovaApp() {
           params.set('artist', track.artist);
           params.set('duration', String(track.durationSec || 0));
           params.set('quality', effectiveQuality);
+
+          // On Android phone IP, JioSaavn DES direct resolves in ~200ms without US Worker geo-filtering.
+          if (candidateUrls.length === 0 && isAndroidNativeApp && isAndroidJioSaavnDirectAvailable()) {
+            try {
+              const androidJio = await resolveAndroidJioSaavnDirect({
+                title: track.title,
+                artist: track.artist,
+                durationSec: track.durationSec,
+                quality: effectiveQuality,
+                timeoutMs: 7500,
+              });
+              if (androidJio?.url && /^https:\/\//i.test(androidJio.url) && !isKnownPreviewClipUrl(androidJio.url)) {
+                candidateUrls.push(androidJio.url);
+                directUrlByTrackIdRef.current.set(track.id, androidJio.url);
+              }
+            } catch {
+              /* fall through to server /api/full-audio */
+            }
+          }
 
           const fetchAudioLookup = async (broadMode: boolean) => {
             const p = new URLSearchParams(params.toString());
@@ -1152,43 +1200,27 @@ export function KovaApp() {
             return null;
           };
 
-          let resolved = await fetchAudioLookup(false);
-          if (options?.signal?.aborted) return false;
-          if (!resolved?.directAudioUrl && !(Array.isArray(resolved?.directAudioCandidates) && resolved.directAudioCandidates.length > 0)) {
-            await new Promise((r) => window.setTimeout(r, 250));
+          if (candidateUrls.length === 0) {
+            let resolved = await fetchAudioLookup(false);
             if (options?.signal?.aborted) return false;
-            resolved = await fetchAudioLookup(true);
-            if (options?.signal?.aborted) return false;
-          }
-
-          resolvedVideoId =
-            resolved?.primaryVideoId ||
-            (Array.isArray(resolved?.videoIds) && resolved.videoIds[0] ? resolved.videoIds[0] : null);
-
-          if (resolved?.directAudioUrl && !candidateUrls.includes(resolved.directAudioUrl)) {
-            candidateUrls.push(resolved.directAudioUrl);
-          }
-          if (Array.isArray(resolved?.directAudioCandidates)) {
-            for (const cand of resolved.directAudioCandidates) {
-              if (cand?.url && !candidateUrls.includes(cand.url)) candidateUrls.push(cand.url);
+            if (!resolved?.directAudioUrl && !(Array.isArray(resolved?.directAudioCandidates) && resolved.directAudioCandidates.length > 0)) {
+              await new Promise((r) => window.setTimeout(r, 250));
+              if (options?.signal?.aborted) return false;
+              resolved = await fetchAudioLookup(true);
+              if (options?.signal?.aborted) return false;
             }
-          }
 
-          // On Android phone IP, JioSaavn DES direct returns real 320K streams (server US IP is geo-filtered).
-          if (candidateUrls.length === 0 && getWidgetAndroidBridge()) {
-            try {
-              const androidJio = await resolveAndroidJioSaavnDirect({
-                title: track.title,
-                artist: track.artist,
-                durationSec: track.durationSec,
-                timeoutMs: 7500,
-              });
-              if (androidJio?.url && /^https:\/\//i.test(androidJio.url) && !isKnownPreviewClipUrl(androidJio.url)) {
-                candidateUrls.push(androidJio.url);
-                directUrlByTrackIdRef.current.set(track.id, androidJio.url);
+            resolvedVideoId =
+              resolved?.primaryVideoId ||
+              (Array.isArray(resolved?.videoIds) && resolved.videoIds[0] ? resolved.videoIds[0] : null);
+
+            if (resolved?.directAudioUrl && !candidateUrls.includes(resolved.directAudioUrl)) {
+              candidateUrls.push(resolved.directAudioUrl);
+            }
+            if (Array.isArray(resolved?.directAudioCandidates)) {
+              for (const cand of resolved.directAudioCandidates) {
+                if (cand?.url && !candidateUrls.includes(cand.url)) candidateUrls.push(cand.url);
               }
-            } catch {
-              /* fall through to server/saavn mirrors */
             }
           }
 
@@ -1309,7 +1341,6 @@ export function KovaApp() {
           }
         }
 
-        const isAndroidNativeApp = Boolean(getWidgetAndroidBridge());
         const fetchCandidates: string[] = [];
         for (const directUrl of candidateUrls) {
           if (isAndroidNativeApp && /^https:\/\//i.test(directUrl)) {
@@ -1325,8 +1356,8 @@ export function KovaApp() {
         }
 
         let blob: Blob | null = null;
-        let nativeAlreadyCached = false;
-        if (isAndroidNativeApp && candidateUrls.length > 0 && !options?.signal?.aborted) {
+        let nativeAlreadyCached = hasNativeFile;
+        if (isAndroidNativeApp && !nativeAlreadyCached && candidateUrls.length > 0 && !options?.signal?.aborted) {
           for (const directUrl of candidateUrls) {
             if (!/^https:\/\//i.test(directUrl)) continue;
             const natRes = await downloadAndroidDirectUrlToCache({
@@ -1566,6 +1597,8 @@ export function KovaApp() {
       } catch (err) {
         logBetaEvent('OFFLINE', 'cache_track_exception', { trackId: track.id, error: err }, 'error');
         return false;
+      } finally {
+        inFlightVaultCachesRef.current.delete(track.id);
       }
     },
     [refreshOfflineVaultStats],
@@ -2122,22 +2155,33 @@ export function KovaApp() {
         // Reconcile offline flags strictly with local IndexedDB without blocking sync
         void reconcileOfflineFlagsFromVault();
 
-        // Only cache newly added tracks asynchronously in the background when caching is enabled
+        // Only cache newly added uncached/unattempted tracks asynchronously in the background when caching is enabled
         if (shouldAutoCache && newlyAdded.length > 0) {
-          void (async () => {
-            for (const track of newlyAdded.slice(0, 6)) {
-              const ok = await cacheTrackAudioToVault(track, {
-                playlistId: currentDefault?.id,
-                pinned: false,
-              });
-              if (ok) {
-                setTracks((prev) =>
-                  prev.map((t) => (t.id === track.id ? { ...t, offlineCached: true } : t)),
-                );
-              }
+          const cachedIdSet = new Set(
+            tracksRef.current.filter((t) => t.offlineCached).map((t) => t.id),
+          );
+          const pendingAutoCache = newlyAdded
+            .filter((t) => !cachedIdSet.has(t.id) && !attemptedAutoCacheIdsRef.current.has(t.id))
+            .slice(0, 6);
+          if (pendingAutoCache.length > 0) {
+            for (const track of pendingAutoCache) {
+              attemptedAutoCacheIdsRef.current.add(track.id);
             }
-            refreshOfflineVaultStats();
-          })();
+            void (async () => {
+              for (const track of pendingAutoCache) {
+                const ok = await cacheTrackAudioToVault(track, {
+                  playlistId: currentDefault?.id,
+                  pinned: false,
+                });
+                if (ok) {
+                  setTracks((prev) =>
+                    prev.map((t) => (t.id === track.id ? { ...t, offlineCached: true } : t)),
+                  );
+                }
+              }
+              refreshOfflineVaultStats();
+            })();
+          }
         }
 
         if (!silent || newlyAdded.length > 0 || removedIds.length > 0) {
@@ -2956,9 +3000,14 @@ export function KovaApp() {
     };
 
     runFirestoreConnectivityCheck('boot', 0);
+    const onBrowserOffline = () => {
+      void pauseFirestoreNetwork();
+    };
     const onBrowserOnline = () => {
+      void resumeFirestoreNetwork();
       runFirestoreConnectivityCheck('online', 4000);
     };
+    window.addEventListener('offline', onBrowserOffline);
     window.addEventListener('online', onBrowserOnline);
     void processAuthRedirectResult();
     let unsubTracks: (() => void) | null = null;
@@ -3172,7 +3221,24 @@ export function KovaApp() {
           if (cloudPlaylists.length === 0) return;
           setPlaylists((prev) => {
             const map = new Map(prev.map((p) => [p.id, p]));
-            for (const cp of cloudPlaylists) map.set(cp.id, cp);
+            for (const cp of cloudPlaylists) {
+              const existing = map.get(cp.id);
+              if (existing?.isDefaultSet) {
+                const mergedTrackIds =
+                  existing.trackIds.length >= cp.trackIds.length
+                    ? Array.from(new Set([...existing.trackIds, ...cp.trackIds]))
+                    : Array.from(new Set([...cp.trackIds, ...existing.trackIds]));
+                map.set(cp.id, {
+                  ...cp,
+                  isDefaultSet: true,
+                  cacheEnabled: existing.cacheEnabled,
+                  trackIds: mergedTrackIds,
+                  lastSyncedAt: existing.lastSyncedAt || cp.lastSyncedAt,
+                });
+              } else {
+                map.set(cp.id, cp);
+              }
+            }
             return Array.from(map.values());
           });
         });
@@ -3215,6 +3281,7 @@ export function KovaApp() {
         window.clearTimeout(recheckTimer);
         recheckTimer = null;
       }
+      window.removeEventListener('offline', onBrowserOffline);
       window.removeEventListener('online', onBrowserOnline);
       window.removeEventListener('kova-native-auth', onNativeAuthDeepLink as EventListener);
       window.removeEventListener('pagehide', onPageHide);
@@ -4705,11 +4772,12 @@ export function KovaApp() {
 
       if (decision.takeoverWebView && engineRef.current) {
         const enginePlaying = engineRef.current.getAudioWaveFrame(1).isPlaying;
+        const engineResolving = engineRef.current.isTrackResolving();
         const engineTrackId = engineRef.current.getCurrentTrackId();
-        if (!enginePlaying || engineTrackId !== matched.id) {
+        if (!(engineTrackId === matched.id && (enginePlaying || engineResolving))) {
           lastAppPlaybackActionAtRef.current = Date.now();
           daemonRef.current?.clearNativeHandoff();
-          if (snap.headlessActive) {
+          if (snap.headlessActive && !snap.stoppedOnResume) {
             stopAndroidHeadlessPlayback();
           }
           void engineRef.current.loadTrack(matched, true, decision.applySeek ? seekSec : 0);
@@ -4729,8 +4797,8 @@ export function KovaApp() {
       daemonRef.current?.clearNativeHandoff();
       if (!detail?.stoppedOnResume) {
         engineRef.current?.onForegroundResume();
+        applyWidgetSyncSnapshot(getAndroidWidgetPlaybackSnapshot());
       }
-      applyWidgetSyncSnapshot(getAndroidWidgetPlaybackSnapshot());
     };
     const onWidgetStateSync = (ev: Event) => {
       const detail = (ev as CustomEvent<AndroidWidgetPlaybackSnapshot>).detail;

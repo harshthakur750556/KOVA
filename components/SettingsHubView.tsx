@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowUpRight,
@@ -9,7 +9,6 @@ import {
   Check,
   ChevronRight,
   Cloud,
-  Download,
   ExternalLink,
   HardDrive,
   Headphones,
@@ -31,10 +30,8 @@ import {
   X,
 } from 'lucide-react';
 import type {
-  AndroidReleaseVersionInfo,
   AudioSourceId,
   AudioSourcesState,
-  GitHubReleaseInfo,
   InterfaceSkinId,
   NavSection,
   ThemeMode,
@@ -43,11 +40,7 @@ import { formatBytes } from '@/lib/audio-utils';
 import type { FeedbackCategory } from '@/lib/feedback';
 import type { AppRuntimeKind } from '@/lib/platform-env';
 import { INTERFACE_SKINS } from '@/lib/interface-skins';
-import {
-  buildGitHubReleasesPageUrl,
-  fetchClientLatestReleaseInfo,
-  isNewerAndroidRelease,
-} from '@/lib/release-links';
+import { useAndroidUpdater } from '@/lib/android-updater';
 import { canAccessAdmin, canAccessChosenSpace, type UserRole } from '@/lib/rbac';
 import { isBetaBuildMode, type BetaDiagnosticReportContext } from '@/lib/beta-logger';
 import { useHostingStatus } from '@/hooks/use-hosting-status';
@@ -58,6 +51,7 @@ import { InterfaceStyleCard } from './InterfaceStyleCard';
 import { ChosenOnesSpaceCard } from './ChosenOnesSpaceCard';
 import { OnlineMemberFinderCard } from './OnlineMemberFinderCard';
 import { BetaDiagnosticsPanel } from './BetaDiagnosticsPanel';
+import { AndroidUpdateCard } from './AndroidUpdateCard';
 
 type SettingsTabId = 'general' | 'appearance' | 'sources' | 'sync' | 'diagnostics' | 'circle' | 'about';
 
@@ -68,18 +62,6 @@ interface SettingsSectionMeta {
   group: 'Studio' | 'Library & Data' | 'Community';
   icon: React.ComponentType<{ className?: string }>;
   keywords: string[];
-}
-
-interface InstalledAndroidAppInfo {
-  versionName: string;
-  versionCode: number;
-  packageName?: string;
-  isBetaClone?: boolean;
-}
-
-interface KovaAndroidUpdaterWindowBridge {
-  getInstalledAppVersion?: () => string;
-  downloadAndInstallApk?: (url: string, versionName: string) => boolean;
 }
 
 interface SettingsHubViewProps {
@@ -235,10 +217,7 @@ export function SettingsHubView({
 
   const [activeTab, setActiveTab] = useState<SettingsTabId>('general');
   const [query, setQuery] = useState('');
-  const [checkingUpdate, setCheckingUpdate] = useState(false);
-  const [latestRelease, setLatestRelease] = useState<GitHubReleaseInfo | null>(null);
-  const [installedApk, setInstalledApk] = useState<InstalledAndroidAppInfo | null>(null);
-  const [updateError, setUpdateError] = useState<string | null>(null);
+  const { installed: installedApk, isBetaChannel: isInstalledBeta } = useAndroidUpdater();
 
   const {
     services: hostingServices,
@@ -247,74 +226,12 @@ export function SettingsHubView({
     refresh: refreshHosts,
   } = useHostingStatus();
 
-  const readInstalledAndroidVersion = useCallback((): InstalledAndroidAppInfo | null => {
-    if (typeof window === 'undefined') return null;
-    const bridge = (window as unknown as { KovaAndroidUpdater?: KovaAndroidUpdaterWindowBridge })
-      .KovaAndroidUpdater;
-    if (!bridge?.getInstalledAppVersion) return null;
-    try {
-      const parsed = JSON.parse(bridge.getInstalledAppVersion()) as Partial<InstalledAndroidAppInfo>;
-      return {
-        versionName: String(parsed.versionName || '0.0.0'),
-        versionCode: Number(parsed.versionCode || 0),
-        packageName: parsed.packageName ? String(parsed.packageName) : undefined,
-        isBetaClone: Boolean(parsed.isBetaClone),
-      };
-    } catch {
-      return null;
-    }
-  }, []);
-
-  const checkAppUpdates = useCallback(
-    async (manual: boolean) => {
-      setCheckingUpdate(true);
-      if (manual) setUpdateError(null);
-      try {
-        const currentApk = readInstalledAndroidVersion();
-        setInstalledApk(currentApk);
-        const release = await fetchClientLatestReleaseInfo({ bypassCache: manual });
-        if (release) {
-          setLatestRelease(release);
-          setUpdateError(null);
-        } else if (manual) {
-          setUpdateError('Could not reach release feed right now.');
-        }
-      } catch {
-        if (manual) setUpdateError('Failed to check release status.');
-      } finally {
-        setCheckingUpdate(false);
-      }
-    },
-    [readInstalledAndroidVersion],
-  );
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void checkAppUpdates(false);
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [checkAppUpdates]);
-
   const activeSkinDef = INTERFACE_SKINS.find((s) => s.id === uiSkin) || INTERFACE_SKINS[0];
   const enabledSourcesCount = sourcesState.sources.filter((s) => s.enabled).length;
   const offlinePct =
     totalTracks > 0 ? Math.min(100, Math.round((offlineCount / totalTracks) * 100)) : 0;
 
-  const isInstalledBeta = Boolean(
-    installedApk?.isBetaClone || installedApk?.packageName === 'com.xeno.kova.beta',
-  );
   const showDeveloperTools = isBetaBuildMode() || isInstalledBeta;
-
-  const androidVersionInfo: AndroidReleaseVersionInfo | null = isInstalledBeta
-    ? latestRelease?.androidBetaVersion || null
-    : latestRelease?.androidVersion || null;
-  const hasNewerAndroidApk = Boolean(
-    installedApk &&
-      androidVersionInfo?.downloadUrl &&
-      isNewerAndroidRelease(installedApk, androidVersionInfo),
-  );
-  const releasesPageUrl =
-    latestRelease?.repoUrl || buildGitHubReleasesPageUrl('harshthakur750556/KOVA');
 
   const backgroundDesc = isDesktopApp
     ? 'Keep playing in the system tray & control music via floating widget'
@@ -882,75 +799,8 @@ export function SettingsHubView({
                 )}
               </section>
 
-              {/* App Updates & Version Card */}
-              <section
-                data-testid="settings-updates-box"
-                className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-4 sm:p-5 space-y-3"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="space-y-0.5 min-w-0">
-                    <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--kova-signal-text)]">
-                      App Updates &amp; Version
-                    </div>
-                    <div className="text-sm font-semibold text-[var(--kova-text)] truncate">
-                      {hasNewerAndroidApk && androidVersionInfo
-                        ? `Update Ready: v${androidVersionInfo.versionName}`
-                        : latestRelease
-                          ? `Latest Release: ${latestRelease.tagName || latestRelease.releaseName}`
-                          : 'Release Feed Ready'}
-                    </div>
-                    <div className="text-xs text-[var(--kova-muted)] truncate">
-                      {installedApk
-                        ? `Installed APK v${installedApk.versionName} (build ${installedApk.versionCode})`
-                        : 'Web / Desktop runtime'}
-                      {updateError ? ` · ${updateError}` : ''}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => void checkAppUpdates(true)}
-                      disabled={checkingUpdate}
-                      className="h-9 px-3 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)]/60 text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
-                      {checkingUpdate ? 'Checking...' : 'Check Updates'}
-                    </button>
-
-                    {hasNewerAndroidApk && androidVersionInfo ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const bridge = (
-                            window as unknown as {
-                              KovaAndroidUpdater?: KovaAndroidUpdaterWindowBridge;
-                            }
-                          ).KovaAndroidUpdater;
-                          bridge?.downloadAndInstallApk?.(
-                            androidVersionInfo.downloadUrl,
-                            androidVersionInfo.versionName,
-                          );
-                        }}
-                        className="h-9 px-3.5 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-1.5 hover:brightness-105 transition cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        Install v{androidVersionInfo.versionName}
-                      </button>
-                    ) : (
-                      <a
-                        href={releasesPageUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="h-9 px-3 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)]/60 text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-1.5 transition"
-                      >
-                        Releases
-                        <ExternalLink className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
-                      </a>
-                    )}
-                  </div>
-                </div>
-              </section>
+              {/* Recreated App Updates & Version Card */}
+              <AndroidUpdateCard isDesktopApp={isDesktopApp} />
 
               {/* Quick Jump Tiles */}
               <div className={`grid grid-cols-1 ${hideAppsSection ? 'sm:grid-cols-2' : 'sm:grid-cols-3'} gap-3`}>

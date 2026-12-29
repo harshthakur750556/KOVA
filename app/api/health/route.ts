@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { detectServerHostingTarget } from '@/lib/hosting';
+import { getSourcePoolStatus } from '@/lib/music-backend';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -41,6 +42,7 @@ export async function GET(req: NextRequest) {
             : hosting === 'local'
               ? 'local-dev'
               : 'google-ai-studio',
+      sources: getSourcePoolStatus(),
       timestamp: new Date().toISOString(),
     },
     {

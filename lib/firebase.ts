@@ -17,7 +17,9 @@ import {
 import {
   collection,
   deleteDoc,
+  disableNetwork,
   doc,
+  enableNetwork,
   getDocFromServer,
   getDocs,
   getFirestore,
@@ -79,6 +81,7 @@ export enum OperationType {
 
 export interface FirestoreErrorInfo {
   error: string;
+  code?: string;
   operationType: OperationType;
   path: string | null;
 }
@@ -198,10 +201,48 @@ export function getGoogleProvider(): GoogleAuthProvider {
   return cachedGoogleProvider;
 }
 
+const PLAYBACK_PERMISSION_DENIED_COOLDOWN_MS = 60_000;
+const playbackWriteBackoffUntilByUid = new Map<string, number>();
+
+function clearPlaybackWriteBackoff(uid?: string): void {
+  if (uid) {
+    playbackWriteBackoffUntilByUid.delete(uid);
+  } else {
+    playbackWriteBackoffUntilByUid.clear();
+  }
+}
+
+function extractFirestoreErrorCode(err: unknown): string {
+  if (err && typeof err === 'object' && 'code' in err) {
+    return String((err as { code?: unknown }).code || '').trim();
+  }
+  return '';
+}
+
+export async function pauseFirestoreNetwork(): Promise<void> {
+  if (!cachedDb) return;
+  try {
+    await disableNetwork(cachedDb);
+  } catch {
+    /* ignore network toggle errors */
+  }
+}
+
+export async function resumeFirestoreNetwork(): Promise<void> {
+  if (!cachedDb) return;
+  try {
+    await enableNetwork(cachedDb);
+  } catch {
+    /* ignore network toggle errors */
+  }
+}
+
 export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
   const currentUser = typeof window !== 'undefined' && cachedAuth ? cachedAuth.currentUser : null;
+  const code = extractFirestoreErrorCode(error);
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
+    ...(code ? { code } : {}),
     operationType,
     path,
   };
@@ -213,6 +254,7 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
       operationType,
       path,
       error: errInfo.error,
+      ...(code ? { code } : {}),
       signedIn: Boolean(currentUser),
     },
     'error',
@@ -268,7 +310,15 @@ export async function verifyFirestoreConnection(): Promise<boolean> {
 
 export function subscribeAuth(cb: (user: User | null) => void): Unsubscribe {
   if (typeof window === 'undefined') return () => {};
-  return onAuthStateChanged(getFirebaseAuth(), cb);
+  let lastUid: string | null | undefined = undefined;
+  return onAuthStateChanged(getFirebaseAuth(), (user) => {
+    const nextUid = user?.uid ?? null;
+    if (lastUid !== nextUid) {
+      clearPlaybackWriteBackoff();
+      lastUid = nextUid;
+    }
+    cb(user);
+  });
 }
 
 interface KovaNativeBridgeWindow {
@@ -604,6 +654,7 @@ export async function signInWithGoogleVault(): Promise<User | null> {
 
 export async function signOutVault(): Promise<void> {
   if (typeof window === 'undefined') return;
+  clearPlaybackWriteBackoff();
   try {
     window.sessionStorage.removeItem('kova.analytics.sessionId');
   } catch {
@@ -676,12 +727,36 @@ function clampNum(raw: unknown, min: number, max: number, fallback: number, roun
   return round ? Math.round(clamped) : clamped;
 }
 
+const ISO_DATE_RE =
+  /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):([0-5]\d):([0-5]\d)(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+
+function isValidIsoDateString(s: string): boolean {
+  if (s.length < 20 || s.length > 40) return false;
+  const m = ISO_DATE_RE.exec(s);
+  if (!m) return false;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const probe = new Date(0);
+  probe.setUTCFullYear(year, month - 1, day);
+  return (
+    probe.getUTCFullYear() === year &&
+    probe.getUTCMonth() === month - 1 &&
+    probe.getUTCDate() === day
+  );
+}
+
 function toSafeIso(raw: unknown, fallback?: string): string {
   const s = String(raw || '').trim();
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(s)) {
+  if (isValidIsoDateString(s)) {
     return s;
   }
-  return fallback || new Date().toISOString();
+  const fb = typeof fallback === 'string' ? fallback.trim() : '';
+  if (fb && isValidIsoDateString(fb)) {
+    return fb;
+  }
+  return new Date().toISOString();
 }
 
 function sanitizeTrackForCloudPlayback(track: Track): Record<string, unknown> {
@@ -718,11 +793,42 @@ function sanitizeTrackForCloudPlayback(track: Track): Record<string, unknown> {
   return safe;
 }
 
+// Compact 9-key queue item serializer matching firestore.rules isValidQueueTrack:
+// 8 required keys + optional youtubeVideoId (trimmed, <= 32 chars) to stay well under CEL limits.
+function sanitizeQueueTrackForCloudPlayback(track: Track): Record<string, unknown> {
+  const safeCover = sanitizeFirestoreUrl(track.coverUrl, 600) || '/pwa-512x512.png';
+  const safeCodec = VALID_CLOUD_CODECS.has(String(track.codec || '')) ? track.codec : 'AAC';
+  const safeSource = VALID_CLOUD_SOURCES.has(String(track.source || '')) ? track.source : 'external';
+  const safe: Record<string, unknown> = {
+    id: String(track.id || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128),
+    title: String(track.title || '').trim().slice(0, 180) || 'Untitled',
+    artist: String(track.artist || '').trim().slice(0, 140) || 'Unknown',
+    album: String(track.album || '').trim().slice(0, 160) || 'Single',
+    durationSec: clampNum(track.durationSec, 1, 86400, 180, true),
+    codec: safeCodec,
+    source: safeSource,
+    coverUrl: safeCover,
+  };
+  const ytId = typeof track.youtubeVideoId === 'string' ? track.youtubeVideoId.trim().slice(0, 32) : '';
+  if (ytId) safe.youtubeVideoId = ytId;
+  return safe;
+}
+
 export async function savePlaybackStateToCloud(uid: string, state: CloudPlaybackState): Promise<void> {
-  if (typeof window === 'undefined' || !uid || !state.track?.id) return;
+  if (typeof window === 'undefined' || !uid || !state.track?.id?.trim()) return;
   if (state.track.source === 'local') return;
+  const backoffUntil = playbackWriteBackoffUntilByUid.get(uid) ?? 0;
+  if (backoffUntil > Date.now()) return;
+
+  let safeTrack: Record<string, unknown> | null = null;
+  let safeQueue: Record<string, unknown>[] = [];
+  let safeUserQueue: Record<string, unknown>[] = [];
+  let safeQueueSource:
+    | { type: string; label: string; id?: string; playlistId?: string }
+    | undefined;
+
   try {
-    const safeQueueSource = state.queueSource?.label
+    safeQueueSource = state.queueSource?.label
       ? {
           type: String(state.queueSource.type || 'library').slice(0, 40),
           label: String(state.queueSource.label).slice(0, 120),
@@ -731,17 +837,18 @@ export async function savePlaybackStateToCloud(uid: string, state: CloudPlayback
         }
       : undefined;
 
-    const safeQueue = Array.isArray(state.queue)
+    safeTrack = sanitizeTrackForCloudPlayback(state.track);
+    safeQueue = Array.isArray(state.queue)
       ? state.queue
-          .filter((t) => Boolean(t?.id && t.title && t.source !== 'local'))
+          .filter((t) => Boolean(t?.id && String(t.id).trim() && t.title && String(t.title).trim() && t.source !== 'local'))
           .slice(0, 40)
-          .map(sanitizeTrackForCloudPlayback)
+          .map(sanitizeQueueTrackForCloudPlayback)
       : [];
-    const safeUserQueue = Array.isArray(state.userQueue)
+    safeUserQueue = Array.isArray(state.userQueue)
       ? state.userQueue
-          .filter((t) => Boolean(t?.id && t.title && t.source !== 'local'))
+          .filter((t) => Boolean(t?.id && String(t.id).trim() && t.title && String(t.title).trim() && t.source !== 'local'))
           .slice(0, 25)
-          .map(sanitizeTrackForCloudPlayback)
+          .map(sanitizeQueueTrackForCloudPlayback)
       : [];
 
     const safeCurrentTime = clampNum(state.currentTime, 0, 604800, 0);
@@ -751,7 +858,7 @@ export async function savePlaybackStateToCloud(uid: string, state: CloudPlayback
       {
         uid,
         playbackState: {
-          track: sanitizeTrackForCloudPlayback(state.track),
+          track: safeTrack,
           currentTime: Math.round(safeCurrentTime * 10) / 10,
           durationSec: safeDurationSec,
           queue: safeQueue,
@@ -768,7 +875,32 @@ export async function savePlaybackStateToCloud(uid: string, state: CloudPlayback
       },
       { mergeFields: ['uid', 'playbackState', 'updatedAt'] },
     );
+    clearPlaybackWriteBackoff(uid);
   } catch (err) {
+    const code = extractFirestoreErrorCode(err);
+    const message = err instanceof Error ? err.message : String(err);
+    if (
+      code === 'permission-denied' ||
+      (!code && /missing or insufficient permissions/i.test(message))
+    ) {
+      playbackWriteBackoffUntilByUid.set(uid, Date.now() + PLAYBACK_PERMISSION_DENIED_COOLDOWN_MS);
+      const optCandidates = ['youtubeVideoId', 'streamUrl', 'directFullAudioUrl', 'externalUrl', 'genre'];
+      const trackSnapshot = safeTrack;
+      const optKeys = trackSnapshot ? optCandidates.filter((k) => k in trackSnapshot) : [];
+      logBetaEvent(
+        'AUTH_SYNC',
+        'playback_state_permission_denied_shape',
+        {
+          queueLen: safeQueue.length,
+          userQueueLen: safeUserQueue.length,
+          hasQueueSource: Boolean(safeQueueSource),
+          trackKeyCount: trackSnapshot ? Object.keys(trackSnapshot).length : 0,
+          optKeys,
+          cooldownMs: PLAYBACK_PERMISSION_DENIED_COOLDOWN_MS,
+        },
+        'warn',
+      );
+    }
     handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
   }
 }
@@ -807,29 +939,60 @@ export function subscribeUserProfile(
       let playbackState: CloudPlaybackState | undefined;
       if (rawPs && typeof rawPs === 'object' && rawPs.track && typeof rawPs.track === 'object') {
         const rawTrack = rawPs.track as Record<string, unknown>;
+        const fallbackAddedAt = toSafeIso(rawPs.savedAt);
+        const fallbackYear = new Date().getFullYear();
+        const hydrateTrack = (item: Record<string, unknown>): Track => {
+          const rawCodec = String(item.codec || '');
+          const rawSource = String(item.source || '');
+          const safeExternal =
+            item.externalUrl !== undefined ? sanitizeFirestoreUrl(String(item.externalUrl), 600) : '';
+          const safeStream =
+            item.streamUrl !== undefined ? sanitizeFirestoreUrl(String(item.streamUrl), 900) : '';
+          const safeDirect =
+            item.directFullAudioUrl !== undefined ? sanitizeFirestoreUrl(String(item.directFullAudioUrl), 900) : '';
+          return {
+            ...(item as unknown as Track),
+            id: String(item.id),
+            title: String(item.title),
+            artist: String(item.artist || 'Unknown'),
+            album: typeof item.album === 'string' && item.album ? item.album : 'Single',
+            year: Number.isFinite(Number(item.year)) ? Math.round(Number(item.year)) : fallbackYear,
+            durationSec:
+              Number.isFinite(Number(item.durationSec)) && Number(item.durationSec) > 0
+                ? Math.round(Number(item.durationSec))
+                : 180,
+            codec: (VALID_CLOUD_CODECS.has(rawCodec) ? rawCodec : 'AAC') as Track['codec'],
+            bitDepth: Number.isFinite(Number(item.bitDepth)) ? Math.round(Number(item.bitDepth)) : 16,
+            sampleRateKhz: Number.isFinite(Number(item.sampleRateKhz)) ? Number(item.sampleRateKhz) : 44.1,
+            bitrateKbps: Number.isFinite(Number(item.bitrateKbps)) ? Math.round(Number(item.bitrateKbps)) : 320,
+            fileSizeBytes: Number.isFinite(Number(item.fileSizeBytes)) ? Math.round(Number(item.fileSizeBytes)) : 0,
+            coverUrl:
+              typeof item.coverUrl === 'string' && item.coverUrl
+                ? sanitizeFirestoreUrl(String(item.coverUrl), 600) || '/pwa-512x512.png'
+                : '/pwa-512x512.png',
+            ...(item.externalUrl !== undefined ? { externalUrl: safeExternal || undefined } : {}),
+            ...(item.streamUrl !== undefined ? { streamUrl: safeStream || undefined } : {}),
+            ...(item.directFullAudioUrl !== undefined ? { directFullAudioUrl: safeDirect || undefined } : {}),
+            source: (VALID_CLOUD_SOURCES.has(rawSource) ? rawSource : 'external') as Track['source'],
+            synthPreset: (
+              typeof item.synthPreset === 'string' && item.synthPreset ? item.synthPreset : 'solstice'
+            ) as Track['synthPreset'],
+            liked: Boolean(item.liked),
+            offlineCached: false,
+            addedAt: typeof item.addedAt === 'string' && item.addedAt ? item.addedAt : fallbackAddedAt,
+          };
+        };
         const parseTrackList = (raw: unknown): Track[] | undefined => {
           if (!Array.isArray(raw)) return undefined;
           const items = raw
             .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object' && (item as Record<string, unknown>).id && (item as Record<string, unknown>).title))
-            .map((item) => ({
-              ...(item as unknown as Track),
-              id: String(item.id),
-              title: String(item.title),
-              artist: String(item.artist || 'Unknown'),
-              offlineCached: false,
-            }));
+            .map(hydrateTrack);
           return items.length > 0 ? items : [];
         };
 
         if (rawTrack.id && rawTrack.title) {
           playbackState = {
-            track: {
-              ...(rawTrack as unknown as Track),
-              id: String(rawTrack.id),
-              title: String(rawTrack.title),
-              artist: String(rawTrack.artist || 'Unknown'),
-              offlineCached: false,
-            },
+            track: hydrateTrack(rawTrack),
             currentTime: Number.isFinite(Number(rawPs.currentTime)) ? Math.max(0, Number(rawPs.currentTime)) : 0,
             durationSec: Number.isFinite(Number(rawPs.durationSec)) ? Math.max(0, Number(rawPs.durationSec)) : 0,
             queue: parseTrackList(rawPs.queue),
@@ -908,7 +1071,7 @@ export async function saveTrackToCloud(uid: string, track: Track): Promise<void>
       liked: Boolean(track.liked),
       // offlineCached is strictly device-local (IndexedDB); never propagate true across devices.
       offlineCached: false,
-      addedAt: track.addedAt,
+      addedAt: toSafeIso(track.addedAt),
     };
     const safeStream = sanitizeFirestoreUrl(track.streamUrl, 900);
     if (safeStream && !isKnownPreviewClipUrl(safeStream)) payload.streamUrl = safeStream;
@@ -949,8 +1112,8 @@ export async function savePlaylistToCloud(uid: string, playlist: Playlist): Prom
       name: String(playlist.name || 'Playlist').slice(0, 80),
       description: (playlist.description || '').slice(0, 240),
       trackIds: playlist.trackIds.slice(0, 2000),
-      createdAt: playlist.createdAt,
-      updatedAt: playlist.updatedAt,
+      createdAt: toSafeIso(playlist.createdAt),
+      updatedAt: toSafeIso(playlist.updatedAt),
     };
     const safeCover = sanitizeFirestoreUrl(playlist.coverUrl, 600);
     if (safeCover) payload.coverUrl = safeCover;
@@ -1083,7 +1246,7 @@ export async function saveListeningEventToCloud(uid: string, event: ListeningEve
       codec: event.codec || 'AAC',
       qualityMode: event.qualityMode || 'original',
       durationListenedSec: safeDuration,
-      playedAt: String(event.playedAt || new Date().toISOString()),
+      playedAt: toSafeIso(event.playedAt),
     };
     if (event.album) payload.album = String(event.album).slice(0, 160);
     const safeCover = sanitizeFirestoreUrl(event.coverUrl, 600);

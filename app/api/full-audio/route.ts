@@ -7,6 +7,8 @@ const ALLOWED_SOURCE_IDS = new Set<AudioSourceId>([
   'jiosaavn',
   'saavn_mirror',
   'audius',
+  'archive_org',
+  'soundcloud',
   'invidious',
   'piped',
   'jamendo',

@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  Archive,
   AudioWaveform,
   ChevronDown,
   ChevronUp,
+  Cloud,
   Compass,
   Disc3,
   Globe,
@@ -12,11 +14,16 @@ import {
   Plus,
   Puzzle,
   Radio,
+  RefreshCw,
   Server,
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
 import type { AudioSourceId, AudioSourcesState } from '@/lib/types';
+import {
+  fetchSourceHealthSummary,
+  type SourceHealthSummary,
+} from '@/lib/client-music-fallback';
 import { RevealItem, ScrollReveal } from './ScrollReveal';
 
 interface AudioSourcesPanelProps {
@@ -28,10 +35,132 @@ interface AudioSourcesPanelProps {
   onRemoveAddon: (id: string) => void;
 }
 
+type HonestPillTone = 'active' | 'direct' | 'hls' | 'key' | 'degraded';
+
+interface SourceStatusPill {
+  label: string;
+  tone: HonestPillTone;
+  note?: string;
+}
+
+function getSourceStatusPill(
+  id: AudioSourceId,
+  health: SourceHealthSummary | null,
+  isAndroid: boolean,
+): SourceStatusPill {
+  if (id === 'jiosaavn') {
+    return {
+      label: isAndroid ? 'DIRECT / BG' : 'ACTIVE',
+      tone: isAndroid ? 'direct' : 'active',
+      note: isAndroid ? 'Phone-IP direct DES · BG play' : 'Multi-mirror studio stream',
+    };
+  }
+  if (id === 'saavn_mirror') {
+    if (health && health.saavnMirrors === 0) {
+      return { label: 'DEGRADED', tone: 'degraded', note: 'Worker mirrors down · client fallback active' };
+    }
+    return {
+      label: 'DIRECT / BG',
+      tone: 'direct',
+      note:
+        health && health.saavnMirrors > 0
+          ? `${health.saavnMirrors} mirror${health.saavnMirrors === 1 ? '' : 's'} online · CORS ready`
+          : 'Client + Worker CORS mirror',
+    };
+  }
+  if (id === 'audius') {
+    if (health && !health.audiusReady) {
+      return { label: 'DEGRADED', tone: 'degraded', note: 'Gateway check failed' };
+    }
+    return {
+      label: 'DIRECT / BG',
+      tone: 'direct',
+      note: 'Verified + open MP3 tiers',
+    };
+  }
+  if (id === 'archive_org') {
+    if (health && !health.archiveOrgReady) {
+      return { label: 'DEGRADED', tone: 'degraded', note: 'Archive.org unreachable' };
+    }
+    return {
+      label: 'DIRECT / BG',
+      tone: 'direct',
+      note: 'Open MP3 catalog · filtered',
+    };
+  }
+  if (id === 'soundcloud') {
+    if (health && !health.soundcloudReady) {
+      return { label: 'DEGRADED', tone: 'degraded', note: 'Resolver unavailable' };
+    }
+    return {
+      label: 'ANDROID / HLS',
+      tone: 'hls',
+      note: 'Non-DRM HLS only · skips previews',
+    };
+  }
+  if (id === 'invidious') {
+    if (health && health.invidiousMirrors > 0) {
+      return {
+        label: 'ACTIVE',
+        tone: 'active',
+        note: `${health.invidiousMirrors} mirror${health.invidiousMirrors === 1 ? '' : 's'} live`,
+      };
+    }
+    return {
+      label: 'DEGRADED',
+      tone: 'degraded',
+      note: 'Community mirrors rate-limited',
+    };
+  }
+  if (id === 'piped') {
+    if (health && health.pipedMirrors > 0) {
+      return {
+        label: 'ACTIVE',
+        tone: 'active',
+        note: `${health.pipedMirrors} mirror${health.pipedMirrors === 1 ? '' : 's'} live`,
+      };
+    }
+    return {
+      label: 'DEGRADED',
+      tone: 'degraded',
+      note: 'Community mirrors rate-limited',
+    };
+  }
+  if (id === 'jamendo') {
+    if (health?.jamendoConfigured) {
+      return { label: 'ACTIVE', tone: 'active', note: 'Configured via JAMENDO_CLIENT_ID' };
+    }
+    return { label: 'KEY REQUIRED', tone: 'key', note: 'Requires JAMENDO_CLIENT_ID' };
+  }
+  return {
+    label: 'ACTIVE',
+    tone: 'active',
+    note: 'Android yt-dlp BG / Web embed FG',
+  };
+}
+
+function pillClassName(tone: HonestPillTone): string {
+  if (tone === 'active') {
+    return 'border-emerald-500/35 bg-emerald-500/12 text-emerald-400';
+  }
+  if (tone === 'direct') {
+    return 'border-[#e86f3f]/45 bg-[#e86f3f]/14 text-[#f08b5f]';
+  }
+  if (tone === 'hls') {
+    return 'border-[#d48b5f]/40 bg-[#1a1513] text-[#f2b38c]';
+  }
+  if (tone === 'key') {
+    return 'border-amber-500/40 bg-[#1c1610] text-amber-400';
+  }
+  return 'border-rose-500/35 bg-[#1b1212] text-rose-400';
+}
+
 function SourceIcon({ id }: { id: AudioSourceId }) {
   if (id === 'jiosaavn') return <AudioWaveform className="w-5 h-5" />;
   if (id === 'saavn_mirror') return <Server className="w-5 h-5" />;
   if (id === 'audius') return <Radio className="w-5 h-5" />;
+  if (id === 'archive_org') return <Archive className="w-5 h-5" />;
+  if (id === 'soundcloud') return <Cloud className="w-5 h-5" />;
   if (id === 'invidious') return <Compass className="w-5 h-5" />;
   if (id === 'piped') return <Globe className="w-5 h-5" />;
   if (id === 'jamendo') return <Disc3 className="w-5 h-5" />;
@@ -50,6 +179,40 @@ export function AudioSourcesPanel({
   const [addonName, setAddonName] = useState('');
   const [addonUrl, setAddonUrl] = useState('');
   const [addonError, setAddonError] = useState<string | null>(null);
+  const [sourceHealth, setSourceHealth] = useState<SourceHealthSummary | null>(null);
+  const [checkingHealth, setCheckingHealth] = useState(false);
+  const [isAndroid, setIsAndroid] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const hasAndroid = Boolean(
+      (window as unknown as { KovaAndroidBackground?: unknown; KovaAndroidYtDlp?: unknown })
+        .KovaAndroidBackground,
+    );
+    if (hasAndroid) setIsAndroid(true);
+    void fetchSourceHealthSummary()
+      .then((res) => {
+        if (active) setSourceHealth(res);
+      })
+      .catch(() => {
+        /* keep null fallback */
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleRefreshHealth = () => {
+    if (checkingHealth) return;
+    setCheckingHealth(true);
+    void fetchSourceHealthSummary({ forceRefresh: true })
+      .then((res) => {
+        setSourceHealth(res);
+      })
+      .finally(() => {
+        setCheckingHealth(false);
+      });
+  };
 
   const handleCreateAddon = (e: React.FormEvent) => {
     e.preventDefault();
@@ -73,13 +236,25 @@ export function AudioSourcesPanel({
             Sources
           </h2>
           <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--kova-muted)]">
-            Sources, tried in this order · Full-song verification enforced
+            Sources, tried in this order · Live health status
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface)] font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--kova-signal-text)]">
-          <ShieldCheck className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
-          <span>Auto Full-Track Failover</span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            data-testid="sources-health-refresh-btn"
+            onClick={handleRefreshHealth}
+            disabled={checkingHealth}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface)] hover:border-[#e86f3f]/50 font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3 h-3 ${checkingHealth ? 'animate-spin' : ''}`} />
+            <span>{checkingHealth ? 'Checking' : 'Check Health'}</span>
+          </button>
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface)] font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--kova-signal-text)]">
+            <ShieldCheck className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
+            <span>Auto Full-Track Failover</span>
+          </div>
         </div>
       </div>
 
@@ -87,6 +262,7 @@ export function AudioSourcesPanel({
       <div className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] overflow-hidden divide-y divide-[var(--kova-line)] shadow-sm">
         {state.sources.map((src, index) => {
           const isActive = src.enabled;
+          const pill = getSourceStatusPill(src.id, sourceHealth, isAndroid);
           return (
             <RevealItem
               key={src.id}
@@ -143,11 +319,20 @@ export function AudioSourcesPanel({
                     >
                       {src.name}
                     </span>
+                    <span
+                      data-testid={`source-health-pill-${src.id}`}
+                      className={`px-2 py-0.5 rounded-md border font-mono text-[9px] font-semibold uppercase tracking-[0.1em] ${pillClassName(pill.tone)}`}
+                    >
+                      {pill.label}
+                    </span>
                     <span className="px-2 py-0.5 rounded-md border border-[var(--kova-line)] bg-[var(--kova-bg)] font-mono text-[9px] uppercase tracking-[0.1em] text-[var(--kova-signal-text)]">
                       {src.badge}
                     </span>
                   </div>
-                  <p className="text-xs text-[var(--kova-muted)] leading-snug">{src.subtitle}</p>
+                  <p className="text-xs text-[var(--kova-muted)] leading-snug">
+                    {src.subtitle}
+                    {pill.note ? <span className="text-[var(--kova-text)]/65"> · {pill.note}</span> : null}
+                  </p>
                 </div>
               </div>
 

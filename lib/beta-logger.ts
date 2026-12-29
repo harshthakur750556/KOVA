@@ -138,6 +138,7 @@ let nextSeqId = 1;
 let droppedCount = 0;
 let initialized = false;
 let globalHooksInstalled = false;
+let lastOfflineAtMs = 0;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 let nativeBatchQueue: string[] = [];
 let nativeBatchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -701,8 +702,14 @@ export function installGlobalBetaErrorHooks(): void {
     flushBetaLogsToStorage();
   });
 
-  window.addEventListener('online', () => logBetaEvent('NETWORK', 'network_online'));
-  window.addEventListener('offline', () => logBetaEvent('NETWORK', 'network_offline', undefined, 'warn'));
+  window.addEventListener('online', () => {
+    lastOfflineAtMs = 0;
+    logBetaEvent('NETWORK', 'network_online');
+  });
+  window.addEventListener('offline', () => {
+    lastOfflineAtMs = Date.now();
+    logBetaEvent('NETWORK', 'network_offline', undefined, 'warn');
+  });
 
   const origError = console.error.bind(console);
   const origWarn = console.warn.bind(console);
@@ -745,7 +752,18 @@ export function installGlobalBetaErrorHooks(): void {
         !msg.includes('[BetaDiag]') &&
         !msg.includes('Download the React DevTools')
       ) {
-        logBetaEvent('APP', 'console_warn', { message: msg }, 'warn');
+        const isWebChannelTransportErr =
+          /@firebase\/firestore:.*WebChannelConnection RPC '(Listen|Write)' stream .* transport errored/i.test(
+            msg,
+          );
+        const isOfflineOrRecent =
+          (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+          (lastOfflineAtMs > 0 && Date.now() - lastOfflineAtMs < 15_000);
+        if (isWebChannelTransportErr && isOfflineOrRecent) {
+          logBetaEvent('APP', 'console_warn', { message: msg, offlineTransient: true }, 'info');
+        } else {
+          logBetaEvent('APP', 'console_warn', { message: msg }, 'warn');
+        }
       }
     } catch {
       /* ignore */

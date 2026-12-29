@@ -14,7 +14,7 @@ export type FeatureChannel = 'stable_and_beta' | 'beta_dev';
 
 export type FeaturePlatform = 'web' | 'desktop' | 'android';
 
-export type FeatureRuntimeStatus = 'active' | 'inactive' | 'unavailable' | 'web_only' | 'beta_only';
+export type FeatureRuntimeStatus = 'active' | 'inactive' | 'degraded' | 'unavailable' | 'web_only' | 'beta_only';
 
 export interface FeatureRegistryEntry {
   id: string;
@@ -107,6 +107,24 @@ export const FEATURE_REGISTRY: readonly FeatureRegistryEntry[] = [
     channel: 'stable_and_beta',
     platforms: ['web', 'desktop', 'android'],
     description: 'Direct open-streaming catalog fallback with zero API key requirement.',
+  },
+  {
+    id: 'source_archive_org',
+    name: 'Archive.org Open Audio',
+    category: 'sources',
+    channel: 'stable_and_beta',
+    platforms: ['web', 'desktop', 'android'],
+    description: 'Open Internet Archive MP3 catalog with strict duration and noise-word filtering.',
+    bridgeOrApi: 'https://archive.org/advancedsearch.php',
+  },
+  {
+    id: 'source_soundcloud',
+    name: 'SoundCloud Non-DRM HLS',
+    category: 'sources',
+    channel: 'stable_and_beta',
+    platforms: ['android', 'web', 'desktop'],
+    description: 'Unencrypted HLS full-track resolver via Android native MediaPlayer or Safari (skips DRM and 30s previews).',
+    bridgeOrApi: '/api/full-audio',
   },
   {
     id: 'source_youtube_ytdlp',
@@ -336,6 +354,11 @@ export function getFeatureRegistry(): readonly FeatureRegistryEntry[] {
   return FEATURE_REGISTRY;
 }
 
+export interface FeatureSourceHealthOverride {
+  status: 'active' | 'degraded' | 'unavailable';
+  detail?: string;
+}
+
 export interface FeatureRegistryEvalContext {
   isBetaBuild?: boolean;
   packageName?: string;
@@ -343,6 +366,21 @@ export interface FeatureRegistryEvalContext {
   totalTracks?: number;
   cloudUserUid?: string | null;
   firestoreReachable?: boolean | null;
+  sourceHealth?: Partial<
+    Record<
+      | 'jiosaavn'
+      | 'saavn_mirror'
+      | 'audius'
+      | 'archive_org'
+      | 'soundcloud'
+      | 'invidious'
+      | 'piped'
+      | 'invidious_piped'
+      | 'jamendo'
+      | 'youtube_music',
+      FeatureSourceHealthOverride
+    >
+  >;
 }
 
 function readWindowProp<T = unknown>(name: string): T | undefined {
@@ -462,6 +500,150 @@ export function evaluateFeatureRegistry(
         status = hasDesktopBridge ? 'active' : 'web_only';
         detail = hasDesktopBridge ? 'Electron desktop bridge detected' : 'Running outside Electron';
         break;
+      case 'source_jiosaavn': {
+        if (!isOnline) {
+          status = 'inactive';
+          detail = 'Offline';
+          break;
+        }
+        const override = context?.sourceHealth?.jiosaavn || context?.sourceHealth?.saavn_mirror;
+        if (override) {
+          status = override.status;
+          detail = override.detail || (override.status === 'active' ? 'Ready' : 'Degraded');
+          break;
+        }
+        status = 'active';
+        detail = 'Ready (direct DES on Android / Saavn multi-mirror on Web)';
+        break;
+      }
+      case 'source_audius': {
+        if (!isOnline) {
+          status = 'inactive';
+          detail = 'Offline';
+          break;
+        }
+        const override = context?.sourceHealth?.audius;
+        if (override) {
+          status = override.status;
+          detail = override.detail || (override.status === 'active' ? 'Ready' : 'Unavailable');
+          break;
+        }
+        status = 'active';
+        detail = 'Ready (verified + safe community MP3 tiers)';
+        break;
+      }
+      case 'source_archive_org': {
+        if (!isOnline) {
+          status = 'inactive';
+          detail = 'Offline';
+          break;
+        }
+        const override = context?.sourceHealth?.archive_org;
+        if (override) {
+          status = override.status;
+          detail = override.detail || (override.status === 'active' ? 'Ready' : 'Unavailable');
+          break;
+        }
+        status = 'active';
+        detail = 'Open MP3 catalog · BG play';
+        break;
+      }
+      case 'source_soundcloud': {
+        if (!isOnline) {
+          status = 'inactive';
+          detail = 'Offline';
+          break;
+        }
+        const override = context?.sourceHealth?.soundcloud;
+        if (override) {
+          status = override.status;
+          detail =
+            override.detail ||
+            (override.status === 'active'
+              ? 'Unencrypted HLS ready (Android / Safari)'
+              : 'SoundCloud HLS unavailable');
+          break;
+        }
+        status = hasAndroidBg || hasAndroidYtDlp ? 'active' : 'degraded';
+        detail =
+          hasAndroidBg || hasAndroidYtDlp
+            ? 'Unencrypted HLS · Android native MediaPlayer'
+            : 'Unencrypted HLS · Android native or Safari required';
+        break;
+      }
+      case 'source_youtube_ytdlp': {
+        if (!isOnline) {
+          status = 'inactive';
+          detail = 'Offline';
+          break;
+        }
+        const override = context?.sourceHealth?.youtube_music;
+        if (override) {
+          status = override.status;
+          detail = override.detail || (override.status === 'active' ? 'Ready' : 'Degraded');
+          break;
+        }
+        status = 'active';
+        detail = hasAndroidYtDlp ? 'Android native yt-dlp + YouTube fallback ready' : 'Ready';
+        break;
+      }
+      case 'source_jamendo': {
+        if (!isOnline) {
+          status = 'inactive';
+          detail = 'Offline';
+          break;
+        }
+        const override = context?.sourceHealth?.jamendo;
+        if (override) {
+          status = override.status;
+          detail =
+            override.detail ||
+            (override.status === 'active'
+              ? 'Ready'
+              : override.status === 'unavailable'
+                ? 'Unavailable'
+                : 'Default API key suspended / requires JAMENDO_CLIENT_ID');
+          break;
+        }
+        const jamendoConfigured =
+          typeof process !== 'undefined' && Boolean(process.env?.JAMENDO_CLIENT_ID?.trim());
+        status = jamendoConfigured ? 'active' : 'degraded';
+        detail = jamendoConfigured
+          ? 'Ready'
+          : 'Default API key suspended / requires JAMENDO_CLIENT_ID';
+        break;
+      }
+      case 'source_invidious_piped': {
+        if (!isOnline) {
+          status = 'inactive';
+          detail = 'Offline';
+          break;
+        }
+        const override = context?.sourceHealth?.invidious_piped;
+        if (override) {
+          status = override.status;
+          detail =
+            override.detail ||
+            (override.status === 'active'
+              ? 'Ready'
+              : override.status === 'unavailable'
+                ? 'Unavailable'
+                : 'Community mirrors rate-limited');
+          break;
+        }
+        const inv = context?.sourceHealth?.invidious;
+        const pip = context?.sourceHealth?.piped;
+        if (inv || pip) {
+          const anyActive = inv?.status === 'active' || pip?.status === 'active';
+          const bothUnavailable = inv?.status === 'unavailable' && pip?.status === 'unavailable';
+          status = anyActive ? 'active' : bothUnavailable ? 'unavailable' : 'degraded';
+          detail = [inv?.detail, pip?.detail].filter(Boolean).join(' · ') || 'Community mirrors rate-limited';
+          break;
+        }
+        status = 'degraded';
+        detail = 'Community mirror pools — frequently blocked or rate-limited';
+        break;
+      }
       case 'pwa_offline_shell':
         status = hasServiceWorker ? 'active' : 'unavailable';
         detail = hasServiceWorker ? 'ServiceWorker API supported' : 'ServiceWorker unavailable';

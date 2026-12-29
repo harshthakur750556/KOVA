@@ -2,8 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   extractStructuredYouTubeVideos,
+  normalizeTrackMatchText,
   scoreTrackMatch,
   selectVerifiedYouTubeCandidates,
+  stripTrackTitleMetadataNoise,
 } from './track-matcher';
 
 describe('track-matcher', () => {
@@ -235,5 +237,145 @@ describe('track-matcher', () => {
     );
     assert.equal(officialAudio.accepted, true);
     assert.ok(officialAudio.score > mvRip.score);
+  });
+
+  it('strips soundtrack metadata noise while preserving meaningful variants and matches Tokyo Drift', () => {
+    const rawTokyo =
+      'Tokyo Drift (Fast & Furious) - From "The Fast And The Furious: Tokyo Drift" Soundtrack';
+    assert.equal(stripTrackTitleMetadataNoise(rawTokyo), 'Tokyo Drift (Fast & Furious)');
+    assert.equal(stripTrackTitleMetadataNoise('Brother (Acoustic) [Official Video]'), 'Brother (Acoustic)');
+    assert.equal(stripTrackTitleMetadataNoise('Blinding Lights (Remix) (feat. Rosalía)'), 'Blinding Lights (Remix)');
+    assert.equal(stripTrackTitleMetadataNoise('Song (Slowed) - Theme From The Movie'), 'Song (Slowed)');
+    assert.equal(stripTrackTitleMetadataNoise('Starboy (Original Motion Picture Soundtrack)'), 'Starboy');
+    assert.equal(stripTrackTitleMetadataNoise('Track - Original Motion Picture Score'), 'Track');
+    assert.equal(stripTrackTitleMetadataNoise('Track - Soundtrack'), 'Track');
+    assert.equal(stripTrackTitleMetadataNoise('  "Tokyo Drift"  '), 'Tokyo Drift');
+
+    const fullVariantMatch = scoreTrackMatch(
+      { title: rawTokyo, artist: 'Teriyaki Boyz', durationSec: 255 },
+      {
+        title: 'Teriyaki Boyz - Tokyo Drift (Fast & Furious)',
+        channelOrArtist: 'Teriyaki Boyz - Topic',
+        durationSec: 255,
+      },
+    );
+    assert.equal(fullVariantMatch.accepted, true);
+    assert.ok(fullVariantMatch.score >= 100);
+
+    const shortTitleMatch = scoreTrackMatch(
+      { title: rawTokyo, artist: 'Teriyaki Boyz', durationSec: 255 },
+      {
+        title: 'Teriyaki Boyz - Tokyo Drift',
+        channelOrArtist: 'Teriyaki Boyz',
+        durationSec: 255,
+      },
+    );
+    assert.equal(shortTitleMatch.accepted, true);
+    assert.ok(shortTitleMatch.score >= 70);
+  });
+
+  it('preserves words ending in ft/feat and containing noise substrings while still stripping genuine metadata', () => {
+    // Words ending in ft/feat followed by whitespace must never be truncated
+    assert.equal(normalizeTrackMatchText('Taylor Swift - Cruel Summer'), 'taylor swift cruel summer');
+    assert.equal(normalizeTrackMatchText('Tokyo Drift - Teriyaki Boyz'), 'tokyo drift teriyaki boyz');
+    assert.equal(normalizeTrackMatchText('Tokyo Drift Teriyaki Boyz'), 'tokyo drift teriyaki boyz');
+    assert.equal(normalizeTrackMatchText('Tokyo Drift (Fast & Furious)'), 'tokyo drift fast furious');
+    assert.equal(normalizeTrackMatchText('Left Behind'), 'left behind');
+    assert.equal(normalizeTrackMatchText('Soft Glow'), 'soft glow');
+    assert.equal(normalizeTrackMatchText('Gift'), 'gift');
+    assert.equal(normalizeTrackMatchText('Gift of Love'), 'gift of love');
+    assert.equal(normalizeTrackMatchText('Defeat'), 'defeat');
+    assert.equal(normalizeTrackMatchText('Defeat Me'), 'defeat me');
+    assert.equal(normalizeTrackMatchText('Shift Focus'), 'shift focus');
+
+    // Genuine feat/ft tokens must still strip cleanly
+    assert.equal(normalizeTrackMatchText('Song feat. Guest'), 'song');
+    assert.equal(normalizeTrackMatchText('Song ft Guest'), 'song');
+    assert.equal(normalizeTrackMatchText('Song ft. Guest'), 'song');
+    assert.equal(normalizeTrackMatchText('Song feat Guest'), 'song');
+    assert.equal(normalizeTrackMatchText('Song (feat. Guest)'), 'song');
+    assert.equal(normalizeTrackMatchText('Song (ft. Guest)'), 'song');
+    assert.equal(normalizeTrackMatchText('Song (with Guest)'), 'song');
+    assert.equal(stripTrackTitleMetadataNoise('Song (feat. Guest)'), 'Song');
+    assert.equal(stripTrackTitleMetadataNoise('Song (ft. Guest)'), 'Song');
+    assert.equal(stripTrackTitleMetadataNoise('Song (with Guest)'), 'Song');
+    assert.equal(stripTrackTitleMetadataNoise('Song (From "Album")'), 'Song');
+
+    // Parenthesized titles starting with noise prefixes must be preserved
+    assert.equal(stripTrackTitleMetadataNoise('Song (Without You)'), 'Song (Without You)');
+    assert.equal(stripTrackTitleMetadataNoise('Song (Fromage)'), 'Song (Fromage)');
+    assert.equal(stripTrackTitleMetadataNoise('Song (Feather)'), 'Song (Feather)');
+    assert.equal(normalizeTrackMatchText('Song (Without You)'), 'song without you');
+    assert.equal(normalizeTrackMatchText('Song (Feather)'), 'song feather');
+    assert.equal(normalizeTrackMatchText('Song (Lyrical)'), 'song lyrical');
+    assert.equal(normalizeTrackMatchText('Song (Audiobook)'), 'song audiobook');
+    assert.equal(normalizeTrackMatchText('Song (Videogame)'), 'song videogame');
+
+    // End-to-end scoreTrackMatch checks for Swift/Drift and word-boundary variant checks
+    const taylorMatch = scoreTrackMatch(
+      { title: 'Cruel Summer', artist: 'Taylor Swift', durationSec: 178 },
+      {
+        title: 'Taylor Swift - Cruel Summer (Official Audio)',
+        channelOrArtist: 'Taylor Swift - Topic',
+        durationSec: 178,
+      },
+    );
+    assert.equal(taylorMatch.accepted, true);
+    assert.ok(taylorMatch.score >= 100);
+
+    // Substring 'live' inside 'Oliver' must not suppress rejection of an actual Live variant
+    const oliverLiveRejected = scoreTrackMatch(
+      { title: 'Life Goes On', artist: 'Oliver Tree', durationSec: 162 },
+      {
+        title: 'Oliver Tree - Life Goes On (Live at Coachella)',
+        channelOrArtist: 'Oliver Tree',
+        durationSec: 162,
+      },
+    );
+    assert.equal(oliverLiveRejected.accepted, false);
+
+    // Substring 'live' inside 'Alive' / 'Deliver' and 'stems' inside 'Systems' must not cause false rejection
+    const aliveAlbumAccepted = scoreTrackMatch(
+      { title: 'Starboy', artist: 'The Weeknd', durationSec: 230 },
+      {
+        title: 'Starboy',
+        channelOrArtist: 'The Weeknd',
+        albumOrLabel: 'Alive Records',
+        durationSec: 230,
+      },
+    );
+    assert.equal(aliveAlbumAccepted.accepted, true);
+
+    const systemsAlbumAccepted = scoreTrackMatch(
+      { title: 'Starboy', artist: 'The Weeknd', durationSec: 230 },
+      {
+        title: 'Starboy',
+        channelOrArtist: 'The Weeknd',
+        albumOrLabel: 'Sound Systems',
+        durationSec: 230,
+      },
+    );
+    assert.equal(systemsAlbumAccepted.accepted, true);
+
+    // Genuine 'stems' and 'remix'/'remixed' variants must still be rejected
+    const stemsRejected = scoreTrackMatch(
+      { title: 'Starboy', artist: 'The Weeknd', durationSec: 230 },
+      {
+        title: 'Starboy (Stems)',
+        channelOrArtist: 'The Weeknd',
+        durationSec: 230,
+      },
+    );
+    assert.equal(stemsRejected.accepted, false);
+
+    const remixedRejected = scoreTrackMatch(
+      { title: 'Starboy', artist: 'The Weeknd', durationSec: 230 },
+      {
+        title: 'Starboy (Remixed)',
+        channelOrArtist: 'The Weeknd',
+        durationSec: 230,
+      },
+    );
+    assert.equal(remixedRejected.accepted, false);
   });
 });

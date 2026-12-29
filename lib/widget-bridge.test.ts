@@ -5,12 +5,16 @@ import {
   buildWidgetStateSnapshot,
   getAndroidWidgetPlaybackSnapshot,
   parseWidgetDeepLinkExpand,
+  resetAndroidJioSaavnCacheForTests,
+  resolveAndroidJioSaavnDirect,
   sanitizeDirectHttpsUrl,
   sanitizeYouTubeVideoId,
   shouldApplyWidgetSyncSnapshot,
+  stopAndroidHeadlessPlayback,
   type AndroidWidgetPlaybackSnapshot,
 } from './widget-bridge';
 import type { Playlist, Track } from './types';
+import { getBetaLogEntries } from './beta-logger';
 
 const sampleTracks: Track[] = [
   {
@@ -582,4 +586,265 @@ test('getAndroidWidgetPlaybackSnapshot parses playIntent boolean', () => {
       (globalThis as { window?: unknown }).window = prevWindow;
     }
   }
+});
+
+function withMockSaavnWindow(
+  bridge: Record<string, unknown>,
+  fn: (target: EventTarget) => Promise<void> | void,
+) {
+  const prevDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const target = new EventTarget();
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    writable: true,
+    value: {
+      ...bridge,
+      addEventListener: target.addEventListener.bind(target),
+      removeEventListener: target.removeEventListener.bind(target),
+      dispatchEvent: target.dispatchEvent.bind(target),
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    },
+  });
+  const restore = () => {
+    resetAndroidJioSaavnCacheForTests();
+    if (prevDescriptor) {
+      Object.defineProperty(globalThis, 'window', prevDescriptor);
+    } else {
+      delete (globalThis as { window?: unknown }).window;
+    }
+  };
+  try {
+    const out = fn(target);
+    if (out && typeof (out as Promise<void>).finally === 'function') {
+      return (out as Promise<void>).finally(restore);
+    }
+    restore();
+    return undefined;
+  } catch (err) {
+    restore();
+    throw err;
+  }
+}
+
+test('resolveAndroidJioSaavnDirect caches hits with normalized keys and supports bypassCache', async () => {
+  resetAndroidJioSaavnCacheForTests();
+  let calls = 0;
+  const seenTitles: string[] = [];
+  await withMockSaavnWindow(
+    {
+      KovaAndroidBackground: {
+        resolveJioSaavnDirectAsync: (
+          title: string,
+          _artist: string,
+          _durationSec: number,
+          _quality: string,
+          requestId: string,
+        ) => {
+          calls += 1;
+          seenTitles.push(title);
+          queueMicrotask(() => {
+            (globalThis as unknown as { window: EventTarget }).window.dispatchEvent(
+              new CustomEvent('kova-android-saavn-result', {
+                detail: {
+                  requestId,
+                  ok: true,
+                  url: `https://aac.saavncdn.com/hit_${calls}_320.mp4`,
+                  durationSec: 201,
+                  bitrateTag: '320K',
+                },
+              }),
+            );
+          });
+        },
+      },
+    },
+    async () => {
+      const first = await resolveAndroidJioSaavnDirect({
+        title: 'Cruel Summer - From "Movie" Soundtrack',
+        artist: 'Taylor Swift, Jack Antonoff',
+        durationSec: 178,
+        quality: 'original',
+      });
+      // Normalized key: cleaned title, primary artist, duration rounded to nearest 5s (178 & 180 -> 180)
+      const second = await resolveAndroidJioSaavnDirect({
+        title: 'cruel summer',
+        artist: 'Taylor Swift',
+        durationSec: 180,
+        quality: 'original',
+      });
+      assert.equal(calls, 1);
+      assert.equal(seenTitles[0], 'Cruel Summer');
+      assert.deepEqual(second, first);
+
+      const refreshed = await resolveAndroidJioSaavnDirect({
+        title: 'Cruel Summer',
+        artist: 'Taylor Swift',
+        durationSec: 180,
+        quality: 'original',
+        bypassCache: true,
+      });
+      assert.equal(calls, 2);
+      assert.equal(refreshed?.url, 'https://aac.saavncdn.com/hit_2_320.mp4');
+    },
+  );
+});
+
+test('resolveAndroidJioSaavnDirect deduplicates concurrent in-flight requests and caches misses until TTL expiry', async () => {
+  resetAndroidJioSaavnCacheForTests();
+  const realDateNow = Date.now;
+  let now = 1_000_000;
+  Date.now = () => now;
+  let calls = 0;
+  const pendingRequestIds: string[] = [];
+
+  try {
+    await withMockSaavnWindow(
+      {
+        KovaAndroidBackground: {
+          resolveJioSaavnDirectAsync: (
+            _title: string,
+            _artist: string,
+            _durationSec: number,
+            _quality: string,
+            requestId: string,
+          ) => {
+            calls += 1;
+            pendingRequestIds.push(requestId);
+          },
+        },
+      },
+      async (target) => {
+        // Two concurrent calls share one native call
+        const p1 = resolveAndroidJioSaavnDirect({
+          title: 'Brother (Acoustic)',
+          artist: 'Kodaline',
+          durationSec: 205,
+        });
+        const p2 = resolveAndroidJioSaavnDirect({
+          title: 'Brother (Acoustic)',
+          artist: 'Kodaline',
+          durationSec: 205,
+        });
+        assert.equal(calls, 1);
+        target.dispatchEvent(
+          new CustomEvent('kova-android-saavn-result', {
+            detail: { requestId: pendingRequestIds[0], ok: false },
+          }),
+        );
+        const [r1, r2] = await Promise.all([p1, p2]);
+        assert.equal(r1, null);
+        assert.equal(r2, null);
+
+        // Within 90s miss TTL -> cached null, no new native call
+        now += 45_000;
+        const cachedMiss = await resolveAndroidJioSaavnDirect({
+          title: 'Brother (Acoustic)',
+          artist: 'Kodaline',
+          durationSec: 205,
+        });
+        assert.equal(cachedMiss, null);
+        assert.equal(calls, 1);
+
+        // Past 90s miss TTL -> re-queries native bridge and caches hit for 15 min
+        now += 50_000;
+        const p3 = resolveAndroidJioSaavnDirect({
+          title: 'Brother (Acoustic)',
+          artist: 'Kodaline',
+          durationSec: 205,
+        });
+        assert.equal(calls, 2);
+        target.dispatchEvent(
+          new CustomEvent('kova-android-saavn-result', {
+            detail: {
+              requestId: pendingRequestIds[1],
+              ok: true,
+              url: 'https://aac.saavncdn.com/brother_320.mp4',
+              durationSec: 205,
+              bitrateTag: '320K',
+            },
+          }),
+        );
+        assert.equal((await p3)?.url, 'https://aac.saavncdn.com/brother_320.mp4');
+
+        // Within 15m hit TTL -> cached hit
+        now += 10 * 60_000;
+        const cachedHit = await resolveAndroidJioSaavnDirect({
+          title: 'Brother (Acoustic)',
+          artist: 'Kodaline',
+          durationSec: 205,
+        });
+        assert.equal(cachedHit?.url, 'https://aac.saavncdn.com/brother_320.mp4');
+        assert.equal(calls, 2);
+
+        // Past 15m hit TTL -> re-queries native bridge
+        now += 6 * 60_000;
+        const p4 = resolveAndroidJioSaavnDirect({
+          title: 'Brother (Acoustic)',
+          artist: 'Kodaline',
+          durationSec: 205,
+        });
+        assert.equal(calls, 3);
+        target.dispatchEvent(
+          new CustomEvent('kova-android-saavn-result', {
+            detail: {
+              requestId: pendingRequestIds[2],
+              ok: true,
+              url: 'https://aac.saavncdn.com/brother_fresh_320.mp4',
+              durationSec: 205,
+              bitrateTag: '320K',
+            },
+          }),
+        );
+        assert.equal((await p4)?.url, 'https://aac.saavncdn.com/brother_fresh_320.mp4');
+      },
+    );
+  } finally {
+    Date.now = realDateNow;
+  }
+});
+
+test('stopAndroidHeadlessPlayback suppresses log when native returns false and logs for true or undefined', () => {
+  const countStopLogs = () =>
+    getBetaLogEntries().filter(
+      (entry) => entry.category === 'WIDGET' && entry.event === 'stop_android_headless_playback',
+    ).length;
+
+  const baseCount = countStopLogs();
+
+  withMockSaavnWindow(
+    {
+      KovaAndroidBackground: {
+        stopHeadlessPlayback: () => false,
+      },
+    },
+    () => {
+      assert.equal(stopAndroidHeadlessPlayback(), false);
+    },
+  );
+  assert.equal(countStopLogs(), baseCount);
+
+  withMockSaavnWindow(
+    {
+      KovaAndroidBackground: {
+        stopHeadlessPlayback: () => true,
+      },
+    },
+    () => {
+      assert.equal(stopAndroidHeadlessPlayback(), true);
+    },
+  );
+  assert.equal(countStopLogs(), baseCount + 1);
+
+  withMockSaavnWindow(
+    {
+      KovaAndroidBackground: {
+        stopHeadlessPlayback: () => undefined,
+      },
+    },
+    () => {
+      assert.equal(stopAndroidHeadlessPlayback(), true);
+    },
+  );
+  assert.equal(countStopLogs(), baseCount + 2);
 });

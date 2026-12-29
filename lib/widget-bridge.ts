@@ -1,6 +1,7 @@
 import type { AudioSourceId, Playlist, QualityMode, ThemeMode, Track } from './types';
 import { logBetaEvent } from './beta-logger';
 import { isKnownPreviewClipUrl } from './sources-config';
+import { stripTrackTitleMetadataNoise } from './track-matcher';
 
 export const WIDGET_SYNC_CHANNEL = 'kova-widget-sync';
 export const WIDGET_STORAGE_KEY = 'kova_widget_snapshot_v1';
@@ -116,7 +117,7 @@ interface WidgetAndroidBridge {
     durationSec: number,
     youtubeVideoId: string,
   ) => void;
-  stopHeadlessPlayback?: () => void;
+  stopHeadlessPlayback?: () => boolean | void;
   resolveJioSaavnDirectAsync?: (
     title: string,
     artist: string,
@@ -404,14 +405,18 @@ export function prefetchAndroidNativeStream(params: {
   }
 }
 
-export function stopAndroidHeadlessPlayback(): void {
+export function stopAndroidHeadlessPlayback(): boolean {
   const android = getWidgetAndroidBridge();
-  if (!android?.stopHeadlessPlayback) return;
+  if (!android?.stopHeadlessPlayback) return false;
   try {
-    android.stopHeadlessPlayback();
-    logBetaEvent('WIDGET', 'stop_android_headless_playback', { reason: 'webview_takeover' }, 'info');
+    const stopped = android.stopHeadlessPlayback();
+    if (stopped !== false) {
+      logBetaEvent('WIDGET', 'stop_android_headless_playback', { reason: 'webview_takeover' }, 'info');
+    }
+    return stopped !== false;
   } catch (err) {
     logBetaEvent('WIDGET', 'stop_android_headless_error', { error: err }, 'warn');
+    return false;
   }
 }
 
@@ -421,6 +426,50 @@ export interface AndroidJioSaavnDirectHit {
   bitrateTag: string;
   title?: string;
   artist?: string;
+}
+
+const SAAVN_DIRECT_HIT_TTL_MS = 15 * 60_000;
+const SAAVN_DIRECT_MISS_TTL_MS = 90_000;
+const SAAVN_DIRECT_CACHE_MAX_ENTRIES = 150;
+const androidSaavnDirectCache = new Map<string, { hit: AndroidJioSaavnDirectHit | null; expiresAt: number }>();
+const inFlightSaavnDirect = new Map<string, Promise<AndroidJioSaavnDirectHit | null>>();
+
+export function resetAndroidJioSaavnCacheForTests(): void {
+  androidSaavnDirectCache.clear();
+  inFlightSaavnDirect.clear();
+}
+
+function buildAndroidSaavnCacheKey(params: {
+  title: string;
+  artist: string;
+  durationSec?: number;
+  quality?: string;
+}): string {
+  const cleanTitle = stripTrackTitleMetadataNoise(params.title || '').toLowerCase();
+  const primaryArtist = ((params.artist || '').split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0] || params.artist || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+  const rawDur =
+    typeof params.durationSec === 'number' && Number.isFinite(params.durationSec) && params.durationSec > 0
+      ? params.durationSec
+      : 0;
+  const bucketDur = Math.round(rawDur / 5) * 5;
+  const quality = (params.quality || 'original').trim().toLowerCase() || 'original';
+  return `${cleanTitle}::${primaryArtist}::${bucketDur}::${quality}`;
+}
+
+function setAndroidSaavnCacheEntry(key: string, hit: AndroidJioSaavnDirectHit | null): void {
+  if (androidSaavnDirectCache.has(key)) {
+    androidSaavnDirectCache.delete(key);
+  }
+  while (androidSaavnDirectCache.size >= SAAVN_DIRECT_CACHE_MAX_ENTRIES) {
+    const oldestKey = androidSaavnDirectCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    androidSaavnDirectCache.delete(oldestKey);
+  }
+  const ttlMs = hit ? SAAVN_DIRECT_HIT_TTL_MS : SAAVN_DIRECT_MISS_TTL_MS;
+  androidSaavnDirectCache.set(key, { hit, expiresAt: Date.now() + ttlMs });
 }
 
 export function isAndroidJioSaavnDirectAvailable(): boolean {
@@ -433,21 +482,41 @@ export function resolveAndroidJioSaavnDirect(params: {
   durationSec?: number;
   quality?: string;
   timeoutMs?: number;
+  bypassCache?: boolean;
 }): Promise<AndroidJioSaavnDirectHit | null> {
   const android = getWidgetAndroidBridge();
   if (!android?.resolveJioSaavnDirectAsync || typeof window === 'undefined') {
     return Promise.resolve(null);
   }
+
+  const bypassCache = Boolean(params.bypassCache);
+  const cacheKey = buildAndroidSaavnCacheKey(params);
+  if (!bypassCache) {
+    const cached = androidSaavnDirectCache.get(cacheKey);
+    if (cached) {
+      if (cached.expiresAt > Date.now()) {
+        return Promise.resolve(cached.hit);
+      }
+      androidSaavnDirectCache.delete(cacheKey);
+    }
+    const existing = inFlightSaavnDirect.get(cacheKey);
+    if (existing) {
+      return existing;
+    }
+  }
+
   const requestId = `jio_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const timeoutMs = params.timeoutMs ?? 6000;
+  const queryTitle = stripTrackTitleMetadataNoise(params.title || '') || (params.title || '');
 
-  return new Promise((resolve) => {
+  const reqPromise = new Promise<AndroidJioSaavnDirectHit | null>((resolve) => {
     let settled = false;
     const finish = (hit: AndroidJioSaavnDirectHit | null) => {
       if (settled) return;
       settled = true;
       window.clearTimeout(timer);
       window.removeEventListener('kova-android-saavn-result', handler as EventListener);
+      setAndroidSaavnCacheEntry(cacheKey, hit);
       resolve(hit);
     };
 
@@ -485,7 +554,7 @@ export function resolveAndroidJioSaavnDirect(params: {
     window.addEventListener('kova-android-saavn-result', handler as EventListener);
     try {
       android.resolveJioSaavnDirectAsync?.(
-        params.title || '',
+        queryTitle,
         params.artist || '',
         Math.max(0, Math.round(params.durationSec || 0)),
         params.quality || 'original',
@@ -495,6 +564,17 @@ export function resolveAndroidJioSaavnDirect(params: {
       finish(null);
     }
   });
+
+  if (!bypassCache) {
+    inFlightSaavnDirect.set(cacheKey, reqPromise);
+    void reqPromise.finally(() => {
+      if (inFlightSaavnDirect.get(cacheKey) === reqPromise) {
+        inFlightSaavnDirect.delete(cacheKey);
+      }
+    });
+  }
+
+  return reqPromise;
 }
 
 export interface WidgetSyncDecision {

@@ -4,13 +4,16 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  AlertTriangle,
   Check,
   Headphones,
+  KeyRound,
   Loader2,
   Monitor,
   Radio,
   RefreshCw,
   SlidersHorizontal,
+  Waves,
   X,
 } from 'lucide-react';
 import type { AudioSourceConfig, AudioSourceId } from '@/lib/types';
@@ -43,6 +46,8 @@ function getShortSourceName(label: string | null): string {
   if (/saavn edge|mirror/i.test(label)) return 'Saavn Mirror';
   if (/jiosaavn/i.test(label)) return 'JioSaavn';
   if (/audius/i.test(label)) return 'Audius';
+  if (/archive\.?org/i.test(label)) return 'Archive.org';
+  if (/soundcloud/i.test(label)) return 'SoundCloud';
   if (/invidious/i.test(label)) return 'Invidious';
   if (/piped/i.test(label)) return 'Piped';
   if (/jamendo/i.test(label)) return 'Jamendo';
@@ -59,6 +64,8 @@ function isSourceActive(src: AudioSourceConfig, activeLabel: string | null): boo
   if (src.id === 'saavn_mirror') return low.includes('mirror');
   if (src.id === 'jiosaavn') return low.includes('jiosaavn') && !low.includes('mirror');
   if (src.id === 'audius') return low.includes('audius');
+  if (src.id === 'archive_org') return low.includes('archive');
+  if (src.id === 'soundcloud') return low.includes('soundcloud');
   if (src.id === 'invidious') return low.includes('invidious');
   if (src.id === 'piped') return low.includes('piped');
   if (src.id === 'jamendo') return low.includes('jamendo');
@@ -68,6 +75,37 @@ function isSourceActive(src: AudioSourceConfig, activeLabel: string | null): boo
 
 function isForegroundEmbedLabel(label: string | null): boolean {
   return Boolean(label && /fg only|embed/i.test(label));
+}
+
+function getSourceBadgeKind(
+  src: AudioSourceConfig,
+  status: SourceAvailabilityStatus | undefined,
+): 'bg' | 'fg' | 'hls' | 'key' | 'degraded' | null {
+  if (!status) {
+    if (src.id === 'soundcloud') return 'hls';
+    if (src.id === 'jamendo') return 'key';
+    if (src.id === 'invidious' || src.id === 'piped') return 'degraded';
+    return null;
+  }
+  const detailLow = (status.detail || '').toLowerCase();
+  const qualityLow = (status.qualityTag || '').toLowerCase();
+  if (!status.available) {
+    if (detailLow.includes('jamendo_client_id') || detailLow.includes('api key')) return 'key';
+    if (
+      detailLow.includes('rate-limited') ||
+      detailLow.includes('rate limited') ||
+      detailLow.includes('cooling down') ||
+      detailLow.includes('timed out') ||
+      detailLow.includes('blocked') ||
+      detailLow.includes('mirrors')
+    ) {
+      return 'degraded';
+    }
+    if (src.id === 'soundcloud') return 'hls';
+    return null;
+  }
+  if (qualityLow.includes('hls') || detailLow.includes('hls')) return 'hls';
+  return status.backgroundPlay ? 'bg' : 'fg';
 }
 
 export function SourceAvailabilityPanel({
@@ -128,7 +166,7 @@ export function SourceAvailabilityPanel({
         <div className="rounded-xl border border-[#e86f3f]/35 bg-[#e86f3f]/10 px-3 py-2 text-[11px] text-[#f5c7b2] leading-snug flex items-start gap-2">
           <Monitor className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#f08b5f]" />
           <span>
-            YouTube Embed stops when the app closes. Switch to a <strong className="text-white">BG Play</strong> stream (like JioSaavn or Audius) for closed-app playback.
+            YouTube Embed stops when the app closes. Switch to a <strong className="text-white">BG Play</strong> stream (like JioSaavn, Saavn Mirror, Audius, or Archive.org) for closed-app playback.
           </span>
         </div>
       )}
@@ -139,7 +177,7 @@ export function SourceAvailabilityPanel({
           const status = availMap.get(src.id);
           const known = Boolean(status);
           const isAvail = known ? Boolean(status?.available) : active || src.enabled;
-          const bgCapable = known ? Boolean(status?.backgroundPlay) : src.id !== 'youtube_music';
+          const badgeKind = getSourceBadgeKind(src, status);
           const qualityText = status?.qualityTag && status.qualityTag !== '—' ? status.qualityTag : src.badge;
 
           return (
@@ -154,7 +192,7 @@ export function SourceAvailabilityPanel({
                   ? 'border-[#e86f3f]/55 bg-[#e86f3f]/12 text-[#f5f4f0]'
                   : isAvail
                     ? 'border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-[#f5f4f0]'
-                    : 'border-white/[0.05] bg-white/[0.015] hover:bg-white/[0.04] text-[#9d9ca3] opacity-75'
+                    : 'border-white/[0.05] bg-white/[0.015] hover:bg-white/[0.04] text-[#9d9ca3] opacity-80'
               }`}
             >
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -165,35 +203,48 @@ export function SourceAvailabilityPanel({
                       ? 'bg-[#e86f3f]'
                       : availabilityLoading && !known
                         ? 'bg-white/30 animate-pulse'
-                        : known
-                          ? isAvail
-                            ? 'bg-[#f5f4f0]'
-                            : 'bg-white/20'
-                          : 'bg-white/35'
+                        : badgeKind === 'key'
+                          ? 'bg-amber-400/70'
+                          : badgeKind === 'degraded'
+                            ? 'bg-rose-400/60'
+                            : known
+                              ? isAvail
+                                ? 'bg-[#f5f4f0]'
+                                : 'bg-white/20'
+                              : 'bg-white/35'
                   }`}
                 />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className="text-[12px] font-semibold truncate">{src.name}</span>
-                    {known && isAvail && (
-                      <span
-                        className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded-full text-[9px] font-semibold shrink-0 border ${
-                          bgCapable
-                            ? 'border-white/20 bg-white/10 text-[#f5f4f0]'
-                            : 'border-[#e86f3f]/35 bg-[#e86f3f]/12 text-[#f08b5f]'
-                        }`}
-                      >
-                        {bgCapable ? (
-                          <>
-                            <Headphones className="w-2.5 h-2.5" />
-                            BG
-                          </>
-                        ) : (
-                          <>
-                            <Monitor className="w-2.5 h-2.5" />
-                            FG
-                          </>
-                        )}
+                    {badgeKind === 'bg' && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded-full text-[9px] font-semibold shrink-0 border border-white/20 bg-white/10 text-[#f5f4f0]">
+                        <Headphones className="w-2.5 h-2.5" />
+                        BG
+                      </span>
+                    )}
+                    {badgeKind === 'fg' && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded-full text-[9px] font-semibold shrink-0 border border-[#e86f3f]/35 bg-[#e86f3f]/12 text-[#f08b5f]">
+                        <Monitor className="w-2.5 h-2.5" />
+                        FG
+                      </span>
+                    )}
+                    {badgeKind === 'hls' && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded-full text-[9px] font-semibold shrink-0 border border-[#d48b5f]/40 bg-[#1a1513] text-[#f2b38c]">
+                        <Waves className="w-2.5 h-2.5" />
+                        HLS
+                      </span>
+                    )}
+                    {badgeKind === 'key' && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded-full text-[9px] font-semibold shrink-0 border border-amber-500/40 bg-[#1c1610] text-amber-400">
+                        <KeyRound className="w-2.5 h-2.5" />
+                        KEY
+                      </span>
+                    )}
+                    {badgeKind === 'degraded' && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded-full text-[9px] font-semibold shrink-0 border border-rose-500/35 bg-[#1b1212] text-rose-400">
+                        <AlertTriangle className="w-2.5 h-2.5" />
+                        DEGRADED
                       </span>
                     )}
                   </div>
@@ -205,7 +256,13 @@ export function SourceAvailabilityPanel({
 
               <div className="flex items-center gap-2 shrink-0">
                 <span className="text-[10px] font-mono text-[#9d9ca3] whitespace-nowrap">
-                  {known && !isAvail ? 'N/A' : qualityText}
+                  {known && !isAvail
+                    ? badgeKind === 'key'
+                      ? 'KEY'
+                      : badgeKind === 'degraded'
+                        ? 'DOWN'
+                        : 'N/A'
+                    : qualityText}
                 </span>
                 {active && <Check className="w-3.5 h-3.5 text-[#f08b5f]" />}
               </div>
