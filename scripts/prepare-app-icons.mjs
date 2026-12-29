@@ -346,11 +346,344 @@ for (const { density, size, fgSize } of androidMipmaps) {
   });
 }
 
+function segmentDist(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 0) return Math.hypot(px - x1, py - y1);
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+function triangleSignedDist(px, py, ax, ay, bx, by, cx, cy) {
+  const e0x = bx - ax, e0y = by - ay;
+  const e1x = cx - bx, e1y = cy - by;
+  const e2x = ax - cx, e2y = ay - cy;
+  const v0x = px - ax, v0y = py - ay;
+  const v1x = px - bx, v1y = py - by;
+  const v2x = px - cx, v2y = py - cy;
+  const pq0 = Math.max(0, Math.min(1, (v0x * e0x + v0y * e0y) / (e0x * e0x + e0y * e0y)));
+  const pq1 = Math.max(0, Math.min(1, (v1x * e1x + v1y * e1y) / (e1x * e1x + e1y * e1y)));
+  const pq2 = Math.max(0, Math.min(1, (v2x * e2x + v2y * e2y) / (e2x * e2x + e2y * e2y)));
+  const s = Math.sign(e0x * e2y - e0y * e2x) || 1;
+  const d0x = v0x - e0x * pq0, d0y = v0y - e0y * pq0;
+  const d1x = v1x - e1x * pq1, d1y = v1y - e1y * pq1;
+  const d2x = v2x - e2x * pq2, d2y = v2y - e2y * pq2;
+  const d0 = d0x * d0x + d0y * d0y;
+  const d1 = d1x * d1x + d1y * d1y;
+  const d2 = d2x * d2x + d2y * d2y;
+  const c0 = s * (v0x * e0y - v0y * e0x);
+  const c1 = s * (v1x * e1y - v1y * e1x);
+  const c2 = s * (v2x * e2y - v2y * e2x);
+  const minDist = Math.sqrt(Math.min(d0, d1, d2));
+  const minCross = Math.min(c0, c1, c2);
+  return minCross >= 0 ? -minDist : minDist;
+}
+
+function fillRoundedRect(rgba, width, height, cx, cy, hx, hy, radius, color, alpha = 1) {
+  const x0 = Math.max(0, Math.floor(cx - hx - 2));
+  const x1 = Math.min(width - 1, Math.ceil(cx + hx + 2));
+  const y0 = Math.max(0, Math.floor(cy - hy - 2));
+  const y1 = Math.min(height - 1, Math.ceil(cy + hy + 2));
+  const [r, g, b] = color;
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const d = roundedRectSdf(x + 0.5, y + 0.5, cx, cy, hx, hy, radius);
+      const cov = Math.max(0, Math.min(1, 0.5 - d)) * alpha;
+      if (cov > 0) setPixelBlend(rgba, width, height, x, y, r, g, b, cov);
+    }
+  }
+}
+
+function strokeRoundedRect(rgba, width, height, cx, cy, hx, hy, radius, thickness, color, alpha = 1) {
+  const pad = thickness + 2;
+  const x0 = Math.max(0, Math.floor(cx - hx - pad));
+  const x1 = Math.min(width - 1, Math.ceil(cx + hx + pad));
+  const y0 = Math.max(0, Math.floor(cy - hy - pad));
+  const y1 = Math.min(height - 1, Math.ceil(cy + hy + pad));
+  const halfT = thickness / 2;
+  const [r, g, b] = color;
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const d = Math.abs(roundedRectSdf(x + 0.5, y + 0.5, cx, cy, hx, hy, radius)) - halfT;
+      const cov = Math.max(0, Math.min(1, 0.5 - d)) * alpha;
+      if (cov > 0) setPixelBlend(rgba, width, height, x, y, r, g, b, cov);
+    }
+  }
+}
+
+function drawCapsuleLine(rgba, width, height, x1, y1, x2, y2, radius, color, alpha = 1) {
+  const pad = Math.ceil(radius + 2);
+  const x0 = Math.max(0, Math.floor(Math.min(x1, x2) - pad));
+  const xMax = Math.min(width - 1, Math.ceil(Math.max(x1, x2) + pad));
+  const y0 = Math.max(0, Math.floor(Math.min(y1, y2) - pad));
+  const yMax = Math.min(height - 1, Math.ceil(Math.max(y1, y2) + pad));
+  const [r, g, b] = color;
+  for (let y = y0; y <= yMax; y++) {
+    for (let x = x0; x <= xMax; x++) {
+      const d = segmentDist(x + 0.5, y + 0.5, x1, y1, x2, y2) - radius;
+      const cov = Math.max(0, Math.min(1, 0.5 - d)) * alpha;
+      if (cov > 0) setPixelBlend(rgba, width, height, x, y, r, g, b, cov);
+    }
+  }
+}
+
+function drawTriangle(rgba, width, height, ax, ay, bx, by, cx, cy, color, alpha = 1) {
+  const x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx) - 2));
+  const x1 = Math.min(width - 1, Math.ceil(Math.max(ax, bx, cx) + 2));
+  const y0 = Math.max(0, Math.floor(Math.min(ay, by, cy) - 2));
+  const y1 = Math.min(height - 1, Math.ceil(Math.max(ay, by, cy) + 2));
+  const [r, g, b] = color;
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const d = triangleSignedDist(x + 0.5, y + 0.5, ax, ay, bx, by, cx, cy);
+      const cov = Math.max(0, Math.min(1, 0.5 - d)) * alpha;
+      if (cov > 0) setPixelBlend(rgba, width, height, x, y, r, g, b, cov);
+    }
+  }
+}
+
+function renderWidgetPreviewRgba(width = 640, height = 320) {
+  const rgba = Buffer.alloc(width * height * 4);
+  const cxCard = width / 2;
+  const cyCard = height / 2;
+  const cardHx = width / 2 - 8;
+  const cardHy = height / 2 - 8;
+  const cardR = 40;
+
+  // 1. Dark editorial obsidian card (#0C0D12) with subtle vertical sheen & warm terracotta ambient glow
+  for (let y = 0; y < height; y++) {
+    const ty = y / height;
+    for (let x = 0; x < width; x++) {
+      const px = x + 0.5;
+      const py = y + 0.5;
+      const d = roundedRectSdf(px, py, cxCard, cyCard, cardHx, cardHy, cardR);
+      const cov = Math.max(0, Math.min(1, 0.5 - d));
+      if (cov <= 0) continue;
+
+      let r = 18 - 6 * ty;
+      let g = 19 - 6 * ty;
+      let b = 26 - 8 * ty;
+
+      // Soft warm glow behind orange play button and active waveform
+      const gpX = (px - 156) / 150;
+      const gpY = (py - 252) / 96;
+      const gwX = (px - 290) / 190;
+      const gwY = (py - 184) / 52;
+      const glowPlay = Math.exp(-(gpX * gpX + gpY * gpY));
+      const glowWave = Math.exp(-(gwX * gwX + gwY * gwY));
+      const glow = glowPlay * 0.13 + glowWave * 0.08;
+      r = Math.min(255, r + 255 * glow);
+      g = Math.min(255, g + 98 * glow);
+      b = Math.min(255, b + 16 * glow);
+
+      setPixelBlend(rgba, width, height, x, y, r, g, b, cov);
+
+      // Subtle #22FFFFFF border (1.5px stroke around card edge)
+      const borderD = Math.abs(d + 0.75) - 0.75;
+      const borderCov = Math.max(0, Math.min(1, 0.5 - borderD)) * (0x22 / 255);
+      if (borderCov > 0) {
+        setPixelBlend(rgba, width, height, x, y, 255, 255, 255, borderCov);
+      }
+    }
+  }
+
+  // 2. Top-left orange KOVA badge with crisp white voxel figure-8 mark
+  const badgeCx = 62;
+  const badgeCy = 60;
+  const badgeHalf = 23;
+  for (let y = badgeCy - badgeHalf - 2; y <= badgeCy + badgeHalf + 2; y++) {
+    for (let x = badgeCx - badgeHalf - 2; x <= badgeCx + badgeHalf + 2; x++) {
+      const d = roundedRectSdf(x + 0.5, y + 0.5, badgeCx, badgeCy, badgeHalf, badgeHalf, 13);
+      const cov = Math.max(0, Math.min(1, 0.5 - d));
+      if (cov <= 0) continue;
+      const t = Math.max(0, Math.min(1, (x - (badgeCx - badgeHalf) + (y - (badgeCy - badgeHalf))) / (badgeHalf * 4)));
+      const r = 255 - 23 * t;
+      const g = 108 - 10 * t;
+      const b = 12 + 38 * t;
+      setPixelBlend(rgba, width, height, x, y, r, g, b, cov);
+    }
+  }
+  const vCell = 3.9;
+  const vBlock = vCell * 0.84;
+  const vHalf = vBlock / 2;
+  for (const v of KOVA_LOGO_VOXELS) {
+    const vx = badgeCx - vCell * 2 + (v.col + 0.5) * vCell;
+    const vy = badgeCy - vCell * 4 + (v.row + 0.5) * vCell;
+    fillRoundedRect(rgba, width, height, vx, vy, vHalf, vHalf, 0.75, [255, 255, 255], v.accent ? 0.98 : 0.82);
+  }
+
+  // Playlist / status pills beside badge
+  fillRoundedRect(rgba, width, height, 154, 53, 56, 7.5, 7.5, [255, 255, 255], 0.10);
+  fillRoundedRect(rgba, width, height, 138, 53, 28, 3.5, 3.5, [232, 111, 63], 0.9);
+  fillRoundedRect(rgba, width, height, 184, 53, 14, 3.5, 3.5, [255, 255, 255], 0.35);
+  fillRoundedRect(rgba, width, height, 132, 70, 34, 4, 4, [138, 141, 152], 0.55);
+
+  // Top-right frosted action chips (queue + open app)
+  const queueBtnCx = 532;
+  const openBtnCx = 582;
+  const topBtnCy = 58;
+  fillRoundedRect(rgba, width, height, queueBtnCx, topBtnCy, 19, 19, 12, [255, 255, 255], 0.08);
+  strokeRoundedRect(rgba, width, height, queueBtnCx, topBtnCy, 19, 19, 12, 1.2, [255, 255, 255], 0.14);
+  for (let i = -1; i <= 1; i++) {
+    drawCapsuleLine(rgba, width, height, queueBtnCx - 7, topBtnCy + i * 5.2, queueBtnCx + (i === 1 ? 3 : 7), topBtnCy + i * 5.2, 1.35, [240, 238, 234], 0.88);
+  }
+
+  fillRoundedRect(rgba, width, height, openBtnCx, topBtnCy, 19, 19, 12, [255, 255, 255], 0.08);
+  strokeRoundedRect(rgba, width, height, openBtnCx, topBtnCy, 19, 19, 12, 1.2, [255, 255, 255], 0.14);
+  drawCapsuleLine(rgba, width, height, openBtnCx - 5, topBtnCy + 5, openBtnCx + 5, topBtnCy - 5, 1.35, [240, 238, 234], 0.88);
+  drawCapsuleLine(rgba, width, height, openBtnCx - 1, topBtnCy - 5, openBtnCx + 5, topBtnCy - 5, 1.35, [240, 238, 234], 0.88);
+  drawCapsuleLine(rgba, width, height, openBtnCx + 5, topBtnCy - 5, openBtnCx + 5, topBtnCy + 1, 1.35, [240, 238, 234], 0.88);
+
+  // 3. Mock track title bar (warm white pill) & artist bar (muted grey pill)
+  fillRoundedRect(rgba, width, height, 184, 114, 145, 9.5, 9.5, [245, 242, 238], 0.96);
+  fillRoundedRect(rgba, width, height, 126, 142, 87, 5.5, 5.5, [138, 141, 152], 0.78);
+
+  // Small time markers above right end of waveform/progress
+  fillRoundedRect(rgba, width, height, 526, 142, 16, 4, 4, [232, 111, 63], 0.9);
+  fillRoundedRect(rgba, width, height, 551, 142, 2.2, 2.2, 2.2, [255, 255, 255], 0.25);
+  fillRoundedRect(rgba, width, height, 581, 142, 18, 4, 4, [138, 141, 152], 0.65);
+
+  // 4. Smooth orange waveform curve (62% played) + rounded progress bar
+  const trackLeft = 39;
+  const trackRight = 601;
+  const trackW = trackRight - trackLeft;
+  const progress = 0.62;
+  const splitX = trackLeft + trackW * progress;
+  const waveCy = 180;
+  const waveFn = (x) => {
+    const u = (x - trackLeft) / trackW;
+    const env = Math.sin(Math.PI * Math.max(0, Math.min(1, u))) ** 0.55;
+    return (
+      waveCy +
+      (Math.sin(u * Math.PI * 10) * 10.5 +
+        Math.sin(u * Math.PI * 22 + 0.9) * 4.2 +
+        Math.cos(u * Math.PI * 6 - 0.4) * 3.0) *
+        env
+    );
+  };
+
+  for (let x = trackLeft; x <= trackRight; x++) {
+    const px = x + 0.5;
+    const yc = waveFn(px);
+    const ycPrev = waveFn(px - 1);
+    const ycNext = waveFn(px + 1);
+    const slope = (ycNext - ycPrev) * 0.5;
+    const norm = Math.hypot(1, slope);
+    const isPlayed = px <= splitX;
+    const t = (px - trackLeft) / trackW;
+
+    const yMin = Math.max(0, Math.floor(Math.min(yc, waveCy) - 6));
+    const yMax = Math.min(height - 1, Math.ceil(Math.max(yc, waveCy) + 6));
+    for (let y = yMin; y <= yMax; y++) {
+      const py = y + 0.5;
+      const distCurve = Math.abs(py - yc) / norm;
+      const strokeHalf = isPlayed ? 2.1 : 1.55;
+      const strokeCov = Math.max(0, Math.min(1, strokeHalf + 0.5 - distCurve));
+      if (strokeCov > 0) {
+        if (isPlayed) {
+          const r = 255 - 23 * t;
+          const g = 98 + 13 * t;
+          const b = 63 * t;
+          setPixelBlend(rgba, width, height, x, y, r, g, b, strokeCov * 0.98);
+        } else {
+          setPixelBlend(rgba, width, height, x, y, 255, 255, 255, strokeCov * 0.24);
+        }
+      }
+      // Subtle translucent echo ribbon under the played waveform curve
+      if (isPlayed && py > yc && py <= waveCy + 14) {
+        const ribAlpha = Math.max(0, 1 - (py - yc) / 22) * 0.14;
+        if (ribAlpha > 0.005) {
+          setPixelBlend(rgba, width, height, x, y, 255, 98, 0, ribAlpha);
+        }
+      }
+    }
+  }
+
+  // Rounded progress bar (~62% filled)
+  const barCy = 207;
+  const barH = 3.6;
+  fillRoundedRect(rgba, width, height, (trackLeft + trackRight) / 2, barCy, trackW / 2, barH, barH, [255, 255, 255], 0.14);
+  const fillW = trackW * progress;
+  for (let y = Math.floor(barCy - barH - 2); y <= Math.ceil(barCy + barH + 2); y++) {
+    for (let x = Math.floor(trackLeft - 2); x <= Math.ceil(splitX + 2); x++) {
+      const d = roundedRectSdf(x + 0.5, y + 0.5, trackLeft + fillW / 2, barCy, fillW / 2, barH, barH);
+      const cov = Math.max(0, Math.min(1, 0.5 - d));
+      if (cov <= 0) continue;
+      const t = Math.max(0, Math.min(1, (x - trackLeft) / Math.max(1, fillW)));
+      setPixelBlend(rgba, width, height, x, y, 255 - 23 * t, 98 + 13 * t, 63 * t, cov);
+    }
+  }
+  // Thumb knob at 62%
+  fillRoundedRect(rgba, width, height, splitX, barCy, 9, 9, 9, [255, 98, 0], 0.28);
+  fillRoundedRect(rgba, width, height, splitX, barCy, 6.5, 6.5, 6.5, [245, 242, 238], 1);
+
+  // 5. Bottom row of rounded controls: Prev, prominent orange Play/Pause, Next, lime active Repeat pill
+  const ctrlCy = 256;
+
+  // Prev pill
+  const prevCx = 71;
+  fillRoundedRect(rgba, width, height, prevCx, ctrlCy, 32, 22, 22, [255, 255, 255], 0.09);
+  strokeRoundedRect(rgba, width, height, prevCx, ctrlCy, 32, 22, 22, 1.2, [255, 255, 255], 0.14);
+  fillRoundedRect(rgba, width, height, prevCx - 7, ctrlCy, 1.7, 7.2, 1.2, [245, 242, 238], 0.96);
+  drawTriangle(rgba, width, height, prevCx - 4.5, ctrlCy, prevCx + 7.5, ctrlCy - 7.2, prevCx + 7.5, ctrlCy + 7.2, [245, 242, 238], 0.96);
+
+  // Prominent orange Play/Pause circle/pill with soft halo
+  const playCx = 148;
+  fillRoundedRect(rgba, width, height, playCx, ctrlCy, 30, 30, 30, [255, 98, 0], 0.16);
+  for (let y = ctrlCy - 28; y <= ctrlCy + 28; y++) {
+    for (let x = playCx - 28; x <= playCx + 28; x++) {
+      const d = Math.hypot(x + 0.5 - playCx, y + 0.5 - ctrlCy) - 25.5;
+      const cov = Math.max(0, Math.min(1, 0.5 - d));
+      if (cov <= 0) continue;
+      const t = Math.max(0, Math.min(1, (y - (ctrlCy - 26)) / 52));
+      setPixelBlend(rgba, width, height, x, y, 255 - 23 * t, 108 - 10 * t, 12 + 40 * t, cov);
+    }
+  }
+  // Crisp white Pause bars inside prominent orange circle
+  fillRoundedRect(rgba, width, height, playCx - 5.8, ctrlCy, 3.1, 9.2, 2.2, [255, 255, 255], 1);
+  fillRoundedRect(rgba, width, height, playCx + 5.8, ctrlCy, 3.1, 9.2, 2.2, [255, 255, 255], 1);
+
+  // Next pill
+  const nextCx = 225;
+  fillRoundedRect(rgba, width, height, nextCx, ctrlCy, 32, 22, 22, [255, 255, 255], 0.09);
+  strokeRoundedRect(rgba, width, height, nextCx, ctrlCy, 32, 22, 22, 1.2, [255, 255, 255], 0.14);
+  drawTriangle(rgba, width, height, nextCx + 4.5, ctrlCy, nextCx - 7.5, ctrlCy - 7.2, nextCx - 7.5, ctrlCy + 7.2, [245, 242, 238], 0.96);
+  fillRoundedRect(rgba, width, height, nextCx + 7, ctrlCy, 1.7, 7.2, 1.2, [245, 242, 238], 0.96);
+
+  // Segmented repeat strip on the right with prominent lime active pill (#C7F249 / #1F2607)
+  fillRoundedRect(rgba, width, height, 488, ctrlCy, 113, 22, 22, [255, 255, 255], 0.06);
+  strokeRoundedRect(rgba, width, height, 488, ctrlCy, 113, 22, 22, 1.2, [255, 255, 255], 0.12);
+  // Inactive left & middle repeat segments
+  fillRoundedRect(rgba, width, height, 412, ctrlCy, 16, 3.5, 3.5, [255, 255, 255], 0.34);
+  fillRoundedRect(rgba, width, height, 468, ctrlCy, 16, 3.5, 3.5, [255, 255, 255], 0.34);
+
+  // Active lime repeat pill (#C7F249)
+  const limeCx = 552;
+  const limeColor = [199, 242, 73];
+  const limeInk = [31, 38, 7];
+  fillRoundedRect(rgba, width, height, limeCx, ctrlCy, 46, 19, 19, limeColor, 1);
+  // Repeat loop glyph inside lime pill (#1F2607)
+  strokeRoundedRect(rgba, width, height, limeCx - 16, ctrlCy, 9.5, 5.8, 4.2, 2.1, limeInk, 0.96);
+  drawTriangle(rgba, width, height, limeCx - 7, ctrlCy - 5.8, limeCx - 12.2, ctrlCy - 9.4, limeCx - 12.2, ctrlCy - 2.2, limeInk, 0.96);
+  drawTriangle(rgba, width, height, limeCx - 25, ctrlCy + 5.8, limeCx - 19.8, ctrlCy + 2.2, limeCx - 19.8, ctrlCy + 9.4, limeInk, 0.96);
+  // Active label pill + infinity dot mark (#1F2607)
+  fillRoundedRect(rgba, width, height, limeCx + 12, ctrlCy, 13, 3.6, 3.6, limeInk, 0.94);
+  fillRoundedRect(rgba, width, height, limeCx + 31, ctrlCy, 3.2, 3.2, 3.2, limeInk, 0.94);
+
+  return rgba;
+}
+
 writePng(path.join(androidDir, 'splash.png'), 720, 1280, {
   shape: 'square',
   paddingRatio: 0.34,
 });
 
+const widgetPreviewPath = path.join(androidDir, 'drawable-nodpi', 'kova_widget_preview.png');
+fs.mkdirSync(path.dirname(widgetPreviewPath), { recursive: true });
+fs.writeFileSync(widgetPreviewPath, encodePngRgba(640, 320, renderWidgetPreviewRgba(640, 320)));
+
 console.log(
-  `Generated KOVA desktop (.ico, .png, Linux icon set) and Android adaptive icons${isBetaClone ? ' (BETA CLONE BADGE)' : ''} in build/icons/.`,
+  `Generated KOVA desktop (.ico, .png, Linux icon set), Android adaptive icons${isBetaClone ? ' (BETA CLONE BADGE)' : ''}, and widget preview PNG in build/icons/.`,
 );
+

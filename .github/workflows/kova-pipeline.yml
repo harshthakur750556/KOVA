@@ -458,6 +458,7 @@ jobs:
           SECRET_STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           SECRET_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           SECRET_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          REQUIRE_PERSISTENT_KEYSTORE: ${{ vars.KOVA_REQUIRE_PERSISTENT_KEYSTORE }}
         run: |
           set -euo pipefail
           rm -rf android
@@ -469,15 +470,34 @@ jobs:
           rm -f android/app/kova-release.keystore
 
           KEY_ALIAS="${SECRET_KEY_ALIAS:-kova}"
+          PERSISTENT="false"
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASS" ]; then
             KEY_PASS="${SECRET_KEY_PASS:-$SECRET_STORE_PASS}"
             STORE_PASS="$SECRET_STORE_PASS"
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > android/app/kova-release.keystore
+            echo "::add-mask::$STORE_PASS"
+            echo "::add-mask::$KEY_PASS"
+            if ! printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r\t ' | base64 --decode > android/app/kova-release.keystore || [ ! -s android/app/kova-release.keystore ]; then
+              echo "::error::Failed to decode ANDROID_KEYSTORE_BASE64 into a non-empty keystore file. Verify the secret contains valid base64 of your PKCS12 keystore."
+              rm -f android/app/kova-release.keystore
+              exit 1
+            fi
+            if ! keytool -list -keystore android/app/kova-release.keystore -alias "$KEY_ALIAS" -storepass "$STORE_PASS" >/dev/null 2>&1; then
+              echo "::error::Keystore validation failed for alias '${KEY_ALIAS}'. Check ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD secrets."
+              rm -f android/app/kova-release.keystore
+              exit 1
+            fi
+            PERSISTENT="true"
             echo "persistent=true" >> "$GITHUB_OUTPUT"
             echo "Using persistent GitHub Secrets keystore — in-place upgrades enabled!"
           else
+            if [ "${REQUIRE_PERSISTENT_KEYSTORE:-}" = "true" ]; then
+              echo "::error::KOVA_REQUIRE_PERSISTENT_KEYSTORE is 'true', but required signing secrets are missing. Configure all 4 secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD."
+              exit 1
+            fi
             STORE_PASS="$(openssl rand -hex 20)"
             KEY_PASS="$STORE_PASS"
+            echo "::add-mask::$STORE_PASS"
+            echo "::add-mask::$KEY_PASS"
             keytool -genkeypair -noprompt -storetype PKCS12 \
               -keystore android/app/kova-release.keystore \
               -alias "$KEY_ALIAS" \
@@ -486,22 +506,25 @@ jobs:
               -keypass "$KEY_PASS" \
               -dname "CN=KOVA, OU=Studio, O=xeno, L=Global, S=Global, C=US"
             echo "persistent=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD secrets are not set. Using a temporary key (users will need to uninstall/reinstall until you run 'node scripts/setup-android-keystore.mjs' once and save the secrets)."
+            echo "::warning::Persistent keystore secrets missing. Configure all 4 repository secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) via 'node scripts/setup-android-keystore.mjs'. Using a temporary key — in-place updates require uninstall/reinstall until configured."
             {
               echo "### Android Signing Keystore Warning"
-              echo "In-place APK upgrades require a **fixed** signing key. Run \`node scripts/setup-android-keystore.mjs\` locally once, then save \`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, and \`ANDROID_KEY_PASSWORD\` in **Settings → Secrets and variables → Actions**."
+              echo "In-place APK upgrades require a **fixed** signing key. Run \`node scripts/setup-android-keystore.mjs\` locally once, save \`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, and \`ANDROID_KEY_PASSWORD\` in **Settings → Secrets and variables → Actions**, then register **SHA-1** and **SHA-256** in Firebase Console for both \`com.xeno.kova\` and \`com.xeno.kova.beta\`."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
-          # Store ephemeral build-only passwords in runner env mask (never written to repo or artifacts)
-          echo "::add-mask::$STORE_PASS"
-          echo "::add-mask::$KEY_PASS"
+          # Store resolved passwords in runner env (already masked above; never written to repo or artifacts)
           echo "KOVA_RESOLVED_STORE_PASS=$STORE_PASS" >> "$GITHUB_ENV"
           echo "KOVA_RESOLVED_KEY_PASS=$KEY_PASS" >> "$GITHUB_ENV"
           echo "KOVA_RESOLVED_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
 
           echo "Android Release Keystore Fingerprint:"
-          keytool -list -v -keystore android/app/kova-release.keystore -alias "$KEY_ALIAS" -storepass "$STORE_PASS" | grep -E "SHA1:|SHA256:" || true
+          if [ "$PERSISTENT" = "true" ]; then
+            FP_OUT="$(keytool -list -v -keystore android/app/kova-release.keystore -alias "$KEY_ALIAS" -storepass "$STORE_PASS")"
+            printf '%s\n' "$FP_OUT" | grep -E "SHA1:|SHA256:"
+          else
+            keytool -list -v -keystore android/app/kova-release.keystore -alias "$KEY_ALIAS" -storepass "$STORE_PASS" | grep -E "SHA1:|SHA256:" || true
+          fi
       - name: Assemble Signed Stable Android Release APK
         env:
           KOVA_KEYSTORE_PATH: kova-release.keystore
@@ -527,6 +550,7 @@ jobs:
             ls -la app/build/outputs/apk/release || true
             exit 1
           fi
+          SIGNING_CERT_SHA256=""
           BUILD_TOOLS_DIR=$(find "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1 || true)
           if [ -n "$BUILD_TOOLS_DIR" ] && [ -x "$BUILD_TOOLS_DIR/apksigner" ]; then
             if [ -f "app/${KOVA_KEYSTORE_PATH}" ]; then
@@ -547,7 +571,13 @@ jobs:
                 "$APK_FILE"
             fi
             echo "Verifying APK signature with $BUILD_TOOLS_DIR/apksigner..."
-            "$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 24 --verbose --print-certs "$APK_FILE"
+            VERIFY_OUT="$("$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 24 --verbose --print-certs "$APK_FILE")"
+            printf '%s\n' "$VERIFY_OUT"
+            SIGNING_CERT_SHA256="$(printf '%s\n' "$VERIFY_OUT" | sed -nE 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*/\1/p' | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+            if ! printf '%s' "$SIGNING_CERT_SHA256" | grep -Eq '^[0-9a-f]{64}$'; then
+              echo "::warning::Could not parse 64-char hex signingCertSha256 from apksigner output."
+              SIGNING_CERT_SHA256=""
+            fi
             echo "Checking 4-byte zipalign..."
             "$BUILD_TOOLS_DIR/zipalign" -c 4 "$APK_FILE"
             echo "Checking 16KB page-size zipalign (informational)..."
@@ -563,13 +593,15 @@ jobs:
           cp "$APK_FILE" "../dist-android/${APK_FILE_NAME}"
           cp "$APK_FILE" "../dist-android/${APK_LATEST_ALIAS}"
           APK_RELEASE_NOTES="$(git -C .. log -1 --pretty=%s 2>/dev/null || true)"
-          export APK_RELEASE_NOTES
+          export APK_RELEASE_NOTES SIGNING_CERT_SHA256
           node -e "
             const fs = require('node:fs');
             const crypto = require('node:crypto');
             const apkPath = '../dist-android/' + process.env.APK_FILE_NAME;
             const stat = fs.statSync(apkPath);
             const sha256 = crypto.createHash('sha256').update(fs.readFileSync(apkPath)).digest('hex').toLowerCase();
+            const rawCertSha = (process.env.SIGNING_CERT_SHA256 || '').trim().toLowerCase();
+            const signingCertSha256 = /^[a-f0-9]{64}$/.test(rawCertSha) ? rawCertSha : null;
             const rawNotes = (process.env.APK_RELEASE_NOTES || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
             const releaseNotes = rawNotes ? rawNotes.slice(0, 160) : null;
             fs.writeFileSync('../dist-android/android-version.json', JSON.stringify({
@@ -583,6 +615,7 @@ jobs:
               channel: 'stable',
               sizeBytes: stat.size,
               sha256,
+              signingCertSha256,
               minSdkVersion: 24,
               releaseNotes,
               persistentKeystore: process.env.PERSISTENT_KEYSTORE === 'true',
@@ -636,6 +669,7 @@ jobs:
           SECRET_STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           SECRET_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           SECRET_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          REQUIRE_PERSISTENT_KEYSTORE: ${{ vars.KOVA_REQUIRE_PERSISTENT_KEYSTORE }}
         run: |
           set -euo pipefail
           rm -rf android
@@ -647,15 +681,34 @@ jobs:
           rm -f android/app/kova-release.keystore
 
           KEY_ALIAS="${SECRET_KEY_ALIAS:-kova}"
+          PERSISTENT="false"
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASS" ]; then
             KEY_PASS="${SECRET_KEY_PASS:-$SECRET_STORE_PASS}"
             STORE_PASS="$SECRET_STORE_PASS"
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > android/app/kova-release.keystore
+            echo "::add-mask::$STORE_PASS"
+            echo "::add-mask::$KEY_PASS"
+            if ! printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r\t ' | base64 --decode > android/app/kova-release.keystore || [ ! -s android/app/kova-release.keystore ]; then
+              echo "::error::Failed to decode ANDROID_KEYSTORE_BASE64 into a non-empty keystore file for Beta APK. Verify the secret contains valid base64 of your PKCS12 keystore."
+              rm -f android/app/kova-release.keystore
+              exit 1
+            fi
+            if ! keytool -list -keystore android/app/kova-release.keystore -alias "$KEY_ALIAS" -storepass "$STORE_PASS" >/dev/null 2>&1; then
+              echo "::error::Beta keystore validation failed for alias '${KEY_ALIAS}'. Check ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD secrets."
+              rm -f android/app/kova-release.keystore
+              exit 1
+            fi
+            PERSISTENT="true"
             echo "persistent=true" >> "$GITHUB_OUTPUT"
             echo "Using persistent GitHub Secrets keystore — in-place Beta upgrades enabled!"
           else
+            if [ "${REQUIRE_PERSISTENT_KEYSTORE:-}" = "true" ]; then
+              echo "::error::KOVA_REQUIRE_PERSISTENT_KEYSTORE is 'true', but required Beta signing secrets are missing. Configure all 4 secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD."
+              exit 1
+            fi
             STORE_PASS="$(openssl rand -hex 20)"
             KEY_PASS="$STORE_PASS"
+            echo "::add-mask::$STORE_PASS"
+            echo "::add-mask::$KEY_PASS"
             keytool -genkeypair -noprompt -storetype PKCS12 \
               -keystore android/app/kova-release.keystore \
               -alias "$KEY_ALIAS" \
@@ -664,21 +717,24 @@ jobs:
               -keypass "$KEY_PASS" \
               -dname "CN=KOVA Beta, OU=Developer, O=xeno, L=Global, S=Global, C=US"
             echo "persistent=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD secrets are not set for Beta APK. Using a temporary key (Google Sign-In status=10 will occur and updates may require reinstall until permanent keystore secrets are added and SHA-1/SHA-256 are registered in Firebase for com.xeno.kova.beta)."
+            echo "::warning::Persistent keystore secrets missing for Beta APK. Configure all 4 repository secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) via 'node scripts/setup-android-keystore.mjs'. Using a temporary key — updates require uninstall/reinstall and Google Sign-In status=10 will occur until configured and SHA-1/SHA-256 are registered in Firebase for com.xeno.kova and com.xeno.kova.beta."
             {
               echo "### Beta Android Signing Keystore Warning"
-              echo "In-place Beta APK upgrades and Google Sign-In require a **fixed** signing key. Run \`node scripts/setup-android-keystore.mjs\` locally once, save \`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, and \`ANDROID_KEY_PASSWORD\` in **Settings → Secrets and variables → Actions**, then register the **SHA-1** and **SHA-256** fingerprints in Firebase Console for both \`com.xeno.kova\` and \`com.xeno.kova.beta\`."
+              echo "In-place Beta APK upgrades and Google Sign-In require a **fixed** signing key. Run \`node scripts/setup-android-keystore.mjs\` locally once, save \`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, and \`ANDROID_KEY_PASSWORD\` in **Settings → Secrets and variables → Actions**, then register **SHA-1** and **SHA-256** fingerprints in Firebase Console for both \`com.xeno.kova\` and \`com.xeno.kova.beta\`."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
-          echo "::add-mask::$STORE_PASS"
-          echo "::add-mask::$KEY_PASS"
           echo "KOVA_RESOLVED_STORE_PASS=$STORE_PASS" >> "$GITHUB_ENV"
           echo "KOVA_RESOLVED_KEY_PASS=$KEY_PASS" >> "$GITHUB_ENV"
           echo "KOVA_RESOLVED_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
 
           echo "Android Beta Release Keystore Fingerprint:"
-          keytool -list -v -keystore android/app/kova-release.keystore -alias "$KEY_ALIAS" -storepass "$STORE_PASS" | grep -E "SHA1:|SHA256:" || true
+          if [ "$PERSISTENT" = "true" ]; then
+            FP_OUT="$(keytool -list -v -keystore android/app/kova-release.keystore -alias "$KEY_ALIAS" -storepass "$STORE_PASS")"
+            printf '%s\n' "$FP_OUT" | grep -E "SHA1:|SHA256:"
+          else
+            keytool -list -v -keystore android/app/kova-release.keystore -alias "$KEY_ALIAS" -storepass "$STORE_PASS" | grep -E "SHA1:|SHA256:" || true
+          fi
       - name: Assemble Signed Developer Beta Android Release APK
         env:
           KOVA_KEYSTORE_PATH: kova-release.keystore
@@ -704,6 +760,7 @@ jobs:
             ls -la app/build/outputs/apk/release || true
             exit 1
           fi
+          SIGNING_CERT_SHA256=""
           BUILD_TOOLS_DIR=$(find "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1 || true)
           if [ -n "$BUILD_TOOLS_DIR" ] && [ -x "$BUILD_TOOLS_DIR/apksigner" ]; then
             if [ -f "app/${KOVA_KEYSTORE_PATH}" ]; then
@@ -721,7 +778,13 @@ jobs:
                 --v3-signing-enabled true \
                 "$APK_FILE"
             fi
-            "$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 24 --verbose --print-certs "$APK_FILE"
+            VERIFY_OUT="$("$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 24 --verbose --print-certs "$APK_FILE")"
+            printf '%s\n' "$VERIFY_OUT"
+            SIGNING_CERT_SHA256="$(printf '%s\n' "$VERIFY_OUT" | sed -nE 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*/\1/p' | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+            if ! printf '%s' "$SIGNING_CERT_SHA256" | grep -Eq '^[0-9a-f]{64}$'; then
+              echo "::warning::Could not parse 64-char hex signingCertSha256 from Beta apksigner output."
+              SIGNING_CERT_SHA256=""
+            fi
             "$BUILD_TOOLS_DIR/zipalign" -c 4 "$APK_FILE"
             "$BUILD_TOOLS_DIR/aapt2" dump badging "$APK_FILE" | grep -E "^(package:|sdkVersion:|targetSdkVersion:|minSdkVersion:)" || true
           fi
@@ -729,13 +792,15 @@ jobs:
           cp "$APK_FILE" "../dist-android-beta/${APK_FILE_NAME}"
           cp "$APK_FILE" "../dist-android-beta/${APK_LATEST_ALIAS}"
           APK_RELEASE_NOTES="$(git -C .. log -1 --pretty=%s 2>/dev/null || true)"
-          export APK_RELEASE_NOTES
+          export APK_RELEASE_NOTES SIGNING_CERT_SHA256
           node -e "
             const fs = require('node:fs');
             const crypto = require('node:crypto');
             const apkPath = '../dist-android-beta/' + process.env.APK_FILE_NAME;
             const stat = fs.statSync(apkPath);
             const sha256 = crypto.createHash('sha256').update(fs.readFileSync(apkPath)).digest('hex').toLowerCase();
+            const rawCertSha = (process.env.SIGNING_CERT_SHA256 || '').trim().toLowerCase();
+            const signingCertSha256 = /^[a-f0-9]{64}$/.test(rawCertSha) ? rawCertSha : null;
             const rawNotes = (process.env.APK_RELEASE_NOTES || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
             const releaseNotes = rawNotes ? rawNotes.slice(0, 160) : null;
             fs.writeFileSync('../dist-android-beta/android-beta-version.json', JSON.stringify({
@@ -750,6 +815,7 @@ jobs:
               features: ['diagnostic_logging', 'native_log_vault', 'feature_registry'],
               sizeBytes: stat.size,
               sha256,
+              signingCertSha256,
               minSdkVersion: 24,
               releaseNotes,
               persistentKeystore: process.env.PERSISTENT_KEYSTORE === 'true',

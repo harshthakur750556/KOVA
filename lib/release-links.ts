@@ -572,6 +572,10 @@ export function parseAndroidVersionManifest(
   const rawSha = typeof obj.sha256 === 'string' ? obj.sha256.trim().toLowerCase() : '';
   const sha256 = /^[a-f0-9]{64}$/.test(rawSha) ? rawSha : null;
 
+  const rawSigningCertSha =
+    typeof obj.signingCertSha256 === 'string' ? obj.signingCertSha256.trim().toLowerCase() : '';
+  const signingCertSha256 = /^[a-f0-9]{64}$/.test(rawSigningCertSha) ? rawSigningCertSha : null;
+
   const minSdkVersion =
     typeof obj.minSdkVersion === 'number' &&
     Number.isFinite(obj.minSdkVersion) &&
@@ -591,6 +595,7 @@ export function parseAndroidVersionManifest(
     isBetaClone: rawIsBeta ?? options.defaultBeta,
     sizeBytes,
     sha256,
+    signingCertSha256,
     minSdkVersion,
     releaseNotes,
   };

@@ -180,7 +180,9 @@ export function AndroidUpdateBanner() {
             <p>{message || errorAdvice?.summary}</p>
             {hasSigningRisk && (
               <p className="text-[11px] text-[var(--kova-muted)]">
-                This release uses a rotated signing key. If Android refuses an in-place upgrade, download the APK directly, uninstall the old build, and install fresh (your cloud library stays synced).
+                {persistentKeystoreWarning
+                  ? 'Builds are currently using temporary CI signing keys. If Android refuses an in-place upgrade, download the APK directly, uninstall the old build, and install fresh (your cloud library stays synced).'
+                  : 'This release uses a different signing key. Download the APK directly, uninstall the old build, and install fresh (your cloud library stays synced).'}
               </p>
             )}
           </div>
@@ -245,6 +247,17 @@ export function AndroidUpdateBanner() {
               Continue
             </button>
           </>
+        ) : phase === 'error' && errorAdvice?.preferBrowserDownload ? (
+          <a
+            href={latest.downloadUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="android-update-banner-download-btn"
+            className="flex-1 h-10 px-4 rounded-2xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-[13px] font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.98] transition whitespace-nowrap"
+          >
+            <Download className="w-4 h-4" />
+            Download APK
+          </a>
         ) : (
           <button
             type="button"
@@ -281,17 +294,19 @@ export function AndroidUpdateBanner() {
           </button>
         )}
 
-        <a
-          href={latest.downloadUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="Download APK in browser"
-          title="Direct APK link"
-          className="h-10 px-3 rounded-2xl bg-[var(--kova-surface-alt)] text-[var(--kova-muted)] hover:text-[var(--kova-text)] inline-flex items-center justify-center gap-1.5 text-xs font-medium transition whitespace-nowrap shrink-0"
-        >
-          <ExternalLink className="w-3.5 h-3.5" />
-          APK
-        </a>
+        {!(phase === 'error' && errorAdvice?.preferBrowserDownload) && (
+          <a
+            href={latest.downloadUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Download APK in browser"
+            title="Direct APK link"
+            className="h-10 px-3 rounded-2xl bg-[var(--kova-surface-alt)] text-[var(--kova-muted)] hover:text-[var(--kova-text)] inline-flex items-center justify-center gap-1.5 text-xs font-medium transition whitespace-nowrap shrink-0"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            APK
+          </a>
+        )}
       </div>
     </div>
   );

@@ -103,6 +103,7 @@ interface WidgetElectronBridge {
 
 interface WidgetAndroidBridge {
   syncWidgetState?: (jsonPayload: string) => void;
+  setRepeatPreference?: (mode: number, count: number) => void;
   consumePendingWidgetIntent?: () => string;
   getWidgetPlaybackSnapshot?: () => string;
   handoffToWidgetAndMinimize?: (
@@ -281,7 +282,7 @@ export function buildWidgetStateSnapshot(params: {
     activeLyric: (params.activeLyric || '').slice(0, 180),
     activePlaylistId: activePl?.id || null,
     activePlaylistName: (activePl?.name || 'Library').slice(0, 60),
-    repeatMode: params.repeatMode ?? 'off',
+    repeatMode: params.repeatMode ?? 'all',
     repeatCount: params.repeatCount ?? 'infinite',
     shuffle: Boolean(params.shuffle),
     activeSourceLabel: params.activeSourceLabel ?? null,
@@ -290,6 +291,12 @@ export function buildWidgetStateSnapshot(params: {
     tracks,
     spectrum: params.spectrum.slice(0, 24).map((v) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0))),
   };
+}
+
+function sanitizeCoverHttpsUrl(raw?: string | null): string {
+  const s = (raw || '').trim();
+  if (!s || !/^https:\/\//i.test(s)) return '';
+  return s.slice(0, 512);
 }
 
 export function buildAndroidWidgetPayloadJson(snapshot: WidgetStateSnapshot, allTracks?: Track[]): string {
@@ -315,6 +322,7 @@ export function buildAndroidWidgetPayloadJson(snapshot: WidgetStateSnapshot, all
         id: t.id,
         title: t.title,
         artist: t.artist,
+        coverUrl: sanitizeCoverHttpsUrl(t.coverUrl),
         durationSec: t.durationSec,
         directUrl: t.directUrl || '',
         youtubeVideoId: t.youtubeVideoId || '',
@@ -322,7 +330,7 @@ export function buildAndroidWidgetPayloadJson(snapshot: WidgetStateSnapshot, all
   }));
 
   const trackId = snapshot.currentTrack?.id || '';
-  const repeatMode = snapshot.repeatMode ?? 'off';
+  const repeatMode = snapshot.repeatMode ?? 'all';
   const repeatCount = snapshot.repeatCount ?? 'infinite';
   return JSON.stringify({
     updatedAt: snapshot.updatedAt,
@@ -335,6 +343,7 @@ export function buildAndroidWidgetPayloadJson(snapshot: WidgetStateSnapshot, all
     title: snapshot.currentTrack?.title || 'KOVA',
     artist: snapshot.currentTrack?.artist || 'Tap to play playlist',
     album: snapshot.currentTrack?.album || 'KOVA Studio',
+    coverUrl: sanitizeCoverHttpsUrl(snapshot.currentTrack?.coverUrl),
     currentTimeSec: Math.max(0, Number(snapshot.currentTimeSec || 0)),
     durationSec: Math.round(snapshot.durationSec || 0),
     activeSourceLabel: snapshot.activeSourceLabel || '',
@@ -345,6 +354,7 @@ export function buildAndroidWidgetPayloadJson(snapshot: WidgetStateSnapshot, all
       id: t.id,
       title: t.title,
       artist: t.artist,
+      coverUrl: sanitizeCoverHttpsUrl(t.coverUrl),
       durationSec: t.durationSec,
       directUrl: t.directUrl || '',
       youtubeVideoId: t.youtubeVideoId || '',
@@ -875,6 +885,17 @@ export function consumeAndroidPendingResumeSnapshot(): AndroidWidgetPlaybackSnap
       headlessActive: Boolean(parsed.headlessActive),
       ...(parsed.stoppedOnResume !== undefined ? { stoppedOnResume: Boolean(parsed.stoppedOnResume) } : {}),
       ...(parsed.playIntent !== undefined ? { playIntent: Boolean(parsed.playIntent) } : {}),
+      ...(parsed.repeatMode !== undefined
+        ? {
+            repeatMode:
+              typeof parsed.repeatMode === 'number'
+                ? ordinalToRepeatMode(parsed.repeatMode)
+                : parsed.repeatMode === 'off' || parsed.repeatMode === 'all' || parsed.repeatMode === 'one'
+                  ? parsed.repeatMode
+                  : undefined,
+          }
+        : {}),
+      ...(parsed.repeatCount !== undefined ? { repeatCount: nativeToRepeatCount(parsed.repeatCount) } : {}),
       positionSec: resolvedPosSec,
       durationSec: Number.isFinite(rawDurationSec) && rawDurationSec > 0 ? rawDurationSec : 0,
       updatedAt: Number(parsed.updatedAt || 0),

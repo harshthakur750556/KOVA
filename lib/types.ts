@@ -256,6 +256,7 @@ export interface AndroidReleaseVersionInfo {
   isBetaClone?: boolean;
   sizeBytes?: number | null;
   sha256?: string | null;
+  signingCertSha256?: string | null;
   minSdkVersion?: number | null;
   releaseNotes?: string | null;
 }

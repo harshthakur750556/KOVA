@@ -25,6 +25,7 @@ export interface InstalledAndroidAppInfo {
   versionCode: number;
   packageName?: string;
   isBetaClone?: boolean;
+  signingCertSha256?: string | null;
 }
 
 export interface NativeUpdateBridgeState {
@@ -178,6 +179,25 @@ function isBannerDismissedFor(info: ExtendedAndroidReleaseVersionInfo | null): b
   return saved === getReleaseDismissKey(info) || saved === info.versionName;
 }
 
+function normalizeSigningCertSha256(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.trim().toLowerCase();
+  return /^[a-f0-9]{64}$/.test(cleaned) ? cleaned : null;
+}
+
+export function hasSigningCertMismatch(
+  installed: Pick<InstalledAndroidAppInfo, 'signingCertSha256'> | null | undefined,
+  manifest: Pick<ExtendedAndroidReleaseVersionInfo, 'signingCertSha256'> | null | undefined,
+): boolean {
+  const installedCert = normalizeSigningCertSha256(installed?.signingCertSha256);
+  const manifestCert = normalizeSigningCertSha256(manifest?.signingCertSha256);
+  if (!installedCert || !manifestCert) return false;
+  return installedCert !== manifestCert;
+}
+
+const SIGNING_CONFLICT_PREFLIGHT_MESSAGE =
+  'This update was signed with a different key than your installed KOVA app, so Android will block an in-place upgrade. Download the APK below, uninstall the current build, and reinstall — your cloud playlists, likes, and library stay safe.';
+
 export function readInstalledAndroidAppVersion(): InstalledAndroidAppInfo | null {
   const bridge = getBridge();
   if (!bridge?.getInstalledAppVersion) return null;
@@ -189,6 +209,7 @@ export function readInstalledAndroidAppVersion(): InstalledAndroidAppInfo | null
       versionCode: Number.isFinite(Number(parsed.versionCode)) ? Number(parsed.versionCode) : 0,
       packageName: parsed.packageName ? String(parsed.packageName) : undefined,
       isBetaClone: Boolean(parsed.isBetaClone),
+      signingCertSha256: normalizeSigningCertSha256(parsed.signingCertSha256),
     };
   } catch {
     return null;
@@ -279,6 +300,7 @@ function syncFromNativeBridge(): void {
       storeState.phase !== 'permission' &&
       !storeState.errorCode
     ) {
+      nextPatch.phase = 'error';
       nextPatch.errorCode = nativeState.lastErrorCode;
       if (nativeState.lastErrorMessage) {
         nextPatch.message = nativeState.lastErrorMessage;
@@ -380,15 +402,18 @@ export async function checkForUpdates(force = false): Promise<void> {
         );
       }
 
+      const certMismatch = Boolean(hasUpdate && hasSigningCertMismatch(installed, latest));
       const dismissed = hasUpdate ? isBannerDismissedFor(latest) : false;
       const stillActive = isActiveInstallPhase(storeState.phase);
       const nextPhase: UpdaterPhase = stillActive
         ? storeState.phase
-        : hasUpdate
-          ? 'update_available'
-          : latest
-            ? 'up_to_date'
-            : 'idle';
+        : certMismatch
+          ? 'error'
+          : hasUpdate
+            ? 'update_available'
+            : latest
+              ? 'up_to_date'
+              : 'idle';
 
       setState({
         release,
@@ -396,11 +421,15 @@ export async function checkForUpdates(force = false): Promise<void> {
         hasUpdate,
         releasesPageUrl,
         persistentKeystoreWarning,
-        bannerDismissed: dismissed,
+        bannerDismissed: certMismatch ? false : dismissed,
         isChecking: false,
         lastCheckedAt: Date.now(),
         phase: nextPhase,
-        ...(stillActive ? {} : { errorCode: null, message: null }),
+        ...(stillActive
+          ? {}
+          : certMismatch
+            ? { errorCode: 'SIGNATURE_MISMATCH', message: SIGNING_CONFLICT_PREFLIGHT_MESSAGE }
+            : { errorCode: null, message: null }),
         totalBytes:
           stillActive && storeState.totalBytes > 0
             ? storeState.totalBytes
@@ -443,6 +472,32 @@ export function startUpdate(targetOverride?: ExtendedAndroidReleaseVersionInfo |
       phase: 'error',
       errorCode: 'BRIDGE_MISSING',
       message: 'In-app installer is only available in the KOVA Android app. Use the APK button to download.',
+      bannerDismissed: false,
+    });
+    return false;
+  }
+
+  const installedInfo = readInstalledAndroidAppVersion() || storeState.installed;
+  if (hasSigningCertMismatch(installedInfo, target)) {
+    logBetaEvent(
+      'UPDATER',
+      'apk_install_blocked_signature_mismatch',
+      {
+        versionName: target.versionName,
+        installedCert: installedInfo?.signingCertSha256?.slice(0, 12) || null,
+        manifestCert: target.signingCertSha256?.slice(0, 12) || null,
+      },
+      'warn',
+    );
+    setState({
+      latest: target,
+      installed: installedInfo,
+      phase: 'error',
+      errorCode: 'SIGNATURE_MISMATCH',
+      message: SIGNING_CONFLICT_PREFLIGHT_MESSAGE,
+      waitingPermission: false,
+      percent: 0,
+      receivedBytes: 0,
       bannerDismissed: false,
     });
     return false;
@@ -747,6 +802,17 @@ function handleProgressEvent(ev: Event): void {
       hasDownloadedApk: true,
       message: detail.message || 'Opening Android package installer...',
       bannerDismissed: false,
+    });
+  } else if (rawPhase === 'installed') {
+    setState({
+      phase: 'up_to_date',
+      hasUpdate: false,
+      errorCode: null,
+      waitingPermission: false,
+      percent: 100,
+      hasDownloadedApk: false,
+      message: detail.message || 'Update installed successfully.',
+      bannerDismissed: true,
     });
   } else if (rawPhase === 'permission') {
     setState({

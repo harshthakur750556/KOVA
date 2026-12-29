@@ -71,6 +71,12 @@ console.log(`  ANDROID_KEY_PASSWORD      = ${password}\n`);
 console.log('ANDROID_KEYSTORE_BASE64:');
 console.log(b64);
 if (fingerprints.length > 0) {
-  console.log('\nRegister SHA-1 in Firebase Console (Android app) for native Google Sign-In:');
+  console.log('\nRegister BOTH SHA-1 and SHA-256 fingerprints in Firebase Console for BOTH Android apps:');
+  console.log('  - com.xeno.kova (Stable)');
+  console.log('  - com.xeno.kova.beta (Developer Beta)');
   for (const fp of fingerprints) console.log(`  ${fp}`);
 }
+console.log('\nImportant next steps:');
+console.log(`  1. Back up ${keystorePath} and its password safely (losing it breaks future in-place APK upgrades).`);
+console.log('  2. After the first CI build with persistentKeystore: true, do one final uninstall/reinstall on your device.');
+console.log('  3. Optionally set GitHub repo variable KOVA_REQUIRE_PERSISTENT_KEYSTORE=true once the 4 secrets are saved so CI fails loudly if they are ever missing.');

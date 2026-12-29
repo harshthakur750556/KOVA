@@ -81,7 +81,12 @@ import {
 import { splitArtistNames } from '@/lib/artist-parser';
 import { decodeSharedPlaylist } from '@/lib/playlist-share';
 import {
+  REPEAT_STORAGE_KEY,
   loadRepeatPreference,
+  nativeToRepeatCount,
+  ordinalToRepeatMode,
+  repeatCountToNative,
+  repeatModeToOrdinal,
   resolveCompletionWithRepeatCount,
   saveRepeatPreference,
   type RepeatCount,
@@ -509,6 +514,7 @@ export function KovaApp() {
   const repeatCountRef = useRef<RepeatCount>(repeatCount);
   const repeatsDoneRef = useRef<number>(repeatsDone);
   const repeatHydratedRef = useRef<boolean>(false);
+  const lastLocalRepeatChangeAtRef = useRef<number>(0);
   const sleepTimerModeRef = useRef(sleepTimerMode);
   const cloudUserRef = useRef<User | null>(cloudUser);
   const themeRef = useRef<ThemeMode>(theme);
@@ -625,6 +631,37 @@ export function KovaApp() {
     repeatsDoneRef.current = 0;
     setRepeatsDone(0);
   }, [currentTrackId, repeat, repeatCount]);
+  const updateRepeatPreference = useCallback(
+    (nextMode: RepeatMode, nextCount?: RepeatCount, opts?: { syncNative?: boolean }) => {
+      const resolvedMode: RepeatMode =
+        nextMode === 'off' || nextMode === 'all' || nextMode === 'one' ? nextMode : 'all';
+      const resolvedCount: RepeatCount =
+        nextCount !== undefined ? nextCount : repeatCountRef.current;
+      const modeChanged = resolvedMode !== repeatRef.current;
+      const countChanged = resolvedCount !== repeatCountRef.current;
+      repeatRef.current = resolvedMode;
+      repeatCountRef.current = resolvedCount;
+      if (modeChanged || countChanged) {
+        repeatsDoneRef.current = 0;
+        setRepeatsDone(0);
+      }
+      lastLocalRepeatChangeAtRef.current = Date.now();
+      setRepeat(resolvedMode);
+      setRepeatCount(resolvedCount);
+      saveRepeatPreference({ mode: resolvedMode, count: resolvedCount });
+      if (opts?.syncNative !== false) {
+        try {
+          getWidgetAndroidBridge()?.setRepeatPreference?.(
+            repeatModeToOrdinal(resolvedMode),
+            repeatCountToNative(resolvedCount),
+          );
+        } catch {
+          /* ignore native bridge error */
+        }
+      }
+    },
+    [],
+  );
   useEffect(() => {
     sleepTimerModeRef.current = sleepTimerMode;
   }, [sleepTimerMode]);
@@ -866,6 +903,7 @@ export function KovaApp() {
           queueSource: queueSourceRef.current,
           shuffle: shuffleRef.current,
           repeat: repeatRef.current,
+          repeatCount: repeatCountRef.current,
           volume: volumeRef.current,
           savedAt: savedAtIso,
         };
@@ -1818,9 +1856,25 @@ export function KovaApp() {
             setShuffle(restoredSnapshot.shuffle);
             shuffleRef.current = restoredSnapshot.shuffle;
           }
-          if (restoredSnapshot.repeat === 'off' || restoredSnapshot.repeat === 'all' || restoredSnapshot.repeat === 'one') {
+          let hasSavedRepeatPref = false;
+          try {
+            hasSavedRepeatPref = Boolean(window.localStorage.getItem(REPEAT_STORAGE_KEY));
+          } catch {
+            hasSavedRepeatPref = false;
+          }
+          if (
+            !hasSavedRepeatPref &&
+            (restoredSnapshot.repeat === 'off' ||
+              restoredSnapshot.repeat === 'all' ||
+              restoredSnapshot.repeat === 'one')
+          ) {
             setRepeat(restoredSnapshot.repeat);
             repeatRef.current = restoredSnapshot.repeat;
+            if (restoredSnapshot.repeatCount !== undefined) {
+              const legacyCount = nativeToRepeatCount(restoredSnapshot.repeatCount);
+              setRepeatCount(legacyCount);
+              repeatCountRef.current = legacyCount;
+            }
           }
           if (typeof restoredSnapshot.volume === 'number' && restoredSnapshot.volume >= 0 && restoredSnapshot.volume <= 1) {
             setVolume(restoredSnapshot.volume);
@@ -3220,8 +3274,21 @@ export function KovaApp() {
             }
             setShuffle(remotePs.shuffle);
             shuffleRef.current = remotePs.shuffle;
-            setRepeat(remotePs.repeat);
-            repeatRef.current = remotePs.repeat;
+            const hasValidRemoteRepeat =
+              remotePs.repeat === 'off' ||
+              remotePs.repeat === 'all' ||
+              remotePs.repeat === 'one';
+            const rawRemoteRepeatCount = (remotePs as { repeatCount?: unknown }).repeatCount;
+            const nextRemoteRepeatCount =
+              rawRemoteRepeatCount !== undefined
+                ? nativeToRepeatCount(rawRemoteRepeatCount as number | string | null | undefined)
+                : repeatCountRef.current;
+            if (
+              hasValidRemoteRepeat &&
+              Date.now() - lastLocalRepeatChangeAtRef.current > 10_000
+            ) {
+              updateRepeatPreference(remotePs.repeat, nextRemoteRepeatCount);
+            }
             void reconcileOfflineFlagsFromVault();
           }
         });
@@ -3874,6 +3941,7 @@ export function KovaApp() {
         return;
       }
       if (list.length === 0) return;
+      const curIdx = list.findIndex((t) => t.id === currentTrackIdRef.current);
 
       // Non-interrupted Infinite Remixes & Endless Mix: pre-fetch next live batch whenever <= 4 songs remain ahead!
       const infiniteMode: 'remix' | 'mix' | null =
@@ -4163,13 +4231,19 @@ export function KovaApp() {
       });
       repeatsDoneRef.current = decision.nextRepeatsDone;
       setRepeatsDone(decision.nextRepeatsDone);
-      if (decision.action === 'replay_current' && idx >= 0) {
-        const current = list[idx];
-        setCurrentTime(0);
-        setIsPlaying(true);
-        clearNativeHandoffAndStopHeadless();
-        void engine.loadTrack(current, true);
-        return;
+      if (decision.action === 'replay_current') {
+        const current =
+          idx >= 0
+            ? list[idx]
+            : tracksRef.current.find((t) => t.id === currentTrackIdRef.current) || null;
+        if (current) {
+          setCurrentTime(0);
+          currentTimeRef.current = 0;
+          setIsPlaying(true);
+          clearNativeHandoffAndStopHeadless();
+          void engine.loadTrack(current, true);
+          return;
+        }
       }
       if (decision.action === 'stop' && !isContinuous && !canAutoplay) {
         setIsPlaying(false);
@@ -4682,6 +4756,21 @@ export function KovaApp() {
 
   const applyWidgetSyncSnapshot = useCallback(
     (snap: AndroidWidgetPlaybackSnapshot | null) => {
+      if (snap && (snap.repeatMode !== undefined || snap.repeatCount !== undefined)) {
+        const snapUpdatedAt = Number(snap.updatedAt || 0);
+        const isFresherThanLocalRepeat =
+          lastLocalRepeatChangeAtRef.current === 0 ||
+          (snapUpdatedAt > 0
+            ? snapUpdatedAt >= lastLocalRepeatChangeAtRef.current
+            : Date.now() - lastLocalRepeatChangeAtRef.current > 3000);
+        if (isFresherThanLocalRepeat) {
+          const nextMode: RepeatMode = snap.repeatMode ?? repeatRef.current;
+          const nextCount: RepeatCount = snap.repeatCount ?? repeatCountRef.current;
+          if (nextMode !== repeatRef.current || nextCount !== repeatCountRef.current) {
+            updateRepeatPreference(nextMode, nextCount, { syncNative: false });
+          }
+        }
+      }
       // App is authoritative! First run pure gate to reject inactive/stale/empty snapshots.
       const preDecision = shouldApplyWidgetSyncSnapshot({
         snapshot: snap,
@@ -4825,7 +4914,7 @@ export function KovaApp() {
         }
       }
     },
-    [],
+    [updateRepeatPreference],
   );
 
   // Native Electron Tray / Global Media Keys / Android Lockscreen Notification & Background Recovery Events
@@ -4903,6 +4992,31 @@ export function KovaApp() {
       }
     };
 
+    const onMediaSeek = (ev: Event) => {
+      const rawMs = (ev as CustomEvent<{ positionMs?: number } | undefined>).detail?.positionMs;
+      if (typeof rawMs !== 'number' || !Number.isFinite(rawMs) || rawMs < 0) return;
+      const posSec = rawMs / 1000;
+      engineRef.current?.seek(posSec);
+      setCurrentTime(posSec);
+      currentTimeRef.current = posSec;
+    };
+    const onRepeatSync = (ev: Event) => {
+      const detail = (
+        ev as CustomEvent<{ repeatMode?: number | string; repeatCount?: number | string } | undefined>
+      ).detail;
+      if (!detail) return;
+      const nextMode: RepeatMode =
+        typeof detail.repeatMode === 'number'
+          ? ordinalToRepeatMode(detail.repeatMode)
+          : detail.repeatMode === 'off' || detail.repeatMode === 'all' || detail.repeatMode === 'one'
+            ? detail.repeatMode
+            : repeatRef.current;
+      const nextCount: RepeatCount =
+        detail.repeatCount !== undefined ? nativeToRepeatCount(detail.repeatCount) : repeatCountRef.current;
+      if (nextMode !== repeatRef.current || nextCount !== repeatCountRef.current) {
+        updateRepeatPreference(nextMode, nextCount, { syncNative: false });
+      }
+    };
     const onBgHandoffStarted = (ev: Event) => {
       const detail = (ev as CustomEvent<{ trackId?: string } | undefined>).detail;
       daemonRef.current?.markHandedOffToNative(detail?.trackId ?? currentTrackIdRef.current ?? null);
@@ -4918,6 +5032,8 @@ export function KovaApp() {
     window.addEventListener('kova-media-play-pause', onMediaPlayPause);
     window.addEventListener('kova-media-next', onMediaNext);
     window.addEventListener('kova-media-prev', onMediaPrev);
+    window.addEventListener('kova-media-seek', onMediaSeek as EventListener);
+    window.addEventListener('kova-repeat-sync', onRepeatSync as EventListener);
     window.addEventListener('kova-widget-open', onWidgetOpen as EventListener);
     window.addEventListener('kova-widget-play-index', onWidgetPlayIndex as EventListener);
 
@@ -4955,10 +5071,11 @@ export function KovaApp() {
       } else if (cmd.type === 'toggle-shuffle') {
         handleToggleShuffle();
       } else if (cmd.type === 'toggle-repeat') {
-        setRepeat((r) => (r === 'off' ? 'all' : r === 'all' ? 'one' : 'off'));
+        const nextMode: RepeatMode =
+          repeatRef.current === 'off' ? 'all' : repeatRef.current === 'all' ? 'one' : 'off';
+        updateRepeatPreference(nextMode);
       } else if (cmd.type === 'set-repeat') {
-        setRepeat(cmd.mode);
-        if (cmd.count !== undefined) setRepeatCount(cmd.count);
+        updateRepeatPreference(cmd.mode, cmd.count);
       } else if (cmd.type === 'switch-source') {
         void handleSwitchTrackSource(cmd.sourceId || 'next_match');
       } else if (cmd.type === 'select-playlist') {
@@ -5008,6 +5125,8 @@ export function KovaApp() {
       window.removeEventListener('kova-media-play-pause', onMediaPlayPause);
       window.removeEventListener('kova-media-next', onMediaNext);
       window.removeEventListener('kova-media-prev', onMediaPrev);
+      window.removeEventListener('kova-media-seek', onMediaSeek as EventListener);
+      window.removeEventListener('kova-repeat-sync', onRepeatSync as EventListener);
       window.removeEventListener('kova-widget-open', onWidgetOpen as EventListener);
       window.removeEventListener('kova-widget-play-index', onWidgetPlayIndex as EventListener);
       unsubWidgetCmd();
@@ -5022,6 +5141,7 @@ export function KovaApp() {
     handleSwitchTrackSource,
     handleCycleWidgetPlaylist,
     applyWidgetSyncSnapshot,
+    updateRepeatPreference,
   ]);
 
   // Install / Add track into a playlist (defaults to XenoSong default set + auto-caches offline!)
@@ -5376,7 +5496,7 @@ export function KovaApp() {
         : null;
     const activeYtId =
       engineYtId || currentTrack?.youtubeVideoId || currentTrack?.youtubeVideoIds?.[0] || null;
-    const actionSig = `${isPlaying ? 1 : 0}|${currentTrack?.id || ''}|${repeat}|${shuffle ? 1 : 0}|${activePlId || ''}`;
+    const actionSig = `${isPlaying ? 1 : 0}|${currentTrack?.id || ''}|${repeat}|${repeatCount}|${shuffle ? 1 : 0}|${activePlId || ''}`;
     const metaSig = `${theme}|${isBuffering ? 1 : 0}|${qualityMode}|${activeSourceLabel || ''}|${activeYtId || ''}|${playlists.length}|${tracks.length}|${actionSig}|${activeLyricText}`;
     const actionChanged = !lastWidgetMetaSigRef.current.includes(`|${actionSig}|`);
     const metaChanged = metaSig !== lastWidgetMetaSigRef.current;
@@ -7690,13 +7810,15 @@ export function KovaApp() {
         }}
         onToggleMute={() => setMuted((m) => !m)}
         onToggleShuffle={handleToggleShuffle}
-        onCycleRepeat={() =>
-          setRepeat((r) => (r === 'off' ? 'all' : r === 'all' ? 'one' : 'off'))
-        }
+        onCycleRepeat={() => {
+          const nextMode: RepeatMode =
+            repeatRef.current === 'off' ? 'all' : repeatRef.current === 'all' ? 'one' : 'off';
+          updateRepeatPreference(nextMode);
+        }}
         repeatCount={repeatCount}
         repeatsDone={repeatsDone}
-        onSetRepeatMode={(mode) => setRepeat(mode)}
-        onSetRepeatCount={(count) => setRepeatCount(count)}
+        onSetRepeatMode={(mode) => updateRepeatPreference(mode)}
+        onSetRepeatCount={(count) => updateRepeatPreference(repeatRef.current, count)}
         onToggleLike={handleToggleLike}
         onToggleLyrics={() => setLyricsOpen((o) => !o)}
         onToggleDock={() => setDockOpen((o) => !o)}

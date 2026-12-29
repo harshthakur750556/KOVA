@@ -865,7 +865,7 @@ export async function savePlaybackStateToCloud(uid: string, state: CloudPlayback
           userQueue: safeUserQueue,
           ...(safeQueueSource ? { queueSource: safeQueueSource } : {}),
           shuffle: Boolean(state.shuffle),
-          repeat: state.repeat === 'all' || state.repeat === 'one' ? state.repeat : 'off',
+          repeat: state.repeat === 'off' || state.repeat === 'one' ? state.repeat : 'all',
           volume: Number.isFinite(state.volume) ? Math.max(0, Math.min(1, Number(state.volume.toFixed(3)))) : 1,
           isPlaying: Boolean(state.isPlaying),
           savedAt: toSafeIso(state.savedAt),
@@ -1002,7 +1002,7 @@ export function subscribeUserProfile(
                 ? (rawPs.queueSource as CloudPlaybackState['queueSource'])
                 : undefined,
             shuffle: Boolean(rawPs.shuffle),
-            repeat: rawPs.repeat === 'all' || rawPs.repeat === 'one' ? rawPs.repeat : 'off',
+            repeat: rawPs.repeat === 'off' || rawPs.repeat === 'one' ? rawPs.repeat : 'all',
             volume: Number.isFinite(Number(rawPs.volume)) ? Math.max(0, Math.min(1, Number(rawPs.volume))) : 1,
             isPlaying: Boolean(rawPs.isPlaying),
             savedAt: String(rawPs.savedAt || ''),

@@ -496,6 +496,11 @@ export function AndroidUpdateCard({ isDesktopApp = false }: AndroidUpdateCardPro
                     <span>Your cloud library &amp; playlists remain synced after reinstalling.</span>
                   </div>
                 )}
+                {persistentKeystoreWarning && errorAdvice.preferBrowserDownload && (
+                  <p className="text-[11px] text-amber-300/90 pt-0.5">
+                    Builds are currently using temporary CI signing keys (<span className="font-mono">persistentKeystore: false</span>) until permanent keystore secrets are configured.
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -580,16 +585,40 @@ export function AndroidUpdateCard({ isDesktopApp = false }: AndroidUpdateCardPro
 
           {phase === 'error' && (
             <>
-              {latest?.downloadUrl && isNativeAndroid && (
-                <button
-                  type="button"
-                  data-testid="settings-updates-retry-btn"
-                  onClick={() => startUpdate(latest)}
-                  className="h-9 px-3.5 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-1.5 hover:brightness-105 active:scale-[0.98] transition cursor-pointer"
+              {errorAdvice?.preferBrowserDownload ? (
+                <a
+                  href={latest?.downloadUrl || releasesPageUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="settings-updates-download-browser-btn"
+                  className="h-9 px-4 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-1.5 hover:brightness-105 active:scale-[0.98] transition"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  Retry
-                </button>
+                  <Download className="w-3.5 h-3.5" />
+                  Download APK
+                </a>
+              ) : (
+                <>
+                  {latest?.downloadUrl && isNativeAndroid && (
+                    <button
+                      type="button"
+                      data-testid="settings-updates-retry-btn"
+                      onClick={() => startUpdate(latest)}
+                      className="h-9 px-3.5 rounded-xl bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-xs font-semibold inline-flex items-center gap-1.5 hover:brightness-105 active:scale-[0.98] transition cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      Retry
+                    </button>
+                  )}
+                  <a
+                    href={latest?.downloadUrl || releasesPageUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="h-9 px-3 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)]/60 text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-1.5 transition"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
+                    Open in Browser
+                  </a>
+                </>
               )}
               {hasDownloadedApk && canClearCachedApk && (
                 <button
@@ -602,15 +631,17 @@ export function AndroidUpdateCard({ isDesktopApp = false }: AndroidUpdateCardPro
                   Clear Cached APK
                 </button>
               )}
-              <a
-                href={latest?.downloadUrl || releasesPageUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="h-9 px-3 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)]/60 text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-1.5 transition"
-              >
-                <ExternalLink className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
-                Open in Browser
-              </a>
+              {errorAdvice?.preferBrowserDownload && (
+                <a
+                  href={releasesPageUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="h-9 px-3 rounded-xl border border-[var(--kova-line)] bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)]/60 text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-1.5 transition"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
+                  Open in Browser
+                </a>
+              )}
             </>
           )}
 
