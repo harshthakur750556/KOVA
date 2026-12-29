@@ -24,6 +24,8 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type { AudioSourceConfig, AudioSourceId, LyricLine, Track } from '@/lib/types';
+import { RepeatControlPopover } from './RepeatControlPopover';
+import { formatRepeatBadge, type RepeatCount, type RepeatMode } from '@/lib/repeat-logic';
 import type { AudioWaveFrame } from '@/lib/audio-wave';
 import { formatTime } from '@/lib/audio-utils';
 import { getActiveLyricIndex } from '@/lib/lyrics-engine';
@@ -41,7 +43,9 @@ interface OledTransportDeckProps {
   volume: number;
   muted: boolean;
   shuffle: boolean;
-  repeat: 'off' | 'all' | 'one';
+  repeat: RepeatMode;
+  repeatCount?: RepeatCount;
+  repeatsDone?: number;
   lyricsOpen: boolean;
   dockOpen: boolean;
   widgetOpen: boolean;
@@ -58,6 +62,8 @@ interface OledTransportDeckProps {
   onToggleMute: () => void;
   onToggleShuffle: () => void;
   onCycleRepeat: () => void;
+  onSetRepeatMode?: (mode: RepeatMode) => void;
+  onSetRepeatCount?: (count: RepeatCount) => void;
   onToggleLike: (id: string) => void;
   onToggleLyrics: () => void;
   onToggleDock: () => void;
@@ -92,6 +98,8 @@ export function OledTransportDeck({
   muted,
   shuffle,
   repeat,
+  repeatCount = 'infinite',
+  repeatsDone = 0,
   lyricsOpen,
   dockOpen,
   widgetOpen,
@@ -107,6 +115,8 @@ export function OledTransportDeck({
   onToggleMute,
   onToggleShuffle,
   onCycleRepeat,
+  onSetRepeatMode,
+  onSetRepeatCount,
   onToggleLike,
   onToggleLyrics,
   onToggleDock,
@@ -128,6 +138,7 @@ export function OledTransportDeck({
   downloadingTrackFile = false,
 }: OledTransportDeckProps) {
   const [hoverInfo, setHoverInfo] = useState<{ sec: number; pct: number } | null>(null);
+  const [repeatPopoverOpen, setRepeatPopoverOpen] = useState(false);
   const displayedWaveBars = IDLE_WAVE_BARS;
 
   const activeLyric = useMemo(() => {
@@ -278,26 +289,49 @@ export function OledTransportDeck({
                 <SkipForward className="w-4 h-4 fill-current" />
               </button>
 
-              <button
-                type="button"
-                onClick={onCycleRepeat}
-                aria-label="Cycle Repeat Mode"
-                title={`Repeat: ${repeat}`}
-                className={`relative w-8 h-8 rounded-full flex items-center justify-center transition cursor-pointer ${
-                  repeat !== 'off'
-                    ? 'text-[var(--kova-signal)] bg-[var(--kova-signal)]/12'
-                    : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface-alt)]'
-                }`}
-              >
-                {repeat === 'one' ? (
-                  <Repeat1 className="w-4 h-4" />
-                ) : (
-                  <Repeat className="w-4 h-4" />
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onSetRepeatMode && onSetRepeatCount) {
+                      setRepeatPopoverOpen((o) => !o);
+                    } else {
+                      onCycleRepeat();
+                    }
+                  }}
+                  aria-label="Repeat Mode"
+                  aria-expanded={repeatPopoverOpen}
+                  title={`Repeat: ${repeat}${repeat !== 'off' ? ` (${repeatCount === 'infinite' ? '∞' : `${repeatCount}x`})` : ''}`}
+                  className={`relative w-8 h-8 rounded-full flex items-center justify-center transition cursor-pointer ${
+                    repeat !== 'off'
+                      ? 'text-[var(--kova-signal)] bg-[var(--kova-signal)]/12'
+                      : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface-alt)]'
+                  }`}
+                >
+                  {repeat === 'one' ? (
+                    <Repeat1 className="w-4 h-4" />
+                  ) : (
+                    <Repeat className="w-4 h-4" />
+                  )}
+                  {formatRepeatBadge(repeat, repeatCount) && (
+                    <span className="absolute -top-0.5 -right-1 px-1 min-w-[14px] h-[14px] rounded-full bg-[#c7f249] text-[#1f2607] text-[8px] font-bold font-mono flex items-center justify-center leading-none">
+                      {formatRepeatBadge(repeat, repeatCount)}
+                    </span>
+                  )}
+                </button>
+                {onSetRepeatMode && onSetRepeatCount && (
+                  <RepeatControlPopover
+                    open={repeatPopoverOpen}
+                    mode={repeat}
+                    count={repeatCount}
+                    repeatsDone={repeatsDone}
+                    onChangeMode={onSetRepeatMode}
+                    onChangeCount={onSetRepeatCount}
+                    onClose={() => setRepeatPopoverOpen(false)}
+                    align="center"
+                  />
                 )}
-                {repeat !== 'off' && (
-                  <span className="absolute bottom-1 w-1 h-1 rounded-full bg-[var(--kova-signal)]" />
-                )}
-              </button>
+              </div>
             </div>
 
             {/* Scrubber Row with Hover Timestamp & Smooth Thumb */}

@@ -1,5 +1,13 @@
 import type { AudioSourceId, Playlist, QualityMode, ThemeMode, Track } from './types';
 import { logBetaEvent } from './beta-logger';
+import {
+  nativeToRepeatCount,
+  ordinalToRepeatMode,
+  repeatCountToNative,
+  repeatModeToOrdinal,
+  type RepeatCount,
+  type RepeatMode,
+} from './repeat-logic';
 import { isKnownPreviewClipUrl } from './sources-config';
 import { stripTrackTitleMetadataNoise } from './track-matcher';
 
@@ -38,7 +46,8 @@ export interface WidgetStateSnapshot {
   activeLyric: string;
   activePlaylistId: string | null;
   activePlaylistName: string;
-  repeatMode?: 'off' | 'all' | 'one';
+  repeatMode?: RepeatMode;
+  repeatCount?: RepeatCount;
   shuffle?: boolean;
   activeSourceLabel?: string | null;
   currentTrack: WidgetTrackSnapshot | null;
@@ -57,6 +66,7 @@ export type WidgetCommandAction =
   | { type: 'play-playlist'; playlistId: string; shuffle?: boolean }
   | { type: 'cycle-playlist' }
   | { type: 'toggle-repeat' }
+  | { type: 'set-repeat'; mode: RepeatMode; count?: RepeatCount }
   | { type: 'toggle-shuffle' }
   | { type: 'switch-source'; sourceId?: AudioSourceId | 'next_match' }
   | { type: 'toggle-lyrics' }
@@ -74,6 +84,8 @@ export interface AndroidWidgetPlaybackSnapshot {
   headlessActive: boolean;
   stoppedOnResume?: boolean;
   playIntent?: boolean;
+  repeatMode?: RepeatMode;
+  repeatCount?: RepeatCount;
   positionSec: number;
   durationSec: number;
   updatedAt: number;
@@ -176,7 +188,8 @@ export function buildWidgetStateSnapshot(params: {
   playlists: Playlist[];
   allTracks: Track[];
   activePlaylistId: string | null;
-  repeatMode?: 'off' | 'all' | 'one';
+  repeatMode?: RepeatMode;
+  repeatCount?: RepeatCount;
   shuffle?: boolean;
   activeSourceLabel?: string | null;
   directUrlMap?: Map<string, string>;
@@ -269,6 +282,7 @@ export function buildWidgetStateSnapshot(params: {
     activePlaylistId: activePl?.id || null,
     activePlaylistName: (activePl?.name || 'Library').slice(0, 60),
     repeatMode: params.repeatMode ?? 'off',
+    repeatCount: params.repeatCount ?? 'infinite',
     shuffle: Boolean(params.shuffle),
     activeSourceLabel: params.activeSourceLabel ?? null,
     currentTrack,
@@ -308,6 +322,8 @@ export function buildAndroidWidgetPayloadJson(snapshot: WidgetStateSnapshot, all
   }));
 
   const trackId = snapshot.currentTrack?.id || '';
+  const repeatMode = snapshot.repeatMode ?? 'off';
+  const repeatCount = snapshot.repeatCount ?? 'infinite';
   return JSON.stringify({
     updatedAt: snapshot.updatedAt,
     isPlaying: snapshot.isPlaying,
@@ -322,6 +338,8 @@ export function buildAndroidWidgetPayloadJson(snapshot: WidgetStateSnapshot, all
     currentTimeSec: Math.max(0, Number(snapshot.currentTimeSec || 0)),
     durationSec: Math.round(snapshot.durationSec || 0),
     activeSourceLabel: snapshot.activeSourceLabel || '',
+    repeatMode: repeatModeToOrdinal(repeatMode),
+    repeatCount: repeatCountToNative(repeatCount),
     youtubeVideoId: snapshot.currentTrack?.youtubeVideoId || '',
     tracks: snapshot.tracks.slice(0, MAX_WIDGET_TRACKS_PER_SNAPSHOT).map((t) => ({
       id: t.id,
@@ -698,6 +716,17 @@ export function getAndroidWidgetPlaybackSnapshot(): AndroidWidgetPlaybackSnapsho
       headlessActive: Boolean(parsed.headlessActive),
       ...(parsed.stoppedOnResume !== undefined ? { stoppedOnResume: Boolean(parsed.stoppedOnResume) } : {}),
       ...(parsed.playIntent !== undefined ? { playIntent: Boolean(parsed.playIntent) } : {}),
+      ...(parsed.repeatMode !== undefined
+        ? {
+            repeatMode:
+              typeof parsed.repeatMode === 'number'
+                ? ordinalToRepeatMode(parsed.repeatMode)
+                : parsed.repeatMode === 'off' || parsed.repeatMode === 'all' || parsed.repeatMode === 'one'
+                  ? parsed.repeatMode
+                  : undefined,
+          }
+        : {}),
+      ...(parsed.repeatCount !== undefined ? { repeatCount: nativeToRepeatCount(parsed.repeatCount) } : {}),
       positionSec: resolvedPosSec,
       durationSec: resolvedDurationSec,
       updatedAt: Number(parsed.updatedAt || 0),
@@ -781,6 +810,8 @@ function buildAndroidWidgetStateSignature(snapshot: WidgetStateSnapshot): string
     snapshot.currentTrack?.title || '',
     snapshot.currentTrack?.artist || '',
     Math.round(snapshot.durationSec || 0),
+    snapshot.repeatMode || 'off',
+    String(snapshot.repeatCount ?? 'infinite'),
     snapshot.playlists.length,
     allTrackIds,
     activeUrl,
@@ -799,6 +830,7 @@ function buildGeneralWidgetStateSignature(snapshot: WidgetStateSnapshot): string
     snapshot.activePlaylistId || '',
     snapshot.activePlaylistName || '',
     snapshot.repeatMode || '',
+    String(snapshot.repeatCount ?? 'infinite'),
     snapshot.shuffle ? '1' : '0',
     snapshot.activeSourceLabel || '',
     snapshot.currentTrack?.id || '',

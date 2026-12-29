@@ -58,6 +58,7 @@ export interface PersistedPlaybackState {
   queueSource: QueueSourceInfo;
   shuffle: boolean;
   repeat: 'off' | 'all' | 'one';
+  repeatCount?: 1 | 3 | 5 | 10 | 15 | 'infinite';
   volume: number;
   savedAt: string;
 }

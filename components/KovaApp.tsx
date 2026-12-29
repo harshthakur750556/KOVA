@@ -80,6 +80,13 @@ import {
 } from '@/lib/audio-utils';
 import { splitArtistNames } from '@/lib/artist-parser';
 import { decodeSharedPlaylist } from '@/lib/playlist-share';
+import {
+  loadRepeatPreference,
+  resolveCompletionWithRepeatCount,
+  saveRepeatPreference,
+  type RepeatCount,
+  type RepeatMode,
+} from '@/lib/repeat-logic';
 import { HEADPHONE_PROFILE_EQ, KovaAudioEngine } from '@/lib/audio-engine';
 import { KovaBackgroundDaemon } from '@/lib/background-daemon';
 import { AndroidUpdateBanner } from '@/components/AndroidUpdateBanner';
@@ -385,7 +392,9 @@ export function KovaApp() {
   const [volume, setVolume] = useState(0.78);
   const [muted, setMuted] = useState(false);
   const [shuffle, setShuffle] = useState(false);
-  const [repeat, setRepeat] = useState<'off' | 'all' | 'one'>('all');
+  const [repeat, setRepeat] = useState<RepeatMode>('all');
+  const [repeatCount, setRepeatCount] = useState<RepeatCount>('infinite');
+  const [repeatsDone, setRepeatsDone] = useState<number>(0);
   const [theme, setTheme] = useState<ThemeMode>('dark');
   const [uiSkin, setUiSkin] = useState<InterfaceSkinId>('xeno');
   const [userRole, setUserRole] = useState<UserRole>('user');
@@ -497,6 +506,9 @@ export function KovaApp() {
   const currentTrackIdRef = useRef<string | null>(currentTrackId);
   const shuffleRef = useRef(shuffle);
   const repeatRef = useRef(repeat);
+  const repeatCountRef = useRef<RepeatCount>(repeatCount);
+  const repeatsDoneRef = useRef<number>(repeatsDone);
+  const repeatHydratedRef = useRef<boolean>(false);
   const sleepTimerModeRef = useRef(sleepTimerMode);
   const cloudUserRef = useRef<User | null>(cloudUser);
   const themeRef = useRef<ThemeMode>(theme);
@@ -590,6 +602,29 @@ export function KovaApp() {
   useEffect(() => {
     repeatRef.current = repeat;
   }, [repeat]);
+  useEffect(() => {
+    repeatCountRef.current = repeatCount;
+  }, [repeatCount]);
+  useEffect(() => {
+    repeatsDoneRef.current = repeatsDone;
+  }, [repeatsDone]);
+  useEffect(() => {
+    if (repeatHydratedRef.current) return;
+    repeatHydratedRef.current = true;
+    const saved = loadRepeatPreference();
+    setRepeat(saved.mode);
+    setRepeatCount(saved.count);
+    repeatRef.current = saved.mode;
+    repeatCountRef.current = saved.count;
+  }, []);
+  useEffect(() => {
+    if (!repeatHydratedRef.current) return;
+    saveRepeatPreference({ mode: repeat, count: repeatCount });
+  }, [repeat, repeatCount]);
+  useEffect(() => {
+    repeatsDoneRef.current = 0;
+    setRepeatsDone(0);
+  }, [currentTrackId, repeat, repeatCount]);
   useEffect(() => {
     sleepTimerModeRef.current = sleepTimerMode;
   }, [sleepTimerMode]);
@@ -3815,15 +3850,6 @@ export function KovaApp() {
       daemonRef.current?.prepareForUserGesture();
       const list = activeQueueRef.current.length > 0 ? activeQueueRef.current : tracksRef.current;
       if (list.length === 0 && userQueueRef.current.length === 0) return;
-      const curIdx = list.findIndex((t) => t.id === currentTrackIdRef.current);
-      if (repeatRef.current === 'one' && curIdx >= 0) {
-        const current = list[curIdx];
-        setCurrentTime(0);
-        setIsPlaying(true);
-        clearNativeHandoffAndStopHeadless();
-        void engineRef.current?.loadTrack(current, true);
-        return;
-      }
 
       // Spotify-style Priority Queue: play user-queued songs strictly NEXT before returning to the context list
       if (dir === 1 && userQueueRef.current.length > 0) {
@@ -4122,17 +4148,32 @@ export function KovaApp() {
       }
       const isContinuous =
         queueSourceRef.current.type === 'endless_mix' || queueSourceRef.current.type === 'remix';
-      if (repeatRef.current === 'off' && !isContinuous) {
-        const list = activeQueueRef.current.length > 0 ? activeQueueRef.current : tracksRef.current;
-        const idx = list.findIndex((t) => t.id === currentTrackIdRef.current);
-        const canAutoplay =
-          queueSourceRef.current.type === 'playlist' &&
-          autoplayEnabledRef.current &&
-          autoplayQueueRef.current.length > 0;
-        if (idx >= list.length - 1 && !canAutoplay) {
-          setIsPlaying(false);
-          return;
-        }
+      const list = activeQueueRef.current.length > 0 ? activeQueueRef.current : tracksRef.current;
+      const idx = list.findIndex((t) => t.id === currentTrackIdRef.current);
+      const canAutoplay =
+        queueSourceRef.current.type === 'playlist' &&
+        autoplayEnabledRef.current &&
+        autoplayQueueRef.current.length > 0;
+      const decision = resolveCompletionWithRepeatCount({
+        index: Math.max(0, idx),
+        queueLength: list.length,
+        mode: repeatRef.current,
+        count: repeatCountRef.current,
+        repeatsDone: repeatsDoneRef.current,
+      });
+      repeatsDoneRef.current = decision.nextRepeatsDone;
+      setRepeatsDone(decision.nextRepeatsDone);
+      if (decision.action === 'replay_current' && idx >= 0) {
+        const current = list[idx];
+        setCurrentTime(0);
+        setIsPlaying(true);
+        clearNativeHandoffAndStopHeadless();
+        void engine.loadTrack(current, true);
+        return;
+      }
+      if (decision.action === 'stop' && !isContinuous && !canAutoplay) {
+        setIsPlaying(false);
+        return;
       }
       stepTrackRef.current(1);
     });
@@ -4915,6 +4956,9 @@ export function KovaApp() {
         handleToggleShuffle();
       } else if (cmd.type === 'toggle-repeat') {
         setRepeat((r) => (r === 'off' ? 'all' : r === 'all' ? 'one' : 'off'));
+      } else if (cmd.type === 'set-repeat') {
+        setRepeat(cmd.mode);
+        if (cmd.count !== undefined) setRepeatCount(cmd.count);
       } else if (cmd.type === 'switch-source') {
         void handleSwitchTrackSource(cmd.sourceId || 'next_match');
       } else if (cmd.type === 'select-playlist') {
@@ -5365,6 +5409,7 @@ export function KovaApp() {
           : tracks,
         activePlaylistId: activePlId ?? null,
         repeatMode: repeat,
+        repeatCount,
         shuffle,
         activeSourceLabel,
         directUrlMap: directUrlByTrackIdRef.current,
@@ -5379,6 +5424,7 @@ export function KovaApp() {
     trackDurationSec,
     qualityMode,
     repeat,
+    repeatCount,
     shuffle,
     activeSourceLabel,
     activeLyricText,
@@ -5418,6 +5464,7 @@ export function KovaApp() {
       allTracks: mergedQueueTracks,
       activePlaylistId: activePlId ?? null,
       repeatMode: repeatRef.current,
+      repeatCount: repeatCountRef.current,
       shuffle: shuffleRef.current,
       activeSourceLabel,
       directUrlMap: directUrlByTrackIdRef.current,
@@ -7646,6 +7693,10 @@ export function KovaApp() {
         onCycleRepeat={() =>
           setRepeat((r) => (r === 'off' ? 'all' : r === 'all' ? 'one' : 'off'))
         }
+        repeatCount={repeatCount}
+        repeatsDone={repeatsDone}
+        onSetRepeatMode={(mode) => setRepeat(mode)}
+        onSetRepeatCount={(count) => setRepeatCount(count)}
         onToggleLike={handleToggleLike}
         onToggleLyrics={() => setLyricsOpen((o) => !o)}
         onToggleDock={() => setDockOpen((o) => !o)}
@@ -7798,6 +7849,10 @@ export function KovaApp() {
         onCycleRepeat={() =>
           setRepeat((r) => (r === 'off' ? 'all' : r === 'all' ? 'one' : 'off'))
         }
+        repeatCount={repeatCount}
+        repeatsDone={repeatsDone}
+        onSetRepeatMode={(mode) => setRepeat(mode)}
+        onSetRepeatCount={(count) => setRepeatCount(count)}
         onToggleLike={handleToggleLike}
         onDownloadOffline={(t) => void handleToggleOffline(t)}
         onDownloadTrackFile={(t) => void handleDownloadTrackFile(t)}

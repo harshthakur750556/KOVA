@@ -135,7 +135,8 @@ fs.writeFileSync(
 fs.writeFileSync(
   path.join(drawableDir, 'kova_widget_play_btn.xml'),
   `<?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <corners android:radius="999dp" />
     <solid android:color="#FFFF6200" />
 </shape>
 `,
@@ -144,8 +145,10 @@ fs.writeFileSync(
 fs.writeFileSync(
   path.join(drawableDir, 'kova_widget_ctrl_btn.xml'),
   `<?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
-    <solid android:color="#1AFFFFFF" />
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <corners android:radius="999dp" />
+    <solid android:color="#24FFFFFF" />
+    <stroke android:width="1dp" android:color="#2EFFFFFF" />
 </shape>
 `,
 );
@@ -154,10 +157,122 @@ fs.writeFileSync(
   path.join(drawableDir, 'kova_widget_pill_btn.xml'),
   `<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <corners android:radius="14dp" />
-    <solid android:color="#1AFFFFFF" />
-    <stroke android:width="1dp" android:color="#26FFFFFF" />
+    <corners android:radius="999dp" />
+    <solid android:color="#22FFFFFF" />
+    <stroke android:width="1dp" android:color="#2EFFFFFF" />
 </shape>
+`,
+);
+
+fs.writeFileSync(
+  path.join(drawableDir, 'kova_widget_bg_cream.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <corners android:radius="28dp" />
+    <solid android:color="#FFF3EFE6" />
+    <stroke android:width="1dp" android:color="#1A231F1A" />
+</shape>
+`,
+);
+
+fs.writeFileSync(
+  path.join(drawableDir, 'kova_widget_bg_lime.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <corners android:radius="999dp" />
+    <solid android:color="#FFC7F249" />
+</shape>
+`,
+);
+
+fs.writeFileSync(
+  path.join(drawableDir, 'kova_widget_row_bg.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <corners android:radius="14dp" />
+    <solid android:color="#14FFFFFF" />
+</shape>
+`,
+);
+
+fs.writeFileSync(
+  path.join(drawableDir, 'kova_ic_repeat_off.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="18dp"
+    android:height="18dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#88FFFFFF"
+        android:pathData="M7,7h10v3l4,-4 -4,-4v3H5v6h2V7zM17,17H7v-3l-4,4 4,4v-3h12v-6h-2v4z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#AAFFFFFF"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M4,4 L20,20" />
+</vector>
+`,
+);
+
+fs.writeFileSync(
+  path.join(drawableDir, 'kova_ic_repeat_all.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="18dp"
+    android:height="18dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFC7F249"
+        android:pathData="M7,7h10v3l4,-4 -4,-4v3H5v6h2V7zM17,17H7v-3l-4,4 4,4v-3h12v-6h-2v4z" />
+</vector>
+`,
+);
+
+fs.writeFileSync(
+  path.join(drawableDir, 'kova_ic_repeat_one.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="18dp"
+    android:height="18dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFC7F249"
+        android:pathData="M7,7h10v3l4,-4 -4,-4v3H5v6h2V7zM17,17H7v-3l-4,4 4,4v-3h12v-6h-2v4zM13,15V9h-1l-2,1v1h1.5v4H13z" />
+</vector>
+`,
+);
+
+fs.writeFileSync(
+  path.join(drawableDir, 'kova_ic_close.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="18dp"
+    android:height="18dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M18.3,5.71a1,1 0,0 0,-1.41 0L12,10.59 7.11,5.7a1,1 0,0 0,-1.41 1.41L10.59,12 5.7,16.89a1,1 0,0 0,1.41 1.41L12,13.41l4.89,4.89a1,1 0,0 0,1.41 -1.41L13.41,12l4.89,-4.89a1,1 0,0 0,0 -1.4z" />
+</vector>
+`,
+);
+
+fs.writeFileSync(
+  path.join(drawableDir, 'kova_ic_queue.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="18dp"
+    android:height="18dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M3,6h14v2H3V6zM3,11h14v2H3v-2zM3,16h10v2H3v-2zM18,14l5,3 -5,3v-6z" />
+</vector>
 `,
 );
 
@@ -422,7 +537,136 @@ fs.writeFileSync(
 `,
 );
 
-// Variant 1: 4x1 Mini Capsule Widget (with fluid wave badge & mini progress strip)
+// Variant 0a: Queue row layout (48dp vertical row with q_title and q_artist)
+fs.writeFileSync(
+  path.join(layoutDir, 'queue_row.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/q_row"
+    android:layout_width="match_parent"
+    android:layout_height="48dp"
+    android:orientation="vertical"
+    android:gravity="center_vertical"
+    android:paddingLeft="10dp"
+    android:paddingRight="10dp"
+    android:background="@drawable/kova_widget_row_bg">
+
+    <TextView
+        android:id="@+id/q_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Track"
+        android:textColor="#FFF5F4F8"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:singleLine="true"
+        android:ellipsize="end" />
+
+    <TextView
+        android:id="@+id/q_artist"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text=""
+        android:textColor="#B0F5F4F8"
+        android:textSize="11sp"
+        android:singleLine="true"
+        android:ellipsize="end" />
+</LinearLayout>
+`,
+);
+
+// Variant 0b: Inline Queue Section with Off / All / One repeat pills, Switch playlist, Close button, and ListView
+fs.writeFileSync(
+  path.join(layoutDir, 'queue_section.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/queue_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="10dp"
+    android:background="@drawable/kova_widget_bg">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_marginBottom="6dp">
+
+        <TextView
+            android:id="@+id/rep_off"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="34dp"
+            android:layout_marginRight="4dp"
+            android:gravity="center"
+            android:text="Off"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:textColor="#FFF5F4F8"
+            android:background="@drawable/kova_widget_pill_btn" />
+
+        <TextView
+            android:id="@+id/rep_all"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="34dp"
+            android:layout_marginRight="4dp"
+            android:gravity="center"
+            android:text="All ∞"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:textColor="#FFF5F4F8"
+            android:background="@drawable/kova_widget_pill_btn" />
+
+        <TextView
+            android:id="@+id/rep_one"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="34dp"
+            android:layout_marginRight="6dp"
+            android:gravity="center"
+            android:text="One"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:textColor="#FFF5F4F8"
+            android:background="@drawable/kova_widget_pill_btn" />
+
+        <ImageButton
+            android:id="@+id/btn_switch_playlist"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_marginRight="4dp"
+            android:background="@drawable/kova_widget_ctrl_btn"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/kova_ic_playlist_cycle"
+            android:contentDescription="Switch playlist" />
+
+        <ImageButton
+            android:id="@+id/close_queue"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:background="@drawable/kova_widget_ctrl_btn"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/kova_ic_close"
+            android:contentDescription="Close queue" />
+    </LinearLayout>
+
+    <ListView
+        android:id="@+id/queue"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:divider="@null"
+        android:dividerHeight="4dp" />
+</LinearLayout>
+`,
+);
+
+// Variant 1: 4x1 Mini Strip Widget (rounded pills + repeat button + mini progress strip)
 fs.writeFileSync(
   path.join(layoutDir, 'kova_app_widget_mini.xml'),
   `<?xml version="1.0" encoding="utf-8"?>
@@ -446,8 +690,8 @@ fs.writeFileSync(
 
         <ImageView
             android:id="@+id/widget_mini_badge"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
             android:background="@drawable/kova_widget_badge_bg"
             android:padding="6dp"
             android:src="@drawable/kova_ic_music_badge"
@@ -460,7 +704,7 @@ fs.writeFileSync(
             android:layout_weight="1"
             android:orientation="vertical"
             android:paddingLeft="8dp"
-            android:paddingRight="6dp">
+            android:paddingRight="4dp">
 
             <TextView
                 android:id="@+id/widget_track_title"
@@ -486,12 +730,23 @@ fs.writeFileSync(
 
         <ImageView
             android:id="@+id/widget_wave_img"
-            android:layout_width="44dp"
-            android:layout_height="16dp"
-            android:layout_marginRight="6dp"
+            android:layout_width="28dp"
+            android:layout_height="14dp"
+            android:layout_marginRight="4dp"
             android:scaleType="fitCenter"
             android:src="@drawable/kova_ic_wave_idle"
             android:contentDescription="Audio Wave" />
+
+        <ImageButton
+            android:id="@+id/widget_btn_repeat"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginRight="4dp"
+            android:background="@drawable/kova_widget_ctrl_btn"
+            android:padding="6dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/kova_ic_repeat_all"
+            android:contentDescription="Cycle repeat mode" />
 
         <ImageButton
             android:id="@+id/widget_btn_prev"
@@ -507,8 +762,8 @@ fs.writeFileSync(
             android:id="@+id/widget_btn_play_pause"
             android:layout_width="34dp"
             android:layout_height="34dp"
-            android:layout_marginLeft="5dp"
-            android:layout_marginRight="5dp"
+            android:layout_marginLeft="4dp"
+            android:layout_marginRight="4dp"
             android:background="@drawable/kova_widget_play_btn"
             android:padding="8dp"
             android:scaleType="fitCenter"
@@ -539,7 +794,143 @@ fs.writeFileSync(
 `,
 );
 
-// Variant 2: 4x2 Compact Card Widget (with fluid wave, timeline bar, and playlist cycle)
+// Variant 1b: 2x2 Square Widget (compact rounded card with wave, progress, repeat & transport controls)
+fs.writeFileSync(
+  path.join(layoutDir, 'kova_app_widget_square.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_square_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/kova_widget_bg"
+    android:orientation="vertical"
+    android:gravity="center_vertical"
+    android:padding="12dp">
+
+    <LinearLayout
+        android:id="@+id/widget_banner"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingBottom="6dp">
+
+        <ImageView
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:background="@drawable/kova_widget_badge_bg"
+            android:padding="4dp"
+            android:src="@drawable/kova_ic_music_badge"
+            android:contentDescription="KOVA" />
+
+        <TextView
+            android:id="@+id/widget_playlist_label"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="wrap_content"
+            android:paddingLeft="6dp"
+            android:text="KOVA"
+            android:textColor="#B0FFFFFF"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:singleLine="true"
+            android:ellipsize="end" />
+
+        <ImageButton
+            android:id="@+id/widget_btn_repeat"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:background="@drawable/kova_widget_ctrl_btn"
+            android:padding="6dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/kova_ic_repeat_all"
+            android:contentDescription="Cycle repeat mode" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/widget_track_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="KOVA Studio"
+        android:textColor="#FFFFFFFF"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:maxLines="2"
+        android:ellipsize="end" />
+
+    <TextView
+        android:id="@+id/widget_track_artist"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Tap play"
+        android:textColor="#A0FFFFFF"
+        android:textSize="11sp"
+        android:singleLine="true"
+        android:ellipsize="end" />
+
+    <ImageView
+        android:id="@+id/widget_wave_img"
+        android:layout_width="match_parent"
+        android:layout_height="14dp"
+        android:layout_marginTop="6dp"
+        android:scaleType="fitXY"
+        android:src="@drawable/kova_ic_wave_idle"
+        android:contentDescription="Fluid Audio Wave" />
+
+    <ProgressBar
+        android:id="@+id/widget_progress_bar"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="3dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="8dp"
+        android:max="1000"
+        android:progress="0"
+        android:progressDrawable="@drawable/kova_widget_progress" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center">
+
+        <ImageButton
+            android:id="@+id/widget_btn_prev"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:background="@drawable/kova_widget_ctrl_btn"
+            android:padding="7dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/kova_ic_prev"
+            android:contentDescription="Previous track" />
+
+        <ImageButton
+            android:id="@+id/widget_btn_play_pause"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginLeft="8dp"
+            android:layout_marginRight="8dp"
+            android:background="@drawable/kova_widget_play_btn"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/kova_ic_play"
+            android:contentDescription="Play or pause" />
+
+        <ImageButton
+            android:id="@+id/widget_btn_next"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:background="@drawable/kova_widget_ctrl_btn"
+            android:padding="7dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/kova_ic_next"
+            android:contentDescription="Next track" />
+    </LinearLayout>
+</LinearLayout>
+`,
+);
+
+// Variant 2: 4x2 Compact Card Widget (fluid wave, timeline, rounded repeat + queue toggle)
 fs.writeFileSync(
   path.join(layoutDir, 'kova_app_widget_compact.xml'),
   `<?xml version="1.0" encoding="utf-8"?>
@@ -606,22 +997,33 @@ fs.writeFileSync(
         </LinearLayout>
 
         <ImageButton
-            android:id="@+id/widget_btn_cycle_playlist"
-            android:layout_width="24dp"
-            android:layout_height="24dp"
+            android:id="@+id/widget_btn_repeat"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
             android:layout_marginRight="4dp"
             android:background="@drawable/kova_widget_ctrl_btn"
-            android:padding="5dp"
+            android:padding="6dp"
             android:scaleType="fitCenter"
-            android:src="@drawable/kova_ic_playlist_cycle"
-            android:contentDescription="Switch playlist" />
+            android:src="@drawable/kova_ic_repeat_all"
+            android:contentDescription="Cycle repeat mode" />
+
+        <ImageButton
+            android:id="@+id/widget_btn_cycle_playlist"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginRight="4dp"
+            android:background="@drawable/kova_widget_ctrl_btn"
+            android:padding="6dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/kova_ic_queue"
+            android:contentDescription="Open queue" />
 
         <ImageButton
             android:id="@+id/widget_btn_expand"
-            android:layout_width="24dp"
-            android:layout_height="24dp"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
             android:background="@drawable/kova_widget_ctrl_btn"
-            android:padding="5dp"
+            android:padding="6dp"
             android:scaleType="fitCenter"
             android:src="@drawable/kova_ic_open"
             android:contentDescription="Open KOVA" />
@@ -666,20 +1068,20 @@ fs.writeFileSync(
 
         <ImageButton
             android:id="@+id/widget_btn_prev"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
             android:background="@drawable/kova_widget_ctrl_btn"
-            android:padding="7dp"
+            android:padding="8dp"
             android:scaleType="fitCenter"
             android:src="@drawable/kova_ic_prev"
             android:contentDescription="Previous track" />
 
         <ImageButton
             android:id="@+id/widget_btn_play_pause"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_marginLeft="7dp"
-            android:layout_marginRight="7dp"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
+            android:layout_marginLeft="6dp"
+            android:layout_marginRight="6dp"
             android:background="@drawable/kova_widget_play_btn"
             android:padding="10dp"
             android:scaleType="fitCenter"
@@ -688,10 +1090,10 @@ fs.writeFileSync(
 
         <ImageButton
             android:id="@+id/widget_btn_next"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
             android:background="@drawable/kova_widget_ctrl_btn"
-            android:padding="7dp"
+            android:padding="8dp"
             android:scaleType="fitCenter"
             android:src="@drawable/kova_ic_next"
             android:contentDescription="Next track" />
@@ -749,7 +1151,7 @@ fs.writeFileSync(
 `,
 );
 
-// Variant 3: Redesigned 4x3+ Resizable Playlist Widget (spacious single-surface studio card, full-width fluid Bezier wave, centered controls, queue)
+// Variant 3: Redesigned 4x3+ Resizable Playlist Widget (spacious studio card, wave, centered rounded controls + repeat pills, inline full queue)
 fs.writeFileSync(
   path.join(layoutDir, 'kova_app_widget.xml'),
   `<?xml version="1.0" encoding="utf-8"?>
@@ -794,7 +1196,7 @@ fs.writeFileSync(
                 android:id="@+id/widget_playlist_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:maxWidth="150dp"
+                android:maxWidth="140dp"
                 android:text="KOVA"
                 android:textColor="#FFFFFFFF"
                 android:textSize="12sp"
@@ -817,21 +1219,21 @@ fs.writeFileSync(
 
         <ImageButton
             android:id="@+id/widget_btn_cycle_playlist"
-            android:layout_width="30dp"
-            android:layout_height="30dp"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
             android:layout_marginRight="6dp"
             android:background="@drawable/kova_widget_ctrl_btn"
-            android:padding="6dp"
+            android:padding="7dp"
             android:scaleType="fitCenter"
             android:src="@drawable/kova_ic_playlist_cycle"
             android:contentDescription="Switch playlist" />
 
         <ImageButton
             android:id="@+id/widget_btn_expand"
-            android:layout_width="30dp"
-            android:layout_height="30dp"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
             android:background="@drawable/kova_widget_ctrl_btn"
-            android:padding="6dp"
+            android:padding="7dp"
             android:scaleType="fitCenter"
             android:src="@drawable/kova_ic_open"
             android:contentDescription="Open playlist in KOVA" />
@@ -871,7 +1273,7 @@ fs.writeFileSync(
     <ImageView
         android:id="@+id/widget_wave_img"
         android:layout_width="match_parent"
-        android:layout_height="30dp"
+        android:layout_height="26dp"
         android:layout_marginBottom="4dp"
         android:scaleType="fitXY"
         android:src="@drawable/kova_ic_wave_idle"
@@ -916,13 +1318,13 @@ fs.writeFileSync(
             android:fontFamily="monospace" />
     </LinearLayout>
 
-    <!-- Centered Generous Playback Controls -->
+    <!-- Centered Generous Rounded Playback Controls + Repeat Button -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center"
-        android:paddingBottom="10dp">
+        android:paddingBottom="8dp">
 
         <ImageButton
             android:id="@+id/widget_btn_prev"
@@ -936,12 +1338,12 @@ fs.writeFileSync(
 
         <ImageButton
             android:id="@+id/widget_btn_play_pause"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_marginLeft="20dp"
-            android:layout_marginRight="20dp"
+            android:layout_width="50dp"
+            android:layout_height="50dp"
+            android:layout_marginLeft="16dp"
+            android:layout_marginRight="16dp"
             android:background="@drawable/kova_widget_play_btn"
-            android:padding="12dp"
+            android:padding="13dp"
             android:scaleType="fitCenter"
             android:src="@drawable/kova_ic_play"
             android:contentDescription="Play or pause" />
@@ -950,11 +1352,69 @@ fs.writeFileSync(
             android:id="@+id/widget_btn_next"
             android:layout_width="38dp"
             android:layout_height="38dp"
+            android:layout_marginRight="12dp"
             android:background="@drawable/kova_widget_ctrl_btn"
             android:padding="9dp"
             android:scaleType="fitCenter"
             android:src="@drawable/kova_ic_next"
             android:contentDescription="Next track" />
+
+        <ImageButton
+            android:id="@+id/widget_btn_repeat"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="@drawable/kova_widget_ctrl_btn"
+            android:padding="9dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/kova_ic_repeat_all"
+            android:contentDescription="Cycle repeat mode" />
+    </LinearLayout>
+
+    <!-- Repeat Mode Pill Selector (Off / All ∞ / One) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="32dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_marginBottom="6dp">
+
+        <TextView
+            android:id="@+id/rep_off"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="28dp"
+            android:layout_marginRight="4dp"
+            android:gravity="center"
+            android:text="Off"
+            android:textSize="10.5sp"
+            android:textStyle="bold"
+            android:textColor="#FFF5F4F8"
+            android:background="@drawable/kova_widget_pill_btn" />
+
+        <TextView
+            android:id="@+id/rep_all"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="28dp"
+            android:layout_marginRight="4dp"
+            android:gravity="center"
+            android:text="All ∞"
+            android:textSize="10.5sp"
+            android:textStyle="bold"
+            android:textColor="#FFF5F4F8"
+            android:background="@drawable/kova_widget_pill_btn" />
+
+        <TextView
+            android:id="@+id/rep_one"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="28dp"
+            android:gravity="center"
+            android:text="One"
+            android:textSize="10.5sp"
+            android:textStyle="bold"
+            android:textColor="#FFF5F4F8"
+            android:background="@drawable/kova_widget_pill_btn" />
     </LinearLayout>
 
     <!-- Subtle 1dp Divider -->
@@ -982,13 +1442,13 @@ fs.writeFileSync(
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:minWidth="240dp"
     android:minHeight="48dp"
-    android:minResizeWidth="180dp"
-    android:minResizeHeight="44dp"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="40dp"
     android:targetCellWidth="4"
     android:targetCellHeight="1"
     android:maxResizeWidth="500dp"
-    android:maxResizeHeight="96dp"
-    android:resizeMode="horizontal"
+    android:maxResizeHeight="560dp"
+    android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen"
     android:updatePeriodMillis="0"
     android:initialLayout="@layout/kova_app_widget_mini"
@@ -1002,12 +1462,12 @@ fs.writeFileSync(
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:minWidth="240dp"
     android:minHeight="120dp"
-    android:minResizeWidth="200dp"
-    android:minResizeHeight="108dp"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="40dp"
     android:targetCellWidth="4"
     android:targetCellHeight="2"
     android:maxResizeWidth="500dp"
-    android:maxResizeHeight="176dp"
+    android:maxResizeHeight="560dp"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen"
     android:updatePeriodMillis="0"
@@ -1022,8 +1482,8 @@ fs.writeFileSync(
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:minWidth="250dp"
     android:minHeight="168dp"
-    android:minResizeWidth="220dp"
-    android:minResizeHeight="140dp"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="40dp"
     android:targetCellWidth="4"
     android:targetCellHeight="3"
     android:maxResizeWidth="500dp"
@@ -1137,6 +1597,7 @@ if (fs.existsSync(manifestPath)) {
             android:label="${appDisplayName} Playlist (4×3)">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.xeno.kova.TOGGLE_QUEUE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -1154,6 +1615,7 @@ if (fs.existsSync(manifestPath)) {
             android:label="${appDisplayName} Compact (4×2)">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.xeno.kova.TOGGLE_QUEUE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -1171,6 +1633,7 @@ if (fs.existsSync(manifestPath)) {
             android:label="${appDisplayName} Mini (4×1)">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.xeno.kova.TOGGLE_QUEUE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -3143,7 +3606,12 @@ public final class KovaWidgetStore {
     private static final String KEY_SOURCE_LABEL = "source_label";
     private static final String KEY_HEADLESS_ACTIVE = "headless_active";
     private static final String KEY_PLAY_INTENT = "play_intent";
+    private static final String KEY_REPEAT_MODE = "repeat_mode";
+    private static final String KEY_REPEAT_COUNT = "repeat_count";
     private static final String KEY_UPDATED_AT = "updated_at_ms";
+    public static final int REPEAT_OFF = 0;
+    public static final int REPEAT_ALL = 1;
+    public static final int REPEAT_ONE = 2;
     private static String lastTracksSig = "";
     private static int lastNotifiedIndex = -1;
 
@@ -3298,6 +3766,18 @@ public final class KovaWidgetStore {
             if (obj.optBoolean("isPlaying", false)) {
                 ed.putBoolean(KEY_PLAY_INTENT, true);
             }
+            boolean repeatChanged = false;
+            if (obj.has("repeatMode")) {
+                int nextRep = Math.max(REPEAT_OFF, Math.min(REPEAT_ONE, obj.optInt("repeatMode", REPEAT_ALL)));
+                repeatChanged = nextRep != sp.getInt(KEY_REPEAT_MODE, REPEAT_ALL);
+                ed.putInt(KEY_REPEAT_MODE, nextRep);
+            }
+            if (obj.has("repeatCount")) {
+                int rawCount = obj.optInt("repeatCount", -1);
+                int normCount = (rawCount == 1 || rawCount == 3 || rawCount == 5 || rawCount == 10 || rawCount == 15) ? rawCount : -1;
+                if (normCount != sp.getInt(KEY_REPEAT_COUNT, -1)) repeatChanged = true;
+                ed.putInt(KEY_REPEAT_COUNT, normCount);
+            }
             if (trackChanged) {
                 ed.remove(KEY_STREAM_URL);
             }
@@ -3314,7 +3794,7 @@ public final class KovaWidgetStore {
                         + " playlist=" + obj.optString("playlistName", "Library")
                 );
             }
-            notifyWidgets(ctx, listChanged);
+            notifyWidgets(ctx, listChanged || repeatChanged);
         } catch (Exception err) {
             KovaBetaLogger.log(ctx, "ERROR", "WIDGET_STORE", "saveSnapshot failed: " + err.getMessage());
         }
@@ -3514,9 +3994,59 @@ public final class KovaWidgetStore {
             out.put("durationSec", sp.getInt(KEY_DURATION_SEC, 0));
             out.put("activeSourceLabel", sp.getString(KEY_SOURCE_LABEL, ""));
             out.put("headlessActive", sp.getBoolean(KEY_HEADLESS_ACTIVE, false));
+            out.put("repeatMode", sp.getInt(KEY_REPEAT_MODE, REPEAT_ALL));
+            out.put("repeatCount", sp.getInt(KEY_REPEAT_COUNT, -1));
             out.put("updatedAt", sp.getLong(KEY_UPDATED_AT, 0L));
         } catch (Exception ignored) {}
         return out.toString();
+    }
+
+    public static int getRepeatMode(Context ctx) {
+        int m = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt(KEY_REPEAT_MODE, REPEAT_ALL);
+        return Math.max(REPEAT_OFF, Math.min(REPEAT_ONE, m));
+    }
+
+    public static void setRepeatMode(Context ctx, int mode) {
+        int clamped = Math.max(REPEAT_OFF, Math.min(REPEAT_ONE, mode));
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_REPEAT_MODE, clamped)
+            .putLong(KEY_UPDATED_AT, System.currentTimeMillis())
+            .apply();
+    }
+
+    public static int cycleRepeatMode(Context ctx) {
+        int cur = getRepeatMode(ctx);
+        int next = (cur + 1) % 3;
+        setRepeatMode(ctx, next);
+        return next;
+    }
+
+    public static int getRepeatCount(Context ctx) {
+        int raw = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt(KEY_REPEAT_COUNT, -1);
+        return (raw == 1 || raw == 3 || raw == 5 || raw == 10 || raw == 15) ? raw : -1;
+    }
+
+    public static void setRepeatCount(Context ctx, int count) {
+        int norm = (count == 1 || count == 3 || count == 5 || count == 10 || count == 15) ? count : -1;
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_REPEAT_COUNT, norm)
+            .putLong(KEY_UPDATED_AT, System.currentTimeMillis())
+            .apply();
+    }
+
+    public static Integer nextOnComplete(int index, int n, int mode) {
+        if (n <= 0) return null;
+        if (mode == REPEAT_ONE) return index;
+        if (mode == REPEAT_ALL) return (index + 1) % n;
+        return (index + 1 < n) ? (index + 1) : null;
+    }
+
+    public static int getRepeatIconRes(int mode) {
+        if (mode == REPEAT_OFF) return R.drawable.kova_ic_repeat_off;
+        if (mode == REPEAT_ONE) return R.drawable.kova_ic_repeat_one;
+        return R.drawable.kova_ic_repeat_all;
     }
 
     public static boolean isPlaying(Context ctx) {
@@ -3691,7 +4221,7 @@ public class KovaWidgetPlaylistService extends RemoteViewsService {
 `,
 );
 
-// 4d. 3 Home-Screen Widget Providers: Mini (4x1), Compact (4x2), and Playlist (4x3+ resizable)
+// 4d. 3 Home-Screen Widget Providers: Mini (4x1), Compact (4x2), Square (2x2), and Playlist (4x3+ resizable)
 fs.writeFileSync(
   path.join(javaPkgDir, 'KovaAppWidgetProvider.java'),
   `package com.xeno.kova;
@@ -3701,11 +4231,35 @@ import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.widget.RemoteViews;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 public class KovaAppWidgetProvider extends AppWidgetProvider {
+    public static final String ACTION_TOGGLE_QUEUE = "com.xeno.kova.TOGGLE_QUEUE";
+
+    enum WidgetSize {
+        STRIP,
+        SQUARE,
+        MEDIUM,
+        LARGE
+    }
+
+    static WidgetSize sizeOf(Bundle o, WidgetSize fallback) {
+        if (o == null) return fallback;
+        int w = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
+        int h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0);
+        if (w <= 0 && h <= 0) return fallback;
+        if (w < 250 && h >= 110) return WidgetSize.SQUARE;
+        if (h >= 250) return WidgetSize.LARGE;
+        if (h >= 110) return WidgetSize.MEDIUM;
+        return WidgetSize.STRIP;
+    }
+
     static PendingIntent serviceActionIntent(Context ctx, String action, int reqCode) {
         Intent i = new Intent(ctx, KovaMediaPlaybackService.class);
         i.setAction(action);
@@ -3717,6 +4271,43 @@ public class KovaAppWidgetProvider extends AppWidgetProvider {
             return PendingIntent.getForegroundService(ctx, reqCode, i, flags);
         }
         return PendingIntent.getService(ctx, reqCode, i, flags);
+    }
+
+    static PendingIntent setRepeatIntent(Context ctx, int mode, int reqCode) {
+        Intent i = new Intent(ctx, KovaMediaPlaybackService.class);
+        i.setAction(KovaMediaPlaybackService.ACTION_SET_REPEAT);
+        i.putExtra("mode", mode);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            flags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            return PendingIntent.getForegroundService(ctx, reqCode, i, flags);
+        }
+        return PendingIntent.getService(ctx, reqCode, i, flags);
+    }
+
+    static PendingIntent toggleQueuePi(Context ctx, Class<?> cls, int appWidgetId) {
+        Intent i = new Intent(ctx, cls);
+        i.setAction(ACTION_TOGGLE_QUEUE);
+        i.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            flags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        return PendingIntent.getBroadcast(ctx, appWidgetId, i, flags);
+    }
+
+    static boolean handleToggleQueue(Context ctx, Intent intent) {
+        if (intent == null || !ACTION_TOGGLE_QUEUE.equals(intent.getAction())) return false;
+        int id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID);
+        if (id != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            SharedPreferences p = ctx.getSharedPreferences("widgets", Context.MODE_PRIVATE);
+            String key = "q" + id;
+            p.edit().putBoolean(key, !p.getBoolean(key, false)).apply();
+        }
+        KovaWidgetStore.notifyWidgets(ctx, true);
+        return true;
     }
 
     static PendingIntent openLibraryIntent(Context ctx, int reqCode) {
@@ -3742,21 +4333,116 @@ public class KovaAppWidgetProvider extends AppWidgetProvider {
         return (int) Math.max(0L, Math.min(1000L, (posMs * 1000L) / totalMs));
     }
 
-    public static void renderWidget(Context ctx, AppWidgetManager mgr, int appWidgetId) {
-        RemoteViews views = new RemoteViews(ctx.getPackageName(), R.layout.kova_app_widget);
+    static void bindRepeatPills(Context ctx, RemoteViews v, int mode, boolean light) {
+        int[] ids = new int[] { R.id.rep_off, R.id.rep_all, R.id.rep_one };
+        int inactiveText = light ? 0xFF231F1A : 0xFFF5F4F8;
+        for (int m = 0; m < ids.length; m++) {
+            boolean on = mode == m;
+            v.setInt(ids[m], "setBackgroundResource", on ? R.drawable.kova_widget_bg_lime : R.drawable.kova_widget_pill_btn);
+            v.setTextColor(ids[m], on ? 0xFF1F2607 : inactiveText);
+            v.setOnClickPendingIntent(ids[m], setRepeatIntent(ctx, m, 220 + m));
+        }
+    }
+
+    static void bindQueue(Context ctx, RemoteViews v, Class<?> cls, int appWidgetId, boolean light) {
+        JSONArray tracks = KovaWidgetStore.getTracks(ctx);
+        int curIdx = KovaWidgetStore.getCurrentIndex(ctx);
+        int mode = KovaWidgetStore.getRepeatMode(ctx);
+        int n = tracks.length();
+        int titleColor = light ? 0xFF231F1A : 0xFFF5F4F8;
+        int artistColor = light ? 0xB0231F1A : 0xB0F5F4F8;
+
+        v.setInt(R.id.queue_root, "setBackgroundResource", light ? R.drawable.kova_widget_bg_cream : R.drawable.kova_widget_bg);
+        v.setInt(R.id.close_queue, "setColorFilter", titleColor);
+        v.setInt(R.id.btn_switch_playlist, "setColorFilter", titleColor);
+        v.setOnClickPendingIntent(R.id.close_queue, toggleQueuePi(ctx, cls, appWidgetId));
+        v.setOnClickPendingIntent(R.id.btn_switch_playlist, serviceActionIntent(ctx, KovaMediaPlaybackService.ACTION_WIDGET_CYCLE_PLAYLIST, 230));
+        bindRepeatPills(ctx, v, mode, light);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            RemoteViews.RemoteCollectionItems.Builder items = new RemoteViews.RemoteCollectionItems.Builder()
+                .setHasStableIds(true)
+                .setViewTypeCount(1);
+            int maxUpcoming = Math.min(20, Math.max(0, n - 1));
+            for (int k = 1; k <= maxUpcoming; k++) {
+                if (mode == KovaWidgetStore.REPEAT_OFF && curIdx + k >= n) break;
+                int j = (curIdx + k) % n;
+                JSONObject item = tracks.optJSONObject(j);
+                if (item == null) continue;
+                RemoteViews row = new RemoteViews(ctx.getPackageName(), R.layout.queue_row);
+                row.setTextViewText(R.id.q_title, item.optString("title", "Track"));
+                row.setTextViewText(R.id.q_artist, item.optString("artist", ""));
+                row.setTextColor(R.id.q_title, titleColor);
+                row.setTextColor(R.id.q_artist, artistColor);
+                Intent fill = new Intent();
+                fill.putExtra("index", j);
+                fill.putExtra("trackIndex", j);
+                row.setOnClickFillInIntent(R.id.q_row, fill);
+                items.addItem((long) j, row);
+            }
+            v.setRemoteAdapter(R.id.queue, items.build());
+        } else {
+            Intent listSvc = new Intent(ctx, KovaWidgetPlaylistService.class);
+            listSvc.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
+            listSvc.setData(Uri.parse(listSvc.toUri(Intent.URI_INTENT_SCHEME)));
+            v.setRemoteAdapter(R.id.queue, listSvc);
+        }
+
+        Intent itemTemplate = new Intent(ctx, KovaMediaPlaybackService.class);
+        itemTemplate.setAction(KovaMediaPlaybackService.ACTION_WIDGET_PLAY_INDEX);
+        int itemFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            itemFlags |= PendingIntent.FLAG_MUTABLE;
+        }
+        PendingIntent itemPi = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+            ? PendingIntent.getForegroundService(ctx, 210, itemTemplate, itemFlags)
+            : PendingIntent.getService(ctx, 210, itemTemplate, itemFlags);
+        v.setPendingIntentTemplate(R.id.queue, itemPi);
+    }
+
+    static void renderForProvider(
+        Context ctx,
+        AppWidgetManager mgr,
+        Class<?> cls,
+        int appWidgetId,
+        WidgetSize defaultSize,
+        int reqBase,
+        boolean light
+    ) {
+        WidgetSize size = sizeOf(mgr.getAppWidgetOptions(appWidgetId), defaultSize);
+        boolean canQueue = (size == WidgetSize.MEDIUM || size == WidgetSize.LARGE);
+        SharedPreferences prefs = ctx.getSharedPreferences("widgets", Context.MODE_PRIVATE);
+        boolean open = canQueue && prefs.getBoolean("q" + appWidgetId, false);
+
+        if (open) {
+            RemoteViews qv = new RemoteViews(ctx.getPackageName(), R.layout.queue_section);
+            bindQueue(ctx, qv, cls, appWidgetId, light);
+            mgr.updateAppWidget(appWidgetId, qv);
+            return;
+        }
+
+        int layoutRes;
+        if (size == WidgetSize.STRIP) {
+            layoutRes = R.layout.kova_app_widget_mini;
+        } else if (size == WidgetSize.SQUARE) {
+            layoutRes = R.layout.kova_app_widget_square;
+        } else if (size == WidgetSize.MEDIUM) {
+            layoutRes = R.layout.kova_app_widget_compact;
+        } else {
+            layoutRes = R.layout.kova_app_widget;
+        }
+
+        RemoteViews views = new RemoteViews(ctx.getPackageName(), layoutRes);
         boolean playing = KovaWidgetStore.isPlaying(ctx);
         String playlist = KovaWidgetStore.getPlaylistName(ctx);
         String title = KovaWidgetStore.getTitle(ctx);
         String artist = KovaWidgetStore.getArtist(ctx);
         long posMs = KovaWidgetStore.getCurrentPositionMs(ctx);
         int durSec = KovaWidgetStore.getDurationSec(ctx);
+        int repeatMode = KovaWidgetStore.getRepeatMode(ctx);
 
-        views.setTextViewText(R.id.widget_playlist_label, playlist);
-        views.setTextViewText(R.id.widget_status_label, playing ? "Playing · Fluid Wave" : "Paused · Tap to play");
         views.setTextViewText(R.id.widget_track_title, title);
         views.setTextViewText(R.id.widget_track_artist, artist);
-        views.setTextViewText(R.id.widget_time_elapsed, formatSec((int) (posMs / 1000L)));
-        views.setTextViewText(R.id.widget_time_total, formatSec(durSec));
         views.setProgressBar(R.id.widget_progress_bar, 1000, computeProgressPermille(posMs, durSec), false);
         views.setImageViewResource(
             R.id.widget_wave_img,
@@ -3766,34 +4452,73 @@ public class KovaAppWidgetProvider extends AppWidgetProvider {
             R.id.widget_btn_play_pause,
             playing ? R.drawable.kova_ic_pause : R.drawable.kova_ic_play
         );
+        views.setImageViewResource(R.id.widget_btn_repeat, KovaWidgetStore.getRepeatIconRes(repeatMode));
 
-        views.setOnClickPendingIntent(R.id.widget_btn_prev, serviceActionIntent(ctx, KovaMediaPlaybackService.ACTION_WIDGET_PREV, 201));
-        views.setOnClickPendingIntent(R.id.widget_btn_play_pause, serviceActionIntent(ctx, KovaMediaPlaybackService.ACTION_WIDGET_PLAY_PAUSE, 202));
-        views.setOnClickPendingIntent(R.id.widget_btn_next, serviceActionIntent(ctx, KovaMediaPlaybackService.ACTION_WIDGET_NEXT, 203));
-        views.setOnClickPendingIntent(R.id.widget_btn_cycle_playlist, serviceActionIntent(ctx, KovaMediaPlaybackService.ACTION_WIDGET_CYCLE_PLAYLIST, 206));
+        views.setOnClickPendingIntent(R.id.widget_btn_prev, serviceActionIntent(ctx, KovaMediaPlaybackService.ACTION_WIDGET_PREV, reqBase + 1));
+        views.setOnClickPendingIntent(R.id.widget_btn_play_pause, serviceActionIntent(ctx, KovaMediaPlaybackService.ACTION_WIDGET_PLAY_PAUSE, reqBase + 2));
+        views.setOnClickPendingIntent(R.id.widget_btn_next, serviceActionIntent(ctx, KovaMediaPlaybackService.ACTION_WIDGET_NEXT, reqBase + 3));
+        views.setOnClickPendingIntent(R.id.widget_btn_repeat, serviceActionIntent(ctx, KovaMediaPlaybackService.ACTION_CYCLE_REPEAT, reqBase + 7));
 
-        PendingIntent openPi = openLibraryIntent(ctx, 204);
-        views.setOnClickPendingIntent(R.id.widget_btn_expand, openPi);
-        views.setOnClickPendingIntent(R.id.widget_banner, openPi);
+        PendingIntent openPi = openLibraryIntent(ctx, reqBase + 4);
+        if (size == WidgetSize.STRIP) {
+            views.setOnClickPendingIntent(R.id.widget_mini_badge, openPi);
+            views.setOnClickPendingIntent(R.id.widget_mini_info, openPi);
+        } else if (size == WidgetSize.SQUARE) {
+            views.setTextViewText(R.id.widget_playlist_label, playlist);
+            views.setOnClickPendingIntent(R.id.widget_banner, openPi);
+        } else if (size == WidgetSize.MEDIUM) {
+            views.setTextViewText(R.id.widget_playlist_label, playlist);
+            views.setTextViewText(R.id.widget_status_label, playing ? "Playing" : "Paused");
+            views.setTextViewText(R.id.widget_time_elapsed, formatSec((int) (posMs / 1000L)));
+            views.setTextViewText(R.id.widget_time_total, formatSec(durSec));
+            views.setOnClickPendingIntent(R.id.widget_btn_cycle_playlist, toggleQueuePi(ctx, cls, appWidgetId));
+            views.setOnClickPendingIntent(R.id.widget_btn_expand, openPi);
+            views.setOnClickPendingIntent(R.id.widget_banner, openPi);
+        } else {
+            views.setTextViewText(R.id.widget_playlist_label, playlist);
+            views.setTextViewText(R.id.widget_status_label, playing ? "Playing · Fluid Wave" : "Paused · Tap to play");
+            views.setTextViewText(R.id.widget_time_elapsed, formatSec((int) (posMs / 1000L)));
+            views.setTextViewText(R.id.widget_time_total, formatSec(durSec));
+            views.setOnClickPendingIntent(R.id.widget_btn_cycle_playlist, toggleQueuePi(ctx, cls, appWidgetId));
+            views.setOnClickPendingIntent(R.id.widget_btn_expand, openPi);
+            views.setOnClickPendingIntent(R.id.widget_banner, openPi);
+            bindRepeatPills(ctx, views, repeatMode, light);
 
-        // Scrollable playlist queue inside widget
-        Intent listSvc = new Intent(ctx, KovaWidgetPlaylistService.class);
-        listSvc.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
-        listSvc.setData(Uri.parse(listSvc.toUri(Intent.URI_INTENT_SCHEME)));
-        views.setRemoteAdapter(R.id.widget_playlist_list, listSvc);
+            // Scrollable playlist queue inside 4x3+ widget (full queue up to 500 tracks)
+            Intent listSvc = new Intent(ctx, KovaWidgetPlaylistService.class);
+            listSvc.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
+            listSvc.setData(Uri.parse(listSvc.toUri(Intent.URI_INTENT_SCHEME)));
+            views.setRemoteAdapter(R.id.widget_playlist_list, listSvc);
 
-        Intent itemTemplate = new Intent(ctx, KovaMediaPlaybackService.class);
-        itemTemplate.setAction(KovaMediaPlaybackService.ACTION_WIDGET_PLAY_INDEX);
-        int itemFlags = PendingIntent.FLAG_UPDATE_CURRENT;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            itemFlags |= PendingIntent.FLAG_MUTABLE;
+            Intent itemTemplate = new Intent(ctx, KovaMediaPlaybackService.class);
+            itemTemplate.setAction(KovaMediaPlaybackService.ACTION_WIDGET_PLAY_INDEX);
+            int itemFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                itemFlags |= PendingIntent.FLAG_MUTABLE;
+            }
+            PendingIntent itemPi = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? PendingIntent.getForegroundService(ctx, reqBase + 5, itemTemplate, itemFlags)
+                : PendingIntent.getService(ctx, reqBase + 5, itemTemplate, itemFlags);
+            views.setPendingIntentTemplate(R.id.widget_playlist_list, itemPi);
         }
-        PendingIntent itemPi = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-            ? PendingIntent.getForegroundService(ctx, 205, itemTemplate, itemFlags)
-            : PendingIntent.getService(ctx, 205, itemTemplate, itemFlags);
-        views.setPendingIntentTemplate(R.id.widget_playlist_list, itemPi);
 
         mgr.updateAppWidget(appWidgetId, views);
+    }
+
+    public static void renderWidget(Context ctx, AppWidgetManager mgr, int appWidgetId) {
+        renderForProvider(ctx, mgr, KovaAppWidgetProvider.class, appWidgetId, WidgetSize.LARGE, 200, false);
+    }
+
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        if (handleToggleQueue(context, intent)) return;
+        super.onReceive(context, intent);
+    }
+
+    @Override
+    public void onAppWidgetOptionsChanged(Context context, AppWidgetManager appWidgetManager, int appWidgetId, Bundle newOptions) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions);
+        renderWidget(context, appWidgetManager, appWidgetId);
     }
 
     @Override
@@ -3810,48 +4535,35 @@ fs.writeFileSync(
   path.join(javaPkgDir, 'KovaCompactWidgetProvider.java'),
   `package com.xeno.kova;
 
-import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
 import android.content.Context;
-import android.widget.RemoteViews;
+import android.content.Intent;
+import android.os.Bundle;
 
 public class KovaCompactWidgetProvider extends AppWidgetProvider {
     public static void renderWidget(Context ctx, AppWidgetManager mgr, int appWidgetId) {
-        RemoteViews views = new RemoteViews(ctx.getPackageName(), R.layout.kova_app_widget_compact);
-        boolean playing = KovaWidgetStore.isPlaying(ctx);
-        String playlist = KovaWidgetStore.getPlaylistName(ctx);
-        String title = KovaWidgetStore.getTitle(ctx);
-        String artist = KovaWidgetStore.getArtist(ctx);
-        long posMs = KovaWidgetStore.getCurrentPositionMs(ctx);
-        int durSec = KovaWidgetStore.getDurationSec(ctx);
-
-        views.setTextViewText(R.id.widget_playlist_label, playlist);
-        views.setTextViewText(R.id.widget_status_label, playing ? "Playing" : "Paused");
-        views.setTextViewText(R.id.widget_track_title, title);
-        views.setTextViewText(R.id.widget_track_artist, artist);
-        views.setTextViewText(R.id.widget_time_elapsed, KovaAppWidgetProvider.formatSec((int) (posMs / 1000L)));
-        views.setTextViewText(R.id.widget_time_total, KovaAppWidgetProvider.formatSec(durSec));
-        views.setProgressBar(R.id.widget_progress_bar, 1000, KovaAppWidgetProvider.computeProgressPermille(posMs, durSec), false);
-        views.setImageViewResource(
-            R.id.widget_wave_img,
-            playing ? R.drawable.kova_ic_wave_fluid : R.drawable.kova_ic_wave_idle
+        KovaAppWidgetProvider.renderForProvider(
+            ctx,
+            mgr,
+            KovaCompactWidgetProvider.class,
+            appWidgetId,
+            KovaAppWidgetProvider.WidgetSize.MEDIUM,
+            300,
+            false
         );
-        views.setImageViewResource(
-            R.id.widget_btn_play_pause,
-            playing ? R.drawable.kova_ic_pause : R.drawable.kova_ic_play
-        );
+    }
 
-        views.setOnClickPendingIntent(R.id.widget_btn_prev, KovaAppWidgetProvider.serviceActionIntent(ctx, KovaMediaPlaybackService.ACTION_WIDGET_PREV, 301));
-        views.setOnClickPendingIntent(R.id.widget_btn_play_pause, KovaAppWidgetProvider.serviceActionIntent(ctx, KovaMediaPlaybackService.ACTION_WIDGET_PLAY_PAUSE, 302));
-        views.setOnClickPendingIntent(R.id.widget_btn_next, KovaAppWidgetProvider.serviceActionIntent(ctx, KovaMediaPlaybackService.ACTION_WIDGET_NEXT, 303));
-        views.setOnClickPendingIntent(R.id.widget_btn_cycle_playlist, KovaAppWidgetProvider.serviceActionIntent(ctx, KovaMediaPlaybackService.ACTION_WIDGET_CYCLE_PLAYLIST, 305));
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        if (KovaAppWidgetProvider.handleToggleQueue(context, intent)) return;
+        super.onReceive(context, intent);
+    }
 
-        PendingIntent openPi = KovaAppWidgetProvider.openLibraryIntent(ctx, 304);
-        views.setOnClickPendingIntent(R.id.widget_btn_expand, openPi);
-        views.setOnClickPendingIntent(R.id.widget_banner, openPi);
-
-        mgr.updateAppWidget(appWidgetId, views);
+    @Override
+    public void onAppWidgetOptionsChanged(Context context, AppWidgetManager appWidgetManager, int appWidgetId, Bundle newOptions) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions);
+        renderWidget(context, appWidgetManager, appWidgetId);
     }
 
     @Override
@@ -3868,42 +4580,35 @@ fs.writeFileSync(
   path.join(javaPkgDir, 'KovaMiniWidgetProvider.java'),
   `package com.xeno.kova;
 
-import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
 import android.content.Context;
-import android.widget.RemoteViews;
+import android.content.Intent;
+import android.os.Bundle;
 
 public class KovaMiniWidgetProvider extends AppWidgetProvider {
     public static void renderWidget(Context ctx, AppWidgetManager mgr, int appWidgetId) {
-        RemoteViews views = new RemoteViews(ctx.getPackageName(), R.layout.kova_app_widget_mini);
-        boolean playing = KovaWidgetStore.isPlaying(ctx);
-        String title = KovaWidgetStore.getTitle(ctx);
-        String artist = KovaWidgetStore.getArtist(ctx);
-        long posMs = KovaWidgetStore.getCurrentPositionMs(ctx);
-        int durSec = KovaWidgetStore.getDurationSec(ctx);
-
-        views.setTextViewText(R.id.widget_track_title, title);
-        views.setTextViewText(R.id.widget_track_artist, artist);
-        views.setProgressBar(R.id.widget_progress_bar, 1000, KovaAppWidgetProvider.computeProgressPermille(posMs, durSec), false);
-        views.setImageViewResource(
-            R.id.widget_wave_img,
-            playing ? R.drawable.kova_ic_wave_fluid : R.drawable.kova_ic_wave_idle
+        KovaAppWidgetProvider.renderForProvider(
+            ctx,
+            mgr,
+            KovaMiniWidgetProvider.class,
+            appWidgetId,
+            KovaAppWidgetProvider.WidgetSize.STRIP,
+            400,
+            false
         );
-        views.setImageViewResource(
-            R.id.widget_btn_play_pause,
-            playing ? R.drawable.kova_ic_pause : R.drawable.kova_ic_play
-        );
+    }
 
-        views.setOnClickPendingIntent(R.id.widget_btn_prev, KovaAppWidgetProvider.serviceActionIntent(ctx, KovaMediaPlaybackService.ACTION_WIDGET_PREV, 401));
-        views.setOnClickPendingIntent(R.id.widget_btn_play_pause, KovaAppWidgetProvider.serviceActionIntent(ctx, KovaMediaPlaybackService.ACTION_WIDGET_PLAY_PAUSE, 402));
-        views.setOnClickPendingIntent(R.id.widget_btn_next, KovaAppWidgetProvider.serviceActionIntent(ctx, KovaMediaPlaybackService.ACTION_WIDGET_NEXT, 403));
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        if (KovaAppWidgetProvider.handleToggleQueue(context, intent)) return;
+        super.onReceive(context, intent);
+    }
 
-        PendingIntent openPi = KovaAppWidgetProvider.openLibraryIntent(ctx, 404);
-        views.setOnClickPendingIntent(R.id.widget_mini_badge, openPi);
-        views.setOnClickPendingIntent(R.id.widget_mini_info, openPi);
-
-        mgr.updateAppWidget(appWidgetId, views);
+    @Override
+    public void onAppWidgetOptionsChanged(Context context, AppWidgetManager appWidgetManager, int appWidgetId, Bundle newOptions) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions);
+        renderWidget(context, appWidgetManager, appWidgetId);
     }
 
     @Override
@@ -3995,6 +4700,8 @@ public class KovaMediaPlaybackService extends Service {
     public static final String ACTION_WIDGET_PREV = "com.xeno.kova.ACTION_WIDGET_PREV";
     public static final String ACTION_WIDGET_PLAY_INDEX = "com.xeno.kova.ACTION_WIDGET_PLAY_INDEX";
     public static final String ACTION_WIDGET_CYCLE_PLAYLIST = "com.xeno.kova.ACTION_WIDGET_CYCLE_PLAYLIST";
+    public static final String ACTION_SET_REPEAT = "com.xeno.kova.ACTION_SET_REPEAT";
+    public static final String ACTION_CYCLE_REPEAT = "com.xeno.kova.ACTION_CYCLE_REPEAT";
     public static final String ACTION_PLAY_NATIVE_STREAM = "com.xeno.kova.ACTION_PLAY_NATIVE_STREAM";
     private static final String DEFAULT_API_HOST = "${allowedApiHost}";
     private static final long WIDGET_TOGGLE_DEBOUNCE_MS = 600L;
@@ -4192,6 +4899,7 @@ public class KovaMediaPlaybackService extends Service {
     private volatile boolean headlessPrepared = false;
     private volatile boolean pendingPauseWhilePreparing = false;
     private volatile int consecutiveErrors = 0;
+    private volatile int repeatsDoneForCurrent = 0;
     private volatile int activeRequestSeq = 0;
     private volatile int lastPrepareReqSeq = -1;
     private volatile int lastPrepareCountForReq = 0;
@@ -6174,8 +6882,8 @@ public class KovaMediaPlaybackService extends Service {
                             cancelHeadlessWatchdogs();
                             stopProgressTick();
                             consecutiveErrors = 0;
-                            KovaBetaLogger.logWithTrace(getApplicationContext(), "INFO", "SVC_PLAYER", "completed", "Completed HLS idx=" + idx + " title=" + title + " advancing to next", effectiveTraceId, null, false);
-                            playHeadlessTrackAt(idx + 1, 0L, true);
+                            KovaBetaLogger.logWithTrace(getApplicationContext(), "INFO", "SVC_PLAYER", "completed", "Completed HLS idx=" + idx + " title=" + title + " resolving repeat transition", effectiveTraceId, null, false);
+                            advanceOnTrackComplete(idx, trackId, title);
                         }
                     }
 
@@ -6251,8 +6959,8 @@ public class KovaMediaPlaybackService extends Service {
                 cancelHeadlessWatchdogs();
                 stopProgressTick();
                 consecutiveErrors = 0;
-                KovaBetaLogger.logWithTrace(getApplicationContext(), "INFO", "SVC_PLAYER", "completed", "Completed idx=" + idx + " title=" + title + " advancing to next", effectiveTraceId, null, false);
-                playHeadlessTrackAt(idx + 1, 0L, true);
+                KovaBetaLogger.logWithTrace(getApplicationContext(), "INFO", "SVC_PLAYER", "completed", "Completed idx=" + idx + " title=" + title + " resolving repeat transition", effectiveTraceId, null, false);
+                advanceOnTrackComplete(idx, trackId, title);
             };
 
             mp.setOnPreparedListener(player -> {
@@ -6391,10 +7099,12 @@ public class KovaMediaPlaybackService extends Service {
             false
         );
         if (consecutiveErrors < 3) {
+            repeatsDoneForCurrent = 0;
             playHeadlessTrackAt(idx + 1, 0L, true);
             return;
         }
         consecutiveErrors = 0;
+        repeatsDoneForCurrent = 0;
         isPlayingState = false;
         headlessActive = false;
         activeHeadlessTrackId = "";
@@ -6402,6 +7112,66 @@ public class KovaMediaPlaybackService extends Service {
         releaseLocks();
         KovaWidgetStore.updateState(getApplicationContext(), false, idx, title, "Tap play to retry");
         promoteForeground(title, "Tap play to retry", false);
+    }
+
+    private void stopQueueAtEnd(int idx, String title) {
+        repeatsDoneForCurrent = 0;
+        isPlayingState = false;
+        headlessActive = false;
+        headlessPreparing = false;
+        activeHeadlessTrackId = "";
+        KovaWidgetStore.setHeadlessActive(getApplicationContext(), false);
+        KovaWidgetStore.setPlayIntent(getApplicationContext(), false);
+        releaseLocks();
+        KovaWidgetStore.updateState(getApplicationContext(), false, idx, title, "Queue finished");
+        promoteForeground(title, "Queue finished", false);
+    }
+
+    private void advanceOnTrackComplete(int idx, String trackId, String title) {
+        int n = KovaWidgetStore.getTracks(getApplicationContext()).length();
+        if (n <= 0) {
+            stopQueueAtEnd(idx, title);
+            return;
+        }
+        int mode = KovaWidgetStore.getRepeatMode(getApplicationContext());
+        int count = KovaWidgetStore.getRepeatCount(getApplicationContext());
+        if (mode == KovaWidgetStore.REPEAT_ONE) {
+            if (count < 0 || repeatsDoneForCurrent < count) {
+                if (count >= 0) repeatsDoneForCurrent += 1;
+                playHeadlessTrackAt(idx, 0L, true);
+                return;
+            }
+            repeatsDoneForCurrent = 0;
+            if (idx + 1 < n) {
+                playHeadlessTrackAt(idx + 1, 0L, true);
+            } else {
+                stopQueueAtEnd(idx, title);
+            }
+            return;
+        }
+        if (mode == KovaWidgetStore.REPEAT_ALL) {
+            if (idx >= n - 1) {
+                if (count >= 0 && repeatsDoneForCurrent >= count) {
+                    stopQueueAtEnd(idx, title);
+                    return;
+                }
+                if (count >= 0) repeatsDoneForCurrent += 1;
+            }
+            Integer next = KovaWidgetStore.nextOnComplete(idx, n, KovaWidgetStore.REPEAT_ALL);
+            if (next == null) {
+                stopQueueAtEnd(idx, title);
+            } else {
+                playHeadlessTrackAt(next, 0L, true);
+            }
+            return;
+        }
+        repeatsDoneForCurrent = 0;
+        Integer next = KovaWidgetStore.nextOnComplete(idx, n, KovaWidgetStore.REPEAT_OFF);
+        if (next == null) {
+            stopQueueAtEnd(idx, title);
+        } else {
+            playHeadlessTrackAt(next, 0L, true);
+        }
     }
 
     private void playHeadlessTrackAt(final int targetIdx, final long startPositionMs, final boolean allowDirect) {
@@ -6519,6 +7289,7 @@ public class KovaMediaPlaybackService extends Service {
             traceId = nextTraceId("ho");
             activeTraceId = traceId;
             activeHeadlessTrackId = trackId != null ? trackId : "";
+            repeatsDoneForCurrent = 0;
             isPlayingState = false;
             headlessActive = true;
             headlessPreparing = true;
@@ -6611,10 +7382,13 @@ public class KovaMediaPlaybackService extends Service {
         int curIdx = KovaWidgetStore.getCurrentIndex(this);
         consecutiveErrors = 0;
         if (ACTION_WIDGET_PLAY_INDEX.equals(action) && explicitIndex >= 0) {
+            repeatsDoneForCurrent = 0;
             playHeadlessTrackAt(explicitIndex, 0L, true);
         } else if (ACTION_WIDGET_NEXT.equals(action) || ACTION_NEXT.equals(action)) {
+            repeatsDoneForCurrent = 0;
             playHeadlessTrackAt(curIdx + 1, 0L, true);
         } else if (ACTION_WIDGET_PREV.equals(action) || ACTION_PREV.equals(action)) {
+            repeatsDoneForCurrent = 0;
             playHeadlessTrackAt(curIdx - 1, 0L, true);
         } else if (ACTION_PAUSE.equals(action)) {
             pausedByTransientFocus = false;
@@ -6948,8 +7722,26 @@ public class KovaMediaPlaybackService extends Service {
         }
         if (ACTION_WIDGET_PLAY_INDEX.equals(action)) {
             promoteForeground(KovaWidgetStore.getTitle(this), "Loading…", false, true);
-            int idx = intent.getIntExtra("trackIndex", -1);
+            int idx = intent.getIntExtra("trackIndex", intent.getIntExtra("index", -1));
             handleCommand(action, idx);
+            return START_STICKY;
+        }
+        if (ACTION_SET_REPEAT.equals(action)) {
+            int mode = intent.getIntExtra("mode", KovaWidgetStore.REPEAT_ALL);
+            KovaWidgetStore.setRepeatMode(this, mode);
+            if (intent.hasExtra("count")) {
+                KovaWidgetStore.setRepeatCount(this, intent.getIntExtra("count", -1));
+            }
+            repeatsDoneForCurrent = 0;
+            KovaBetaLogger.log(getApplicationContext(), "INFO", "SVC_CMD", "set_repeat mode=" + mode);
+            KovaWidgetStore.notifyWidgets(this, true);
+            return START_STICKY;
+        }
+        if (ACTION_CYCLE_REPEAT.equals(action)) {
+            int nextMode = KovaWidgetStore.cycleRepeatMode(this);
+            repeatsDoneForCurrent = 0;
+            KovaBetaLogger.log(getApplicationContext(), "INFO", "SVC_CMD", "cycle_repeat mode=" + nextMode);
+            KovaWidgetStore.notifyWidgets(this, true);
             return START_STICKY;
         }
         if (ACTION_PLAY.equals(action) || ACTION_PAUSE.equals(action) || ACTION_PLAY_PAUSE.equals(action)

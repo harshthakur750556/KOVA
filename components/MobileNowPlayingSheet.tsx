@@ -2,6 +2,8 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { RepeatControlPopover } from './RepeatControlPopover';
+import { formatRepeatBadge, type RepeatCount, type RepeatMode } from '@/lib/repeat-logic';
 import {
   Calendar,
   ChevronDown,
@@ -62,7 +64,9 @@ interface MobileNowPlayingSheetProps {
   currentTime: number;
   duration: number;
   shuffle: boolean;
-  repeat: 'off' | 'all' | 'one';
+  repeat: RepeatMode;
+  repeatCount?: RepeatCount;
+  repeatsDone?: number;
   lyrics: LyricLine[];
   lyricsLoading: boolean;
   lyricsSource: string;
@@ -80,6 +84,8 @@ interface MobileNowPlayingSheetProps {
   onSeek: (sec: number) => void;
   onToggleShuffle: () => void;
   onCycleRepeat: () => void;
+  onSetRepeatMode?: (mode: RepeatMode) => void;
+  onSetRepeatCount?: (count: RepeatCount) => void;
   onToggleLike: (id: string) => void;
   onDownloadOffline: (track: Track) => void;
   onDownloadTrackFile?: (track: Track) => void;
@@ -119,6 +125,8 @@ export function MobileNowPlayingSheet({
   duration,
   shuffle,
   repeat,
+  repeatCount = 'infinite',
+  repeatsDone = 0,
   lyrics,
   lyricsLoading,
   lyricsSource,
@@ -136,6 +144,8 @@ export function MobileNowPlayingSheet({
   onSeek,
   onToggleShuffle,
   onCycleRepeat,
+  onSetRepeatMode,
+  onSetRepeatCount,
   onToggleLike,
   onDownloadOffline,
   onDownloadTrackFile,
@@ -165,6 +175,7 @@ export function MobileNowPlayingSheet({
 }: MobileNowPlayingSheetProps) {
   const [activeTab, setActiveTab] = useState<ControllerTab>('player');
   const [desktopSideTab, setDesktopSideTab] = useState<'lyrics' | 'queue' | 'info'>('lyrics');
+  const [repeatPopoverOpen, setRepeatPopoverOpen] = useState(false);
   const prefersReducedMotion = useReducedMotion();
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
 
@@ -552,16 +563,42 @@ export function MobileNowPlayingSheet({
           <SkipForward className="w-5 h-5 fill-current" />
         </button>
 
-        <button
-          type="button"
-          onClick={onCycleRepeat}
-          aria-label={`Repeat mode: ${repeat}`}
-          className={`w-10 h-10 rounded-full flex items-center justify-center transition cursor-pointer ${
-            repeat !== 'off' ? 'text-[#f08b5f] bg-[#e86f3f]/14' : 'text-[#9d9ca3] hover:text-white'
-          }`}
-        >
-          {repeat === 'one' ? <Repeat1 className="w-[18px] h-[18px]" /> : <Repeat className="w-[18px] h-[18px]" />}
-        </button>
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => {
+              if (onSetRepeatMode && onSetRepeatCount) {
+                setRepeatPopoverOpen((o) => !o);
+              } else {
+                onCycleRepeat();
+              }
+            }}
+            aria-label={`Repeat mode: ${repeat}`}
+            aria-expanded={repeatPopoverOpen}
+            className={`relative w-10 h-10 rounded-full flex items-center justify-center transition cursor-pointer ${
+              repeat !== 'off' ? 'text-[#f08b5f] bg-[#e86f3f]/14' : 'text-[#9d9ca3] hover:text-white'
+            }`}
+          >
+            {repeat === 'one' ? <Repeat1 className="w-[18px] h-[18px]" /> : <Repeat className="w-[18px] h-[18px]" />}
+            {formatRepeatBadge(repeat, repeatCount) && (
+              <span className="absolute -top-0.5 -right-0.5 px-1 min-w-[16px] h-[16px] rounded-full bg-[#c7f249] text-[#1f2607] text-[8.5px] font-bold font-mono flex items-center justify-center leading-none">
+                {formatRepeatBadge(repeat, repeatCount)}
+              </span>
+            )}
+          </button>
+          {onSetRepeatMode && onSetRepeatCount && (
+            <RepeatControlPopover
+              open={repeatPopoverOpen}
+              mode={repeat}
+              count={repeatCount}
+              repeatsDone={repeatsDone}
+              onChangeMode={onSetRepeatMode}
+              onChangeCount={onSetRepeatCount}
+              onClose={() => setRepeatPopoverOpen(false)}
+              align="right"
+            />
+          )}
+        </div>
       </div>
     </div>
   );
