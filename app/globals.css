@@ -312,6 +312,83 @@
   animation: kova-ice-shimmer 7s ease-in-out infinite;
 }
 
+@keyframes kova-repeat-pop-in {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.92);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.015);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes kova-repeat-hero-bump {
+  0% {
+    opacity: 0.4;
+    transform: scale(0.72) translateY(5px);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.1) translateY(-1px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes kova-repeat-glow-breathe {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes kova-repeat-shimmer {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+.kova-repeat-sheet {
+  animation: kova-repeat-pop-in 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kova-repeat-hero-num {
+  animation: kova-repeat-hero-bump 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kova-repeat-aura {
+  animation: kova-repeat-glow-breathe 3.6s ease-in-out infinite;
+}
+
+.kova-repeat-fill-inf {
+  background-size: 200% 100%;
+  animation: kova-repeat-shimmer 2.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kova-repeat-sheet,
+  .kova-repeat-hero-num,
+  .kova-repeat-aura,
+  .kova-repeat-fill-inf {
+    animation: none;
+  }
+}
+
 /* Lightweight rendering utilities for older / low-end GPUs */
 .kova-cv-auto {
   content-visibility: auto;

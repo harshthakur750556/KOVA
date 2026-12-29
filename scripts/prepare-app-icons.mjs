@@ -674,16 +674,222 @@ function renderWidgetPreviewRgba(width = 640, height = 320) {
   return rgba;
 }
 
+function fillCircle(rgba, width, height, cx, cy, r, color, alpha = 1) {
+  const x0 = Math.max(0, Math.floor(cx - r - 2));
+  const x1 = Math.min(width - 1, Math.ceil(cx + r + 2));
+  const y0 = Math.max(0, Math.floor(cy - r - 2));
+  const y1 = Math.min(height - 1, Math.ceil(cy + r + 2));
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy) - r;
+      const cov = Math.max(0, Math.min(1, 0.5 - d));
+      if (cov > 0) setPixelBlend(rgba, width, height, x, y, color[0], color[1], color[2], cov * alpha);
+    }
+  }
+}
+
+function strokeCircle(rgba, width, height, cx, cy, r, strokeW, color, alpha = 1) {
+  const x0 = Math.max(0, Math.floor(cx - r - strokeW - 2));
+  const x1 = Math.min(width - 1, Math.ceil(cx + r + strokeW + 2));
+  const y0 = Math.max(0, Math.floor(cy - r - strokeW - 2));
+  const y1 = Math.min(height - 1, Math.ceil(cy + r + strokeW + 2));
+  const half = strokeW / 2;
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const d = Math.abs(Math.hypot(x + 0.5 - cx, y + 0.5 - cy) - r) - half;
+      const cov = Math.max(0, Math.min(1, 0.5 - d));
+      if (cov > 0) setPixelBlend(rgba, width, height, x, y, color[0], color[1], color[2], cov * alpha);
+    }
+  }
+}
+
+function drawSunsetLandscapeIntoRoundedBox(rgba, width, height, cx, cy, hw, hh, radius) {
+  // Temporary buffer for clean rounded clipping
+  const tmp = Buffer.alloc(width * height * 4);
+  const x0 = Math.max(0, Math.floor(cx - hw - 1));
+  const x1 = Math.min(width - 1, Math.ceil(cx + hw + 1));
+  const y0 = Math.max(0, Math.floor(cy - hh - 1));
+  const y1 = Math.min(height - 1, Math.ceil(cy + hh + 1));
+  const left = cx - hw;
+  const top = cy - hh;
+  const bw = hw * 2;
+  const bh = hh * 2;
+
+  // Indigo sky
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      setPixelBlend(tmp, width, height, x, y, 58, 38, 113, 1);
+    }
+  }
+  // Golden sun
+  fillCircle(tmp, width, height, left + bw * 0.62, top + bh * 0.36, Math.min(bw, bh) * 0.25, [255, 181, 71], 1);
+  // Left coral-pink mountain
+  drawTriangle(
+    tmp, width, height,
+    left - bw * 0.04, top + bh * 1.05,
+    left + bw * 0.28, top + bh * 0.42,
+    left + bw * 0.68, top + bh * 1.05,
+    [223, 74, 116], 1,
+  );
+  // Mid purple ridge
+  drawTriangle(
+    tmp, width, height,
+    left + bw * 0.02, top + bh * 1.06,
+    left + bw * 0.42, top + bh * 0.68,
+    left + bw * 0.84, top + bh * 1.06,
+    [104, 50, 142], 1,
+  );
+  // Right coral-pink mountain
+  drawTriangle(
+    tmp, width, height,
+    left + bw * 0.42, top + bh * 1.05,
+    left + bw * 0.68, top + bh * 0.56,
+    left + bw * 1.05, top + bh * 1.05,
+    [223, 74, 116], 1,
+  );
+
+  // Composite clipped to rounded rect SDF
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const d = roundedRectSdf(x + 0.5, y + 0.5, cx, cy, hw, hh, radius);
+      const cov = Math.max(0, Math.min(1, 0.5 - d));
+      if (cov <= 0) continue;
+      const idx = (y * width + x) * 4;
+      setPixelBlend(rgba, width, height, x, y, tmp[idx], tmp[idx + 1], tmp[idx + 2], cov);
+    }
+  }
+}
+
+function drawSunsetCircle(rgba, width, height, cx, cy, radius) {
+  const tmp = Buffer.alloc(width * height * 4);
+  drawSunsetLandscapeIntoRoundedBox(tmp, width, height, cx, cy, radius, radius, radius);
+  const x0 = Math.max(0, Math.floor(cx - radius - 2));
+  const x1 = Math.min(width - 1, Math.ceil(cx + radius + 2));
+  const y0 = Math.max(0, Math.floor(cy - radius - 2));
+  const y1 = Math.min(height - 1, Math.ceil(cy + radius + 2));
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const idx = (y * width + x) * 4;
+      if (tmp[idx + 3] > 0) {
+        setPixelBlend(rgba, width, height, x, y, tmp[idx], tmp[idx + 1], tmp[idx + 2], tmp[idx + 3] / 255);
+      }
+    }
+  }
+}
+
+function renderTurntableLabelRgba(size = 256) {
+  const rgba = Buffer.alloc(size * size * 4);
+  drawSunsetCircle(rgba, size, size, size / 2, size / 2, size * 0.49);
+  return rgba;
+}
+
+function renderTilesArtRgba(width = 480, height = 340) {
+  const rgba = Buffer.alloc(width * height * 4);
+  drawSunsetLandscapeIntoRoundedBox(rgba, width, height, width / 2, height / 2, width / 2, height / 2, 56);
+  return rgba;
+}
+
+function renderTurntablePreviewRgba(width = 640, height = 320) {
+  const rgba = Buffer.alloc(width * height * 4);
+  // Warm cream card (#F5EFE1)
+  fillRoundedRect(rgba, width, height, width / 2, height / 2, width / 2 - 4, height / 2 - 4, 48, [245, 239, 225], 1);
+  // Subtle cream rim
+  strokeRoundedRect(rgba, width, height, width / 2, height / 2, width / 2 - 4, height / 2 - 4, 48, 2, [35, 31, 26], 0.08);
+
+  // Left: dark vinyl disc with concentric grooves & geometric sunset label
+  const vcx = 160;
+  const vcy = height / 2;
+  fillCircle(rgba, width, height, vcx, vcy, 128, [24, 23, 21], 1);
+  strokeCircle(rgba, width, height, vcx, vcy, 112, 1.5, [255, 255, 255], 0.09);
+  strokeCircle(rgba, width, height, vcx, vcy, 94, 1.5, [255, 255, 255], 0.08);
+  strokeCircle(rgba, width, height, vcx, vcy, 76, 1.5, [255, 255, 255], 0.07);
+  drawSunsetCircle(rgba, width, height, vcx, vcy, 58);
+
+  // Right: mock dark title & muted artist bars
+  fillRoundedRect(rgba, width, height, 430, 102, 112, 12, 6, [31, 28, 24], 0.92);
+  fillRoundedRect(rgba, width, height, 386, 134, 68, 7, 4, [110, 104, 92], 0.72);
+
+  // Right: rounded-square transport buttons (Prev warm, Terracotta Pause, Next warm)
+  const cy = 208;
+  fillRoundedRect(rgba, width, height, 356, cy, 34, 34, 20, [235, 227, 211], 1);
+  fillRoundedRect(rgba, width, height, 349, cy, 2.2, 9.5, 1.2, [35, 31, 26], 0.92);
+  drawTriangle(rgba, width, height, 352, cy, 365, cy - 9.5, 365, cy + 9.5, [35, 31, 26], 0.92);
+
+  fillRoundedRect(rgba, width, height, 444, cy, 42, 42, 22, [206, 63, 31], 1);
+  fillRoundedRect(rgba, width, height, 436, cy, 4.2, 12, 2.4, [255, 255, 255], 1);
+  fillRoundedRect(rgba, width, height, 452, cy, 4.2, 12, 2.4, [255, 255, 255], 1);
+
+  fillRoundedRect(rgba, width, height, 532, cy, 34, 34, 20, [235, 227, 211], 1);
+  drawTriangle(rgba, width, height, 536, cy, 523, cy - 9.5, 523, cy + 9.5, [35, 31, 26], 0.92);
+  fillRoundedRect(rgba, width, height, 539, cy, 2.2, 9.5, 1.2, [35, 31, 26], 0.92);
+
+  return rgba;
+}
+
+function renderTilesPreviewRgba(width = 640, height = 520) {
+  const rgba = Buffer.alloc(width * height * 4);
+  const gap = 14;
+  const pad = 12;
+  const tileW = (width - pad * 2 - gap) / 2;
+  const tileH = 196;
+  const r = 46;
+
+  // Tile 1 (top-left): sunset mountains art
+  drawSunsetLandscapeIntoRoundedBox(rgba, width, height, pad + tileW / 2, pad + tileH / 2, tileW / 2, tileH / 2, r);
+
+  // Tile 2 (top-right): electric lime info tile (#DEFC5D)
+  const limeCx = pad + tileW + gap + tileW / 2;
+  const limeCy = pad + tileH / 2;
+  fillRoundedRect(rgba, width, height, limeCx, limeCy, tileW / 2, tileH / 2, r, [222, 252, 93], 1);
+  fillRoundedRect(rgba, width, height, limeCx - 30, limeCy + 34, 96, 11, 5.5, [22, 26, 6], 0.92);
+  fillRoundedRect(rgba, width, height, limeCx - 66, limeCy + 60, 60, 6.5, 3.5, [61, 70, 22], 0.78);
+
+  // Tile 3 (bottom-left): soft lavender equalizer tile (#C2B2FF)
+  const lavCx = pad + tileW / 2;
+  const lavCy = pad + tileH + gap + tileH / 2;
+  fillRoundedRect(rgba, width, height, lavCx, lavCy, tileW / 2, tileH / 2, r, [194, 178, 255], 1);
+  const barHeights = [52, 36, 24, 62, 20, 28];
+  const barBaseY = lavCy + 56;
+  for (let i = 0; i < barHeights.length; i++) {
+    const bx = lavCx - 98 + i * 39;
+    const bh = barHeights[i];
+    fillRoundedRect(rgba, width, height, bx, barBaseY - bh / 2, 13, bh / 2, 6, [28, 20, 74], 1);
+  }
+
+  // Tile 4 (bottom-right): coral-orange oval play/pause tile (#FF784E)
+  const coralCx = pad + tileW + gap + tileW / 2;
+  const coralCy = pad + tileH + gap + tileH / 2;
+  fillRoundedRect(rgba, width, height, coralCx, coralCy, tileW / 2, tileH / 2, tileH / 2, [255, 120, 78], 1);
+  fillRoundedRect(rgba, width, height, coralCx - 12, coralCy, 6.5, 24, 3.5, [56, 14, 2], 0.95);
+  fillRoundedRect(rgba, width, height, coralCx + 12, coralCy, 6.5, 24, 3.5, [56, 14, 2], 0.95);
+
+  // Bottom dark pill dock strip
+  const dockY = pad + tileH * 2 + gap * 2 + 34;
+  fillRoundedRect(rgba, width, height, width / 2, dockY, width / 2 - pad, 34, 34, [24, 24, 29], 1);
+  strokeRoundedRect(rgba, width, height, width / 2, dockY, width / 2 - pad, 34, 34, 1.5, [255, 255, 255], 0.1);
+  const dockXs = [108, 248, 392, 532];
+  for (const dx of dockXs) {
+    fillRoundedRect(rgba, width, height, dx, dockY, 22, 20, 12, [255, 255, 255], 0.08);
+    fillRoundedRect(rgba, width, height, dx, dockY, 8, 2.5, 1.2, [245, 244, 248], 0.72);
+  }
+
+  return rgba;
+}
+
 writePng(path.join(androidDir, 'splash.png'), 720, 1280, {
   shape: 'square',
   paddingRatio: 0.34,
 });
 
-const widgetPreviewPath = path.join(androidDir, 'drawable-nodpi', 'kova_widget_preview.png');
-fs.mkdirSync(path.dirname(widgetPreviewPath), { recursive: true });
-fs.writeFileSync(widgetPreviewPath, encodePngRgba(640, 320, renderWidgetPreviewRgba(640, 320)));
+const nodpiDir = path.join(androidDir, 'drawable-nodpi');
+fs.mkdirSync(nodpiDir, { recursive: true });
+fs.writeFileSync(path.join(nodpiDir, 'kova_turntable_preview.png'), encodePngRgba(640, 320, renderTurntablePreviewRgba(640, 320)));
+fs.writeFileSync(path.join(nodpiDir, 'kova_tiles_preview.png'), encodePngRgba(640, 520, renderTilesPreviewRgba(640, 520)));
+fs.writeFileSync(path.join(nodpiDir, 'kova_turntable_art_default.png'), encodePngRgba(256, 256, renderTurntableLabelRgba(256)));
+fs.writeFileSync(path.join(nodpiDir, 'kova_tiles_art_default.png'), encodePngRgba(480, 340, renderTilesArtRgba(480, 340)));
 
 console.log(
-  `Generated KOVA desktop (.ico, .png, Linux icon set), Android adaptive icons${isBetaClone ? ' (BETA CLONE BADGE)' : ''}, and widget preview PNG in build/icons/.`,
+  `Generated KOVA desktop (.ico, .png, Linux icon set), Android adaptive icons${isBetaClone ? ' (BETA CLONE BADGE)' : ''}, Turntable & Tiles previews and default artworks in build/icons/.`,
 );
+
 

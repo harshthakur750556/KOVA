@@ -99,11 +99,12 @@ jobs:
       apk_version_code: ${{ steps.meta.outputs.apk_version_code }}
       apk_build_date: ${{ steps.meta.outputs.apk_build_date }}
       apk_file_name: ${{ steps.meta.outputs.apk_file_name }}
-      apk_latest_alias: ${{ steps.meta.outputs.apk_latest_alias }}
       apk_package_name: ${{ steps.meta.outputs.apk_package_name }}
       apk_beta_file_name: ${{ steps.meta.outputs.apk_beta_file_name }}
-      apk_beta_latest_alias: ${{ steps.meta.outputs.apk_beta_latest_alias }}
       apk_beta_package_name: ${{ steps.meta.outputs.apk_beta_package_name }}
+      win_setup_file_name: ${{ steps.meta.outputs.win_setup_file_name }}
+      win_portable_file_name: ${{ steps.meta.outputs.win_portable_file_name }}
+      linux_deb_file_name: ${{ steps.meta.outputs.linux_deb_file_name }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -205,12 +206,14 @@ jobs:
           APK_VERSION_CODE=$((1000 + RUN_NUMBER))
 
           APK_FILE_NAME="KOVA-android-v${APK_VERSION_NAME}.apk"
-          APK_LATEST_ALIAS="KOVA-android-latest.apk"
           APK_PACKAGE_NAME="com.xeno.kova"
 
           APK_BETA_FILE_NAME="KOVA-beta-android-v${APK_VERSION_NAME}.apk"
-          APK_BETA_LATEST_ALIAS="KOVA-beta-android-latest.apk"
           APK_BETA_PACKAGE_NAME="com.xeno.kova.beta"
+
+          WIN_SETUP_FILE_NAME="KOVA-Setup-v${APK_VERSION_NAME}.exe"
+          WIN_PORTABLE_FILE_NAME="KOVA-Portable-v${APK_VERSION_NAME}.exe"
+          LINUX_DEB_FILE_NAME="KOVA-linux-amd64-v${APK_VERSION_NAME}.deb"
 
           echo "checkout_ref=${SHA}" >> "$GITHUB_OUTPUT"
           echo "lock_updated=${UPDATED}" >> "$GITHUB_OUTPUT"
@@ -224,17 +227,21 @@ jobs:
           echo "apk_version_code=${APK_VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "apk_build_date=${BUILD_DATE}" >> "$GITHUB_OUTPUT"
           echo "apk_file_name=${APK_FILE_NAME}" >> "$GITHUB_OUTPUT"
-          echo "apk_latest_alias=${APK_LATEST_ALIAS}" >> "$GITHUB_OUTPUT"
           echo "apk_package_name=${APK_PACKAGE_NAME}" >> "$GITHUB_OUTPUT"
           echo "apk_beta_file_name=${APK_BETA_FILE_NAME}" >> "$GITHUB_OUTPUT"
-          echo "apk_beta_latest_alias=${APK_BETA_LATEST_ALIAS}" >> "$GITHUB_OUTPUT"
           echo "apk_beta_package_name=${APK_BETA_PACKAGE_NAME}" >> "$GITHUB_OUTPUT"
+          echo "win_setup_file_name=${WIN_SETUP_FILE_NAME}" >> "$GITHUB_OUTPUT"
+          echo "win_portable_file_name=${WIN_PORTABLE_FILE_NAME}" >> "$GITHUB_OUTPUT"
+          echo "linux_deb_file_name=${LINUX_DEB_FILE_NAME}" >> "$GITHUB_OUTPUT"
 
           {
             echo "### KOVA Pipeline Plan"
             echo "- Commit: \`${SHA:0:7}\`"
-            echo "- Stable Android APK: \`${BUILD_APK}\` · \`v${APK_VERSION_NAME}\` (code \`${APK_VERSION_CODE}\`, \`${APK_PACKAGE_NAME}\`)"
-            echo "- Developer Beta APK: \`${BUILD_BETA_APK}\` · \`v${APK_VERSION_NAME}\` (code \`${APK_VERSION_CODE}\`, \`${APK_BETA_PACKAGE_NAME}\`, logs + feature registry)"
+            echo "- Version: \`v${APK_VERSION_NAME}\` (code \`${APK_VERSION_CODE}\`)"
+            echo "- Stable Android APK: \`${BUILD_APK}\` · \`${APK_FILE_NAME}\` (\`${APK_PACKAGE_NAME}\`)"
+            echo "- Developer Beta APK: \`${BUILD_BETA_APK}\` · \`${APK_BETA_FILE_NAME}\` (\`${APK_BETA_PACKAGE_NAME}\`)"
+            echo "- Windows Desktop: \`${BUILD_DESKTOP}\` · \`${WIN_SETUP_FILE_NAME}\`, \`${WIN_PORTABLE_FILE_NAME}\`"
+            echo "- Linux Desktop: \`${BUILD_DESKTOP}\` · \`${LINUX_DEB_FILE_NAME}\`"
             echo "- Release tag: \`${TAG}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -368,18 +375,20 @@ jobs:
         shell: pwsh
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          WIN_SETUP_FILE_NAME: ${{ needs.reset-bun-lock.outputs.win_setup_file_name }}
+          WIN_PORTABLE_FILE_NAME: ${{ needs.reset-bun-lock.outputs.win_portable_file_name }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           node scripts/prepare-app-icons.mjs
-          npx electron-builder --win nsis portable --x64 --config electron-builder.yml "-c.electronVersion=$env:ELECTRON_VERSION" --publish never
+          npx electron-builder --win nsis portable --x64 --config electron-builder.yml "-c.electronVersion=$env:ELECTRON_VERSION" "-c.nsis.artifactName=$env:WIN_SETUP_FILE_NAME" "-c.portable.artifactName=$env:WIN_PORTABLE_FILE_NAME" --publish never
           Get-ChildItem dist-desktop
       - uses: actions/upload-artifact@v4
         with:
           name: kova-windows-exe
           path: |
-            dist-desktop/KOVA-Setup-latest.exe
-            dist-desktop/KOVA-Portable-latest.exe
+            dist-desktop/KOVA-Setup-v*.exe
+            dist-desktop/KOVA-Portable-v*.exe
           if-no-files-found: error
 
   build-linux-deb:
@@ -407,15 +416,17 @@ jobs:
           npm run build
           node scripts/prepare-standalone-desktop.mjs
       - name: Package Standalone Linux Debian (.deb)
+        env:
+          LINUX_DEB_FILE_NAME: ${{ needs.reset-bun-lock.outputs.linux_deb_file_name }}
         run: |
           set -euo pipefail
           node scripts/prepare-app-icons.mjs
-          npx electron-builder --linux deb --x64 --config electron-builder.yml "-c.electronVersion=${ELECTRON_VERSION}" --publish never
+          npx electron-builder --linux deb --x64 --config electron-builder.yml "-c.electronVersion=${ELECTRON_VERSION}" "-c.linux.artifactName=${LINUX_DEB_FILE_NAME}" --publish never
           ls -lh dist-desktop/
       - uses: actions/upload-artifact@v4
         with:
           name: kova-linux-deb
-          path: dist-desktop/KOVA-linux-amd64-latest.deb
+          path: dist-desktop/KOVA-linux-amd64-v*.deb
           if-no-files-found: error
 
   build-android-apk:
@@ -535,7 +546,6 @@ jobs:
           APK_VERSION_CODE: ${{ needs.reset-bun-lock.outputs.apk_version_code }}
           APK_BUILD_DATE: ${{ needs.reset-bun-lock.outputs.apk_build_date }}
           APK_FILE_NAME: ${{ needs.reset-bun-lock.outputs.apk_file_name }}
-          APK_LATEST_ALIAS: ${{ needs.reset-bun-lock.outputs.apk_latest_alias }}
           APK_PACKAGE_NAME: ${{ needs.reset-bun-lock.outputs.apk_package_name }}
           IS_BETA_CLONE: 'false'
           PERSISTENT_KEYSTORE: ${{ steps.signing.outputs.persistent }}
@@ -573,7 +583,7 @@ jobs:
             echo "Verifying APK signature with $BUILD_TOOLS_DIR/apksigner..."
             VERIFY_OUT="$("$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 24 --verbose --print-certs "$APK_FILE")"
             printf '%s\n' "$VERIFY_OUT"
-            SIGNING_CERT_SHA256="$(printf '%s\n' "$VERIFY_OUT" | sed -nE 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*/\1/p' | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+            SIGNING_CERT_SHA256="$(printf '%s\n' "$VERIFY_OUT" | sed -nE 's/^[[:space:]]*Signer #1 certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*/\1/ip' | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
             if ! printf '%s' "$SIGNING_CERT_SHA256" | grep -Eq '^[0-9a-f]{64}$'; then
               echo "::warning::Could not parse 64-char hex signingCertSha256 from apksigner output."
               SIGNING_CERT_SHA256=""
@@ -591,7 +601,6 @@ jobs:
           fi
           mkdir -p ../dist-android
           cp "$APK_FILE" "../dist-android/${APK_FILE_NAME}"
-          cp "$APK_FILE" "../dist-android/${APK_LATEST_ALIAS}"
           APK_RELEASE_NOTES="$(git -C .. log -1 --pretty=%s 2>/dev/null || true)"
           export APK_RELEASE_NOTES SIGNING_CERT_SHA256
           node -e "
@@ -609,7 +618,6 @@ jobs:
               versionCode: Number(process.env.APK_VERSION_CODE),
               buildDate: process.env.APK_BUILD_DATE,
               fileName: process.env.APK_FILE_NAME,
-              latestAlias: process.env.APK_LATEST_ALIAS,
               packageName: process.env.APK_PACKAGE_NAME,
               isBetaClone: false,
               channel: 'stable',
@@ -745,7 +753,6 @@ jobs:
           APK_VERSION_CODE: ${{ needs.reset-bun-lock.outputs.apk_version_code }}
           APK_BUILD_DATE: ${{ needs.reset-bun-lock.outputs.apk_build_date }}
           APK_FILE_NAME: ${{ needs.reset-bun-lock.outputs.apk_beta_file_name }}
-          APK_LATEST_ALIAS: ${{ needs.reset-bun-lock.outputs.apk_beta_latest_alias }}
           APK_PACKAGE_NAME: ${{ needs.reset-bun-lock.outputs.apk_beta_package_name }}
           IS_BETA_CLONE: 'true'
           PERSISTENT_KEYSTORE: ${{ steps.signing.outputs.persistent }}
@@ -780,7 +787,7 @@ jobs:
             fi
             VERIFY_OUT="$("$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 24 --verbose --print-certs "$APK_FILE")"
             printf '%s\n' "$VERIFY_OUT"
-            SIGNING_CERT_SHA256="$(printf '%s\n' "$VERIFY_OUT" | sed -nE 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*/\1/p' | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+            SIGNING_CERT_SHA256="$(printf '%s\n' "$VERIFY_OUT" | sed -nE 's/^[[:space:]]*Signer #1 certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+).*/\1/ip' | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
             if ! printf '%s' "$SIGNING_CERT_SHA256" | grep -Eq '^[0-9a-f]{64}$'; then
               echo "::warning::Could not parse 64-char hex signingCertSha256 from Beta apksigner output."
               SIGNING_CERT_SHA256=""
@@ -790,7 +797,6 @@ jobs:
           fi
           mkdir -p ../dist-android-beta
           cp "$APK_FILE" "../dist-android-beta/${APK_FILE_NAME}"
-          cp "$APK_FILE" "../dist-android-beta/${APK_LATEST_ALIAS}"
           APK_RELEASE_NOTES="$(git -C .. log -1 --pretty=%s 2>/dev/null || true)"
           export APK_RELEASE_NOTES SIGNING_CERT_SHA256
           node -e "
@@ -808,7 +814,6 @@ jobs:
               versionCode: Number(process.env.APK_VERSION_CODE),
               buildDate: process.env.APK_BUILD_DATE,
               fileName: process.env.APK_FILE_NAME,
-              latestAlias: process.env.APK_LATEST_ALIAS,
               packageName: process.env.APK_PACKAGE_NAME,
               isBetaClone: true,
               channel: 'beta_dev',
@@ -843,14 +848,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
-          if [ -f release-assets/kova-windows-exe/KOVA-Setup-latest.exe ]; then
-            cp release-assets/kova-windows-exe/KOVA-Setup-latest.exe out/
+          if [ -d release-assets/kova-windows-exe ]; then
+            cp release-assets/kova-windows-exe/*.exe out/ 2>/dev/null || true
           fi
-          if [ -f release-assets/kova-windows-exe/KOVA-Portable-latest.exe ]; then
-            cp release-assets/kova-windows-exe/KOVA-Portable-latest.exe out/
-          fi
-          if [ -f release-assets/kova-linux-deb/KOVA-linux-amd64-latest.deb ]; then
-            cp release-assets/kova-linux-deb/KOVA-linux-amd64-latest.deb out/
+          if [ -d release-assets/kova-linux-deb ]; then
+            cp release-assets/kova-linux-deb/*.deb out/ 2>/dev/null || true
           fi
           if [ -d release-assets/kova-android-apk ]; then
             cp release-assets/kova-android-apk/* out/
@@ -864,6 +866,8 @@ jobs:
           if [ -d release-assets/kova-media-tools-windows ]; then
             (cd release-assets/kova-media-tools-windows && zip -r ../../out/kova-media-tools-windows.zip .)
           fi
+          # Ensure no unversioned -latest binary aliases ever slip into releases
+          rm -f out/*-latest.apk out/*-latest.exe out/*-latest.deb
           ls -lh out/
       - name: Publish Release & Replace Stale Installers
         env:
@@ -874,6 +878,11 @@ jobs:
           APK_VERSION_CODE: ${{ needs.reset-bun-lock.outputs.apk_version_code }}
           APK_FILE_NAME: ${{ needs.reset-bun-lock.outputs.apk_file_name }}
           APK_BETA_FILE_NAME: ${{ needs.reset-bun-lock.outputs.apk_beta_file_name }}
+          WIN_SETUP_FILE_NAME: ${{ needs.reset-bun-lock.outputs.win_setup_file_name }}
+          WIN_PORTABLE_FILE_NAME: ${{ needs.reset-bun-lock.outputs.win_portable_file_name }}
+          LINUX_DEB_FILE_NAME: ${{ needs.reset-bun-lock.outputs.linux_deb_file_name }}
+          WIN_RESULT: ${{ needs.build-windows-exe.result }}
+          LINUX_RESULT: ${{ needs.build-linux-deb.result }}
           STABLE_RESULT: ${{ needs.build-android-apk.result }}
           BETA_RESULT: ${{ needs.build-android-apk-beta.result }}
         run: |
@@ -884,7 +893,7 @@ jobs:
             echo "Error: No release assets found in out/"
             exit 1
           fi
-          TITLE="KOVA ${RELEASE_TAG} · Android v${APK_VERSION_NAME} (Stable + Beta)"
+          TITLE="KOVA ${RELEASE_TAG} · v${APK_VERSION_NAME}"
           NOTES_LINES=()
           if [ "$STABLE_RESULT" = "success" ]; then
             NOTES_LINES+=("- **Stable APK (\`com.xeno.kova\`)**: **v${APK_VERSION_NAME}** (code \`${APK_VERSION_CODE}\`, file \`${APK_FILE_NAME}\`)")
@@ -892,15 +901,24 @@ jobs:
           if [ "$BETA_RESULT" = "success" ]; then
             NOTES_LINES+=("- **Developer Beta APK (\`com.xeno.kova.beta\`)**: **v${APK_VERSION_NAME}** (code \`${APK_VERSION_CODE}\`, file \`${APK_BETA_FILE_NAME}\`) — includes log creation, native crash log vault & live Feature Registry")
           fi
+          if [ "$WIN_RESULT" = "success" ]; then
+            NOTES_LINES+=("- **Windows (x64)**: **v${APK_VERSION_NAME}** (\`${WIN_SETUP_FILE_NAME}\`, \`${WIN_PORTABLE_FILE_NAME}\`)")
+          fi
+          if [ "$LINUX_RESULT" = "success" ]; then
+            NOTES_LINES+=("- **Linux Debian (amd64)**: **v${APK_VERSION_NAME}** (\`${LINUX_DEB_FILE_NAME}\`)")
+          fi
           NOTES="$(printf '%s\n' "${NOTES_LINES[@]}")"
           if [ -z "$NOTES" ]; then
-            NOTES="KOVA ${RELEASE_TAG} installers"
+            NOTES="KOVA ${RELEASE_TAG} installers (v${APK_VERSION_NAME})"
           fi
           if [ "$RELEASE_TAG" = "latest" ]; then
             gh release delete "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
             gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${RELEASE_TAG}" >/dev/null 2>&1 || true
             gh release create "$RELEASE_TAG" "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --target "$TARGET_SHA" --title "$TITLE" --notes "$NOTES" --generate-notes --latest
           elif gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            for legacy in KOVA-android-latest.apk KOVA-beta-android-latest.apk KOVA-Setup-latest.exe KOVA-Portable-latest.exe KOVA-linux-amd64-latest.deb; do
+              gh release delete-asset "$RELEASE_TAG" "$legacy" --repo "$GITHUB_REPOSITORY" --yes 2>/dev/null || true
+            done
             gh release upload "$RELEASE_TAG" "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
             gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --notes "$NOTES" --draft=false --latest
           else

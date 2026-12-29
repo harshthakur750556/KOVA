@@ -172,7 +172,25 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  // 4. Probe canonical GitHub latest download URL before redirecting (avoid blind 404s)
+  // 4. For Android targets, resolve exact versioned+dated APK URL from canonical manifest before generic filename fallback
+  if (spec.id === 'android_apk' || spec.id === 'android_beta_apk') {
+    const { fetchCanonicalAndroidManifest } = await import('@/lib/release-links');
+    const manifest = await fetchCanonicalAndroidManifest({
+      repo: DEFAULT_REPO,
+      isBeta: spec.id === 'android_beta_apk',
+      fallbackFileName: spec.defaultFileName,
+      fallbackDownloadUrl: null,
+      timeoutMs: 3000,
+    });
+    if (manifest?.downloadUrl) {
+      return NextResponse.redirect(manifest.downloadUrl, {
+        status: 302,
+        headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' },
+      });
+    }
+  }
+
+  // 5. Probe canonical GitHub latest download URL before redirecting (avoid blind 404s)
   const canonicalUrl = buildCanonicalLatestDownloadUrl(DEFAULT_REPO, spec.defaultFileName);
   if (await isUrlReachable(canonicalUrl)) {
     return NextResponse.redirect(canonicalUrl, {

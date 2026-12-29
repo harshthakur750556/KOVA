@@ -11,6 +11,7 @@ import {
   getReleaseTargetSpec,
   isNewerAndroidRelease,
   parseAndroidVersionFromAssetName,
+  parseVersionFromAssetName,
   parseAndroidVersionManifest,
   readEnvReleaseOverrides,
   resolveReleaseTargets,
@@ -557,3 +558,113 @@ test('fetchDirectGitHubReleaseFallback isolates channels when a canonical manife
   assert.equal(result.androidVersion?.versionName, '0.1.40-2026.12.29');
   assert.equal(result.androidBetaVersion, null);
 });
+
+test('parseVersionFromAssetName supports apk, exe, and deb and prefers versioned+dated files over -latest aliases', () => {
+  assert.deepEqual(parseVersionFromAssetName('KOVA-Setup-v0.1.42-2026.12.29.exe'), {
+    versionName: '0.1.42-2026.12.29',
+    versionCode: 1042,
+    buildDate: '2026.12.29',
+  });
+  assert.deepEqual(parseVersionFromAssetName('KOVA-Portable-v0.1.42-2026.12.29.exe'), {
+    versionName: '0.1.42-2026.12.29',
+    versionCode: 1042,
+    buildDate: '2026.12.29',
+  });
+  assert.deepEqual(parseVersionFromAssetName('KOVA-linux-amd64-v0.1.42-2026.12.29.deb'), {
+    versionName: '0.1.42-2026.12.29',
+    versionCode: 1042,
+    buildDate: '2026.12.29',
+  });
+  assert.deepEqual(parseVersionFromAssetName('KOVA-beta-android-v0.1.42-2026.12.29.apk'), {
+    versionName: '0.1.42-2026.12.29',
+    versionCode: 1042,
+    buildDate: '2026.12.29',
+  });
+  assert.equal(parseVersionFromAssetName('KOVA-Setup-latest.exe'), null);
+  assert.equal(parseVersionFromAssetName('KOVA-linux-amd64-latest.deb'), null);
+
+  const mixedRelease = {
+    id: 77,
+    tag_name: 'latest',
+    published_at: '2026-12-29T16:00:00Z',
+    assets: [
+      {
+        name: 'KOVA-Setup-latest.exe',
+        browser_download_url: `https://github.com/${TEST_REPO}/releases/download/latest/KOVA-Setup-latest.exe`,
+        size: 84_000_000,
+        updated_at: '2026-12-29T16:00:05Z',
+      },
+      {
+        name: 'KOVA-Setup-v0.1.42-2026.12.29.exe',
+        browser_download_url: `https://github.com/${TEST_REPO}/releases/download/latest/KOVA-Setup-v0.1.42-2026.12.29.exe`,
+        size: 84_000_000,
+        updated_at: '2026-12-29T16:00:00Z',
+      },
+      {
+        name: 'KOVA-linux-amd64-latest.deb',
+        browser_download_url: `https://github.com/${TEST_REPO}/releases/download/latest/KOVA-linux-amd64-latest.deb`,
+        size: 62_000_000,
+        updated_at: '2026-12-29T16:00:05Z',
+      },
+      {
+        name: 'KOVA-linux-amd64-v0.1.42-2026.12.29.deb',
+        browser_download_url: `https://github.com/${TEST_REPO}/releases/download/latest/KOVA-linux-amd64-v0.1.42-2026.12.29.deb`,
+        size: 62_000_000,
+        updated_at: '2026-12-29T16:00:00Z',
+      },
+      {
+        name: 'KOVA-android-latest.apk',
+        browser_download_url: `https://github.com/${TEST_REPO}/releases/download/latest/KOVA-android-latest.apk`,
+        size: 26_000_000,
+        updated_at: '2026-12-29T16:00:05Z',
+      },
+      {
+        name: 'KOVA-android-v0.1.42-2026.12.29.apk',
+        browser_download_url: `https://github.com/${TEST_REPO}/releases/download/latest/KOVA-android-v0.1.42-2026.12.29.apk`,
+        size: 26_000_000,
+        updated_at: '2026-12-29T16:00:00Z',
+      },
+      {
+        name: 'KOVA-beta-android-latest.apk',
+        browser_download_url: `https://github.com/${TEST_REPO}/releases/download/latest/KOVA-beta-android-latest.apk`,
+        size: 27_000_000,
+        updated_at: '2026-12-29T16:00:05Z',
+      },
+      {
+        name: 'KOVA-beta-android-v0.1.42-2026.12.29.apk',
+        browser_download_url: `https://github.com/${TEST_REPO}/releases/download/latest/KOVA-beta-android-v0.1.42-2026.12.29.apk`,
+        size: 27_000_000,
+        updated_at: '2026-12-29T16:00:00Z',
+      },
+    ],
+  };
+
+  assert.equal(
+    selectPreferredAssetForTarget([mixedRelease], getReleaseTargetSpec('windows_exe')!)?.asset.name,
+    'KOVA-Setup-v0.1.42-2026.12.29.exe',
+  );
+  assert.equal(
+    selectPreferredAssetForTarget([mixedRelease], getReleaseTargetSpec('linux_deb')!)?.asset.name,
+    'KOVA-linux-amd64-v0.1.42-2026.12.29.deb',
+  );
+  assert.equal(
+    selectPreferredAssetForTarget([mixedRelease], getReleaseTargetSpec('android_apk')!)?.asset.name,
+    'KOVA-android-v0.1.42-2026.12.29.apk',
+  );
+  assert.equal(
+    selectPreferredAssetForTarget([mixedRelease], getReleaseTargetSpec('android_beta_apk')!)?.asset.name,
+    'KOVA-beta-android-v0.1.42-2026.12.29.apk',
+  );
+
+  const freshest = selectFreshestReleaseAndAssets([mixedRelease]);
+  const resolved = resolveReleaseTargets({
+    repo: TEST_REPO,
+    assets: freshest.freshestAssets,
+    assetReleaseUrls: freshest.assetReleaseUrls,
+  });
+  assert.equal(resolved.find((t) => t.id === 'windows_exe')?.versionLabel, 'v0.1.42-2026.12.29');
+  assert.equal(resolved.find((t) => t.id === 'linux_deb')?.versionLabel, 'v0.1.42-2026.12.29');
+  assert.equal(resolved.find((t) => t.id === 'android_apk')?.versionLabel, 'v0.1.42-2026.12.29');
+  assert.equal(resolved.find((t) => t.id === 'android_beta_apk')?.versionLabel, 'v0.1.42-2026.12.29');
+});
+

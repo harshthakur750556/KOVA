@@ -128,6 +128,29 @@ export function buildGitHubWorkflowUrl(repo: string): string {
   return `https://github.com/${cleanRepo}/actions/workflows/kova-pipeline.yml`;
 }
 
+export function parseVersionFromAssetName(fileName: string | null | undefined): {
+  versionName: string;
+  versionCode: number | null;
+  buildDate: string | null;
+} | null {
+  const clean = (fileName || '').trim();
+  if (!clean || !/\.(apk|exe|msi|deb)$/i.test(clean)) return null;
+  // Matches KOVA-android-v0.1.42-2026.12.22.apk, KOVA-Setup-v0.1.42-2026.12.22.exe, KOVA-linux-amd64-v0.1.42-2026.12.22.deb
+  const merged = /v?(\d+\.\d+\.\d+)-(\d{4}\.\d{2}\.\d{2})\.(apk|exe|msi|deb)$/i.exec(clean);
+  if (merged) {
+    const versionName = `${merged[1]}-${merged[2]}`;
+    const patch = Number(merged[1].split('.')[2]);
+    const versionCode = Number.isFinite(patch) && patch >= 0 ? 1000 + patch : null;
+    return { versionName, versionCode, buildDate: merged[2] };
+  }
+  // Matches KOVA-android-1.0.5.apk, KOVA-Setup-1.0.5.exe, kova-studio_2.1.0_amd64.deb
+  const simple = /v?(\d+\.\d+\.\d+)(?:[_-][a-z0-9]+)*\.(apk|exe|msi|deb)$/i.exec(clean);
+  if (simple) {
+    return { versionName: simple[1], versionCode: null, buildDate: null };
+  }
+  return null;
+}
+
 export function parseAndroidVersionFromAssetName(fileName: string | null | undefined): {
   versionName: string;
   versionCode: number | null;
@@ -135,20 +158,7 @@ export function parseAndroidVersionFromAssetName(fileName: string | null | undef
 } | null {
   const clean = (fileName || '').trim();
   if (!clean || !/\.apk$/i.test(clean)) return null;
-  // Matches KOVA-android-v0.1.42-2026.12.22.apk
-  const merged = /v?(\d+\.\d+\.\d+)-(\d{4}\.\d{2}\.\d{2})\.apk$/i.exec(clean);
-  if (merged) {
-    const versionName = `${merged[1]}-${merged[2]}`;
-    const patch = Number(merged[1].split('.')[2]);
-    const versionCode = Number.isFinite(patch) && patch >= 0 ? 1000 + patch : null;
-    return { versionName, versionCode, buildDate: merged[2] };
-  }
-  // Matches KOVA-android-1.0.5.apk or KOVA-android-v1.0.5.apk
-  const simple = /v?(\d+\.\d+\.\d+)\.apk$/i.exec(clean);
-  if (simple) {
-    return { versionName: simple[1], versionCode: null, buildDate: null };
-  }
-  return null;
+  return parseVersionFromAssetName(clean);
 }
 
 export function isNewerAndroidRelease(
@@ -243,6 +253,9 @@ function scoreAssetForSpec(
   );
 
   let variantBonus = 0;
+  const hasVersionAndDate = /v?\d+\.\d+\.\d+-\d{4}\.\d{2}\.\d{2}/i.test(lower);
+  const hasVersion = /v?\d+\.\d+\.\d+/i.test(lower);
+  const isLatestAlias = /-latest\.(apk|exe|msi|deb)$/i.test(lower);
   if (spec.id === 'windows_exe') {
     if (lower.includes('setup') || lower.includes('installer')) {
       variantBonus = 200;
@@ -251,9 +264,20 @@ function scoreAssetForSpec(
     } else if (!lower.includes('portable')) {
       variantBonus = 100;
     }
+    if (hasVersionAndDate) variantBonus += 250;
+    else if (hasVersion) variantBonus += 100;
+    if (isLatestAlias) variantBonus = Math.max(0, variantBonus - 50);
+  } else if (spec.id === 'linux_deb') {
+    if (hasVersionAndDate) variantBonus = 350;
+    else if (hasVersion) variantBonus = 180;
+    else if (!isLatestAlias) variantBonus = 60;
   } else if (spec.id === 'android_apk' || spec.id === 'android_beta_apk') {
-    if (/v?\d+\.\d+\.\d+/i.test(lower)) {
-      variantBonus = 150;
+    if (hasVersionAndDate) {
+      variantBonus = 350;
+    } else if (hasVersion) {
+      variantBonus = 180;
+    } else if (!isLatestAlias) {
+      variantBonus = 60;
     }
   }
   return Math.floor(timestamp / 1000) * 1000 + variantBonus;
@@ -422,10 +446,7 @@ export function resolveReleaseTargets(params: {
         (a, b) => scoreAssetForSpec(b, spec, {}) - scoreAssetForSpec(a, spec, {}),
       );
       const matched = matchingAssets[0];
-      const parsedAndroid =
-        spec.id === 'android_apk' || spec.id === 'android_beta_apk'
-          ? parseAndroidVersionFromAssetName(matched.name)
-          : null;
+      const parsedVer = parseVersionFromAssetName(matched.name);
       return {
         id: spec.id,
         platform: spec.platform,
@@ -439,7 +460,7 @@ export function resolveReleaseTargets(params: {
         source: 'github_release',
         releasesUrl: assetReleaseUrls[spec.id] || releasesUrl,
         workflowUrl,
-        versionLabel: parsedAndroid ? `v${parsedAndroid.versionName}` : null,
+        versionLabel: parsedVer ? `v${parsedVer.versionName}` : null,
         notes: spec.notes,
       };
     }

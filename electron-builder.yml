@@ -58,9 +58,9 @@ nsis:
   shortcutName: KOVA
   installerIcon: build/icons/icon.ico
   uninstallerIcon: build/icons/icon.ico
-  artifactName: KOVA-Setup-latest.exe
+  artifactName: KOVA-Setup-v${version}.exe
 portable:
-  artifactName: KOVA-Portable-latest.exe
+  artifactName: KOVA-Portable-v${version}.exe
 linux:
   icon: build/icons/linux
   executableName: kova
@@ -81,4 +81,4 @@ linux:
     - target: deb
       arch:
         - x64
-  artifactName: KOVA-linux-amd64-latest.deb
+  artifactName: KOVA-linux-amd64-v${version}.deb
