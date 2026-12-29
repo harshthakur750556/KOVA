@@ -114,11 +114,25 @@ export interface AndroidUpdaterState {
   canCancel: boolean;
   canClearCachedApk: boolean;
   canOpenInstallSettings: boolean;
+  autoUpdateEnabled: boolean;
 }
 
 const DEFAULT_REPO_URL = buildGitHubReleasesPageUrl('harshthakur750556/KOVA');
 const DISMISSED_KEY = 'kova_dismissed_apk_version';
+const AUTO_UPDATE_KEY = 'kova_auto_update_enabled_v1';
 const RECHECK_THROTTLE_MS = 90_000;
+const PERIODIC_RECHECK_MS = 30 * 60 * 1000;
+
+function readAutoUpdateEnabled(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const raw = window.localStorage.getItem(AUTO_UPDATE_KEY);
+    if (raw === '0' || raw === 'false') return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
 
 const INITIAL_STATE: AndroidUpdaterState = {
   phase: 'idle',
@@ -143,6 +157,7 @@ const INITIAL_STATE: AndroidUpdaterState = {
   canCancel: false,
   canClearCachedApk: false,
   canOpenInstallSettings: false,
+  autoUpdateEnabled: true,
 };
 
 let storeState: AndroidUpdaterState = INITIAL_STATE;
@@ -153,6 +168,7 @@ let inFlightCheck: Promise<void> | null = null;
 let initialBootScheduled = false;
 let lastAutoCheckAt = 0;
 let lastEventTickAt = 0;
+let lastAutoTriggeredReleaseKey = '';
 
 function getBridge(): KovaAndroidUpdaterBridge | null {
   if (typeof window === 'undefined') return null;
@@ -437,6 +453,35 @@ export async function checkForUpdates(force = false): Promise<void> {
               ? latest.sizeBytes
               : 0,
       });
+
+      // Automatically download, verify, and launch installer when enabled and install permission is already granted.
+      if (
+        bridge &&
+        storeState.autoUpdateEnabled &&
+        hasUpdate &&
+        latest &&
+        !certMismatch &&
+        !stillActive &&
+        typeof bridge.canInstallPackages === 'function'
+      ) {
+        let canInstall = false;
+        try {
+          canInstall = Boolean(bridge.canInstallPackages());
+        } catch {
+          canInstall = false;
+        }
+        const releaseKey = getReleaseDismissKey(latest);
+        if (canInstall && lastAutoTriggeredReleaseKey !== releaseKey) {
+          lastAutoTriggeredReleaseKey = releaseKey;
+          logBetaEvent(
+            'UPDATER',
+            'auto_update_triggered',
+            { versionName: latest.versionName, versionCode: latest.versionCode ?? null },
+            'info',
+          );
+          startUpdate(latest);
+        }
+      }
     } catch (err) {
       logBetaEvent('UPDATER', 'update_check_failed', { error: err }, 'warn');
       setState({
@@ -886,12 +931,25 @@ function getServerSnapshot(): AndroidUpdaterState {
   return INITIAL_STATE;
 }
 
+export function setAutoUpdateEnabled(enabled: boolean): void {
+  const next = Boolean(enabled);
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(AUTO_UPDATE_KEY, next ? '1' : '0');
+    } catch {
+      /* ignore storage errors */
+    }
+  }
+  setState({ autoUpdateEnabled: next });
+}
+
 export function useAndroidUpdater() {
   const state = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
   useEffect(() => {
     activeMountCount += 1;
     attachGlobalListeners();
+    setState({ autoUpdateEnabled: readAutoUpdateEnabled() });
     syncFromNativeBridge();
 
     let bootTimer: number | null = null;
@@ -902,8 +960,15 @@ export function useAndroidUpdater() {
       }, 0);
     }
 
+    const periodicTimer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (isActiveInstallPhase(storeState.phase) || storeState.phase === 'checking') return;
+      void checkForUpdates(false);
+    }, PERIODIC_RECHECK_MS);
+
     return () => {
       if (bootTimer !== null) window.clearTimeout(bootTimer);
+      window.clearInterval(periodicTimer);
       activeMountCount = Math.max(0, activeMountCount - 1);
       if (activeMountCount === 0) {
         detachGlobalListeners();
@@ -922,6 +987,7 @@ export function useAndroidUpdater() {
   const reopen = useCallback(() => reopenInstaller(), []);
   const clearCache = useCallback(() => clearCachedApk(), []);
   const dismiss = useCallback(() => dismissBanner(), []);
+  const setAutoUpdate = useCallback((enabled: boolean) => setAutoUpdateEnabled(enabled), []);
 
   return {
     ...state,
@@ -933,6 +999,7 @@ export function useAndroidUpdater() {
     reopenInstaller: reopen,
     clearCachedApk: clearCache,
     dismissBanner: dismiss,
+    setAutoUpdateEnabled: setAutoUpdate,
   };
 }
 

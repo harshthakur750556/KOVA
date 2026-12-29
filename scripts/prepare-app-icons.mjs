@@ -810,29 +810,33 @@ function renderTurntablePreviewRgba(width = 640, height = 320) {
   fillRoundedRect(rgba, width, height, 386, 134, 68, 7, 4, [110, 104, 92], 0.72);
 
   // Right: rounded-square transport buttons (Prev warm, Terracotta Pause, Next warm)
-  const cy = 208;
-  fillRoundedRect(rgba, width, height, 356, cy, 34, 34, 20, [235, 227, 211], 1);
-  fillRoundedRect(rgba, width, height, 349, cy, 2.2, 9.5, 1.2, [35, 31, 26], 0.92);
-  drawTriangle(rgba, width, height, 352, cy, 365, cy - 9.5, 365, cy + 9.5, [35, 31, 26], 0.92);
+  const cy = 192;
+  fillRoundedRect(rgba, width, height, 356, cy, 32, 32, 18, [235, 227, 211], 1);
+  fillRoundedRect(rgba, width, height, 349, cy, 2.2, 9, 1.2, [35, 31, 26], 0.92);
+  drawTriangle(rgba, width, height, 352, cy, 365, cy - 9, 365, cy + 9, [35, 31, 26], 0.92);
 
-  fillRoundedRect(rgba, width, height, 444, cy, 42, 42, 22, [206, 63, 31], 1);
-  fillRoundedRect(rgba, width, height, 436, cy, 4.2, 12, 2.4, [255, 255, 255], 1);
-  fillRoundedRect(rgba, width, height, 452, cy, 4.2, 12, 2.4, [255, 255, 255], 1);
+  fillRoundedRect(rgba, width, height, 440, cy, 40, 40, 20, [206, 63, 31], 1);
+  fillRoundedRect(rgba, width, height, 432, cy, 4, 11, 2.2, [255, 255, 255], 1);
+  fillRoundedRect(rgba, width, height, 448, cy, 4, 11, 2.2, [255, 255, 255], 1);
 
-  fillRoundedRect(rgba, width, height, 532, cy, 34, 34, 20, [235, 227, 211], 1);
-  drawTriangle(rgba, width, height, 536, cy, 523, cy - 9.5, 523, cy + 9.5, [35, 31, 26], 0.92);
-  fillRoundedRect(rgba, width, height, 539, cy, 2.2, 9.5, 1.2, [35, 31, 26], 0.92);
+  fillRoundedRect(rgba, width, height, 524, cy, 32, 32, 18, [235, 227, 211], 1);
+  drawTriangle(rgba, width, height, 528, cy, 515, cy - 9, 515, cy + 9, [35, 31, 26], 0.92);
+  fillRoundedRect(rgba, width, height, 531, cy, 2.2, 9, 1.2, [35, 31, 26], 0.92);
+
+  // Subtle timeline progress bar underneath controls
+  fillRoundedRect(rgba, width, height, 452, 262, 130, 4, 4, [31, 28, 24], 0.14);
+  fillRoundedRect(rgba, width, height, 378, 262, 56, 4, 4, [206, 63, 31], 0.96);
 
   return rgba;
 }
 
 function renderTilesPreviewRgba(width = 640, height = 520) {
   const rgba = Buffer.alloc(width * height * 4);
-  const gap = 14;
+  const gap = 12;
   const pad = 12;
   const tileW = (width - pad * 2 - gap) / 2;
-  const tileH = 196;
-  const r = 46;
+  const tileH = 188;
+  const r = 44;
 
   // Tile 1 (top-left): sunset mountains art
   drawSunsetLandscapeIntoRoundedBox(rgba, width, height, pad + tileW / 2, pad + tileH / 2, tileW / 2, tileH / 2, r);
@@ -849,7 +853,7 @@ function renderTilesPreviewRgba(width = 640, height = 520) {
   const lavCy = pad + tileH + gap + tileH / 2;
   fillRoundedRect(rgba, width, height, lavCx, lavCy, tileW / 2, tileH / 2, r, [194, 178, 255], 1);
   const barHeights = [52, 36, 24, 62, 20, 28];
-  const barBaseY = lavCy + 56;
+  const barBaseY = lavCy + 54;
   for (let i = 0; i < barHeights.length; i++) {
     const bx = lavCx - 98 + i * 39;
     const bh = barHeights[i];
@@ -863,14 +867,32 @@ function renderTilesPreviewRgba(width = 640, height = 520) {
   fillRoundedRect(rgba, width, height, coralCx - 12, coralCy, 6.5, 24, 3.5, [56, 14, 2], 0.95);
   fillRoundedRect(rgba, width, height, coralCx + 12, coralCy, 6.5, 24, 3.5, [56, 14, 2], 0.95);
 
-  // Bottom dark pill dock strip
-  const dockY = pad + tileH * 2 + gap * 2 + 34;
+  // Timeline bar right above dock
+  const tlY = pad + tileH * 2 + gap * 2 + 12;
+  fillRoundedRect(rgba, width, height, width / 2, tlY, width / 2 - 42, 4, 4, [255, 255, 255], 0.22);
+  fillRoundedRect(rgba, width, height, 152, tlY, 110, 4, 4, [222, 252, 93], 0.96);
+
+  // Bottom dark pill dock strip: Queue | Prev | Next | Repeat
+  const dockY = tlY + 46;
   fillRoundedRect(rgba, width, height, width / 2, dockY, width / 2 - pad, 34, 34, [24, 24, 29], 1);
   strokeRoundedRect(rgba, width, height, width / 2, dockY, width / 2 - pad, 34, 34, 1.5, [255, 255, 255], 0.1);
   const dockXs = [108, 248, 392, 532];
-  for (const dx of dockXs) {
-    fillRoundedRect(rgba, width, height, dx, dockY, 22, 20, 12, [255, 255, 255], 0.08);
-    fillRoundedRect(rgba, width, height, dx, dockY, 8, 2.5, 1.2, [245, 244, 248], 0.72);
+  for (let i = 0; i < dockXs.length; i++) {
+    const dx = dockXs[i];
+    fillRoundedRect(rgba, width, height, dx, dockY, 24, 20, 12, [255, 255, 255], 0.08);
+    if (i === 0) {
+      fillRoundedRect(rgba, width, height, dx, dockY - 5, 9, 1.6, 1, [245, 244, 248], 0.85);
+      fillRoundedRect(rgba, width, height, dx, dockY, 9, 1.6, 1, [245, 244, 248], 0.85);
+      fillRoundedRect(rgba, width, height, dx - 2, dockY + 5, 7, 1.6, 1, [245, 244, 248], 0.85);
+    } else if (i === 1) {
+      fillRoundedRect(rgba, width, height, dx - 6, dockY, 1.8, 7, 1, [245, 244, 248], 0.9);
+      drawTriangle(rgba, width, height, dx - 4, dockY, dx + 7, dockY - 7, dx + 7, dockY + 7, [245, 244, 248], 0.9);
+    } else if (i === 2) {
+      drawTriangle(rgba, width, height, dx + 4, dockY, dx - 7, dockY - 7, dx - 7, dockY + 7, [245, 244, 248], 0.9);
+      fillRoundedRect(rgba, width, height, dx + 6, dockY, 1.8, 7, 1, [245, 244, 248], 0.9);
+    } else {
+      strokeRoundedRect(rgba, width, height, dx, dockY, 8, 6, 4, 2, [222, 252, 93], 0.95);
+    }
   }
 
   return rgba;

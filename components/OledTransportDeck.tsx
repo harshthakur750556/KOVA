@@ -14,8 +14,6 @@ import {
   PictureInPicture2,
   Play,
   RadioReceiver,
-  Repeat,
-  Repeat1,
   Shuffle,
   SkipBack,
   SkipForward,
@@ -25,7 +23,8 @@ import {
 } from 'lucide-react';
 import type { AudioSourceConfig, AudioSourceId, LyricLine, Track } from '@/lib/types';
 import { RepeatControlPopover } from './RepeatControlPopover';
-import { formatRepeatBadge, type RepeatCount, type RepeatMode } from '@/lib/repeat-logic';
+import { RepeatHoldButton } from './RepeatHoldButton';
+import { type RepeatCount, type RepeatMode } from '@/lib/repeat-logic';
 import type { AudioWaveFrame } from '@/lib/audio-wave';
 import { formatTime } from '@/lib/audio-utils';
 import { getActiveLyricIndex } from '@/lib/lyrics-engine';
@@ -290,35 +289,27 @@ export function OledTransportDeck({
               </button>
 
               <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (onSetRepeatMode && onSetRepeatCount) {
-                      setRepeatPopoverOpen((o) => !o);
+                <RepeatHoldButton
+                  mode={repeat}
+                  count={repeatCount}
+                  popoverOpen={repeatPopoverOpen}
+                  supportsSlider={Boolean(onSetRepeatMode && onSetRepeatCount)}
+                  onFallbackClick={onCycleRepeat}
+                  onTapRepeatOnce={() => {
+                    if (!onSetRepeatMode || !onSetRepeatCount) return;
+                    if (repeat === 'one' && repeatCount === 1) {
+                      onSetRepeatMode('off');
                     } else {
-                      onCycleRepeat();
+                      onSetRepeatMode('one');
+                      onSetRepeatCount(1);
                     }
                   }}
-                  aria-label="Repeat Mode"
-                  aria-expanded={repeatPopoverOpen}
-                  title={`Repeat: ${repeat}${repeat !== 'off' ? ` (${repeatCount === 'infinite' ? '∞' : `${repeatCount}x`})` : ''}`}
-                  className={`relative w-8 h-8 rounded-full flex items-center justify-center transition cursor-pointer ${
-                    repeat !== 'off'
-                      ? 'text-[var(--kova-signal)] bg-[var(--kova-signal)]/12'
-                      : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface-alt)]'
-                  }`}
-                >
-                  {repeat === 'one' ? (
-                    <Repeat1 className="w-4 h-4" />
-                  ) : (
-                    <Repeat className="w-4 h-4" />
-                  )}
-                  {formatRepeatBadge(repeat, repeatCount) && (
-                    <span className="absolute -top-0.5 -right-1 px-1 min-w-[14px] h-[14px] rounded-full bg-[#c7f249] text-[#1f2607] text-[8px] font-bold font-mono flex items-center justify-center leading-none">
-                      {formatRepeatBadge(repeat, repeatCount)}
-                    </span>
-                  )}
-                </button>
+                  onHoldOpenSlider={() => setRepeatPopoverOpen(true)}
+                  sizeClassName="w-8 h-8"
+                  iconClassName="w-4 h-4"
+                  activeClassName="text-[#7c58e8] bg-[#9c76f7]/14"
+                  inactiveClassName="text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface-alt)]"
+                />
                 {onSetRepeatMode && onSetRepeatCount && (
                   <RepeatControlPopover
                     open={repeatPopoverOpen}

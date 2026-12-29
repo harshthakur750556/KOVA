@@ -32,7 +32,12 @@ import type {
   RankedArtistEntry,
   Track,
 } from './types';
-import { splitArtistNames } from './artist-parser';
+import {
+  isNoiseTributeTrack,
+  normalizeArtistKey,
+  splitArtistNames,
+  trackMatchesArtist,
+} from './artist-parser';
 
 export const DEFAULT_SPOTIFY_PLAYLIST_ID = '6YVn50ZF1VGzCdFD6T98eJ';
 export const DEFAULT_SPOTIFY_PLAYLIST_URL = `https://open.spotify.com/playlist/${DEFAULT_SPOTIFY_PLAYLIST_ID}`;
@@ -3092,6 +3097,30 @@ export async function searchDeezerBackend(
     .filter((t): t is Track => Boolean(t));
 }
 
+/**
+ * Searches Deezer tracks strictly authored/credited to the specified artist name,
+ * never returning songs whose title merely contains the artist's name.
+ */
+export async function searchDeezerByArtist(
+  artistName: string,
+  limit = 20,
+  genreOverride?: string,
+): Promise<Track[]> {
+  const cleanQuoted = artistName.replace(/"/g, '').trim();
+  if (!cleanQuoted) return [];
+  const url = `https://api.deezer.com/search/track?q=${encodeURIComponent(`artist:"${cleanQuoted}"`)}&order=RANKING&limit=${Math.min(30, limit)}`;
+  const data = await fetchJsonWithTimeout<{ data?: DeezerTrackRaw[] }>(url, 3200);
+  if (!data?.data) return [];
+  return data.data
+    .map((item) => normalizeDeezerTrack(item, genreOverride))
+    .filter(
+      (t): t is Track =>
+        Boolean(t) &&
+        trackMatchesArtist(t!.artist, cleanQuoted) &&
+        !isNoiseTributeTrack(t!.title, t!.artist, cleanQuoted),
+    );
+}
+
 interface JioSaavnSearchSong {
   id?: string;
   name?: string;
@@ -4005,102 +4034,135 @@ export async function fetchArtistPageData(params: {
 
   let dzArtistInfo: DeezerArtistFullRaw | null = null;
   if (dzArtistId) {
-    dzArtistInfo = await fetchJsonWithTimeout<DeezerArtistFullRaw>(
+    const candidate = await fetchJsonWithTimeout<DeezerArtistFullRaw>(
       `https://api.deezer.com/artist/${dzArtistId}`,
       3600,
     );
+    // Verify the returned artist actually matches the requested name when one was supplied
+    const targetKey = normalizeArtistKey(cleanName);
+    const candKey = normalizeArtistKey(candidate?.name);
+    if (candidate?.id && (!targetKey || !candKey || candKey === targetKey)) {
+      dzArtistInfo = candidate;
+    } else {
+      dzArtistId = null;
+    }
   }
   if (!dzArtistInfo?.id && cleanName) {
+    const targetKey = normalizeArtistKey(cleanName);
     const searchRes = await fetchJsonWithTimeout<{ data?: DeezerArtistFullRaw[] }>(
-      `https://api.deezer.com/search/artist?q=${encodeURIComponent(cleanName)}&limit=5`,
+      `https://api.deezer.com/search/artist?q=${encodeURIComponent(cleanName)}&limit=8`,
       3800,
     );
-    const exact = (searchRes?.data || []).find(
-      (a) => cleanSpaces(a.name || '').toLowerCase() === cleanName.toLowerCase(),
+    const candidates = searchRes?.data || [];
+    const exact = candidates.find(
+      (a) => normalizeArtistKey(a.name) === targetKey,
     );
-    dzArtistInfo = exact || searchRes?.data?.[0] || null;
+    // Only accept a near match if it is an unambiguous token-bounded match (never blindly pick [0])
+    const nearMatch =
+      !exact && targetKey.length >= 4
+        ? candidates.find((a) => {
+            const ak = normalizeArtistKey(a.name);
+            return Boolean(ak) && (ak.startsWith(`${targetKey} `) || ak === targetKey);
+          })
+        : null;
+    dzArtistInfo = exact || nearMatch || null;
     if (dzArtistInfo?.id) dzArtistId = String(dzArtistInfo.id);
+    else dzArtistId = null;
   }
 
   const resolvedName = cleanSpaces(dzArtistInfo?.name || cleanName || 'Artist');
 
-  // 2. Parallel fan-out: Top Tracks, Discography Albums, Related Artists, and iTunes Latest Songs
-  const [dzTopRes, dzAlbumsRes, dzRelatedRes, itunesArtistSongs, itunesArtistAlbums] = await Promise.all([
-    dzArtistId
-      ? fetchJsonWithTimeout<{ data?: DeezerTrackRaw[] }>(
-          `https://api.deezer.com/artist/${dzArtistId}/top?limit=20`,
-          4200,
-        )
-      : Promise.resolve(null),
-    dzArtistId
-      ? fetchJsonWithTimeout<{ data?: DeezerAlbumFullRaw[] }>(
-          `https://api.deezer.com/artist/${dzArtistId}/albums?limit=24`,
-          4200,
-        )
-      : Promise.resolve(null),
-    dzArtistId
-      ? fetchJsonWithTimeout<{ data?: DeezerArtistFullRaw[] }>(
-          `https://api.deezer.com/artist/${dzArtistId}/related?limit=12`,
-          4000,
-        )
-      : Promise.resolve(null),
-    fetchJsonWithTimeout<{ results?: ItunesTrackRaw[] }>(
-      `https://itunes.apple.com/search?term=${encodeURIComponent(resolvedName)}&media=music&entity=song&attribute=artistTerm&limit=25`,
-      4200,
-    ),
-    searchItunesAlbums(resolvedName, 12),
-  ]);
+  // 2. Parallel fan-out: Top Tracks, Discography Albums, Related Artists, scoped Deezer artist search, and iTunes Latest Songs
+  const [dzTopRes, dzAlbumsRes, dzRelatedRes, dzArtistTrackHits, itunesArtistSongs, itunesArtistAlbums] =
+    await Promise.all([
+      dzArtistId
+        ? fetchJsonWithTimeout<{ data?: DeezerTrackRaw[] }>(
+            `https://api.deezer.com/artist/${dzArtistId}/top?limit=25`,
+            4200,
+          )
+        : Promise.resolve(null),
+      dzArtistId
+        ? fetchJsonWithTimeout<{ data?: DeezerAlbumFullRaw[] }>(
+            `https://api.deezer.com/artist/${dzArtistId}/albums?limit=24`,
+            4200,
+          )
+        : Promise.resolve(null),
+      dzArtistId
+        ? fetchJsonWithTimeout<{ data?: DeezerArtistFullRaw[] }>(
+            `https://api.deezer.com/artist/${dzArtistId}/related?limit=12`,
+            4000,
+          )
+        : Promise.resolve(null),
+      resolvedName && resolvedName !== 'Artist'
+        ? searchDeezerByArtist(resolvedName, 20, 'Top Trending')
+        : Promise.resolve([]),
+      fetchJsonWithTimeout<{ results?: ItunesTrackRaw[] }>(
+        `https://itunes.apple.com/search?term=${encodeURIComponent(resolvedName)}&media=music&entity=song&attribute=artistTerm&limit=30`,
+        4200,
+      ),
+      searchItunesAlbums(resolvedName, 14),
+    ]);
 
   const topTracksRaw = (dzTopRes?.data || [])
     .filter((t) => Boolean(t.id && t.title && hasRealRemoteImage(t.album?.cover_big || t.album?.cover_medium)))
     .map((t) => normalizeDeezerTrack(t, 'Top Trending'))
-    .filter((t): t is Track => Boolean(t));
+    .filter(
+      (t): t is Track =>
+        Boolean(t) &&
+        !isNoiseTributeTrack(t!.title, t!.artist, resolvedName) &&
+        (trackMatchesArtist(t!.artist, resolvedName) || Boolean(dzArtistId && t!.artist.trim().length > 0)),
+    );
 
-  // Sort iTunes artist songs by newest releaseDate descending for authentic Latest Releases
-  const normArtistLower = resolvedName.toLowerCase();
+  // Strictly match credited artist name on iTunes results so title-only mentions never leak in
   const itunesSorted = (itunesArtistSongs?.results || [])
     .filter((t) => {
       if (!t.trackId || !t.trackName || !t.artistName || !t.artworkUrl100) return false;
-      const aLow = t.artistName.toLowerCase();
-      return aLow.includes(normArtistLower) || normArtistLower.includes(aLow);
+      return (
+        trackMatchesArtist(t.artistName, resolvedName) &&
+        !isNoiseTributeTrack(t.trackName, t.artistName, resolvedName)
+      );
     })
     .sort((a, b) => (b.releaseDate || '').localeCompare(a.releaseDate || ''))
     .map((t) => normalizeItunesTrack(t, t.primaryGenreName || 'Latest Release'))
     .filter((t): t is Track => Boolean(t));
 
-  let topTracks = dedupeTracks([...topTracksRaw, ...itunesSorted], 16);
-  let latestReleases = dedupeTracks([...itunesSorted, ...topTracksRaw], 12);
+  let topTracks = dedupeTracks([...topTracksRaw, ...dzArtistTrackHits, ...itunesSorted], 20);
+  let latestReleases = dedupeTracks([...itunesSorted, ...topTracksRaw, ...dzArtistTrackHits], 14);
 
-  // Fallback: if strict artist graph returned sparse/empty tracks, widen to Deezer search + relaxed iTunes + YouTube Music
+  // Fallback: if strict artist graph returned sparse/empty tracks, query JioSaavn + Deezer + YouTube Music
+  // and ALWAYS enforce strict credited-artist matching so songs merely named after the artist never appear!
   if (topTracks.length < 4 && resolvedName && resolvedName !== 'Artist') {
-    const [dzFallbackTracks, itunesRelaxed, ytFallbackTracks] = await Promise.all([
-      searchDeezerBackend(resolvedName, 14),
+    const [jioFallbackTracks, dzFallbackTracks, itunesRelaxed, ytFallbackTracks] = await Promise.all([
+      searchJioSaavnSongs(resolvedName, 20),
+      searchDeezerByArtist(resolvedName, 20),
       fetchJsonWithTimeout<{ results?: ItunesTrackRaw[] }>(
-        `https://itunes.apple.com/search?term=${encodeURIComponent(resolvedName)}&media=music&entity=song&limit=18`,
+        `https://itunes.apple.com/search?term=${encodeURIComponent(resolvedName)}&media=music&entity=song&attribute=artistTerm&limit=25`,
         3600,
       ),
-      scrapeYouTubeMusicTracks(`${resolvedName} official audio`, 10),
+      scrapeYouTubeMusicTracks(`${resolvedName} songs official audio`, 12),
     ]);
+    const isByArtist = (t: Track) =>
+      trackMatchesArtist(t.artist, resolvedName) &&
+      !isNoiseTributeTrack(t.title, t.artist, resolvedName);
+
     const relaxedNormalized = (itunesRelaxed?.results || [])
       .filter((t) => Boolean(t.trackId && t.trackName && t.artistName && t.artworkUrl100))
       .sort((a, b) => (b.releaseDate || '').localeCompare(a.releaseDate || ''))
       .map((t) => normalizeItunesTrack(t, t.primaryGenreName || 'Artist Track'))
-      .filter((t): t is Track => Boolean(t));
+      .filter((t): t is Track => Boolean(t) && isByArtist(t!));
 
-    const matchingDz = dzFallbackTracks.filter((t) => {
-      const a = t.artist.toLowerCase();
-      return a.includes(normArtistLower) || normArtistLower.includes(a);
-    });
-    const combinedFallback = [
+    const matchingJio = jioFallbackTracks.filter(isByArtist);
+    const matchingDz = dzFallbackTracks.filter(isByArtist);
+    const matchingYt = ytFallbackTracks.filter(isByArtist);
+
+    const combinedStrict = [
       ...matchingDz,
-      ...relaxedNormalized.filter((t) => t.artist.toLowerCase().includes(normArtistLower)),
-      ...ytFallbackTracks.filter((t) => t.artist.toLowerCase().includes(normArtistLower)),
-      ...dzFallbackTracks,
+      ...matchingJio,
       ...relaxedNormalized,
-      ...ytFallbackTracks,
+      ...matchingYt,
     ];
-    topTracks = dedupeTracks([...topTracks, ...combinedFallback], 16);
-    latestReleases = dedupeTracks([...latestReleases, ...relaxedNormalized, ...matchingDz, ...ytFallbackTracks], 12);
+    topTracks = dedupeTracks([...topTracks, ...combinedStrict], 20);
+    latestReleases = dedupeTracks([...latestReleases, ...relaxedNormalized, ...matchingJio, ...matchingDz, ...matchingYt], 14);
   }
 
   // Merge & sort Albums newest-first
@@ -4124,7 +4186,7 @@ export async function fetchArtistPageData(params: {
     });
   }
   for (const al of itunesArtistAlbums) {
-    if (!al.artist.toLowerCase().includes(normArtistLower)) continue;
+    if (!trackMatchesArtist(al.artist, resolvedName)) continue;
     const key = al.title.toLowerCase();
     if (!albumMap.has(key)) albumMap.set(key, al);
   }
@@ -4405,15 +4467,24 @@ export async function searchFullMusicEcosystem(
     ]);
     rawTracks = [...deezerSongTitle, ...deezerGeneral, ...itunesGeneral, ...jioSongs, ...itunesSongTitle];
   } else if (mode === 'artists') {
-    const [deezerArtistsRes, itunesArtistSongs, deezerSongs] = await Promise.all([
+    const [deezerArtistsRes, deezerArtistSongs, itunesArtistSongs, jioSongs] = await Promise.all([
       fetchJsonWithTimeout<{ data?: DeezerChartArtistRaw[] }>(
         `https://api.deezer.com/search/artist?q=${encodeURIComponent(q)}&limit=16`,
         2400,
       ),
-      searchItunesBackend(q, 14, undefined, 'artistTerm'),
-      searchDeezerBackend(q, 12),
+      searchDeezerByArtist(q, 18),
+      searchItunesBackend(q, 18, undefined, 'artistTerm'),
+      searchJioSaavnSongs(q, 14),
     ]);
-    rawTracks = [...itunesArtistSongs, ...deezerSongs];
+    rawTracks = [
+      ...deezerArtistSongs,
+      ...itunesArtistSongs.filter(
+        (t) => trackMatchesArtist(t.artist, q) && !isNoiseTributeTrack(t.title, t.artist, q),
+      ),
+      ...jioSongs.filter(
+        (t) => trackMatchesArtist(t.artist, q) && !isNoiseTributeTrack(t.title, t.artist, q),
+      ),
+    ];
     for (const a of deezerArtistsRes?.data || []) {
       const img = a.picture_xl || a.picture_big || a.picture_medium || '';
       if (!a.name || !hasRealRemoteImage(img)) continue;
@@ -4476,7 +4547,7 @@ export async function searchFullMusicEcosystem(
     }
   }
 
-  let tracks = rankSearchTracks(rawTracks, q, mode === 'artists' ? 'all' : mode, limit);
+  let tracks = rankSearchTracks(rawTracks, q, mode, limit);
   if (tracks.length < 4 && (mode === 'all' || mode === 'songs')) {
     const ytm = await scrapeYouTubeMusicTracks(q, 10);
     tracks = rankSearchTracks([...rawTracks, ...ytm], q, mode, limit);

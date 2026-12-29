@@ -11,6 +11,8 @@ import { resolveApiUrl } from './api-url';
 import { isFullLengthDuration, isKnownPreviewClipUrl } from './sources-config';
 import { parseLrc, parsePlainLyrics } from './lyrics-engine';
 import { scoreTrackMatch, stripTrackTitleMetadataNoise } from './track-matcher';
+import { isNoiseTributeTrack, trackMatchesArtist } from './artist-parser';
+import { rankSearchTracks, type SearchMode } from './search-engine';
 
 const AUDIUS_NODES = [
   'https://api.audius.co',
@@ -464,7 +466,11 @@ async function fetchAudiusSearch(query: string, limit: number, nativeFetch: type
   return [];
 }
 
-async function fetchItunesJsonp(term: string, limit = 15): Promise<Track[]> {
+async function fetchItunesJsonp(
+  term: string,
+  limit = 15,
+  attribute?: 'songTerm' | 'artistTerm' | 'albumTerm',
+): Promise<Track[]> {
   if (typeof window === 'undefined' || typeof document === 'undefined') return [];
   return new Promise((resolve) => {
     const cbName = `__kovaItunesCb_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
@@ -520,8 +526,9 @@ async function fetchItunesJsonp(term: string, limit = 15): Promise<Track[]> {
       resolve(tracks);
     };
 
+    const attrParam = attribute ? `&attribute=${attribute}` : '';
     const scriptEl = document.createElement('script');
-    scriptEl.src = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=song&limit=${limit}&callback=${cbName}`;
+    scriptEl.src = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=song${attrParam}&limit=${limit}&callback=${cbName}`;
     scriptEl.async = true;
     scriptEl.onerror = () => {
       if (settled) return;
@@ -1240,19 +1247,32 @@ export async function handleClientIndependentApiFallback(
 
   if (pathname === '/api/search') {
     const q = (parsed.searchParams.get('q') || '').trim();
+    const rawMode = (parsed.searchParams.get('mode') || 'all').trim();
+    const mode: SearchMode =
+      rawMode === 'songs' || rawMode === 'artists' || rawMode === 'albums' ? rawMode : 'all';
     if (!q) {
       return makeJsonResponse({ ok: true, songs: [], artists: [], albums: [], tracks: [] });
     }
+    const itunesAttr = mode === 'artists' ? 'artistTerm' : mode === 'songs' ? 'songTerm' : undefined;
     const [audiusSongs, itunesSongs] = await Promise.all([
       fetchAudiusSearch(q, 16, nativeFetch),
-      fetchItunesJsonp(q, 16),
+      fetchItunesJsonp(q, 18, itunesAttr),
     ]);
-    const songs = [...itunesSongs, ...audiusSongs].slice(0, 28);
-    const { topArtists, featuredAlbums } = summarizeArtistsAndAlbums(songs);
+    const combined = [...itunesSongs, ...audiusSongs];
+    const strictFiltered =
+      mode === 'artists'
+        ? combined.filter(
+            (t) => trackMatchesArtist(t.artist, q) && !isNoiseTributeTrack(t.title, t.artist, q),
+          )
+        : combined;
+    const ranked = rankSearchTracks(strictFiltered, q, mode, 28);
+    const { topArtists, featuredAlbums } = summarizeArtistsAndAlbums(
+      mode === 'artists' && strictFiltered.length > 0 ? strictFiltered : combined,
+    );
     return makeJsonResponse({
       ok: true,
-      songs,
-      tracks: songs,
+      songs: ranked,
+      tracks: ranked,
       artists: topArtists,
       albums: featuredAlbums,
       source: 'client_independent',
@@ -1342,22 +1362,36 @@ export async function handleClientIndependentApiFallback(
 
   if (pathname === '/api/artist') {
     const name = (parsed.searchParams.get('name') || 'Independent Artist').trim();
-    const songs = await fetchItunesJsonp(name, 14);
-    const audius = songs.length === 0 ? await fetchAudiusSearch(name, 12, nativeFetch) : [];
-    const topTracks = songs.length > 0 ? songs : audius;
+    const isByArtist = (t: Track) =>
+      trackMatchesArtist(t.artist, name) && !isNoiseTributeTrack(t.title, t.artist, name);
+    const [rawItunes, rawAudius] = await Promise.all([
+      fetchItunesJsonp(name, 28, 'artistTerm'),
+      fetchAudiusSearch(name, 16, nativeFetch),
+    ]);
+    const strictItunes = rawItunes.filter(isByArtist);
+    const strictAudius = rawAudius.filter(isByArtist);
+    const seenIds = new Set<string>();
+    const topTracks: Track[] = [];
+    for (const t of [...strictItunes, ...strictAudius]) {
+      const dedupeKey = `${t.title.toLowerCase()}::${t.artist.toLowerCase()}`;
+      if (seenIds.has(dedupeKey)) continue;
+      seenIds.add(dedupeKey);
+      topTracks.push(t);
+    }
     const { featuredAlbums } = summarizeArtistsAndAlbums(topTracks);
+    const filteredAlbums = featuredAlbums.filter((al) => trackMatchesArtist(al.artist, name));
     const page: ArtistPageData = {
       artist: {
         id: `artist_${name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
         name,
         imageUrl: topTracks[0]?.coverUrl || '/pwa-512x512.png',
         genre: topTracks[0]?.genre || 'Music',
-        source: 'itunes',
+        source: strictItunes.length > 0 ? 'itunes' : 'audius',
         topTracks,
       },
-      latestReleases: topTracks.slice(0, 6),
+      latestReleases: [...topTracks].sort((a, b) => (b.year || 0) - (a.year || 0)).slice(0, 10),
       topTracks,
-      albums: featuredAlbums,
+      albums: filteredAlbums,
       relatedArtists: [],
       sources: ['Client Direct'],
       syncedAt: new Date().toISOString(),

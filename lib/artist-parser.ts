@@ -194,3 +194,84 @@ export function splitArtistNames(rawArtist: string | null | undefined): string[]
 
   return names;
 }
+
+/**
+ * Normalizes an artist name for strict identity comparisons (strips diacritics, punctuation,
+ * excess whitespace, and leading "the ").
+ */
+export function normalizeArtistKey(raw: string | null | undefined): string {
+  return String(raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[\u2018\u2019'`]/g, '')
+    .replace(/[^a-z0-9\u0900-\u097f\u0980-\u09ff\u0a00-\u0a7f\u0b80-\u0bff\u0c00-\u0c7f\u3040-\u30ff\u4e00-\u9faf\uac00-\ud7af]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^the\s+/, '');
+}
+
+const NOISE_TRIBUTE_RE =
+  /\b(karaoke|tribute|ringtone|lullaby|music box|kidz bop|kids bop|parody|8-?bit|vitamin string|piano cover|acoustic cover|guitar cover|cover version|in the style of|made famous by|originally performed by)\b/i;
+
+/**
+ * Returns true if a track looks like a karaoke/tribute/cover knockoff unless the artist
+ * name itself legitimately contains that word.
+ */
+export function isNoiseTributeTrack(
+  title: string | null | undefined,
+  trackArtist: string | null | undefined,
+  targetArtist?: string | null | undefined,
+): boolean {
+  const combined = `${title || ''} ${trackArtist || ''}`;
+  const target = targetArtist || '';
+  if (!NOISE_TRIBUTE_RE.test(combined)) return false;
+  return !NOISE_TRIBUTE_RE.test(target);
+}
+
+/**
+ * Strict credited-artist matcher. Returns true ONLY if `targetArtist` is actually credited
+ * as one of the performing artists on `trackArtist` — never because the song title happens
+ * to mention the artist name, and never via loose substring overlap (e.g. "Sia" != "Asian",
+ * "Arijit Singh" != "Various Artists").
+ */
+export function trackMatchesArtist(
+  trackArtist: string | null | undefined,
+  targetArtist: string | null | undefined,
+): boolean {
+  const targetKey = normalizeArtistKey(targetArtist);
+  if (!targetKey || targetKey === 'various artists' || targetKey === 'artist') return false;
+
+  const rawTrack = String(trackArtist || '');
+  if (!rawTrack.trim()) return false;
+
+  // Check each individually credited performer name extracted by the parser
+  const credited = splitArtistNames(rawTrack);
+  for (const name of credited) {
+    const key = normalizeArtistKey(name);
+    if (!key) continue;
+    if (key === targetKey) return true;
+  }
+
+  // Fallback for delimiter styles not split by splitArtistNames (e.g. "Artist A / Artist B", "Artist A | Artist B")
+  const altParts = rawTrack.split(/\s*[\/|;•]\s*/);
+  for (const part of altParts) {
+    const key = normalizeArtistKey(part);
+    if (key && key === targetKey) return true;
+  }
+
+  // Multi-word exact token-bounded fallback only when a provider used an unusual delimiter
+  // (e.g. "Arijit Singh vs Pritam"); never let a single word like "Sabrina" match "Sabrina Carpenter".
+  if (targetKey.includes(' ') && targetKey.length >= 6 && !NOISE_TRIBUTE_RE.test(rawTrack)) {
+    const fullKey = normalizeArtistKey(rawTrack);
+    if (fullKey === targetKey) return true;
+    const paddedFull = ` ${fullKey} `;
+    const paddedTarget = ` ${targetKey} `;
+    if (paddedFull.includes(paddedTarget)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+

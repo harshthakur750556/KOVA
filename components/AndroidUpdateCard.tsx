@@ -66,6 +66,8 @@ export function AndroidUpdateCard({ isDesktopApp = false }: AndroidUpdateCardPro
     continueAfterPermission,
     reopenInstaller,
     clearCachedApk,
+    autoUpdateEnabled,
+    setAutoUpdateEnabled,
   } = updater;
 
   const errorAdvice = useMemo(
@@ -706,6 +708,37 @@ export function AndroidUpdateCard({ isDesktopApp = false }: AndroidUpdateCardPro
             </>
           )}
         </div>
+
+        {isNativeAndroid && (
+          <div className="pt-3 border-t border-[var(--kova-line)] flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[12px] font-medium text-[var(--kova-text)] leading-tight">
+                Auto-update when available
+              </p>
+              <p className="text-[10.5px] text-[var(--kova-muted)] leading-tight mt-0.5">
+                Automatically downloads verified updates and opens the installer
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={autoUpdateEnabled}
+              aria-label="Toggle automatic updates"
+              data-testid="settings-auto-update-toggle"
+              onClick={() => setAutoUpdateEnabled(!autoUpdateEnabled)}
+              className={`relative w-11 h-6 rounded-full transition-colors cursor-pointer shrink-0 ${
+                autoUpdateEnabled ? 'bg-[var(--kova-signal)]' : 'bg-[var(--kova-surface-alt)] border border-[var(--kova-line)]'
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`block w-4.5 h-4.5 rounded-full bg-white shadow-sm transition-transform ${
+                  autoUpdateEnabled ? 'translate-x-[22px]' : 'translate-x-[3px]'
+                }`}
+              />
+            </button>
+          </div>
+        )}
       </div>
     </section>
   );

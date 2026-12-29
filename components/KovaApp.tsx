@@ -2356,7 +2356,7 @@ export function KovaApp() {
           const mergedRanked = rankSearchTracks(
             [...remoteTracks, ...instantLocal],
             q,
-            searchMode === 'artists' ? 'all' : searchMode,
+            searchMode,
             28,
           );
           setSearchResults(mergedRanked);

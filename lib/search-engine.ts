@@ -131,6 +131,15 @@ export function scoreSongSearchRelevance(
       ? -85
       : 0;
 
+  if (mode === 'artists') {
+    // In Artists mode: credited artist match is strictly required!
+    // Never surface songs whose title merely contains the artist name when the artist didn't make them.
+    if (artistScore === 0) {
+      return 0;
+    }
+    return artistScore * 1.65 + Math.round(titleScore * 0.1) + durationAdj + noisePenalty;
+  }
+
   if (mode === 'songs') {
     // In Songs mode: song title match is king!
     // If the song title did NOT match at all (only the artist matched), keep score very low
@@ -148,6 +157,7 @@ export function scoreSongSearchRelevance(
 /**
  * Deduplicates and ranks tracks according to the active search mode.
  * When `mode === 'songs'` and strong song-title matches exist, excludes pure artist-only noise.
+ * When `mode === 'artists'`, strictly excludes tracks whose credited artist does not match the query.
  */
 export function rankSearchTracks(
   tracks: Track[],
@@ -177,7 +187,7 @@ export function rankSearchTracks(
 
   for (const item of scored) {
     if (hasEnoughTitleHits && !item.titleHit) continue;
-    if (mode === 'songs' && item.score <= 0) continue;
+    if ((mode === 'songs' || mode === 'artists') && item.score <= 0) continue;
 
     const key = `${normalizeSearchText(item.track.artist).split(' ')[0] || ''}::${normalizeSearchText(item.track.title)}`;
     if (seenId.has(item.track.id) || (key !== '::' && seenKey.has(key))) continue;

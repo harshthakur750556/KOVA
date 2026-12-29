@@ -14,12 +14,13 @@ interface MusicCoverBackdropProps {
   alt?: string;
   variant: 'sheet' | 'dock' | 'artist';
   palette?: AdaptiveBackdropTheme;
+  isPlaying?: boolean;
   testId?: string;
 }
 
 /**
  * YouTube Music-style crisp (unblurred) cover / artist hero backdrop
- * with a strong progressive optical blur strictly across the bottom/side intersection
+ * with an animated progressive optical blur strictly across the lower intersection
  * dissolving seamlessly into extracted Light or Dark theme tints.
  */
 export function MusicCoverBackdrop({
@@ -27,11 +28,13 @@ export function MusicCoverBackdrop({
   alt = 'Track artwork',
   variant,
   palette,
+  isPlaying = true,
   testId,
 }: MusicCoverBackdropProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const src = (coverUrl || '').trim();
   const hasImage = Boolean(src) && failedSrc !== src;
+  const pausedClass = isPlaying ? '' : 'kova-backdrop-paused';
 
   const activePalette =
     palette ?? buildAdaptiveBackdropTheme(buildFallbackRgb(alt || src), 'dark');
@@ -39,16 +42,17 @@ export function MusicCoverBackdrop({
 
   if (variant === 'artist') {
     const sharpMask = isDark
-      ? 'linear-gradient(180deg, #000000 0%, #000000 50%, rgba(0,0,0,0.72) 66%, rgba(0,0,0,0.22) 82%, transparent 94%)'
-      : 'linear-gradient(180deg, #000000 0%, #000000 44%, rgba(0,0,0,0.68) 62%, rgba(0,0,0,0.18) 78%, transparent 92%)';
+      ? 'linear-gradient(180deg, #000000 0%, #000000 44%, rgba(0,0,0,0.72) 60%, rgba(0,0,0,0.2) 76%, transparent 90%)'
+      : 'linear-gradient(180deg, #000000 0%, #000000 38%, rgba(0,0,0,0.68) 56%, rgba(0,0,0,0.16) 74%, transparent 88%)';
     const blurIntersectionMask =
-      'linear-gradient(180deg, transparent 42%, rgba(0,0,0,0.88) 66%, rgba(0,0,0,0.96) 78%, rgba(0,0,0,0.45) 90%, transparent 100%)';
+      'linear-gradient(180deg, transparent 34%, rgba(0,0,0,0.82) 56%, rgba(0,0,0,0.96) 72%, rgba(0,0,0,0.48) 86%, transparent 99%)';
 
     return (
       <div
         aria-hidden="true"
         data-testid={testId || 'music-cover-backdrop-artist'}
-        className="pointer-events-none absolute inset-0 overflow-hidden z-0"
+        className="pointer-events-none absolute inset-0 overflow-hidden z-0 kova-backdrop-enter"
+        key={src || alt}
       >
         {/* 1. Crisp unblurred upper artist portrait dissolving cleanly before the bottom seam */}
         <div
@@ -68,12 +72,12 @@ export function MusicCoverBackdrop({
               sizes="100vw"
               referrerPolicy="no-referrer"
               onError={() => setFailedSrc(src)}
-              className="object-cover object-[center_20%]"
+              className={`object-cover object-[center_20%] kova-backdrop-drift ${pausedClass}`}
             />
           )}
         </div>
 
-        {/* 2. Strong progressive blurred image band focused across the artist-to-page intersection */}
+        {/* 2. Animated progressive blurred image band focused strictly across the artist-to-UI intersection */}
         {hasImage && (
           <div
             className="absolute inset-0 z-[1]"
@@ -89,29 +93,31 @@ export function MusicCoverBackdrop({
               fill
               sizes="100vw"
               referrerPolicy="no-referrer"
-              className="object-cover object-[center_20%] blur-[28px] scale-110 saturate-125"
+              className={`object-cover object-[center_20%] blur-[26px] saturate-130 kova-blur-seam-breathe ${pausedClass}`}
             />
           </div>
         )}
 
-        {/* 3. Deep optical backdrop-blur feather strictly over the bottom seam */}
+        {/* 3. Subtle optical blur veil feathering the seam between portrait and artist controls */}
         <div
-          className="absolute inset-x-0 bottom-0 h-52 z-[2] backdrop-blur-2xl"
+          className="absolute inset-x-0 bottom-0 h-56 z-[2]"
           style={{
+            backdropFilter: 'blur(18px) saturate(1.18)',
+            WebkitBackdropFilter: 'blur(18px) saturate(1.18)',
             maskImage:
-              'linear-gradient(180deg, transparent 0%, rgba(0,0,0,0.85) 38%, rgba(0,0,0,0.95) 62%, transparent 100%)',
+              'linear-gradient(180deg, transparent 0%, rgba(0,0,0,0.8) 38%, rgba(0,0,0,0.94) 64%, transparent 100%)',
             WebkitMaskImage:
-              'linear-gradient(180deg, transparent 0%, rgba(0,0,0,0.85) 38%, rgba(0,0,0,0.95) 62%, transparent 100%)',
+              'linear-gradient(180deg, transparent 0%, rgba(0,0,0,0.8) 38%, rgba(0,0,0,0.94) 64%, transparent 100%)',
           }}
         />
 
-        {/* 4. Adaptive Light pastel / Dark obsidian wash dissolving to 100% transparent at bottom edge */}
+        {/* 4. Adaptive Light pastel / Dark obsidian wash dissolving smoothly into page canvas */}
         <div
           className="absolute inset-0 z-[3]"
           style={{
             background: isDark
-              ? `linear-gradient(180deg, rgba(0,0,0,0.36) 0%, rgba(0,0,0,0.05) 20%, transparent 38%, ${rgbCss(topRgb, 0.54)} 60%, ${rgbCss(meltRgb, 0.84)} 78%, ${rgbCss(meltRgb, 0.4)} 91%, transparent 100%)`
-              : `linear-gradient(180deg, rgba(255,255,255,0.28) 0%, transparent 20%, transparent 36%, ${rgbCss(topRgb, 0.58)} 56%, ${rgbCss(midRgb, 0.86)} 74%, ${rgbCss(midRgb, 0.42)} 90%, transparent 100%)`,
+              ? `linear-gradient(180deg, rgba(0,0,0,0.34) 0%, rgba(0,0,0,0.04) 20%, transparent 36%, ${rgbCss(topRgb, 0.5)} 56%, ${rgbCss(meltRgb, 0.86)} 78%, var(--kova-bg) 96%, var(--kova-bg) 100%)`
+              : `linear-gradient(180deg, rgba(255,255,255,0.24) 0%, transparent 18%, transparent 34%, ${rgbCss(topRgb, 0.52)} 54%, ${rgbCss(midRgb, 0.86)} 76%, var(--kova-bg) 96%, var(--kova-bg) 100%)`,
           }}
         />
 
@@ -124,8 +130,8 @@ export function MusicCoverBackdrop({
             WebkitMaskImage:
               'linear-gradient(180deg, transparent 0%, #000 32%, #000 84%, transparent 100%)',
             background: isDark
-              ? `linear-gradient(90deg, ${rgbCss(meltRgb, 0.56)} 0%, ${rgbCss(meltRgb, 0.2)} 44%, transparent 92%)`
-              : `linear-gradient(90deg, ${rgbCss(midRgb, 0.66)} 0%, ${rgbCss(midRgb, 0.24)} 46%, transparent 92%)`,
+              ? `linear-gradient(90deg, ${rgbCss(meltRgb, 0.56)} 0%, ${rgbCss(meltRgb, 0.18)} 44%, transparent 92%)`
+              : `linear-gradient(90deg, ${rgbCss(midRgb, 0.62)} 0%, ${rgbCss(midRgb, 0.22)} 46%, transparent 92%)`,
           }}
         />
       </div>
@@ -211,19 +217,22 @@ export function MusicCoverBackdrop({
   }
 
   // 'sheet': Full-screen Extended Music Control Menu (Web Left Player Stage + Mobile Sheet)
+  // Covers the upper background portion (~56% height), stays crisp up top, and melts via an
+  // animated progressive optical blur seam directly into the lower dark UI — YT Music Android style.
   const sheetSharpMask =
-    'linear-gradient(180deg, #000000 0%, #000000 52%, rgba(0,0,0,0.68) 70%, rgba(0,0,0,0.18) 85%, transparent 95%)';
+    'linear-gradient(180deg, #000000 0%, #000000 44%, rgba(0,0,0,0.72) 62%, rgba(0,0,0,0.2) 78%, transparent 92%)';
   const sheetBlurMask =
-    'linear-gradient(180deg, transparent 44%, rgba(0,0,0,0.92) 68%, rgba(0,0,0,0.96) 80%, rgba(0,0,0,0.44) 92%, transparent 100%)';
+    'linear-gradient(180deg, transparent 34%, rgba(0,0,0,0.88) 58%, rgba(0,0,0,0.96) 74%, rgba(0,0,0,0.46) 88%, transparent 100%)';
 
   return (
     <div
       aria-hidden="true"
       data-testid={testId || 'mobile-sheet-cover-art'}
-      className="pointer-events-none absolute inset-x-0 top-0 overflow-hidden z-0"
-      style={{ height: 'clamp(380px, 54vh, 500px)' }}
+      key={src || alt}
+      className="pointer-events-none absolute inset-x-0 top-0 overflow-hidden z-0 kova-backdrop-enter"
+      style={{ height: 'clamp(360px, 56vh, 520px)' }}
     >
-      {/* 1. Crisp unblurred song cover */}
+      {/* 1. Crisp unblurred upper song cover */}
       <div
         className="absolute inset-0 z-0"
         style={{
@@ -241,12 +250,12 @@ export function MusicCoverBackdrop({
             sizes="(max-width: 1024px) 100vw, 50vw"
             referrerPolicy="no-referrer"
             onError={() => setFailedSrc(src)}
-            className="object-cover object-center"
+            className={`object-cover object-center kova-backdrop-drift ${pausedClass}`}
           />
         )}
       </div>
 
-      {/* 2. Strong progressive blurred cover layer focused across the lower intersection */}
+      {/* 2. Animated progressive blurred cover layer focused across the lower intersection */}
       {hasImage && (
         <div
           className="absolute inset-0 z-[1]"
@@ -262,26 +271,30 @@ export function MusicCoverBackdrop({
             fill
             sizes="(max-width: 1024px) 100vw, 50vw"
             referrerPolicy="no-referrer"
-            className="object-cover object-center blur-[28px] scale-110 saturate-125"
+            className={`object-cover object-center blur-[26px] saturate-130 kova-blur-seam-breathe ${pausedClass}`}
           />
         </div>
       )}
 
-      {/* 3. Deep optical backdrop-blur feather strictly over the lower intersection seam */}
+      {/* 3. Optical blur veil feathering the seam between upper cover and lower player UI */}
       <div
-        className="absolute inset-x-0 bottom-0 h-48 z-[2] backdrop-blur-2xl"
+        className="absolute inset-x-0 bottom-0 h-52 z-[2]"
         style={{
+          backdropFilter: 'blur(18px) saturate(1.2)',
+          WebkitBackdropFilter: 'blur(18px) saturate(1.2)',
           maskImage:
-            'linear-gradient(180deg, transparent 0%, rgba(0,0,0,0.88) 40%, rgba(0,0,0,0.95) 66%, transparent 100%)',
+            'linear-gradient(180deg, transparent 0%, rgba(0,0,0,0.82) 38%, rgba(0,0,0,0.95) 64%, transparent 100%)',
           WebkitMaskImage:
-            'linear-gradient(180deg, transparent 0%, rgba(0,0,0,0.88) 40%, rgba(0,0,0,0.95) 66%, transparent 100%)',
+            'linear-gradient(180deg, transparent 0%, rgba(0,0,0,0.82) 38%, rgba(0,0,0,0.95) 64%, transparent 100%)',
         }}
       />
 
       {/* 4. Desktop right-edge soft optical blur across the player-to-lyrics split intersection */}
       <div
-        className="hidden lg:block absolute inset-y-0 right-0 w-28 z-[2] backdrop-blur-xl"
+        className="hidden lg:block absolute inset-y-0 right-0 w-28 z-[2]"
         style={{
+          backdropFilter: 'blur(14px)',
+          WebkitBackdropFilter: 'blur(14px)',
           maskImage:
             'linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.85) 55%, rgba(0,0,0,0.95) 82%, transparent 100%)',
           WebkitMaskImage:
@@ -293,7 +306,7 @@ export function MusicCoverBackdrop({
       <div
         className="hidden lg:block absolute inset-0 z-[3]"
         style={{
-          background: `linear-gradient(90deg, ${rgbCss(topRgb, 0.55)} 0%, transparent 14%, transparent 82%, ${rgbCss(topRgb, 0.76)} 95%, ${surfaceTop} 100%)`,
+          background: `linear-gradient(90deg, ${rgbCss(topRgb, 0.5)} 0%, transparent 14%, transparent 80%, ${rgbCss(topRgb, 0.78)} 94%, ${surfaceTop} 100%)`,
         }}
       />
 
@@ -301,7 +314,7 @@ export function MusicCoverBackdrop({
       <div
         className="absolute inset-0 z-[3]"
         style={{
-          background: `linear-gradient(180deg, ${surfaceTop} 0%, ${rgbCss(topRgb, 0.14)} 14%, ${rgbCss(topRgb, 0)} 26%, ${rgbCss(topRgb, 0)} 48%, ${rgbCss(topRgb, 0.4)} 66%, ${rgbCss(topRgb, 0.84)} 82%, ${surfaceTop} 93%, ${surfaceTop} 100%)`,
+          background: `linear-gradient(180deg, ${rgbCss(topRgb, 0.42)} 0%, ${rgbCss(topRgb, 0.08)} 16%, ${rgbCss(topRgb, 0)} 30%, ${rgbCss(topRgb, 0)} 46%, ${rgbCss(topRgb, 0.42)} 64%, ${rgbCss(topRgb, 0.84)} 82%, ${surfaceTop} 95%, ${surfaceTop} 100%)`,
         }}
       />
     </div>

@@ -13,7 +13,6 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
-  Sparkles,
   Star,
   Sun,
   Trash2,
@@ -34,7 +33,7 @@ import {
   computeVercelAnalyticsSummary,
   type VercelAnalyticsEventRecord,
 } from '@/lib/vercel-analytics-bridge';
-import { SEASONS, getMoodTheme, getSeasonDisplayName } from '@/lib/atmosphere';
+import { getMoodTheme, getSeasonDisplayName } from '@/lib/atmosphere';
 import type { InterfaceSkinId, MoodThemeId, SeasonId, SeasonMode, ThemeMode } from '@/lib/types';
 import { KovaLogo } from './KovaLogo';
 import { KovaAmbientBackdrop } from './SeasonalAtmosphere';
@@ -384,30 +383,6 @@ export function AdminConsoleView({
                 <span>Main Player</span>
               </Link>
             </div>
-
-            <div className="space-y-2 px-1">
-              <label
-                htmlFor="admin-season-select"
-                className="px-2 font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--kova-muted)] flex items-center gap-1.5"
-              >
-                <Sparkles className="w-3 h-3 text-[var(--kova-signal)]" />
-                Atmosphere
-              </label>
-              <select
-                id="admin-season-select"
-                value={seasonMode}
-                onChange={(e) => onChangeSeasonMode(e.target.value as SeasonMode)}
-                className="w-full h-9 px-3.5 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] text-xs font-medium text-[var(--kova-text)] outline-none focus:border-[var(--kova-signal)] cursor-pointer"
-              >
-                <option value="auto">Auto ({seasonLabel})</option>
-                {SEASONS.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.label}
-                  </option>
-                ))}
-                <option value="none">Minimal Obsidian</option>
-              </select>
-            </div>
           </nav>
 
           {/* Creator Identity Footer */}
@@ -496,24 +471,6 @@ export function AdminConsoleView({
                   <h1 className="font-editorial text-[36px] sm:text-[44px] font-normal tracking-[-0.025em] text-[var(--kova-text)] leading-none">
                     {TABS.find((t) => t.id === tab)?.label}
                   </h1>
-                </div>
-
-                {/* Mobile quick atmosphere switch */}
-                <div className="lg:hidden flex items-center gap-2">
-                  <select
-                    aria-label="Atmosphere"
-                    value={seasonMode}
-                    onChange={(e) => onChangeSeasonMode(e.target.value as SeasonMode)}
-                    className="h-8.5 px-3.5 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] text-[11px] font-medium text-[var(--kova-text)] outline-none focus:border-[var(--kova-signal)] cursor-pointer"
-                  >
-                    <option value="auto">Auto ({seasonLabel})</option>
-                    {SEASONS.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.label}
-                      </option>
-                    ))}
-                    <option value="none">Minimal Obsidian</option>
-                  </select>
                 </div>
               </div>
 

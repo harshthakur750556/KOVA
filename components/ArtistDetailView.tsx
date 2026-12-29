@@ -91,6 +91,7 @@ export function ArtistDetailView({
             alt={artist?.name || artistName}
             variant="artist"
             palette={adaptiveBackdrop}
+            isPlaying={!loading}
           />
         ) : (
           <div

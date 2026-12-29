@@ -315,11 +315,7 @@
 @keyframes kova-repeat-pop-in {
   0% {
     opacity: 0;
-    transform: translateY(12px) scale(0.92);
-  }
-  65% {
-    opacity: 1;
-    transform: translateY(-2px) scale(1.015);
+    transform: translateY(8px) scale(0.96);
   }
   100% {
     opacity: 1;
@@ -327,64 +323,78 @@
   }
 }
 
-@keyframes kova-repeat-hero-bump {
+@keyframes kova-repeat-hold-fill {
   0% {
-    opacity: 0.4;
-    transform: scale(0.72) translateY(5px);
-  }
-  60% {
-    opacity: 1;
-    transform: scale(1.1) translateY(-1px);
+    stroke-dashoffset: 100.53;
   }
   100% {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
-}
-
-@keyframes kova-repeat-glow-breathe {
-  0%,
-  100% {
-    opacity: 0.45;
-    transform: scale(0.96);
-  }
-  50% {
-    opacity: 0.85;
-    transform: scale(1.08);
-  }
-}
-
-@keyframes kova-repeat-shimmer {
-  0% {
-    background-position: 0% 50%;
-  }
-  100% {
-    background-position: 200% 50%;
+    stroke-dashoffset: 0;
   }
 }
 
 .kova-repeat-sheet {
-  animation: kova-repeat-pop-in 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: kova-repeat-pop-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.kova-repeat-hero-num {
-  animation: kova-repeat-hero-bump 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+.kova-repeat-hold-ring {
+  animation: kova-repeat-hold-fill 2s linear forwards;
 }
 
-.kova-repeat-aura {
-  animation: kova-repeat-glow-breathe 3.6s ease-in-out infinite;
+@keyframes kova-backdrop-enter {
+  0% {
+    opacity: 0;
+    transform: scale(1.035);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
-.kova-repeat-fill-inf {
-  background-size: 200% 100%;
-  animation: kova-repeat-shimmer 2.8s linear infinite;
+@keyframes kova-backdrop-drift {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(0, -1.2%, 0) scale(1.045);
+  }
+}
+
+@keyframes kova-blur-seam-breathe {
+  0% {
+    opacity: 0.78;
+    transform: translate3d(0, 4px, 0) scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, -6px, 0) scale(1.1);
+  }
+}
+
+.kova-backdrop-enter {
+  animation: kova-backdrop-enter 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kova-backdrop-drift {
+  animation: kova-backdrop-drift 18s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.kova-blur-seam-breathe {
+  animation: kova-blur-seam-breathe 7.5s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+
+.kova-backdrop-paused {
+  animation-play-state: paused;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .kova-repeat-sheet,
-  .kova-repeat-hero-num,
-  .kova-repeat-aura,
-  .kova-repeat-fill-inf {
+  .kova-repeat-hold-ring,
+  .kova-backdrop-enter,
+  .kova-backdrop-drift,
+  .kova-blur-seam-breathe {
     animation: none;
   }
 }

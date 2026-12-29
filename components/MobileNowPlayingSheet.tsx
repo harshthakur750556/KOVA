@@ -3,7 +3,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { RepeatControlPopover } from './RepeatControlPopover';
-import { formatRepeatBadge, type RepeatCount, type RepeatMode } from '@/lib/repeat-logic';
+import { RepeatHoldButton } from './RepeatHoldButton';
+import { type RepeatCount, type RepeatMode } from '@/lib/repeat-logic';
 import {
   Calendar,
   ChevronDown,
@@ -22,8 +23,6 @@ import {
   Pause,
   Play,
   RadioReceiver,
-  Repeat,
-  Repeat1,
   Shuffle,
   SkipBack,
   SkipForward,
@@ -40,11 +39,13 @@ import type {
 } from '@/lib/types';
 import { formatTime } from '@/lib/audio-utils';
 import { getActiveLyricIndex, getLiveLyricStageSnapshot } from '@/lib/lyrics-engine';
+import { useCoverPalette } from '@/lib/use-cover-palette';
 import type { AudioWaveFrame } from '@/lib/audio-wave';
 import { AlbumArt } from './AlbumArt';
 import { ArtistLinks } from './ArtistLinks';
 import { ControllerAudioWaveBg } from './ControllerAudioWaveBg';
 import { DesktopSyncedLyricsPane } from './DesktopSyncedLyricsPane';
+import { MusicCoverBackdrop } from './MusicCoverBackdrop';
 import { SpotifyQueuePanel } from './SpotifyQueuePanel';
 import {
   SourceAvailabilityPanel,
@@ -178,6 +179,7 @@ export function MobileNowPlayingSheet({
   const [repeatPopoverOpen, setRepeatPopoverOpen] = useState(false);
   const prefersReducedMotion = useReducedMotion();
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
+  const adaptiveBackdrop = useCoverPalette(track?.coverUrl, 'dark', track?.title || '');
 
   const activeLyricIdx = useMemo(
     () => getActiveLyricIndex(lyrics, currentTime),
@@ -420,7 +422,7 @@ export function MobileNowPlayingSheet({
   );
 
   const playerControls = track && (
-    <div className="rounded-[24px] border border-white/10 bg-[#121214]/92 px-4 sm:px-5 pt-4 pb-4 space-y-3.5 shadow-[0_18px_48px_rgba(0,0,0,0.65)]">
+    <div className="rounded-[24px] border border-white/12 bg-[#0e0e11]/74 backdrop-blur-xl px-4 sm:px-5 pt-4 pb-4 space-y-3.5 shadow-[0_18px_48px_rgba(0,0,0,0.62)]">
       {/* Crisp high-contrast Track Title + Artist + Like */}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
@@ -564,28 +566,27 @@ export function MobileNowPlayingSheet({
         </button>
 
         <div className="relative">
-          <button
-            type="button"
-            onClick={() => {
-              if (onSetRepeatMode && onSetRepeatCount) {
-                setRepeatPopoverOpen((o) => !o);
+          <RepeatHoldButton
+            mode={repeat}
+            count={repeatCount}
+            popoverOpen={repeatPopoverOpen}
+            supportsSlider={Boolean(onSetRepeatMode && onSetRepeatCount)}
+            onFallbackClick={onCycleRepeat}
+            onTapRepeatOnce={() => {
+              if (!onSetRepeatMode || !onSetRepeatCount) return;
+              if (repeat === 'one' && repeatCount === 1) {
+                onSetRepeatMode('off');
               } else {
-                onCycleRepeat();
+                onSetRepeatMode('one');
+                onSetRepeatCount(1);
               }
             }}
-            aria-label={`Repeat mode: ${repeat}`}
-            aria-expanded={repeatPopoverOpen}
-            className={`relative w-10 h-10 rounded-full flex items-center justify-center transition cursor-pointer ${
-              repeat !== 'off' ? 'text-[#f08b5f] bg-[#e86f3f]/14' : 'text-[#9d9ca3] hover:text-white'
-            }`}
-          >
-            {repeat === 'one' ? <Repeat1 className="w-[18px] h-[18px]" /> : <Repeat className="w-[18px] h-[18px]" />}
-            {formatRepeatBadge(repeat, repeatCount) && (
-              <span className="absolute -top-0.5 -right-0.5 px-1 min-w-[16px] h-[16px] rounded-full bg-[#c7f249] text-[#1f2607] text-[8.5px] font-bold font-mono flex items-center justify-center leading-none">
-                {formatRepeatBadge(repeat, repeatCount)}
-              </span>
-            )}
-          </button>
+            onHoldOpenSlider={() => setRepeatPopoverOpen(true)}
+            sizeClassName="w-10 h-10"
+            iconClassName="w-[18px] h-[18px]"
+            activeClassName="text-[#7c58e8] bg-[#9c76f7]/14"
+            inactiveClassName="text-[#9d9ca3] hover:text-white"
+          />
           {onSetRepeatMode && onSetRepeatCount && (
             <RepeatControlPopover
               open={repeatPopoverOpen}
@@ -624,17 +625,22 @@ export function MobileNowPlayingSheet({
           exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 20 }}
           transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
           data-testid="mobile-now-playing-sheet"
+          style={adaptiveBackdrop.surfaceCssVars}
           className="fixed inset-0 z-50 flex flex-col bg-[#0b0b0c] text-[#f5f4f0] overflow-hidden"
         >
-          {/* Subtle atmospheric waveform wash (zero heavy blur, zero neon) */}
+          {/* YT Music Android-style crisp upper cover art fading through an animated optical blur seam (not full screen, not full blur) */}
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-            <div
-              className="absolute inset-0"
-              style={{
-                background:
-                  'radial-gradient(ellipse 75% 45% at 50% 10%, rgba(232,111,63,0.10), transparent 65%), #0b0b0c',
-              }}
-            />
+            <div className="absolute inset-0 bg-[#0b0b0c]" />
+            <div className="absolute inset-x-0 top-0 lg:right-1/2">
+              <MusicCoverBackdrop
+                coverUrl={track.coverUrl}
+                alt={track.title}
+                variant="sheet"
+                palette={adaptiveBackdrop}
+                isPlaying={isPlaying}
+                testId="mobile-sheet-cover-art"
+              />
+            </div>
             <ControllerAudioWaveBg
               isPlaying={isPlaying}
               getWaveFrame={getWaveFrame}
@@ -648,13 +654,13 @@ export function MobileNowPlayingSheet({
               type="button"
               onClick={onClose}
               aria-label="Minimize Now Playing"
-              className="w-10 h-10 rounded-full border border-white/12 bg-[#161618] hover:bg-[#222226] flex items-center justify-center text-[#f5f4f0] cursor-pointer transition shrink-0"
+              className="w-10 h-10 rounded-full border border-white/15 bg-black/35 backdrop-blur-md hover:bg-black/55 flex items-center justify-center text-[#f5f4f0] cursor-pointer transition shrink-0"
             >
               <ChevronDown className="w-5 h-5" />
             </button>
 
-            <div className="text-center min-w-0 flex-1">
-              <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#9d9ca3]">
+            <div className="text-center min-w-0 flex-1 drop-shadow-[0_1px_6px_rgba(0,0,0,0.65)]">
+              <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-white/75">
                 {queueSource?.label || 'Now Playing'}
               </div>
               <div className="text-[12px] font-medium text-[#f5f4f0] truncate max-w-[240px] mx-auto">
@@ -669,7 +675,7 @@ export function MobileNowPlayingSheet({
                   onClick={onPlayInWidgetBackground}
                   aria-label="Hand off to background widget"
                   title="Hand off to widget"
-                  className="hidden sm:flex w-10 h-10 rounded-full border border-white/12 bg-[#161618] hover:bg-[#222226] items-center justify-center text-[#f5f4f0] cursor-pointer transition"
+                  className="hidden sm:flex w-10 h-10 rounded-full border border-white/15 bg-black/35 backdrop-blur-md hover:bg-black/55 items-center justify-center text-[#f5f4f0] cursor-pointer transition"
                 >
                   <RadioReceiver className="w-4 h-4" />
                 </button>
@@ -678,7 +684,7 @@ export function MobileNowPlayingSheet({
                 type="button"
                 onClick={() => onOpenPlaylistPicker(track)}
                 aria-label="Add song to playlist"
-                className="w-10 h-10 rounded-full border border-white/12 bg-[#161618] hover:bg-[#222226] flex items-center justify-center text-[#f5f4f0] cursor-pointer transition"
+                className="w-10 h-10 rounded-full border border-white/15 bg-black/35 backdrop-blur-md hover:bg-black/55 flex items-center justify-center text-[#f5f4f0] cursor-pointer transition"
               >
                 <ListPlus className="w-4 h-4" />
               </button>
@@ -693,25 +699,25 @@ export function MobileNowPlayingSheet({
                 activeTab !== 'player' ? 'hidden lg:flex' : 'flex'
               }`}
             >
-              {/* Framed Crisp Album Cover with Zero Text Overlap */}
-              <div className="flex-1 min-h-[210px] flex items-center justify-center py-3 lg:py-4">
-                <div className="relative w-full max-w-[330px] lg:max-w-[380px] aspect-square rounded-[26px] overflow-hidden border border-white/12 bg-[#17171a] shadow-[0_24px_60px_rgba(0,0,0,0.72)]">
+              {/* Framed Crisp Album Cover floating over the upper blur-melt background */}
+              <div className="flex-1 min-h-[190px] flex items-center justify-center py-3 lg:py-4">
+                <div className="relative w-full max-w-[268px] sm:max-w-[300px] lg:max-w-[360px] aspect-square rounded-[26px] overflow-hidden border border-white/16 bg-[#17171a] shadow-[0_24px_60px_rgba(0,0,0,0.72)]">
                   <AlbumArt
                     src={track.coverUrl}
                     alt={`${track.title} cover art`}
-                    sizes="(max-width: 1024px) 340px, 400px"
+                    sizes="(max-width: 1024px) 300px, 380px"
                     priority
                     className="object-cover"
                   />
                   {/* Soft bottom edge vignette purely inside artwork frame */}
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/55 to-transparent"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/50 to-transparent"
                   />
                 </div>
               </div>
 
-              {/* Dedicated Matte Control Plate (100% readable against ANY cover art!) */}
+              {/* Dedicated Frosted Control Plate (100% readable against ANY cover art!) */}
               <div className="shrink-0 mt-1">{playerControls}</div>
             </div>
 
