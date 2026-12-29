@@ -848,3 +848,48 @@ test('stopAndroidHeadlessPlayback suppresses log when native returns false and l
   );
   assert.equal(countStopLogs(), baseCount + 2);
 });
+
+test('widget snapshot and Android payload preserve full 203-track queue beyond old 80-track cap', () => {
+  const manyTracks: Track[] = Array.from({ length: 203 }, (_, i) => ({
+    ...sampleTracks[0],
+    id: `trk-${i + 1}`,
+    title: `Song ${i + 1}`,
+    artist: `Artist ${i + 1}`,
+    directFullAudioUrl: undefined,
+  }));
+  const largePl: Playlist = {
+    ...samplePlaylists[0],
+    id: 'pl-large',
+    name: 'Large Set',
+    trackIds: manyTracks.map((t) => t.id),
+  };
+  const snap = buildWidgetStateSnapshot({
+    theme: 'dark',
+    isPlaying: true,
+    isBuffering: false,
+    currentTimeSec: 15,
+    durationSec: 215,
+    qualityMode: 'original',
+    activeLyric: '',
+    currentTrack: manyTracks[80],
+    playlists: [largePl],
+    allTracks: manyTracks,
+    activePlaylistId: 'pl-large',
+    spectrum: [],
+  });
+  assert.equal(snap.tracks.length, 203);
+  assert.equal(snap.tracks[0].id, 'trk-1');
+  assert.equal(snap.tracks[80].id, 'trk-81');
+  assert.equal(snap.tracks[202].id, 'trk-203');
+
+  const payload = JSON.parse(buildAndroidWidgetPayloadJson(snap, manyTracks)) as {
+    currentIndex: number;
+    tracks: Array<{ id: string }>;
+    playlists: Array<{ id: string; tracks: Array<{ id: string }> }>;
+  };
+  assert.equal(payload.currentIndex, 80);
+  assert.equal(payload.tracks.length, 203);
+  assert.equal(payload.tracks[80].id, 'trk-81');
+  assert.equal(payload.tracks[202].id, 'trk-203');
+  assert.equal(payload.playlists[0].tracks.length, 203);
+});

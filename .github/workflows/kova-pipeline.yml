@@ -664,6 +664,11 @@ jobs:
               -keypass "$KEY_PASS" \
               -dname "CN=KOVA Beta, OU=Developer, O=xeno, L=Global, S=Global, C=US"
             echo "persistent=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD secrets are not set for Beta APK. Using a temporary key (Google Sign-In status=10 will occur and updates may require reinstall until permanent keystore secrets are added and SHA-1/SHA-256 are registered in Firebase for com.xeno.kova.beta)."
+            {
+              echo "### Beta Android Signing Keystore Warning"
+              echo "In-place Beta APK upgrades and Google Sign-In require a **fixed** signing key. Run \`node scripts/setup-android-keystore.mjs\` locally once, save \`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, and \`ANDROID_KEY_PASSWORD\` in **Settings → Secrets and variables → Actions**, then register the **SHA-1** and **SHA-256** fingerprints in Firebase Console for both \`com.xeno.kova\` and \`com.xeno.kova.beta\`."
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
 
           echo "::add-mask::$STORE_PASS"
@@ -671,6 +676,9 @@ jobs:
           echo "KOVA_RESOLVED_STORE_PASS=$STORE_PASS" >> "$GITHUB_ENV"
           echo "KOVA_RESOLVED_KEY_PASS=$KEY_PASS" >> "$GITHUB_ENV"
           echo "KOVA_RESOLVED_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+
+          echo "Android Beta Release Keystore Fingerprint:"
+          keytool -list -v -keystore android/app/kova-release.keystore -alias "$KEY_ALIAS" -storepass "$STORE_PASS" | grep -E "SHA1:|SHA256:" || true
       - name: Assemble Signed Developer Beta Android Release APK
         env:
           KOVA_KEYSTORE_PATH: kova-release.keystore

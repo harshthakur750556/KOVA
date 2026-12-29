@@ -6,7 +6,7 @@ import { stripTrackTitleMetadataNoise } from './track-matcher';
 export const WIDGET_SYNC_CHANNEL = 'kova-widget-sync';
 export const WIDGET_STORAGE_KEY = 'kova_widget_snapshot_v1';
 export const MAX_WIDGET_PLAYLISTS = 8;
-export const MAX_WIDGET_TRACKS_PER_SNAPSHOT = 80;
+export const MAX_WIDGET_TRACKS_PER_SNAPSHOT = 500;
 
 export interface WidgetTrackSnapshot {
   id: string;
