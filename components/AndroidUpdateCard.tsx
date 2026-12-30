@@ -18,7 +18,7 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
-import { formatBytes } from '@/lib/audio-utils';
+import { formatExactBytesCount, formatExactFileSize } from '@/lib/audio-utils';
 import {
   formatApkBuildDate,
   formatRelativeCheckTime,
@@ -145,10 +145,10 @@ export function AndroidUpdateCard({ isDesktopApp = false }: AndroidUpdateCardPro
     }
     if (phase === 'downloading') {
       if (hasKnownTotal) {
-        return `${formatBytes(receivedBytes)} of ${formatBytes(totalBytes)} downloaded · safe atomic staging`;
+        return `${formatExactFileSize(receivedBytes)} of ${formatExactFileSize(totalBytes)} downloaded · safe atomic staging`;
       }
       if (receivedBytes > 0) {
-        return `${formatBytes(receivedBytes)} downloaded · total size reported by server unavailable`;
+        return `${formatExactFileSize(receivedBytes)} downloaded · total size reported by server unavailable`;
       }
       return message || 'Connecting to GitHub Releases CDN…';
     }
@@ -388,8 +388,8 @@ export function AndroidUpdateCard({ isDesktopApp = false }: AndroidUpdateCardPro
               <span className="font-medium text-[var(--kova-text)] inline-flex items-center gap-2">
                 <Loader2 className="w-3.5 h-3.5 text-[var(--kova-signal)] animate-spin shrink-0" />
                 {hasKnownTotal
-                  ? `${formatBytes(receivedBytes)} / ${formatBytes(totalBytes)}`
-                  : `${formatBytes(receivedBytes)} downloaded`}
+                  ? `${formatExactFileSize(receivedBytes)} / ${formatExactFileSize(totalBytes)}`
+                  : `${formatExactFileSize(receivedBytes)} downloaded`}
               </span>
               <span className="font-mono text-xs font-semibold text-[var(--kova-signal-text)]">
                 {hasKnownTotal ? `${clampedPercent}%` : 'Downloading…'}

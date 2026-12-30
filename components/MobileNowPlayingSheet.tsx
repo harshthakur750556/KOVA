@@ -584,7 +584,7 @@ export function MobileNowPlayingSheet({
             onHoldOpenSlider={() => setRepeatPopoverOpen(true)}
             sizeClassName="w-10 h-10"
             iconClassName="w-[18px] h-[18px]"
-            activeClassName="text-[#7c58e8] bg-[#9c76f7]/14"
+            activeClassName="text-[var(--kova-signal)] bg-[var(--kova-signal)]/16"
             inactiveClassName="text-[#9d9ca3] hover:text-white"
           />
           {onSetRepeatMode && onSetRepeatCount && (
@@ -699,23 +699,11 @@ export function MobileNowPlayingSheet({
                 activeTab !== 'player' ? 'hidden lg:flex' : 'flex'
               }`}
             >
-              {/* Framed Crisp Album Cover floating over the upper blur-melt background */}
-              <div className="flex-1 min-h-[190px] flex items-center justify-center py-3 lg:py-4">
-                <div className="relative w-full max-w-[268px] sm:max-w-[300px] lg:max-w-[360px] aspect-square rounded-[26px] overflow-hidden border border-white/16 bg-[#17171a] shadow-[0_24px_60px_rgba(0,0,0,0.72)]">
-                  <AlbumArt
-                    src={track.coverUrl}
-                    alt={`${track.title} cover art`}
-                    sizes="(max-width: 1024px) 300px, 380px"
-                    priority
-                    className="object-cover"
-                  />
-                  {/* Soft bottom edge vignette purely inside artwork frame */}
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/50 to-transparent"
-                  />
-                </div>
-              </div>
+              {/* Open Upper Stage: crisp background cover + animated blur seam shines directly with no redundant boxed cover */}
+              <div
+                aria-hidden="true"
+                className="flex-1 min-h-[220px] sm:min-h-[280px] lg:min-h-[340px]"
+              />
 
               {/* Dedicated Frosted Control Plate (100% readable against ANY cover art!) */}
               <div className="shrink-0 mt-1">{playerControls}</div>

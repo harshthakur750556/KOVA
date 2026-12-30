@@ -4991,6 +4991,19 @@ export function KovaApp() {
         void playTrack(target, ordered, pl ? { type: 'playlist', playlistId: pl.id, label: pl.name } : queueSourceRef.current);
       }
     };
+    const onWidgetSelectPlaylist = (ev: Event) => {
+      const playlistId = (ev as CustomEvent<{ playlistId?: string } | undefined>).detail?.playlistId;
+      if (!playlistId) return;
+      const pl = playlistsRef.current.find((p) => p.id === playlistId);
+      if (!pl) return;
+      setActivePlaylistId(pl.id);
+      const map = new Map(tracksRef.current.map((t) => [t.id, t]));
+      const ordered = pl.trackIds.map((id) => map.get(id)).filter((t): t is Track => Boolean(t));
+      if (ordered[0]) {
+        lastAppPlaybackActionAtRef.current = Date.now();
+        void playTrack(ordered[0], ordered, { type: 'playlist', playlistId: pl.id, label: pl.name });
+      }
+    };
 
     const onMediaSeek = (ev: Event) => {
       const rawMs = (ev as CustomEvent<{ positionMs?: number } | undefined>).detail?.positionMs;
@@ -5036,6 +5049,7 @@ export function KovaApp() {
     window.addEventListener('kova-repeat-sync', onRepeatSync as EventListener);
     window.addEventListener('kova-widget-open', onWidgetOpen as EventListener);
     window.addEventListener('kova-widget-play-index', onWidgetPlayIndex as EventListener);
+    window.addEventListener('kova-widget-select-playlist', onWidgetSelectPlaylist as EventListener);
 
     queueMicrotask(() => {
       applyWidgetSyncSnapshot(getAndroidWidgetPlaybackSnapshot());
@@ -5129,6 +5143,7 @@ export function KovaApp() {
       window.removeEventListener('kova-repeat-sync', onRepeatSync as EventListener);
       window.removeEventListener('kova-widget-open', onWidgetOpen as EventListener);
       window.removeEventListener('kova-widget-play-index', onWidgetPlayIndex as EventListener);
+      window.removeEventListener('kova-widget-select-playlist', onWidgetSelectPlaylist as EventListener);
       unsubWidgetCmd();
     };
   }, [

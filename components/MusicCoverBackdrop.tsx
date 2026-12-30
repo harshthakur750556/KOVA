@@ -41,11 +41,12 @@ export function MusicCoverBackdrop({
   const { topRgb, midRgb, meltRgb, surfaceTop, isDark } = activePalette;
 
   if (variant === 'artist') {
-    const sharpMask = isDark
-      ? 'linear-gradient(180deg, #000000 0%, #000000 44%, rgba(0,0,0,0.72) 60%, rgba(0,0,0,0.2) 76%, transparent 90%)'
-      : 'linear-gradient(180deg, #000000 0%, #000000 38%, rgba(0,0,0,0.68) 56%, rgba(0,0,0,0.16) 74%, transparent 88%)';
-    const blurIntersectionMask =
-      'linear-gradient(180deg, transparent 34%, rgba(0,0,0,0.82) 56%, rgba(0,0,0,0.96) 72%, rgba(0,0,0,0.48) 86%, transparent 99%)';
+    const sharpMask =
+      'linear-gradient(180deg, #000000 0%, #000000 42%, rgba(0,0,0,0.45) 58%, transparent 74%)';
+    const midBlurMask =
+      'linear-gradient(180deg, transparent 32%, rgba(0,0,0,0.92) 48%, rgba(0,0,0,0.92) 66%, transparent 82%)';
+    const deepBlurMask =
+      'linear-gradient(180deg, transparent 48%, rgba(0,0,0,0.96) 66%, rgba(0,0,0,0.86) 82%, transparent 100%)';
 
     return (
       <div
@@ -54,7 +55,7 @@ export function MusicCoverBackdrop({
         className="pointer-events-none absolute inset-0 overflow-hidden z-0 kova-backdrop-enter"
         key={src || alt}
       >
-        {/* 1. Crisp unblurred upper artist portrait dissolving cleanly before the bottom seam */}
+        {/* 1. Crisp unblurred upper artist portrait (top 42% completely sharp) */}
         <div
           className="absolute inset-0 z-0"
           style={{
@@ -77,61 +78,71 @@ export function MusicCoverBackdrop({
           )}
         </div>
 
-        {/* 2. Animated progressive blurred image band focused strictly across the artist-to-UI intersection */}
+        {/* 2. Mid progressive blur transition band (visible soft blur between sharp photo and lower UI) */}
         {hasImage && (
           <div
             className="absolute inset-0 z-[1]"
             style={{
-              maskImage: blurIntersectionMask,
-              WebkitMaskImage: blurIntersectionMask,
+              maskImage: midBlurMask,
+              WebkitMaskImage: midBlurMask,
             }}
           >
             <Image
-              key={`${src}-blur`}
+              key={`${src}-blur-mid`}
               src={src}
               alt=""
               fill
               sizes="100vw"
               referrerPolicy="no-referrer"
-              className={`object-cover object-[center_20%] blur-[26px] saturate-130 kova-blur-seam-breathe ${pausedClass}`}
+              style={{ filter: 'blur(12px) saturate(1.22)', transform: 'scale(1.06)' }}
+              className={`object-cover object-[center_20%] kova-blur-seam-breathe ${pausedClass}`}
             />
           </div>
         )}
 
-        {/* 3. Subtle optical blur veil feathering the seam between portrait and artist controls */}
-        <div
-          className="absolute inset-x-0 bottom-0 h-56 z-[2]"
-          style={{
-            backdropFilter: 'blur(18px) saturate(1.18)',
-            WebkitBackdropFilter: 'blur(18px) saturate(1.18)',
-            maskImage:
-              'linear-gradient(180deg, transparent 0%, rgba(0,0,0,0.8) 38%, rgba(0,0,0,0.94) 64%, transparent 100%)',
-            WebkitMaskImage:
-              'linear-gradient(180deg, transparent 0%, rgba(0,0,0,0.8) 38%, rgba(0,0,0,0.94) 64%, transparent 100%)',
-          }}
-        />
+        {/* 3. Deep progressive blur melt band right across the bottom intersection into page UI */}
+        {hasImage && (
+          <div
+            className="absolute inset-0 z-[2]"
+            style={{
+              maskImage: deepBlurMask,
+              WebkitMaskImage: deepBlurMask,
+            }}
+          >
+            <Image
+              key={`${src}-blur-deep`}
+              src={src}
+              alt=""
+              fill
+              sizes="100vw"
+              referrerPolicy="no-referrer"
+              style={{ filter: 'blur(26px) saturate(1.28)', transform: 'scale(1.12)' }}
+              className={`object-cover object-[center_20%] kova-blur-seam-breathe ${pausedClass}`}
+            />
+          </div>
+        )}
 
-        {/* 4. Adaptive Light pastel / Dark obsidian wash dissolving smoothly into page canvas */}
+        {/* 4. Gentle bottom-only color melt so the visible blur seam dissolves smoothly into theme canvas */}
         <div
           className="absolute inset-0 z-[3]"
           style={{
             background: isDark
-              ? `linear-gradient(180deg, rgba(0,0,0,0.34) 0%, rgba(0,0,0,0.04) 20%, transparent 36%, ${rgbCss(topRgb, 0.5)} 56%, ${rgbCss(meltRgb, 0.86)} 78%, var(--kova-bg) 96%, var(--kova-bg) 100%)`
-              : `linear-gradient(180deg, rgba(255,255,255,0.24) 0%, transparent 18%, transparent 34%, ${rgbCss(topRgb, 0.52)} 54%, ${rgbCss(midRgb, 0.86)} 76%, var(--kova-bg) 96%, var(--kova-bg) 100%)`,
+              ? `linear-gradient(180deg, rgba(0,0,0,0.3) 0%, transparent 18%, transparent 56%, ${rgbCss(meltRgb, 0.34)} 74%, ${rgbCss(meltRgb, 0.78)} 89%, var(--kova-bg) 100%)`
+              : `linear-gradient(180deg, rgba(255,255,255,0.22) 0%, transparent 16%, transparent 54%, ${rgbCss(midRgb, 0.34)} 72%, ${rgbCss(midRgb, 0.78)} 88%, var(--kova-bg) 100%)`,
           }}
         />
 
-        {/* 5. Gentle left contrast scrim under artist heading & metadata */}
+        {/* 5. Gentle left contrast scrim strictly under artist heading & metadata */}
         <div
           className="absolute inset-0 z-[3]"
           style={{
             maskImage:
-              'linear-gradient(180deg, transparent 0%, #000 32%, #000 84%, transparent 100%)',
+              'linear-gradient(180deg, transparent 0%, transparent 38%, #000 62%, #000 88%, transparent 100%)',
             WebkitMaskImage:
-              'linear-gradient(180deg, transparent 0%, #000 32%, #000 84%, transparent 100%)',
+              'linear-gradient(180deg, transparent 0%, transparent 38%, #000 62%, #000 88%, transparent 100%)',
             background: isDark
-              ? `linear-gradient(90deg, ${rgbCss(meltRgb, 0.56)} 0%, ${rgbCss(meltRgb, 0.18)} 44%, transparent 92%)`
-              : `linear-gradient(90deg, ${rgbCss(midRgb, 0.62)} 0%, ${rgbCss(midRgb, 0.22)} 46%, transparent 92%)`,
+              ? `linear-gradient(90deg, ${rgbCss(meltRgb, 0.52)} 0%, ${rgbCss(meltRgb, 0.16)} 46%, transparent 90%)`
+              : `linear-gradient(90deg, ${rgbCss(midRgb, 0.56)} 0%, ${rgbCss(midRgb, 0.18)} 46%, transparent 90%)`,
           }}
         />
       </div>
@@ -217,12 +228,14 @@ export function MusicCoverBackdrop({
   }
 
   // 'sheet': Full-screen Extended Music Control Menu (Web Left Player Stage + Mobile Sheet)
-  // Covers the upper background portion (~56% height), stays crisp up top, and melts via an
-  // animated progressive optical blur seam directly into the lower dark UI — YT Music Android style.
+  // Top 44% stays razor sharp; visible 2-stage progressive blur melts strictly between the upper
+  // artwork and the lower dark player UI — YT Music Android style.
   const sheetSharpMask =
-    'linear-gradient(180deg, #000000 0%, #000000 44%, rgba(0,0,0,0.72) 62%, rgba(0,0,0,0.2) 78%, transparent 92%)';
-  const sheetBlurMask =
-    'linear-gradient(180deg, transparent 34%, rgba(0,0,0,0.88) 58%, rgba(0,0,0,0.96) 74%, rgba(0,0,0,0.46) 88%, transparent 100%)';
+    'linear-gradient(180deg, #000000 0%, #000000 44%, rgba(0,0,0,0.45) 60%, transparent 76%)';
+  const sheetMidBlurMask =
+    'linear-gradient(180deg, transparent 34%, rgba(0,0,0,0.92) 50%, rgba(0,0,0,0.92) 68%, transparent 84%)';
+  const sheetDeepBlurMask =
+    'linear-gradient(180deg, transparent 50%, rgba(0,0,0,0.96) 68%, rgba(0,0,0,0.88) 84%, transparent 100%)';
 
   return (
     <div
@@ -230,7 +243,7 @@ export function MusicCoverBackdrop({
       data-testid={testId || 'mobile-sheet-cover-art'}
       key={src || alt}
       className="pointer-events-none absolute inset-x-0 top-0 overflow-hidden z-0 kova-backdrop-enter"
-      style={{ height: 'clamp(360px, 56vh, 520px)' }}
+      style={{ height: 'clamp(400px, 60vh, 560px)' }}
     >
       {/* 1. Crisp unblurred upper song cover */}
       <div
@@ -255,66 +268,63 @@ export function MusicCoverBackdrop({
         )}
       </div>
 
-      {/* 2. Animated progressive blurred cover layer focused across the lower intersection */}
+      {/* 2. Mid progressive blur transition band (clearly visible soft blur between cover and controls) */}
       {hasImage && (
         <div
           className="absolute inset-0 z-[1]"
           style={{
-            maskImage: sheetBlurMask,
-            WebkitMaskImage: sheetBlurMask,
+            maskImage: sheetMidBlurMask,
+            WebkitMaskImage: sheetMidBlurMask,
           }}
         >
           <Image
-            key={`${src}-blur`}
+            key={`${src}-blur-mid`}
             src={src}
             alt=""
             fill
             sizes="(max-width: 1024px) 100vw, 50vw"
             referrerPolicy="no-referrer"
-            className={`object-cover object-center blur-[26px] saturate-130 kova-blur-seam-breathe ${pausedClass}`}
+            style={{ filter: 'blur(12px) saturate(1.22)', transform: 'scale(1.06)' }}
+            className={`object-cover object-center kova-blur-seam-breathe ${pausedClass}`}
           />
         </div>
       )}
 
-      {/* 3. Optical blur veil feathering the seam between upper cover and lower player UI */}
-      <div
-        className="absolute inset-x-0 bottom-0 h-52 z-[2]"
-        style={{
-          backdropFilter: 'blur(18px) saturate(1.2)',
-          WebkitBackdropFilter: 'blur(18px) saturate(1.2)',
-          maskImage:
-            'linear-gradient(180deg, transparent 0%, rgba(0,0,0,0.82) 38%, rgba(0,0,0,0.95) 64%, transparent 100%)',
-          WebkitMaskImage:
-            'linear-gradient(180deg, transparent 0%, rgba(0,0,0,0.82) 38%, rgba(0,0,0,0.95) 64%, transparent 100%)',
-        }}
-      />
+      {/* 3. Deep progressive blur melt band dissolving into the dark lower control plate */}
+      {hasImage && (
+        <div
+          className="absolute inset-0 z-[2]"
+          style={{
+            maskImage: sheetDeepBlurMask,
+            WebkitMaskImage: sheetDeepBlurMask,
+          }}
+        >
+          <Image
+            key={`${src}-blur-deep`}
+            src={src}
+            alt=""
+            fill
+            sizes="(max-width: 1024px) 100vw, 50vw"
+            referrerPolicy="no-referrer"
+            style={{ filter: 'blur(26px) saturate(1.3)', transform: 'scale(1.12)' }}
+            className={`object-cover object-center kova-blur-seam-breathe ${pausedClass}`}
+          />
+        </div>
+      )}
 
-      {/* 4. Desktop right-edge soft optical blur across the player-to-lyrics split intersection */}
-      <div
-        className="hidden lg:block absolute inset-y-0 right-0 w-28 z-[2]"
-        style={{
-          backdropFilter: 'blur(14px)',
-          WebkitBackdropFilter: 'blur(14px)',
-          maskImage:
-            'linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.85) 55%, rgba(0,0,0,0.95) 82%, transparent 100%)',
-          WebkitMaskImage:
-            'linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.85) 55%, rgba(0,0,0,0.95) 82%, transparent 100%)',
-        }}
-      />
-
-      {/* Soft horizontal edge dissolve on desktop matching active Light/Dark cover tint */}
+      {/* 4. Desktop right-edge soft dissolve into the lyrics/queue split pane */}
       <div
         className="hidden lg:block absolute inset-0 z-[3]"
         style={{
-          background: `linear-gradient(90deg, ${rgbCss(topRgb, 0.5)} 0%, transparent 14%, transparent 80%, ${rgbCss(topRgb, 0.78)} 94%, ${surfaceTop} 100%)`,
+          background: `linear-gradient(90deg, ${rgbCss(topRgb, 0.35)} 0%, transparent 14%, transparent 78%, ${rgbCss(topRgb, 0.72)} 93%, #0b0b0c 100%)`,
         }}
       />
 
-      {/* Seamless top-and-bottom YouTube Music cover fade directly into surfaceTop */}
+      {/* 5. Gentle top-edge vignette + bottom-only melt so the blur seam stays vividly visible */}
       <div
         className="absolute inset-0 z-[3]"
         style={{
-          background: `linear-gradient(180deg, ${rgbCss(topRgb, 0.42)} 0%, ${rgbCss(topRgb, 0.08)} 16%, ${rgbCss(topRgb, 0)} 30%, ${rgbCss(topRgb, 0)} 46%, ${rgbCss(topRgb, 0.42)} 64%, ${rgbCss(topRgb, 0.84)} 82%, ${surfaceTop} 95%, ${surfaceTop} 100%)`,
+          background: `linear-gradient(180deg, rgba(0,0,0,0.34) 0%, transparent 16%, transparent 56%, ${rgbCss(meltRgb, 0.34)} 74%, ${rgbCss(meltRgb, 0.8)} 90%, #0b0b0c 100%)`,
         }}
       />
     </div>

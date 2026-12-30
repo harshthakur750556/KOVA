@@ -26,6 +26,23 @@ export function formatBytes(bytes: number): string {
   return `${val.toFixed(idx >= 3 ? 2 : idx >= 2 ? 1 : 0)} ${units[idx]}`;
 }
 
+/**
+ * Formats file sizes using SI decimal units (1 MB = 1,000,000 bytes) with 2 decimal places
+ * so APK sizes match Android Settings and GitHub Releases accurately without 1024-vs-1000 drift.
+ */
+export function formatExactFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1000) return `${Math.trunc(bytes)} B`;
+  if (bytes < 1_000_000) return `${(bytes / 1000).toFixed(1)} KB`;
+  if (bytes < 1_000_000_000) return `${(bytes / 1_000_000).toFixed(2)} MB`;
+  return `${(bytes / 1_000_000_000).toFixed(2)} GB`;
+}
+
+export function formatExactBytesCount(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 bytes';
+  return `${Math.trunc(bytes).toLocaleString('en-US')} bytes`;
+}
+
 export function isHiResTrack(track: Pick<Track, 'codec' | 'bitDepth' | 'sampleRateKhz'>): boolean {
   if (track.codec === 'DSD64' || track.codec === 'DSD128') return true;
   return (

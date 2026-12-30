@@ -832,11 +832,15 @@ function renderTurntablePreviewRgba(width = 640, height = 320) {
 
 function renderTilesPreviewRgba(width = 640, height = 520) {
   const rgba = Buffer.alloc(width * height * 4);
+  // Black curved corner outer shell enclosing all four grids, timeline, and dock tab bar
+  fillRoundedRect(rgba, width, height, width / 2, height / 2, width / 2 - 2, height / 2 - 2, 56, [13, 13, 16], 1);
+  strokeRoundedRect(rgba, width, height, width / 2, height / 2, width / 2 - 2, height / 2 - 2, 56, 2.5, [48, 48, 54], 1);
+
   const gap = 12;
-  const pad = 12;
+  const pad = 22;
   const tileW = (width - pad * 2 - gap) / 2;
-  const tileH = 188;
-  const r = 44;
+  const tileH = 176;
+  const r = 40;
 
   // Tile 1 (top-left): sunset mountains art
   drawSunsetLandscapeIntoRoundedBox(rgba, width, height, pad + tileW / 2, pad + tileH / 2, tileW / 2, tileH / 2, r);
@@ -845,19 +849,19 @@ function renderTilesPreviewRgba(width = 640, height = 520) {
   const limeCx = pad + tileW + gap + tileW / 2;
   const limeCy = pad + tileH / 2;
   fillRoundedRect(rgba, width, height, limeCx, limeCy, tileW / 2, tileH / 2, r, [222, 252, 93], 1);
-  fillRoundedRect(rgba, width, height, limeCx - 30, limeCy + 34, 96, 11, 5.5, [22, 26, 6], 0.92);
-  fillRoundedRect(rgba, width, height, limeCx - 66, limeCy + 60, 60, 6.5, 3.5, [61, 70, 22], 0.78);
+  fillRoundedRect(rgba, width, height, limeCx - 28, limeCy + 30, 92, 11, 5.5, [22, 26, 6], 0.92);
+  fillRoundedRect(rgba, width, height, limeCx - 62, limeCy + 56, 58, 6.5, 3.5, [61, 70, 22], 0.78);
 
   // Tile 3 (bottom-left): soft lavender equalizer tile (#C2B2FF)
   const lavCx = pad + tileW / 2;
   const lavCy = pad + tileH + gap + tileH / 2;
   fillRoundedRect(rgba, width, height, lavCx, lavCy, tileW / 2, tileH / 2, r, [194, 178, 255], 1);
-  const barHeights = [52, 36, 24, 62, 20, 28];
-  const barBaseY = lavCy + 54;
+  const barHeights = [48, 34, 22, 58, 18, 26];
+  const barBaseY = lavCy + 50;
   for (let i = 0; i < barHeights.length; i++) {
-    const bx = lavCx - 98 + i * 39;
+    const bx = lavCx - 94 + i * 37.5;
     const bh = barHeights[i];
-    fillRoundedRect(rgba, width, height, bx, barBaseY - bh / 2, 13, bh / 2, 6, [28, 20, 74], 1);
+    fillRoundedRect(rgba, width, height, bx, barBaseY - bh / 2, 12, bh / 2, 6, [28, 20, 74], 1);
   }
 
   // Tile 4 (bottom-right): coral-orange oval play/pause tile (#FF784E)
@@ -868,15 +872,15 @@ function renderTilesPreviewRgba(width = 640, height = 520) {
   fillRoundedRect(rgba, width, height, coralCx + 12, coralCy, 6.5, 24, 3.5, [56, 14, 2], 0.95);
 
   // Timeline bar right above dock
-  const tlY = pad + tileH * 2 + gap * 2 + 12;
-  fillRoundedRect(rgba, width, height, width / 2, tlY, width / 2 - 42, 4, 4, [255, 255, 255], 0.22);
-  fillRoundedRect(rgba, width, height, 152, tlY, 110, 4, 4, [222, 252, 93], 0.96);
+  const tlY = pad + tileH * 2 + gap + 18;
+  fillRoundedRect(rgba, width, height, width / 2, tlY, width / 2 - 52, 4, 4, [255, 255, 255], 0.22);
+  fillRoundedRect(rgba, width, height, 158, tlY, 106, 4, 4, [222, 252, 93], 0.96);
 
   // Bottom dark pill dock strip: Queue | Prev | Next | Repeat
   const dockY = tlY + 46;
   fillRoundedRect(rgba, width, height, width / 2, dockY, width / 2 - pad, 34, 34, [24, 24, 29], 1);
   strokeRoundedRect(rgba, width, height, width / 2, dockY, width / 2 - pad, 34, 34, 1.5, [255, 255, 255], 0.1);
-  const dockXs = [108, 248, 392, 532];
+  const dockXs = [112, 250, 390, 528];
   for (let i = 0; i < dockXs.length; i++) {
     const dx = dockXs[i];
     fillRoundedRect(rgba, width, height, dx, dockY, 24, 20, 12, [255, 255, 255], 0.08);

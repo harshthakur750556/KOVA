@@ -8,7 +8,7 @@ import {
   type RepeatMode,
 } from '@/lib/repeat-logic';
 
-const HOLD_TO_OPEN_MS = 2000;
+const HOLD_TO_OPEN_MS = 1000;
 
 interface RepeatHoldButtonProps {
   mode: RepeatMode;
@@ -27,7 +27,7 @@ interface RepeatHoldButtonProps {
 /**
  * Shared Repeat control button:
  * - Short tap: repeats the current song 1 time (or toggles off if already set to 1x One).
- * - Press and hold for 2 seconds: fills a subtle matte lavender ring and opens the Repeat Slider popover.
+ * - Press and hold for 1 second: fills a subtle theme-accent ring and opens the Repeat Slider popover.
  */
 export function RepeatHoldButton({
   mode,
@@ -39,7 +39,7 @@ export function RepeatHoldButton({
   supportsSlider,
   sizeClassName = 'w-10 h-10',
   iconClassName = 'w-[18px] h-[18px]',
-  activeClassName = 'text-[#7c58e8] bg-[#9c76f7]/14',
+  activeClassName = 'text-[var(--kova-signal)] bg-[var(--kova-signal)]/16',
   inactiveClassName = 'text-[#9d9ca3] hover:text-white',
 }: RepeatHoldButtonProps) {
   const holdTimerRef = useRef<number | null>(null);
@@ -108,14 +108,14 @@ export function RepeatHoldButton({
         if (supportsSlider) e.preventDefault();
       }}
       onClick={handleClick}
-      aria-label={`Repeat mode: ${mode}. Tap to repeat once, hold 2 seconds for slider.`}
+      aria-label={`Repeat mode: ${mode}. Tap to repeat once, hold 1 second for slider.`}
       aria-expanded={popoverOpen}
-      title="Tap: repeat song 1× · Hold 2s: open repeat slider"
+      title="Tap: repeat song 1× · Hold 1s: open repeat slider"
       className={`relative ${sizeClassName} rounded-full flex items-center justify-center transition cursor-pointer select-none touch-none ${
         mode !== 'off' ? activeClassName : inactiveClassName
       }`}
     >
-      {/* Subtle 2-second matte lavender hold progress ring */}
+      {/* Subtle 1-second theme-accent hold progress ring */}
       {holding && (
         <svg
           aria-hidden="true"
@@ -127,7 +127,7 @@ export function RepeatHoldButton({
             cy="18"
             r="16"
             fill="none"
-            stroke="rgba(156, 118, 247, 0.25)"
+            stroke="color-mix(in srgb, var(--kova-signal) 26%, transparent)"
             strokeWidth="2.5"
           />
           <circle
@@ -135,7 +135,7 @@ export function RepeatHoldButton({
             cy="18"
             r="16"
             fill="none"
-            stroke="#9c76f7"
+            stroke="var(--kova-signal)"
             strokeWidth="2.5"
             strokeLinecap="round"
             strokeDasharray="100.53"
@@ -150,7 +150,7 @@ export function RepeatHoldButton({
         <Repeat className={iconClassName} />
       )}
       {badge && (
-        <span className="absolute -top-0.5 -right-0.5 px-1 min-w-[16px] h-[16px] rounded-full bg-[#9c76f7] text-white text-[8.5px] font-bold font-mono flex items-center justify-center leading-none">
+        <span className="absolute -top-0.5 -right-0.5 px-1 min-w-[16px] h-[16px] rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-[8.5px] font-bold font-mono flex items-center justify-center leading-none">
           {badge}
         </span>
       )}

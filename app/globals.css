@@ -337,7 +337,7 @@
 }
 
 .kova-repeat-hold-ring {
-  animation: kova-repeat-hold-fill 2s linear forwards;
+  animation: kova-repeat-hold-fill 1s linear forwards;
 }
 
 @keyframes kova-backdrop-enter {

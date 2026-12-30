@@ -307,7 +307,7 @@ export function OledTransportDeck({
                   onHoldOpenSlider={() => setRepeatPopoverOpen(true)}
                   sizeClassName="w-8 h-8"
                   iconClassName="w-4 h-4"
-                  activeClassName="text-[#7c58e8] bg-[#9c76f7]/14"
+                  activeClassName="text-[var(--kova-signal)] bg-[var(--kova-signal)]/16"
                   inactiveClassName="text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface-alt)]"
                 />
                 {onSetRepeatMode && onSetRepeatCount && (

@@ -278,43 +278,102 @@ function AppLoginContent() {
           {/* Auth Column */}
           <div className="space-y-5 flex flex-col justify-center">
             {creds ? (
-              <div className="space-y-5">
-                <div className="space-y-2.5">
-                  <div className="inline-flex items-center gap-2 text-sm font-medium text-[#f5c7b2]">
-                    <CheckCircle2 className="w-5 h-5 text-[#d97757] shrink-0" />
-                    Signed in{creds.email ? ` as ${creds.email}` : ''}
-                  </div>
-                  <h1 className="font-editorial text-[34px] sm:text-[40px] leading-[1.06] tracking-[-0.025em] text-[#f4f3ee] font-normal">
-                    Ready to return
+              <div className="space-y-5" data-testid="app-login-handoff-view">
+                {/* Editorial Verified Pill */}
+                <div className="inline-flex items-center gap-2 rounded-full border border-[#d97757]/35 bg-[#d97757]/12 px-3 py-1 text-[11px] font-mono uppercase tracking-[0.14em] text-[#f5c7b2]">
+                  <span className="w-2 h-2 rounded-full bg-[#d97757] animate-pulse" />
+                  Session verified · {mode === 'android' ? 'Android' : mode === 'desktop' ? 'Desktop' : 'Web'}
+                </div>
+
+                {/* Editorial Display Headline */}
+                <div className="space-y-2">
+                  <h1 className="font-editorial text-[36px] sm:text-[42px] leading-[1.05] tracking-[-0.025em] text-[#f4f3ee] font-normal">
+                    Welcome back
                     <br />
                     to KOVA
                   </h1>
                   <p className="text-sm text-[#a6a59f] leading-relaxed">
                     {mode === 'android'
-                      ? 'Tap below to reopen the KOVA Android app, or copy your one-time sign-in token if your browser blocked the app link.'
-                      : 'Returning your credentials to the KOVA Desktop app.'}
+                      ? 'Your Google session is verified and ready. Tap below to launch right back into the KOVA Android app.'
+                      : mode === 'desktop'
+                        ? 'Your Google session has been handed back to the KOVA Desktop app. You can close this tab once it signs in.'
+                        : 'Your account is connected and synced across your devices.'}
                   </p>
                 </div>
 
+                {/* Connected Account Card */}
+                <div className="rounded-[22px] border border-white/[0.1] bg-white/[0.04] p-3.5 flex items-center gap-3.5">
+                  <div className="w-11 h-11 rounded-full bg-[#d97757]/18 border border-[#d97757]/35 text-[#f5c7b2] font-editorial text-xl flex items-center justify-center shrink-0">
+                    {(creds.displayName || creds.email || 'K').trim().charAt(0).toUpperCase()}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold text-[#f4f3ee] truncate">
+                      {creds.displayName || 'KOVA Listener'}
+                    </div>
+                    {creds.email && (
+                      <div className="text-xs text-[#9d9c95] truncate mt-0.5">
+                        {creds.email}
+                      </div>
+                    )}
+                  </div>
+                  <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                </div>
+
+                {/* Subtle Auto-Handoff Status Strip */}
+                {mode !== 'web' && (
+                  <div className="space-y-1.5">
+                    <div className="h-1 w-full rounded-full bg-white/[0.08] overflow-hidden">
+                      <div className="h-full w-3/4 rounded-full bg-[#d97757] animate-pulse" />
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] font-mono text-[#9d9c95]">
+                      <span>{mode === 'android' ? 'App link ready' : 'Loopback handoff sent'}</span>
+                      <span>One-time encrypted token</span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Primary Solid White CTA Pill */}
                 {mode === 'android' && (
                   <a
                     href={deepLinkUrl}
-                    className="w-full h-[52px] rounded-full bg-white text-[#141413] hover:bg-[#f4f3ee] text-[15px] font-medium inline-flex items-center justify-center gap-2 transition whitespace-nowrap"
+                    className="w-full h-[52px] rounded-full bg-white text-[#141413] hover:bg-[#f4f3ee] active:scale-[0.985] text-[15px] font-semibold inline-flex items-center justify-center gap-2 transition shadow-sm whitespace-nowrap"
                   >
                     <ExternalLink className="w-4 h-4" />
                     Open KOVA Android App
                   </a>
                 )}
 
-                {mode !== 'web' && (
+                {/* Secondary Frosted Pill Actions */}
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                  {mode !== 'web' && (
+                    <button
+                      type="button"
+                      onClick={() => void copyToken()}
+                      className="flex-1 h-[46px] px-4 rounded-full border border-white/14 bg-white/[0.04] hover:bg-white/[0.09] text-sm font-medium text-[#f4f3ee] inline-flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap"
+                    >
+                      {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4 text-[#d97757]" />}
+                      {copied ? 'Token Copied' : 'Copy Token'}
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => void copyToken()}
-                    className="w-full h-[48px] rounded-full border border-white/16 bg-white/[0.04] hover:bg-white/[0.09] text-sm font-medium text-[#f4f3ee] inline-flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap"
+                    onClick={() => {
+                      setCreds(null);
+                      setStatusMessage(null);
+                      setError(null);
+                      setCopied(false);
+                    }}
+                    className={`${mode !== 'web' ? 'sm:flex-none px-5' : 'w-full'} h-[46px] rounded-full border border-white/12 bg-transparent hover:bg-white/[0.06] text-xs font-medium text-[#a6a59f] hover:text-[#f4f3ee] inline-flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap`}
                   >
-                    {copied ? <Check className="w-4 h-4 text-[#d97757]" /> : <Copy className="w-4 h-4" />}
-                    {copied ? 'Sign-In Token Copied' : 'Copy Sign-In Token'}
+                    Switch account
                   </button>
+                </div>
+
+                {/* Compact Browser-Blocked Fallback Hint */}
+                {mode === 'android' && (
+                  <p className="text-[11.5px] leading-relaxed text-[#8f8e88] text-center pt-0.5">
+                    App didn&apos;t open automatically? Tap <span className="text-[#d6d5ce]">Copy Token</span> above, switch back to KOVA, and paste it into the sign-in screen.
+                  </p>
                 )}
               </div>
             ) : (
