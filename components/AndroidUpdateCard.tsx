@@ -329,7 +329,9 @@ export function AndroidUpdateCard({ isDesktopApp = false }: AndroidUpdateCardPro
             </div>
             <div className="text-[13px] font-semibold text-[var(--kova-text)] mt-0.5 tabular-nums flex items-center gap-1.5 truncate">
               <HardDrive className="w-3.5 h-3.5 text-[var(--kova-muted)] shrink-0" />
-              <span>{knownApkSize ? formatBytes(knownApkSize) : 'Size on download'}</span>
+              <span title={knownApkSize ? formatExactBytesCount(knownApkSize) : undefined}>
+                {knownApkSize ? formatExactFileSize(knownApkSize) : 'Size on download'}
+              </span>
             </div>
             <div className="font-mono text-[10.5px] text-[var(--kova-muted)] tabular-nums mt-0.5 truncate">
               {buildDateLabel || (lastCheckedLabel ? `checked ${lastCheckedLabel}` : 'GitHub Releases')}
