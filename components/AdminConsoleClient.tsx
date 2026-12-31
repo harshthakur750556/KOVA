@@ -30,6 +30,7 @@ import { resolveApiUrl } from '@/lib/api-url';
 import { getMoodTheme, getSeasonDisplayName } from '@/lib/atmosphere';
 import { useKovaThemeSync } from '@/hooks/use-kova-theme';
 import { AdminConsoleView, type AdminOverviewPayload } from '@/components/AdminConsoleView';
+import type { CloudflareAdminAnalyticsPayload } from '@/components/CloudflareAnalyticsPanel';
 import { KovaLogo } from '@/components/KovaLogo';
 import { KovaAmbientBackdrop } from '@/components/SeasonalAtmosphere';
 import { ScrollReveal } from '@/components/ScrollReveal';
@@ -59,6 +60,7 @@ export default function AdminConsolePage() {
       analyticsEnabled?: boolean;
     } | null;
   } | null>(null);
+  const [cloudflareData, setCloudflareData] = useState<CloudflareAdminAnalyticsPayload | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
@@ -104,7 +106,7 @@ export default function AdminConsolePage() {
     setRefreshing(true);
     try {
       let idToken = await u.getIdToken();
-      let [res, vaRes] = await Promise.all([
+      let [res, vaRes, cfRes] = await Promise.all([
         fetch(resolveApiUrl('/api/admin/overview'), {
           headers: { Authorization: `Bearer ${idToken}` },
           cache: 'no-store',
@@ -113,15 +115,23 @@ export default function AdminConsolePage() {
           headers: { Authorization: `Bearer ${idToken}` },
           cache: 'no-store',
         }).catch(() => null),
+        fetch(resolveApiUrl('/api/admin/cloudflare-analytics'), {
+          headers: { Authorization: `Bearer ${idToken}` },
+          cache: 'no-store',
+        }).catch(() => null),
       ]);
-      if (res.status === 401 || vaRes?.status === 401) {
+      if (res.status === 401 || vaRes?.status === 401 || cfRes?.status === 401) {
         idToken = await u.getIdToken(true);
-        [res, vaRes] = await Promise.all([
+        [res, vaRes, cfRes] = await Promise.all([
           fetch(resolveApiUrl('/api/admin/overview'), {
             headers: { Authorization: `Bearer ${idToken}` },
             cache: 'no-store',
           }),
           fetch(resolveApiUrl('/api/admin/vercel-analytics'), {
+            headers: { Authorization: `Bearer ${idToken}` },
+            cache: 'no-store',
+          }).catch(() => null),
+          fetch(resolveApiUrl('/api/admin/cloudflare-analytics'), {
             headers: { Authorization: `Bearer ${idToken}` },
             cache: 'no-store',
           }).catch(() => null),
@@ -156,6 +166,10 @@ export default function AdminConsolePage() {
           apiError: 'Unable to reach /api/admin/vercel-analytics from this build.',
         }));
       }
+      if (cfRes && cfRes.ok) {
+        const cf = (await cfRes.json()) as CloudflareAdminAnalyticsPayload;
+        setCloudflareData(cf);
+      }
     } catch {
       setSyncError('Unable to reach /api/admin/overview. Check your network connection and retry.');
     } finally {
@@ -169,12 +183,16 @@ export default function AdminConsolePage() {
     void (async () => {
       try {
         const idToken = await user.getIdToken();
-        const [res, vaRes] = await Promise.all([
+        const [res, vaRes, cfRes] = await Promise.all([
           fetch(resolveApiUrl('/api/admin/overview'), {
             headers: { Authorization: `Bearer ${idToken}` },
             cache: 'no-store',
           }),
           fetch(resolveApiUrl('/api/admin/vercel-analytics'), {
+            headers: { Authorization: `Bearer ${idToken}` },
+            cache: 'no-store',
+          }).catch(() => null),
+          fetch(resolveApiUrl('/api/admin/cloudflare-analytics'), {
             headers: { Authorization: `Bearer ${idToken}` },
             cache: 'no-store',
           }).catch(() => null),
@@ -198,6 +216,10 @@ export default function AdminConsolePage() {
             vercelApiConnected: false,
             apiError: `Vercel Analytics endpoint returned HTTP ${vaRes.status}.`,
           }));
+        }
+        if (cfRes && cfRes.ok && !cancelled) {
+          const cf = (await cfRes.json()) as CloudflareAdminAnalyticsPayload;
+          setCloudflareData(cf);
         }
       } catch {
         /* realtime listener will populate */
@@ -244,12 +266,16 @@ export default function AdminConsolePage() {
       void (async () => {
         try {
           const idToken = await user.getIdToken();
-          const [res, vaRes] = await Promise.all([
+          const [res, vaRes, cfRes] = await Promise.all([
             fetch(resolveApiUrl('/api/admin/overview'), {
               headers: { Authorization: `Bearer ${idToken}` },
               cache: 'no-store',
             }),
             fetch(resolveApiUrl('/api/admin/vercel-analytics'), {
+              headers: { Authorization: `Bearer ${idToken}` },
+              cache: 'no-store',
+            }).catch(() => null),
+            fetch(resolveApiUrl('/api/admin/cloudflare-analytics'), {
               headers: { Authorization: `Bearer ${idToken}` },
               cache: 'no-store',
             }).catch(() => null),
@@ -267,6 +293,10 @@ export default function AdminConsolePage() {
           if (vaRes && vaRes.ok && !cancelled) {
             const meta = (await vaRes.json()) as NonNullable<typeof vercelMeta>;
             setVercelMeta(meta);
+          }
+          if (cfRes && cfRes.ok && !cancelled) {
+            const cf = (await cfRes.json()) as CloudflareAdminAnalyticsPayload;
+            setCloudflareData(cf);
           }
         } catch {
           /* silent retry on next poll tick */
@@ -429,7 +459,7 @@ export default function AdminConsolePage() {
                     <p className="text-sm text-[var(--kova-muted)] leading-relaxed max-w-lg">
                       {user
                         ? `${user.email || 'This account'} does not have creator permissions. Sign in with the verified KOVA creator account to manage live analytics and Chosen Ones.`
-                        : 'Monitor live real-time Vercel Analytics, Core Web Vitals, active listeners, and manage your exclusive Chosen Ones circle from one obsidian command deck.'}
+                        : 'Monitor live Cloudflare & Vercel Analytics, active listeners, and manage your exclusive Chosen Ones circle from one obsidian command deck.'}
                     </p>
                   </div>
 
@@ -545,7 +575,7 @@ export default function AdminConsolePage() {
         <KovaAmbientBackdrop season={activeSeason} theme={theme} skinId={uiSkin} />
         <div className="relative z-10 flex flex-col items-center gap-3">
           <Loader2 className="w-6 h-6 text-[var(--kova-signal)] animate-spin" />
-          <p className="text-xs text-[var(--kova-muted)]">Connecting live studio &amp; Vercel analytics...</p>
+          <p className="text-xs text-[var(--kova-muted)]">Connecting live studio &amp; analytics...</p>
         </div>
       </div>
     );
@@ -555,6 +585,7 @@ export default function AdminConsolePage() {
     <AdminConsoleView
       overview={overview}
       vercelMeta={vercelMeta}
+      cloudflareData={cloudflareData}
       theme={theme}
       onToggleTheme={toggleTheme}
       seasonMode={seasonMode}

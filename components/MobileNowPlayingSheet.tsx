@@ -241,7 +241,7 @@ export function MobileNowPlayingSheet({
     return (
       <div className="space-y-5 pb-6" data-testid="player-info-panel">
         {/* Track Identity Card */}
-        <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-4 flex items-center gap-3.5">
+        <div className="rounded-2xl border border-white/12 bg-[#17171b] p-4 flex items-center gap-3.5">
           <div className="relative w-16 h-16 rounded-xl overflow-hidden border border-white/10 bg-[#1a1a1d] shrink-0">
             <AlbumArt src={track.coverUrl} alt={track.album || track.title} sizes="64px" />
           </div>
@@ -265,7 +265,7 @@ export function MobileNowPlayingSheet({
         </div>
 
         {/* Credits & Release Metadata */}
-        <div className="rounded-2xl border border-white/10 bg-white/[0.03] divide-y divide-white/[0.07]">
+        <div className="rounded-2xl border border-white/12 bg-[#17171b] divide-y divide-white/10">
           {metaRows.map((row) => {
             const Icon = row.icon;
             return (
@@ -304,7 +304,7 @@ export function MobileNowPlayingSheet({
           <button
             type="button"
             onClick={() => onDownloadOffline(track)}
-            className="h-9 px-4 rounded-full border border-white/14 bg-white/[0.06] hover:bg-white/[0.12] text-xs font-medium text-[#f5f4f0] inline-flex items-center gap-1.5 cursor-pointer transition"
+            className="h-9 px-4 rounded-full border border-white/14 bg-[#1e1e24] hover:bg-[#2a2a32] text-xs font-medium text-[#f5f4f0] inline-flex items-center gap-1.5 cursor-pointer transition"
           >
             <Download className="w-3.5 h-3.5" />
             {track.offlineCached ? 'Cached Offline' : 'Cache Offline'}
@@ -314,7 +314,7 @@ export function MobileNowPlayingSheet({
               type="button"
               disabled={downloadingTrackFile}
               onClick={() => onDownloadTrackFile(track)}
-              className="h-9 px-4 rounded-full border border-white/14 bg-white/[0.06] hover:bg-white/[0.12] text-xs font-medium text-[#f5f4f0] inline-flex items-center gap-1.5 cursor-pointer transition disabled:opacity-50"
+              className="h-9 px-4 rounded-full border border-white/14 bg-[#1e1e24] hover:bg-[#2a2a32] text-xs font-medium text-[#f5f4f0] inline-flex items-center gap-1.5 cursor-pointer transition disabled:opacity-50"
             >
               {downloadingTrackFile ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
               Save File
@@ -324,7 +324,7 @@ export function MobileNowPlayingSheet({
             <button
               type="button"
               onClick={onPlayInWidgetBackground}
-              className="h-9 px-4 rounded-full border border-[#e86f3f]/35 bg-[#e86f3f]/12 hover:bg-[#e86f3f]/20 text-xs font-medium text-[#f08b5f] inline-flex items-center gap-1.5 cursor-pointer transition"
+              className="h-9 px-4 rounded-full border border-[#e86f3f]/45 bg-[#2a1a14] hover:bg-[#38221a] text-xs font-medium text-[#f08b5f] inline-flex items-center gap-1.5 cursor-pointer transition"
             >
               <RadioReceiver className="w-3.5 h-3.5" />
               Hand off to Widget
@@ -338,7 +338,7 @@ export function MobileNowPlayingSheet({
   const renderQueuePanel = () => {
     if (!track) return null;
     return (
-      <div className="pb-6" data-testid="player-queue-panel">
+      <div className="rounded-2xl border border-white/12 bg-[#101013] p-4 pb-6" data-testid="player-queue-panel">
         <SpotifyQueuePanel
           currentTrack={track}
           isPlaying={isPlaying}
@@ -365,7 +365,7 @@ export function MobileNowPlayingSheet({
   };
 
   const renderLyricsPanel = () => (
-    <div className="pb-6" data-testid="player-lyrics-panel">
+    <div className="rounded-2xl border border-white/12 bg-[#101013] p-4 pb-6" data-testid="player-lyrics-panel">
       {lyricsLoading ? (
         <div className="flex flex-col items-center justify-center py-20 gap-3 text-[#9d9ca3]">
           <Loader2 className="w-6 h-6 animate-spin text-[#e86f3f]" />
@@ -404,12 +404,12 @@ export function MobileNowPlayingSheet({
                 ref={isActive ? activeLyricRef : null}
                 type="button"
                 onClick={() => onSeek(line.timeSec)}
-                className={`w-full text-left px-2.5 py-2 rounded-xl transition-all cursor-pointer ${
+                className={`w-full text-left px-3 py-2.5 rounded-xl border transition-all cursor-pointer ${
                   isActive
-                    ? 'bg-white/[0.08] text-[#f5f4f0] text-[19px] sm:text-[21px] font-bold leading-snug'
+                    ? 'border-white/18 bg-[#212128] text-[#ffffff] text-[19px] sm:text-[21px] font-bold leading-snug'
                     : isPast
-                      ? 'text-[#9d9ca3]/65 text-[15px] font-medium hover:text-[#f5f4f0]'
-                      : 'text-[#c5c4be]/80 text-[15px] font-medium hover:text-[#f5f4f0]'
+                      ? 'border-transparent text-[#b8b8c2] text-[15px] font-medium hover:text-[#f5f4f0] hover:bg-[#19191f]'
+                      : 'border-transparent text-[#e2e2ea] text-[15px] font-medium hover:text-[#f5f4f0] hover:bg-[#19191f]'
                 }`}
               >
                 {line.text}
@@ -422,7 +422,7 @@ export function MobileNowPlayingSheet({
   );
 
   const playerControls = track && (
-    <div className="rounded-[24px] border border-white/12 bg-[#0e0e11]/74 backdrop-blur-xl px-4 sm:px-5 pt-4 pb-4 space-y-3.5 shadow-[0_18px_48px_rgba(0,0,0,0.62)]">
+    <div className="rounded-[24px] border border-white/14 bg-[#101013] px-4 sm:px-5 pt-4 pb-4 space-y-3.5 shadow-[0_18px_48px_rgba(0,0,0,0.72)]">
       {/* Crisp high-contrast Track Title + Artist + Like */}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
@@ -450,7 +450,7 @@ export function MobileNowPlayingSheet({
           type="button"
           onClick={() => onToggleLike(track.id)}
           aria-label={track.liked ? 'Unlike track' : 'Like track'}
-          className="w-10 h-10 rounded-full border border-white/12 bg-white/[0.05] hover:bg-white/[0.1] flex items-center justify-center text-[#f5f4f0] active:scale-90 transition cursor-pointer shrink-0"
+          className="w-10 h-10 rounded-full border border-white/14 bg-[#1a1a20] hover:bg-[#24242c] flex items-center justify-center text-[#f5f4f0] active:scale-90 transition cursor-pointer shrink-0"
         >
           <Heart className={`w-[18px] h-[18px] ${track.liked ? 'fill-[#e86f3f] text-[#e86f3f]' : ''}`} />
         </button>
@@ -462,8 +462,8 @@ export function MobileNowPlayingSheet({
           <span
             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${
               activeIsEmbed
-                ? 'border-[#e86f3f]/40 bg-[#e86f3f]/14 text-[#f5c7b2]'
-                : 'border-white/15 bg-white/[0.07] text-[#e8e7e1]'
+                ? 'border-[#e86f3f]/50 bg-[#2a1a14] text-[#f8d2c1]'
+                : 'border-white/16 bg-[#1e1e24] text-[#f5f4f0]'
             }`}
           >
             {activeIsEmbed ? <Monitor className="w-2.5 h-2.5 text-[#f08b5f]" /> : <Headphones className="w-2.5 h-2.5 text-[#f08b5f]" />}
@@ -655,13 +655,13 @@ export function MobileNowPlayingSheet({
               type="button"
               onClick={onClose}
               aria-label="Minimize Now Playing"
-              className="w-10 h-10 rounded-full border border-white/15 bg-black/35 backdrop-blur-md hover:bg-black/55 flex items-center justify-center text-[#f5f4f0] cursor-pointer transition shrink-0"
+              className="w-10 h-10 rounded-full border border-white/16 bg-[#121216] hover:bg-[#1e1e24] flex items-center justify-center text-[#f5f4f0] cursor-pointer transition shrink-0"
             >
               <ChevronDown className="w-5 h-5" />
             </button>
 
-            <div className="text-center min-w-0 flex-1 drop-shadow-[0_1px_6px_rgba(0,0,0,0.65)]">
-              <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-white/75">
+            <div className="text-center min-w-0 flex-1 rounded-2xl border border-white/10 bg-[#101013] px-3 py-1.5">
+              <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#c8c8d0]">
                 {queueSource?.label || 'Now Playing'}
               </div>
               <div className="text-[12px] font-medium text-[#f5f4f0] truncate max-w-[240px] mx-auto">
@@ -676,7 +676,7 @@ export function MobileNowPlayingSheet({
                   onClick={onPlayInWidgetBackground}
                   aria-label="Hand off to background widget"
                   title="Hand off to widget"
-                  className="hidden sm:flex w-10 h-10 rounded-full border border-white/15 bg-black/35 backdrop-blur-md hover:bg-black/55 items-center justify-center text-[#f5f4f0] cursor-pointer transition"
+                  className="hidden sm:flex w-10 h-10 rounded-full border border-white/16 bg-[#121216] hover:bg-[#1e1e24] items-center justify-center text-[#f5f4f0] cursor-pointer transition"
                 >
                   <RadioReceiver className="w-4 h-4" />
                 </button>
@@ -685,7 +685,7 @@ export function MobileNowPlayingSheet({
                 type="button"
                 onClick={() => onOpenPlaylistPicker(track)}
                 aria-label="Add song to playlist"
-                className="w-10 h-10 rounded-full border border-white/15 bg-black/35 backdrop-blur-md hover:bg-black/55 flex items-center justify-center text-[#f5f4f0] cursor-pointer transition"
+                className="w-10 h-10 rounded-full border border-white/16 bg-[#121216] hover:bg-[#1e1e24] flex items-center justify-center text-[#f5f4f0] cursor-pointer transition"
               >
                 <ListPlus className="w-4 h-4" />
               </button>
@@ -749,7 +749,7 @@ export function MobileNowPlayingSheet({
                 })}
               </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto pr-1">
+              <div className="flex-1 min-h-0 overflow-y-auto rounded-2xl border border-white/12 bg-[#0e0e11] p-2">
                 {desktopSideTab === 'lyrics' && (
                   <DesktopSyncedLyricsPane
                     track={track}
@@ -769,7 +769,7 @@ export function MobileNowPlayingSheet({
           </div>
 
           {/* MOBILE BOTTOM PILL NAVIGATION BAR INSIDE MUSIC CONTROLLER */}
-          <div className="lg:hidden relative z-20 px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] shrink-0 bg-gradient-to-t from-[#0b0b0c] via-[#0b0b0c]/95 to-transparent">
+          <div className="lg:hidden relative z-20 px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] shrink-0 bg-[#0b0b0c] border-t border-white/10">
             <div
               role="tablist"
               aria-label="Music controller views"

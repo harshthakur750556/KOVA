@@ -242,17 +242,17 @@ export function buildAdaptiveBackdropTheme(
     const artistMeltEnd = '#f6f7fb';
 
     const surfaceCssVars = {
-      '--kova-surface': 'rgba(255, 255, 255, 0.88)',
-      '--kova-surface-alt': 'rgba(15, 23, 42, 0.08)',
-      '--kova-glass': 'rgba(255, 255, 255, 0.72)',
-      '--kova-glass-strong': 'rgba(255, 255, 255, 0.90)',
-      '--kova-glass-panel': 'rgba(255, 255, 255, 0.82)',
+      '--kova-surface': '#ffffff',
+      '--kova-surface-alt': '#eeede9',
+      '--kova-glass': '#f3f2ee',
+      '--kova-glass-strong': '#ffffff',
+      '--kova-glass-panel': '#faf9f6',
       '--kova-glass-deck': surfaceBottom,
-      '--kova-glass-border': 'rgba(15, 23, 42, 0.11)',
+      '--kova-glass-border': 'rgba(15, 23, 42, 0.13)',
       '--kova-glass-border-hover': 'rgba(15, 23, 42, 0.24)',
-      '--kova-line': 'rgba(15, 23, 42, 0.10)',
+      '--kova-line': 'rgba(15, 23, 42, 0.11)',
       '--kova-text': '#111827',
-      '--kova-muted': '#4b5563',
+      '--kova-muted': '#475569',
       '--kova-adaptive-top': surfaceTop,
       '--kova-adaptive-mid': surfaceMid,
       '--kova-adaptive-bottom': surfaceBottom,
@@ -290,19 +290,23 @@ export function buildAdaptiveBackdropTheme(
   const meltRgb: RgbColor = { r: 9, g: 11, b: 18 };
   const artistMeltEnd = '#090b12';
 
+  const cardRgb = hslToRgb(h, Math.min(0.24, satBottom), 0.10);
+  const altRgb = hslToRgb(h, Math.min(0.26, satBottom), 0.15);
+  const panelRgb = hslToRgb(h, Math.min(0.22, satBottom), 0.075);
+
   const surfaceCssVars = {
-    '--kova-surface': 'rgba(255, 255, 255, 0.08)',
-    '--kova-surface-alt': 'rgba(255, 255, 255, 0.12)',
-    '--kova-glass': 'rgba(255, 255, 255, 0.08)',
-    '--kova-glass-strong': 'rgba(255, 255, 255, 0.14)',
-    '--kova-glass-panel': 'rgba(10, 10, 14, 0.72)',
+    '--kova-surface': rgbCss(cardRgb),
+    '--kova-surface-alt': rgbCss(altRgb),
+    '--kova-glass': rgbCss(cardRgb),
+    '--kova-glass-strong': rgbCss(altRgb),
+    '--kova-glass-panel': rgbCss(panelRgb),
     '--kova-glass-deck': surfaceBottom,
-    '--kova-glass-border': 'rgba(255, 255, 255, 0.14)',
+    '--kova-glass-border': 'rgba(255, 255, 255, 0.15)',
     '--kova-glass-border-hover': 'rgba(255, 255, 255, 0.28)',
-    '--kova-line': 'rgba(255, 255, 255, 0.12)',
+    '--kova-line': 'rgba(255, 255, 255, 0.13)',
     '--kova-text': '#ffffff',
-    '--kova-muted': 'rgba(255, 255, 255, 0.74)',
-    '--kova-signal-text': 'rgba(255, 255, 255, 0.92)',
+    '--kova-muted': '#c9cbd4',
+    '--kova-signal-text': '#f5f5f7',
     '--kova-adaptive-top': surfaceTop,
     '--kova-adaptive-mid': surfaceMid,
     '--kova-adaptive-bottom': surfaceBottom,

@@ -11,7 +11,12 @@ import { resolveApiUrl } from './api-url';
 import { isFullLengthDuration, isKnownPreviewClipUrl } from './sources-config';
 import { parseLrc, parsePlainLyrics } from './lyrics-engine';
 import { scoreTrackMatch, stripTrackTitleMetadataNoise } from './track-matcher';
-import { isNoiseTributeTrack, trackMatchesArtist } from './artist-parser';
+import {
+  artistNamesMatchForLookup,
+  isNoiseTributeTrack,
+  stripArtistChannelSuffix,
+  trackMatchesArtist,
+} from './artist-parser';
 import { rankSearchTracks, type SearchMode } from './search-engine';
 
 const AUDIUS_NODES = [
@@ -1361,12 +1366,14 @@ export async function handleClientIndependentApiFallback(
   }
 
   if (pathname === '/api/artist') {
-    const name = (parsed.searchParams.get('name') || 'Independent Artist').trim();
+    const rawName = (parsed.searchParams.get('name') || 'Independent Artist').trim();
+    const name = stripArtistChannelSuffix(rawName) || rawName;
     const isByArtist = (t: Track) =>
-      trackMatchesArtist(t.artist, name) && !isNoiseTributeTrack(t.title, t.artist, name);
+      (trackMatchesArtist(t.artist, name) || artistNamesMatchForLookup(t.artist, name)) &&
+      !isNoiseTributeTrack(t.title, t.artist, name);
     const [rawItunes, rawAudius] = await Promise.all([
-      fetchItunesJsonp(name, 28, 'artistTerm'),
-      fetchAudiusSearch(name, 16, nativeFetch),
+      fetchItunesJsonp(name, 32, 'artistTerm'),
+      fetchAudiusSearch(name, 20, nativeFetch),
     ]);
     const strictItunes = rawItunes.filter(isByArtist);
     const strictAudius = rawAudius.filter(isByArtist);
@@ -1379,21 +1386,27 @@ export async function handleClientIndependentApiFallback(
       topTracks.push(t);
     }
     const { featuredAlbums } = summarizeArtistsAndAlbums(topTracks);
-    const filteredAlbums = featuredAlbums.filter((al) => trackMatchesArtist(al.artist, name));
+    const filteredAlbums = featuredAlbums.filter(
+      (al) => trackMatchesArtist(al.artist, name) || artistNamesMatchForLookup(al.artist, name),
+    );
+    const sources: string[] = [];
+    if (strictItunes.length > 0) sources.push('Apple / iTunes Direct');
+    if (strictAudius.length > 0) sources.push('Audius Indie Direct');
+    if (sources.length === 0) sources.push('Client Direct');
     const page: ArtistPageData = {
       artist: {
         id: `artist_${name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
         name,
         imageUrl: topTracks[0]?.coverUrl || '/pwa-512x512.png',
         genre: topTracks[0]?.genre || 'Music',
-        source: 'itunes',
+        source: strictAudius.length > 0 && strictItunes.length === 0 ? 'youtube_music' : 'itunes',
         topTracks,
       },
-      latestReleases: [...topTracks].sort((a, b) => (b.year || 0) - (a.year || 0)).slice(0, 10),
+      latestReleases: [...topTracks].sort((a, b) => (b.year || 0) - (a.year || 0)).slice(0, 12),
       topTracks,
       albums: filteredAlbums,
       relatedArtists: [],
-      sources: ['Client Direct'],
+      sources,
       syncedAt: new Date().toISOString(),
     };
     return makeJsonResponse({ ok: true, ...page });

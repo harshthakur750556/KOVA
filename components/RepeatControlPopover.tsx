@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Infinity as InfinityIcon, Repeat, Repeat1, X } from 'lucide-react';
 import {
@@ -11,6 +11,7 @@ import {
   type RepeatCount,
   type RepeatMode,
 } from '@/lib/repeat-logic';
+import { triggerInfinityActivation } from './InfinityActivationOverlay';
 
 interface RepeatControlPopoverProps {
   open: boolean;
@@ -26,13 +27,12 @@ interface RepeatControlPopoverProps {
 }
 
 const MODE_OPTIONS: ReadonlyArray<{ id: RepeatMode; label: string; hint: string }> = [
-  { id: 'off', label: 'Off', hint: 'Play queue once' },
-  { id: 'all', label: 'All', hint: 'Loop playlist' },
-  { id: 'one', label: 'One', hint: 'Loop this track' },
+  { id: 'off', label: 'Off', hint: 'Plays each song N×, then stops' },
+  { id: 'all', label: 'All', hint: 'Plays each queue song N×, loops' },
+  { id: 'one', label: 'One', hint: 'Repeats current track (supports ∞)' },
 ];
 
 const SMOOTH_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
-const POPOVER_WIDTH = 312;
 
 function clamp01(n: number): number {
   return Math.max(0, Math.min(1, n));
@@ -46,62 +46,35 @@ export function RepeatControlPopover({
   onChangeMode,
   onChangeCount,
   onClose,
-  align = 'right',
-  placement = 'popover',
   anchorRef,
 }: RepeatControlPopoverProps) {
   const boxRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
   const lastPreviewIdxRef = useRef<number>(-1);
+  const lastFiniteCountRef = useRef<Exclude<RepeatCount, 'infinite'>>(
+    count === 'infinite' ? 1 : count,
+  );
   const [mounted, setMounted] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [dragFraction, setDragFraction] = useState<number | null>(null);
-  const [popoverCoords, setPopoverCoords] = useState<{ bottom: number; left: number } | null>(null);
+
+  useEffect(() => {
+    if (count !== 'infinite') {
+      lastFiniteCountRef.current = count;
+    }
+  }, [count]);
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  // Measure anchor button so desktop popover renders via portal above all stacking contexts
-  useLayoutEffect(() => {
-    if (!open || placement !== 'popover' || typeof window === 'undefined') {
-      setPopoverCoords(null);
-      return;
-    }
-    const updatePos = () => {
-      const el = anchorRef?.current;
-      if (!el) {
-        setPopoverCoords({
-          bottom: 92,
-          left: Math.max(12, Math.min(window.innerWidth - POPOVER_WIDTH - 12, window.innerWidth - POPOVER_WIDTH - 24)),
-        });
-        return;
-      }
-      const rect = el.getBoundingClientRect();
-      const rawLeft =
-        align === 'center'
-          ? rect.left + rect.width / 2 - POPOVER_WIDTH / 2
-          : rect.right - POPOVER_WIDTH;
-      const clampedLeft = Math.max(12, Math.min(window.innerWidth - POPOVER_WIDTH - 12, rawLeft));
-      const bottom = Math.max(12, window.innerHeight - rect.top + 14);
-      setPopoverCoords({ bottom, left: clampedLeft });
-    };
-    updatePos();
-    window.addEventListener('resize', updatePos);
-    window.addEventListener('scroll', updatePos, true);
-    return () => {
-      window.removeEventListener('resize', updatePos);
-      window.removeEventListener('scroll', updatePos, true);
-    };
-  }, [open, placement, anchorRef, align]);
-
-  // Brief arming delay so releasing a 1-second hold doesn't immediately dismiss the sheet
+  // Brief arming delay so releasing the hold doesn't immediately dismiss the centered box
   useEffect(() => {
     if (!open) return;
     let active = false;
     const armTimer = window.setTimeout(() => {
       active = true;
-    }, 180);
+    }, 140);
     const onPointerDown = (e: MouseEvent | TouchEvent) => {
       if (!active) return;
       const node = boxRef.current;
@@ -144,14 +117,23 @@ export function RepeatControlPopover({
   const isInfinite = previewCount === 'infinite';
   const modeIdx = mode === 'off' ? 0 : mode === 'all' ? 1 : 2;
   const remainingFinite =
-    mode !== 'off' && previewCount !== 'infinite' ? Math.max(0, previewCount - repeatsDone) : null;
+    previewCount !== 'infinite' ? Math.max(1, previewCount - repeatsDone) : null;
 
   const commitStopIndex = (idx: number) => {
     const safeIdx = Math.max(0, Math.min(maxIdx, Math.round(idx)));
     const nextCount = sliderIndexToRepeatCount(safeIdx);
-    if (mode === 'off') {
+    const wasForever = mode === 'one' && count === 'infinite';
+    // Finite counts (1x/3x/5x/10x/15x) stay in the selected mode (Off, All, or One).
+    // Dragging/tapping ∞ switches strictly to One (single-track loop forever).
+    if (nextCount === 'infinite') {
       onChangeMode('one');
+      onChangeCount('infinite');
+      if (!wasForever) {
+        triggerInfinityActivation();
+      }
+      return;
     }
+    lastFiniteCountRef.current = nextCount;
     onChangeCount(nextCount);
   };
 
@@ -173,10 +155,11 @@ export function RepeatControlPopover({
     }
     const frac = clientXToFraction(e.clientX);
     const idx = Math.round(frac * maxIdx);
+    const nextCount = sliderIndexToRepeatCount(idx);
     lastPreviewIdxRef.current = idx;
     setDragging(true);
     setDragFraction(frac);
-    if (mode === 'off') {
+    if (nextCount === 'infinite') {
       onChangeMode('one');
     }
   };
@@ -196,7 +179,18 @@ export function RepeatControlPopover({
           // ignore
         }
       }
-      onChangeCount(sliderIndexToRepeatCount(idx));
+      const nextCount = sliderIndexToRepeatCount(idx);
+      const wasForever = mode === 'one' && count === 'infinite';
+      if (nextCount === 'infinite') {
+        onChangeMode('one');
+        onChangeCount('infinite');
+        if (!wasForever) {
+          triggerInfinityActivation();
+        }
+      } else {
+        lastFiniteCountRef.current = nextCount;
+        onChangeCount(nextCount);
+      }
     }
   };
 
@@ -234,13 +228,19 @@ export function RepeatControlPopover({
   };
 
   const badgeText = (() => {
-    if (mode === 'off') return 'Off';
-    const scope = mode === 'all' ? 'Queue' : 'Track';
-    if (isInfinite) return `${scope} · ∞`;
-    return `${scope} · ${remainingFinite ?? previewCount} of ${previewCount}`;
+    if (mode === 'off') {
+      return previewCount === 1 || previewCount === 'infinite'
+        ? 'Off · plays once'
+        : `Off · ${remainingFinite ?? previewCount} of ${previewCount} each`;
+    }
+    if (mode === 'all') {
+      return previewCount === 1 || previewCount === 'infinite'
+        ? 'Queue · loops all songs'
+        : `Queue · ${remainingFinite ?? previewCount} of ${previewCount} each song`;
+    }
+    if (isInfinite) return 'Track · loops forever';
+    return `Track · ${remainingFinite ?? previewCount} of ${previewCount}`;
   })();
-
-  const isSheet = placement === 'sheet';
 
   const panelContent = (
     <div
@@ -250,21 +250,12 @@ export function RepeatControlPopover({
       data-testid="repeat-control-popover"
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
-      className={
-        isSheet
-          ? 'w-full max-w-[430px] mx-auto rounded-[30px] p-5 bg-[var(--kova-surface)] text-[var(--kova-text)] shadow-[0_28px_72px_rgba(0,0,0,0.72),0_0_0_1px_rgba(255,255,255,0.12)]'
-          : 'rounded-[26px] p-4 bg-[var(--kova-surface)] text-[var(--kova-text)] shadow-[0_24px_64px_rgba(0,0,0,0.62),0_0_0_1px_rgba(255,255,255,0.12)]'
-      }
+      className="kova-repeat-sheet w-full max-w-[360px] mx-auto rounded-[28px] p-5 bg-[var(--kova-surface)] text-[var(--kova-text)] shadow-[0_28px_72px_rgba(0,0,0,0.78),0_0_0_1px_rgba(255,255,255,0.14)]"
       style={{
-        width: isSheet ? undefined : `${POPOVER_WIDTH}px`,
         backgroundColor: 'var(--kova-surface, #141416)',
         border: '1px solid var(--kova-glass-border, rgba(255,255,255,0.14))',
       }}
     >
-      {/* Sheet grabber handle */}
-      {isSheet && (
-        <div aria-hidden="true" className="w-10 h-1 rounded-full bg-[var(--kova-muted)]/35 mx-auto mb-3.5" />
-      )}
 
       {/* Header */}
       <div className="flex items-center justify-between gap-3 mb-4">
@@ -330,7 +321,12 @@ export function RepeatControlPopover({
             <button
               key={opt.id}
               type="button"
-              onClick={() => onChangeMode(opt.id)}
+              onClick={() => {
+                onChangeMode(opt.id);
+                if (opt.id !== 'one' && count === 'infinite') {
+                  onChangeCount(lastFiniteCountRef.current);
+                }
+              }}
               aria-pressed={active}
               className="relative z-10 h-9 rounded-full text-[12px] font-semibold transition-colors cursor-pointer"
               style={{
@@ -437,11 +433,17 @@ export function RepeatControlPopover({
         {/* Clean Aligned Stop Labels */}
         <div className="grid grid-cols-6 gap-1 mt-3 px-0.5">
           {REPEAT_COUNT_STEPS.map((step, i) => {
-            const active = previewIdx === i && mode !== 'off';
+            const active = previewIdx === i;
+            const isInfStep = step === 'infinite';
             return (
               <button
                 key={String(step)}
                 type="button"
+                title={
+                  isInfStep && mode !== 'one'
+                    ? 'Infinity repeats current track only (switches to One)'
+                    : `Play each song ${formatRepeatCountLabel(step)}`
+                }
                 onClick={() => commitStopIndex(i)}
                 className="h-7 rounded-full text-[11px] font-mono font-semibold flex items-center justify-center transition-all cursor-pointer active:scale-95"
                 style={{
@@ -450,7 +452,10 @@ export function RepeatControlPopover({
                     : 'transparent',
                   color: active
                     ? 'var(--kova-on-signal, #111113)'
-                    : 'var(--kova-muted, #9d9ca3)',
+                    : isInfStep && mode !== 'one'
+                      ? 'var(--kova-muted, #9d9ca3)'
+                      : 'var(--kova-muted, #9d9ca3)',
+                  opacity: !active && isInfStep && mode !== 'one' ? 0.6 : 1,
                 }}
               >
                 {formatRepeatCountLabel(step)}
@@ -461,33 +466,17 @@ export function RepeatControlPopover({
       </div>
 
       {/* Subtle hint line */}
-      <div className="mt-3 pt-2.5 border-t border-[var(--kova-line)] flex items-center justify-between text-[10.5px] text-[var(--kova-muted)]">
-        <span>{MODE_OPTIONS[modeIdx].hint}</span>
-        <span className="font-mono">Drag or tap stop</span>
+      <div className="mt-3 pt-2.5 border-t border-[var(--kova-line)] flex items-center justify-between text-[10.5px] text-[var(--kova-muted)] gap-2">
+        <span className="truncate">{MODE_OPTIONS[modeIdx].hint}</span>
+        <span className="font-mono shrink-0">∞ = One only</span>
       </div>
     </div>
   );
 
-  if (isSheet) {
-    return createPortal(
-      <div
-        className="fixed inset-0 z-[140] flex flex-col justify-end p-3 pb-[calc(env(safe-area-inset-bottom,0px)+14px)] bg-black/55 backdrop-blur-[3px]"
-        onClick={onClose}
-        onPointerDown={(e) => e.stopPropagation()}
-      >
-        {panelContent}
-      </div>,
-      document.body,
-    );
-  }
-
   return createPortal(
     <div
-      className="fixed z-[140]"
-      style={{
-        bottom: `${popoverCoords?.bottom ?? 92}px`,
-        left: `${popoverCoords?.left ?? 16}px`,
-      }}
+      className="fixed inset-0 z-[140] flex items-center justify-center p-4 bg-black/60"
+      onClick={onClose}
       onPointerDown={(e) => e.stopPropagation()}
     >
       {panelContent}

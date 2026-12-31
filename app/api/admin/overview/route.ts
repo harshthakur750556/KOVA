@@ -11,6 +11,7 @@ import {
   type VipInviteRecord,
 } from '@/lib/rbac';
 import type { VercelAnalyticsEventRecord } from '@/lib/vercel-analytics-bridge';
+import { getCloudflareDailySummaries, getUtcDayKey } from '@/lib/cloudflare-analytics';
 import { firestoreListCollection, verifyFirebaseRequest } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
@@ -98,6 +99,16 @@ export async function GET(req: NextRequest) {
     (a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''),
   );
 
+  const cfDaily = getCloudflareDailySummaries(14);
+  const cfTodayKey = getUtcDayKey();
+  const cfToday = cfDaily.find((d) => d.day === cfTodayKey) || {
+    day: cfTodayKey,
+    uniqueVisitors: 0,
+    pageviews: 0,
+    countries: {},
+    routes: {},
+  };
+
   return NextResponse.json(
     {
       admin: {
@@ -118,6 +129,10 @@ export async function GET(req: NextRequest) {
       chosenCircle: sortedChosen,
       onlineDirectory: sortedDirectory,
       analyticsEvents: sortedAnalyticsEvents,
+      cloudflareAnalytics: {
+        today: cfToday,
+        daily: cfDaily,
+      },
       generatedAt: new Date().toISOString(),
     },
     { status: 200, headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' } },

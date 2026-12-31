@@ -17,15 +17,15 @@
   --kova-bg: #f7f6f3;
   --kova-surface: #ffffff;
   --kova-surface-alt: #eeede9;
-  --kova-glass: rgba(255, 255, 255, 0.92);
-  --kova-glass-strong: rgba(255, 255, 255, 0.98);
-  --kova-glass-panel: rgba(250, 249, 246, 0.95);
-  --kova-glass-deck: rgba(255, 255, 255, 0.97);
-  --kova-glass-border: rgba(20, 20, 19, 0.09);
-  --kova-glass-border-hover: rgba(20, 20, 19, 0.18);
-  --kova-line: rgba(20, 20, 19, 0.08);
+  --kova-glass: #f7f6f3;
+  --kova-glass-strong: #ffffff;
+  --kova-glass-panel: #faf9f6;
+  --kova-glass-deck: #ffffff;
+  --kova-glass-border: rgba(20, 20, 19, 0.12);
+  --kova-glass-border-hover: rgba(20, 20, 19, 0.22);
+  --kova-line: rgba(20, 20, 19, 0.10);
   --kova-text: #141413;
-  --kova-muted: #5c5b57;
+  --kova-muted: #504f4b;
   --kova-signal: #c2552d;
   --kova-signal-text: #9c411f;
   --kova-on-signal: #ffffff;
@@ -42,15 +42,15 @@
   --kova-bg: #0b0b0c;
   --kova-surface: #141416;
   --kova-surface-alt: #1d1d20;
-  --kova-glass: rgba(20, 20, 22, 0.92);
-  --kova-glass-strong: rgba(26, 26, 29, 0.97);
-  --kova-glass-panel: rgba(12, 12, 14, 0.96);
-  --kova-glass-deck: rgba(14, 14, 16, 0.97);
-  --kova-glass-border: rgba(255, 255, 255, 0.08);
-  --kova-glass-border-hover: rgba(255, 255, 255, 0.16);
-  --kova-line: rgba(255, 255, 255, 0.08);
+  --kova-glass: #141416;
+  --kova-glass-strong: #1a1a1d;
+  --kova-glass-panel: #0e0e11;
+  --kova-glass-deck: #101012;
+  --kova-glass-border: rgba(255, 255, 255, 0.11);
+  --kova-glass-border-hover: rgba(255, 255, 255, 0.20);
+  --kova-line: rgba(255, 255, 255, 0.10);
   --kova-text: #f5f4f0;
-  --kova-muted: #9d9ca3;
+  --kova-muted: #b1b0b8;
   --kova-signal: #e86f3f;
   --kova-signal-text: #f08b5f;
   --kova-on-signal: #111113;
@@ -64,15 +64,15 @@
   --kova-bg: #f6f7fb;
   --kova-surface: #ffffff;
   --kova-surface-alt: #eef1f7;
-  --kova-glass: rgba(255, 255, 255, 0.84);
-  --kova-glass-strong: rgba(255, 255, 255, 0.96);
-  --kova-glass-panel: rgba(255, 255, 255, 0.90);
-  --kova-glass-deck: rgba(255, 255, 255, 0.94);
-  --kova-glass-border: rgba(15, 23, 42, 0.08);
-  --kova-glass-border-hover: rgba(15, 23, 42, 0.16);
-  --kova-line: rgba(15, 23, 42, 0.08);
+  --kova-glass: #f6f7fb;
+  --kova-glass-strong: #ffffff;
+  --kova-glass-panel: #f4f6fa;
+  --kova-glass-deck: #ffffff;
+  --kova-glass-border: rgba(15, 23, 42, 0.11);
+  --kova-glass-border-hover: rgba(15, 23, 42, 0.20);
+  --kova-line: rgba(15, 23, 42, 0.10);
   --kova-text: #111827;
-  --kova-muted: #5a6475;
+  --kova-muted: #4b5563;
   --kova-signal: #e5531a;
   --kova-signal-text: #c2410c;
   --kova-on-signal: #ffffff;
@@ -88,15 +88,15 @@
   --kova-bg: #090b12;
   --kova-surface: #121520;
   --kova-surface-alt: #1a1e2e;
-  --kova-glass: rgba(20, 24, 36, 0.78);
-  --kova-glass-strong: rgba(28, 33, 49, 0.90);
-  --kova-glass-panel: rgba(14, 17, 26, 0.88);
-  --kova-glass-deck: rgba(15, 18, 28, 0.92);
-  --kova-glass-border: rgba(255, 255, 255, 0.09);
-  --kova-glass-border-hover: rgba(255, 255, 255, 0.19);
-  --kova-line: rgba(255, 255, 255, 0.09);
+  --kova-glass: #141722;
+  --kova-glass-strong: #1c2131;
+  --kova-glass-panel: #0f121b;
+  --kova-glass-deck: #0d1018;
+  --kova-glass-border: rgba(255, 255, 255, 0.12);
+  --kova-glass-border-hover: rgba(255, 255, 255, 0.22);
+  --kova-line: rgba(255, 255, 255, 0.11);
   --kova-text: #f3f5fa;
-  --kova-muted: #9aa3b8;
+  --kova-muted: #b0b8cc;
   --kova-signal: #ff6b35;
   --kova-signal-text: #ff8c61;
   --kova-on-signal: #0b0d12;
@@ -108,17 +108,17 @@
 /* Scoped YT Music Cover-to-Black Surface Tokens (preserves user theme --kova-signal accent) */
 .kova-cover-fade-surface {
   --kova-surface: #121216;
-  --kova-surface-alt: rgba(255, 255, 255, 0.12);
-  --kova-glass: rgba(255, 255, 255, 0.08);
-  --kova-glass-strong: rgba(255, 255, 255, 0.14);
-  --kova-glass-panel: rgba(8, 8, 12, 0.84);
-  --kova-glass-deck: #050507;
-  --kova-glass-border: rgba(255, 255, 255, 0.14);
+  --kova-surface-alt: #1f1f26;
+  --kova-glass: #16161b;
+  --kova-glass-strong: #202026;
+  --kova-glass-panel: #0c0c0f;
+  --kova-glass-deck: #070709;
+  --kova-glass-border: rgba(255, 255, 255, 0.15);
   --kova-glass-border-hover: rgba(255, 255, 255, 0.28);
-  --kova-line: rgba(255, 255, 255, 0.12);
+  --kova-line: rgba(255, 255, 255, 0.14);
   --kova-text: #ffffff;
-  --kova-muted: rgba(255, 255, 255, 0.72);
-  --kova-signal-text: rgba(255, 255, 255, 0.90);
+  --kova-muted: #c8c8d0;
+  --kova-signal-text: #f5f5f7;
 }
 
 /* Global Interface Skin Corner Geometry (excludes miniature previews & preserved hero/player surfaces) */
@@ -337,7 +337,7 @@
 }
 
 .kova-repeat-hold-ring {
-  animation: kova-repeat-hold-fill 1s linear forwards;
+  animation: kova-repeat-hold-fill 0.38s linear forwards;
 }
 
 @keyframes kova-backdrop-enter {
@@ -387,6 +387,376 @@
 
 .kova-backdrop-paused {
   animation-play-state: paused;
+}
+
+/* Kova Header Morph Player & Orbiting Repeat Controls Modal */
+@property --kp-a {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+:root {
+  --kp-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --kp-pop: cubic-bezier(0.2, 1.5, 0.4, 1);
+}
+
+@keyframes kp-bob {
+  to {
+    transform: translate3d(0, -2.5px, 0) rotate(-14deg);
+  }
+}
+
+@keyframes kp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes kp-in {
+  from {
+    opacity: 0;
+    transform: translate3d(24px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes kp-orbit {
+  to {
+    --kp-a: 360deg;
+  }
+}
+
+@keyframes kp-flow {
+  to {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes kp-glow {
+  to {
+    box-shadow: 0 0 26px 6px rgba(255, 138, 80, 0.65);
+  }
+}
+
+.kp-fab-note {
+  transition: transform 0.4s var(--kp-pop);
+}
+
+.kp-playing .kp-fab-note {
+  animation: kp-bob 0.6s ease-in-out infinite alternate;
+}
+
+.kp-dock-slot {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  padding: 0 12px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: 25;
+  transition:
+    height 0.42s var(--kp-ease) 0.06s,
+    padding 0.36s var(--kp-ease) 0.06s,
+    opacity 0.18s ease 0.24s,
+    visibility 0s 0.48s;
+}
+
+.kp-dock-slot.kp-open {
+  padding: 10px 12px 12px;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    height 0.46s var(--kp-ease),
+    padding 0.3s var(--kp-ease),
+    opacity 0.14s ease,
+    visibility 0s;
+}
+
+.kp-pill {
+  position: relative;
+  margin-left: auto;
+  overflow: hidden;
+  background: var(--kova-surface);
+  color: var(--kova-text);
+  border: 1px solid var(--kova-glass-border);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.36);
+  clip-path: inset(0 0 0 calc(100% - 72px) round 36px);
+  transform-origin: calc(100% - 36px) 36px;
+  transform: translate3d(8px, -18px, 0) scale(0.84);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    clip-path 0.34s var(--kp-ease),
+    height 0.42s var(--kp-ease),
+    transform 0.36s var(--kp-ease),
+    opacity 0.18s ease 0.14s;
+}
+
+.kp-open .kp-pill {
+  clip-path: inset(0 round 36px);
+  transform: translate3d(0, 0, 0) scale(1);
+  opacity: 1;
+  pointer-events: auto;
+  transition:
+    clip-path 0.52s var(--kp-ease) 0.05s,
+    height 0.46s var(--kp-ease),
+    transform 0.42s var(--kp-ease),
+    opacity 0.14s ease;
+}
+
+.kp-full .kp-pill {
+  clip-path: inset(0 round 30px);
+}
+
+.kp-art {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  flex: none;
+  overflow: hidden;
+  transition: width 0.5s var(--kp-ease), height 0.5s var(--kp-ease);
+}
+
+.kp-full .kp-art {
+  width: 76px;
+  height: 76px;
+}
+
+.kp-mini-group {
+  display: flex;
+  align-items: center;
+}
+
+.kp-big-group {
+  display: none;
+  align-items: center;
+}
+
+.kp-full .kp-mini-group {
+  display: none;
+}
+
+.kp-full .kp-big-group {
+  display: flex;
+}
+
+.kp-more {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.2s, visibility 0.2s;
+}
+
+.kp-full .kp-more {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.4s 0.15s, visibility 0s;
+}
+
+.kp-badge {
+  position: absolute;
+  right: -2px;
+  top: 2px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 9px;
+  background: var(--kova-signal);
+  color: var(--kova-on-signal);
+  font: 700 9.5px/15px ui-monospace, SFMono-Regular, monospace;
+  transform: scale(0);
+  transition: transform 0.3s var(--kp-pop);
+}
+
+.kp-rep-on .kp-badge-show {
+  transform: scale(1);
+}
+
+.kp-rep::after {
+  content: '';
+  position: absolute;
+  inset: 2px -2px;
+  border-radius: 50%;
+  background: rgba(232, 111, 66, 0.26);
+  transform: scale(0);
+  z-index: -1;
+}
+
+.kp-rep.kp-hold::after {
+  transform: scale(1.22);
+  transition: transform 0.45s linear;
+}
+
+.kp-inf .kp-rep-icon {
+  filter: drop-shadow(0 0 6px var(--kova-signal));
+  animation: kp-spin 2s linear infinite;
+}
+
+.kp-q-chevron {
+  transition: transform 0.4s var(--kp-pop);
+}
+
+.kp-queue-open .kp-q-chevron {
+  transform: rotate(180deg);
+}
+
+.kp-queue-item {
+  animation: kp-in 0.4s var(--kp-ease) both;
+  animation-delay: calc(var(--kp-i, 0) * 55ms);
+}
+
+.kp-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  display: grid;
+  place-items: center;
+  padding: 14px;
+  background: rgba(0, 0, 0, 0.68);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.25s, visibility 0s 0.25s;
+}
+
+.kp-modal.kp-modal-show {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 0.25s, visibility 0s;
+}
+
+.kp-modal-box {
+  position: relative;
+  width: 100%;
+  max-width: 380px;
+  padding: 20px 16px;
+  border-radius: 32px;
+  background: var(--kova-surface);
+  border: 1px solid var(--kova-glass-border);
+  color: var(--kova-text);
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.55);
+  transform: scale(0.82);
+  transition: transform 0.42s var(--kp-pop);
+}
+
+.kp-modal-show .kp-modal-box {
+  transform: scale(1);
+}
+
+.kp-modal-box.kp-forever::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 34px;
+  padding: 2px;
+  background: conic-gradient(from var(--kp-a), transparent, #e86f42, #ffd27a, #ff3d81, transparent 70%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: kp-orbit 2s linear infinite;
+  pointer-events: none;
+}
+
+.kp-seg-thumb {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: calc(5px + var(--kp-m, 0) * (100% - 10px) / 3);
+  width: calc((100% - 10px) / 3);
+  border-radius: 99px;
+  background: var(--kova-signal);
+  transition: left 0.4s var(--kp-pop);
+}
+
+.kp-fill {
+  left: 7px;
+  top: 8px;
+  bottom: 8px;
+  width: calc(58px + (100% - 72px) * var(--kp-p, 0));
+  border-radius: 99px;
+  background: var(--kova-signal);
+  transition: width 0.35s var(--kp-pop);
+}
+
+.kp-knob {
+  left: calc(36px + (100% - 72px) * var(--kp-p, 0));
+  top: 6px;
+  width: 60px;
+  height: 60px;
+  margin-left: -30px;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #111111;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
+  transition: left 0.35s var(--kp-pop), transform 0.2s var(--kp-pop);
+}
+
+.kp-drag .kp-fill,
+.kp-drag .kp-knob {
+  transition: none;
+}
+
+.kp-drag .kp-knob {
+  transform: scale(1.12);
+}
+
+.kp-forever .kp-fill {
+  background: linear-gradient(90deg, #e86f42, #ffd27a, #ff3d81, #e86f42) 0 / 200%;
+  animation: kp-flow 1.4s linear infinite;
+}
+
+.kp-forever .kp-knob {
+  font-size: 28px;
+  animation: kp-glow 1s ease-in-out infinite alternate;
+}
+
+@keyframes kp-inf-scrim-anim {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  72% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes kp-inf-caption-anim {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.92);
+  }
+  20% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  76% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0) scale(0.96);
+  }
+}
+
+.kp-inf-scrim {
+  background: radial-gradient(circle at 50% 48%, rgba(0, 0, 0, 0.36) 0%, rgba(0, 0, 0, 0.12) 48%, rgba(0, 0, 0, 0) 76%);
+  animation: kp-inf-scrim-anim 1.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.kp-inf-caption {
+  animation: kp-inf-caption-anim 1.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {

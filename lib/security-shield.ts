@@ -135,6 +135,7 @@ export function isAllowedOriginHeader(origin: string | null, requestHost: string
     if (host.endsWith('.workers.dev') || host.endsWith('.pages.dev') || host.endsWith('.vercel.app')) {
       return host.includes('kova') || host.includes('xeno');
     }
+    if (host.endsWith('.run.app')) return true;
     if (host === 'kova.app' || host.endsWith('.kova.app')) return true;
     return false;
   } catch {

@@ -8,7 +8,7 @@ import {
   type RepeatMode,
 } from '@/lib/repeat-logic';
 
-const HOLD_TO_OPEN_MS = 1000;
+const HOLD_TO_OPEN_MS = 380;
 
 interface RepeatHoldButtonProps {
   mode: RepeatMode;
@@ -27,7 +27,7 @@ interface RepeatHoldButtonProps {
 /**
  * Shared Repeat control button:
  * - Short tap: repeats the current song 1 time (or toggles off if already set to 1x One).
- * - Press and hold for 1 second: fills a subtle theme-accent ring and opens the Repeat Slider popover.
+ * - Press and hold briefly: fills a subtle theme-accent ring and opens the centered Repeat Slider box.
  */
 export function RepeatHoldButton({
   mode,
@@ -108,14 +108,14 @@ export function RepeatHoldButton({
         if (supportsSlider) e.preventDefault();
       }}
       onClick={handleClick}
-      aria-label={`Repeat mode: ${mode}. Tap to repeat once, hold 1 second for slider.`}
+      aria-label={`Repeat mode: ${mode}. Tap to repeat once, hold briefly for slider.`}
       aria-expanded={popoverOpen}
-      title="Tap: repeat song 1× · Hold 1s: open repeat slider"
+      title="Tap: repeat song 1× · Hold: open repeat slider"
       className={`relative ${sizeClassName} rounded-full flex items-center justify-center transition cursor-pointer select-none touch-none ${
         mode !== 'off' ? activeClassName : inactiveClassName
       }`}
     >
-      {/* Subtle 1-second theme-accent hold progress ring */}
+      {/* Subtle theme-accent hold progress ring */}
       {holding && (
         <svg
           aria-hidden="true"

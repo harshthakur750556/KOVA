@@ -47,9 +47,24 @@ export function formatRepeatCountLabel(count: RepeatCount): string {
 }
 
 export function formatRepeatBadge(mode: RepeatMode, count: RepeatCount): string | null {
-  if (mode === 'off') return null;
+  if (mode === 'off') return count !== 'infinite' && count > 1 ? `${count}×` : null;
   if (mode === 'one') return count === 'infinite' ? '∞' : `${count}×`;
-  return count === 'infinite' ? '∞' : `${count}×`;
+  return count === 'infinite' ? '1×' : `${count}×`;
+}
+
+/**
+ * Ensures infinite repeat only applies to single-track ('one') mode.
+ * Finite counts (1x, 3x, 5x, 10x, 15x) remain valid for all modes.
+ */
+export function coerceRepeatForMode(
+  mode: RepeatMode,
+  count: RepeatCount,
+  fallbackFinite: Exclude<RepeatCount, 'infinite'> = 1,
+): { mode: RepeatMode; count: RepeatCount } {
+  if (count === 'infinite' && mode !== 'one') {
+    return { mode, count: fallbackFinite };
+  }
+  return { mode, count };
 }
 
 /**
@@ -73,8 +88,11 @@ export interface RepeatCompletionDecision {
 }
 
 /**
- * Resolves what should happen when the current song finishes playback,
- * respecting both RepeatMode and finite RepeatCount (1x, 3x, 5x, 10x, 15x, or infinite).
+ * Resolves what should happen when the current song finishes playback.
+ * - ONE + infinite: always replays the current song forever.
+ * - ONE + finite (1x/3x/5x/10x/15x): plays current song `count` times total, then advances (or stops at end).
+ * - ALL + finite (1x/3x/5x/10x/15x): plays EACH song in the queue `count` times, then advances wrapping around.
+ * - OFF + finite (1x/3x/5x/10x/15x): plays EACH song in the queue `count` times, then stops at the end.
  */
 export function resolveCompletionWithRepeatCount(params: {
   index: number;
@@ -89,11 +107,18 @@ export function resolveCompletionWithRepeatCount(params: {
   }
 
   if (mode === 'one') {
-    if (count === 'infinite' || repeatsDone < count) {
+    if (count === 'infinite') {
       return {
         action: 'replay_current',
         nextIndex: index,
-        nextRepeatsDone: count === 'infinite' ? repeatsDone : repeatsDone + 1,
+        nextRepeatsDone: repeatsDone,
+      };
+    }
+    if (repeatsDone + 1 < count) {
+      return {
+        action: 'replay_current',
+        nextIndex: index,
+        nextRepeatsDone: repeatsDone + 1,
       };
     }
     const after = index + 1 < queueLength ? index + 1 : null;
@@ -104,22 +129,20 @@ export function resolveCompletionWithRepeatCount(params: {
     };
   }
 
+  const effectiveFiniteCount = count === 'infinite' ? 1 : count;
+  if (repeatsDone + 1 < effectiveFiniteCount) {
+    return {
+      action: 'replay_current',
+      nextIndex: index,
+      nextRepeatsDone: repeatsDone + 1,
+    };
+  }
+
   if (mode === 'all') {
-    const isLast = index >= queueLength - 1;
-    if (isLast) {
-      if (count === 'infinite' || repeatsDone < count) {
-        return {
-          action: 'advance',
-          nextIndex: 0,
-          nextRepeatsDone: count === 'infinite' ? repeatsDone : repeatsDone + 1,
-        };
-      }
-      return { action: 'stop', nextIndex: null, nextRepeatsDone: 0 };
-    }
     return {
       action: 'advance',
-      nextIndex: index + 1,
-      nextRepeatsDone: repeatsDone,
+      nextIndex: (index + 1) % queueLength,
+      nextRepeatsDone: 0,
     };
   }
 

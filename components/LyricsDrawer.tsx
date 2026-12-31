@@ -201,17 +201,17 @@ export function LyricsDrawer({
                         ref={isActive ? activeLineRef : undefined}
                         type="button"
                         onClick={() => onSeek(line.timeSec)}
-                        className={`w-full text-left px-3.5 py-2.5 rounded-xl transition cursor-pointer flex items-baseline gap-3 ${
+                        className={`w-full text-left px-3.5 py-2.5 rounded-xl transition cursor-pointer flex items-baseline gap-3 border ${
                           isActive
-                            ? 'bg-[var(--kova-signal)]/12 text-[var(--kova-text)]'
+                            ? 'border-[var(--kova-signal)]/45 bg-[var(--kova-surface-alt)] text-[var(--kova-text)]'
                             : isPast
-                              ? 'text-[var(--kova-muted)]/60 hover:text-[var(--kova-text)]'
-                              : 'text-[var(--kova-text)]/80 hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface-alt)]'
+                              ? 'border-transparent text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface-alt)]'
+                              : 'border-transparent text-[var(--kova-text)] hover:bg-[var(--kova-surface-alt)]'
                         }`}
                       >
                         <span
                           className={`font-mono text-[10px] tabular-nums shrink-0 ${
-                            isActive ? 'text-[var(--kova-signal-text)] font-semibold' : 'text-[var(--kova-muted)]/70'
+                            isActive ? 'text-[var(--kova-signal-text)] font-semibold' : 'text-[var(--kova-muted)]'
                           }`}
                         >
                           {formatTime(line.timeSec)}
@@ -236,7 +236,7 @@ export function LyricsDrawer({
             )}
 
             {/* Footer hint */}
-            <div className="px-5 py-3 border-t border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)]/60 text-xs text-[var(--kova-muted)] flex items-center justify-between">
+            <div className="px-5 py-3 border-t border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)] text-xs text-[var(--kova-muted)] flex items-center justify-between">
               <span>Tap any line to jump</span>
               <span className="font-mono text-[11px] text-[var(--kova-signal-text)]">Shortcut · L</span>
             </div>

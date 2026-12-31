@@ -61,10 +61,12 @@ Every screenshot below is captured directly from the real KOVA Web, Desktop, and
 | Area | What KOVA Gives You |
 | --- | --- |
 | **Multi-Source Full-Track Streaming** | Prioritized routing across **JioSaavn HD**, **Audius**, **Archive.org**, **SoundCloud Non-DRM HLS**, **Invidious**, **Piped**, **Jamendo**, and **yt-dlp** with strict full-song verification (rejects 30s previews and unrelated uploads). |
+| **Solid Opaque Panels, Lyrics & Queue** | High-contrast solid surfaces across the music controller deck, **Lyrics**, **Queue**, **Track Info**, and **Source Switcher** plates so text stays 100% legible over album art in both light and dark modes. |
+| **Minimal HUD-Free Startup Animation** | Clean fullscreen opening and closing transition displaying only the kinetic morphing KOVA emblem (Poseidon Trident → Bird → Infinity Loop) with no surrounding progress bars, glow orbs, or status text. |
 | **Smooth Repeat Slider & 1s Hold Gesture** | Tap Repeat to toggle; hold for **1 second** to open a solid theme-matched capsule slider (`1×`, `3×`, `5×`, `10×`, `15×`, `∞`) with continuous pointer dragging and spring deceleration. |
-| **Dual Native Android Widgets** | **KOVA Turntable** (warm cream + terracotta theme, rotating vinyl `ViewFlipper`) and **KOVA Tiles** (matte black curved shell + lime theme, animated EQ `ViewFlipper`), both with live seek timeline, **1-tap Playlists picker**, unified repeat slider, and 1-second extrapolated app↔widget sync. |
+| **Adaptive Android Widgets (4 Sizes)** | **Turntable**, **Tiles**, **Mini 1×2**, and **Square 2×2** home-screen widgets with resize-safe layouts (no clipped buttons/text), proportional rounded cover-art clipping preserved at small sizes, and automatic Light/Dark theme switching following the mobile system theme (`CONFIGURATION_CHANGED`). |
 | **Headless Background Playback** | Dedicated Android foreground playback service (Media3 ExoPlayer HLS + MediaPlayer) with gapless infinite `REPEAT_ONE`, plus Web/Desktop keep-alive continuity. |
-| **Strict Indie & Global Artist Search** | Authoritative Apple Music artist catalog lookup (`entity=musicArtist` → `lookup?entity=song`), parallel JioSaavn, and Audius user-track resolution so non-famous and independent artists show their real discography. |
+| **Multi-Source Indie & Global Artist Search** | Parallel fan-out across **YouTube Music Innertube** (`lib/ytmusic-artist.ts`), **Deezer** artist graph, **Apple / iTunes** artist lookup (songs & albums), **JioSaavn** artist pages (`lib/jiosaavn-direct.ts`), and **Audius** fallback with channel-suffix normalization so indie and regional artists load full discographies. |
 | **YT Music-Style Optical Blur Seam** | Crisp upper cover/artist artwork transitioning into the lower UI through a two-stage masked blur seam (immune to reduced-motion `backdrop-filter` stripping). |
 | **Offline Audio Vault (IndexedDB)** | Batch-cache playlists with MIME, HTTP 206, and completeness checks (256 KB+ floor) for reliable airplane-mode listening. |
 | **Interactive Signed-Out Feature Tour** | Before signing in via the menu bar, listeners can tap **Explore all features** to inspect every capability in an interactive modal with live category previews — cleanly hidden once signed in. |
@@ -86,6 +88,9 @@ app/
   api/                                  # Route handlers (catalog, search, full-audio, lyrics, analytics)
 components/
   KovaApp.tsx                           # Studio shell, menu drawer, widget sync & playback coordinator
+  KovaStartupSplash.tsx                 # HUD-free opening & closing kinetic emblem transition
+  DesktopSyncedLyricsPane.tsx           # Solid high-contrast desktop synced lyrics panel
+  SpotifyQueuePanel.tsx                 # Solid opaque queue management & autoplay panel
   FeaturesShowcaseModal.tsx             # Interactive signed-out feature explorer modal
   RepeatControlPopover.tsx              # Opaque, continuous-drag capsule repeat slider
   CloudflareAnalytics.tsx               # Cloudflare Web Analytics beacon + daily visitor ping
@@ -95,10 +100,14 @@ lib/
   cloudflare-analytics.ts               # Beacon config & privacy-preserving daily visitor aggregation
   widget-bridge.ts                      # Cross-platform widget snapshots & live position extrapolation
   music-backend.ts                      # Multi-source resolver & indie artist catalog engine
+  ytmusic-artist.ts                     # Keyless YouTube Music Innertube artist search & browse client
+  jiosaavn-direct.ts                    # Direct JioSaavn stream decoder & artist page fetcher
+  artist-parser.ts                      # Credit splitting, suffix stripping & resilient artist matching
+  cover-palette.ts                      # Dominant cover extraction & opaque adaptive surface tokens
 middleware.ts                           # Edge anti-bot, rate-limit & security headers middleware
 public/robots.txt                       # Search/scraper crawler policy
 scripts/
-  configure-android-project.mjs         # Capacitor Android widgets, ViewFlippers & background service
+  configure-android-project.mjs         # Capacitor Android widgets (Turntable, Tiles, 1×2, 2×2) & service
   prepare-app-icons.mjs                 # App icons & static widget preview generator
 ```
 

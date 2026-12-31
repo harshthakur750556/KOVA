@@ -39,6 +39,10 @@ import { KovaLogo } from './KovaLogo';
 import { KovaAmbientBackdrop } from './SeasonalAtmosphere';
 import { WinterSnowCap } from './WinterSnowCap';
 import { VercelAnalyticsPanel } from './VercelAnalyticsPanel';
+import {
+  CloudflareAnalyticsPanel,
+  type CloudflareAdminAnalyticsPayload,
+} from './CloudflareAnalyticsPanel';
 
 export interface AdminOverviewPayload {
   admin: { uid: string; email: string; displayName: string };
@@ -57,6 +61,10 @@ export interface AdminOverviewPayload {
   chosenCircle?: ChosenMemberRecord[];
   onlineDirectory?: OnlineDirectoryRecord[];
   analyticsEvents?: VercelAnalyticsEventRecord[];
+  cloudflareAnalytics?: {
+    today?: CloudflareAdminAnalyticsPayload['today'];
+    daily?: CloudflareAdminAnalyticsPayload['daily'];
+  };
   generatedAt: string;
 }
 
@@ -81,6 +89,7 @@ interface AdminConsoleViewProps {
       analyticsEnabled?: boolean;
     } | null;
   } | null;
+  cloudflareData?: CloudflareAdminAnalyticsPayload | null;
   theme: ThemeMode;
   onToggleTheme: () => void;
   seasonMode: SeasonMode;
@@ -130,6 +139,7 @@ function CoverWithFallback({
 export function AdminConsoleView({
   overview,
   vercelMeta,
+  cloudflareData,
   theme,
   onToggleTheme,
   seasonMode,
@@ -144,6 +154,7 @@ export function AdminConsoleView({
   onRevokeChosen,
 }: AdminConsoleViewProps) {
   const [tab, setTab] = useState<AdminTab>('vercel');
+  const [analyticsProvider, setAnalyticsProvider] = useState<'cloudflare' | 'vercel'>('cloudflare');
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteNote, setInviteNote] = useState('');
   const [chosenSearch, setChosenSearch] = useState('');
@@ -282,7 +293,7 @@ export function AdminConsoleView({
     icon: React.ComponentType<{ className?: string }>;
     count?: number;
   }> = [
-    { id: 'vercel', label: 'Vercel Analytics', shortLabel: 'Analytics', icon: LineChart, count: vercelQuick.activeVisitorsNow },
+    { id: 'vercel', label: 'Analytics', shortLabel: 'Analytics', icon: LineChart, count: vercelQuick.activeVisitorsNow },
     { id: 'chosen', label: 'Chosen Ones', shortLabel: 'Chosen', icon: Crown, count: overview.invites.length },
     { id: 'listeners', label: 'Online Members', shortLabel: 'Online', icon: Radio, count: Math.max(onlineMembersFiltered.length, overview.analytics.activeUsersCount) },
     { id: 'feedback', label: 'Feedback', shortLabel: 'Feedback', icon: Star, count: overview.feedback.length },
@@ -510,15 +521,53 @@ export function AdminConsoleView({
                 </div>
               )}
 
-              {/* TAB 1: FULL LIVE REAL-TIME VERCEL ANALYTICS */}
+              {/* TAB 1: UNIFIED ANALYTICS (CLOUDFLARE & VERCEL) */}
               {tab === 'vercel' && (
-                <VercelAnalyticsPanel
-                  events={analyticsEvents}
-                  vercelMeta={vercelMeta}
-                  onRefresh={onRefresh}
-                  refreshing={refreshing}
-                  syncError={syncError}
-                />
+                <div className="space-y-4">
+                  <div className="inline-flex items-center p-1 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)]">
+                    {(
+                      [
+                        { id: 'cloudflare', label: 'Cloudflare Analytics' },
+                        { id: 'vercel', label: 'Vercel Analytics' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = analyticsProvider === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          data-testid={`analytics-provider-${opt.id}`}
+                          onClick={() => setAnalyticsProvider(opt.id)}
+                          aria-pressed={active}
+                          className={`h-8 px-4 rounded-full text-xs font-semibold transition cursor-pointer ${
+                            active
+                              ? 'bg-[var(--kova-signal)] text-[var(--kova-on-signal)]'
+                              : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {analyticsProvider === 'cloudflare' ? (
+                    <CloudflareAnalyticsPanel
+                      data={cloudflareData || overview.cloudflareAnalytics || null}
+                      fallbackEvents={analyticsEvents}
+                      onRefresh={onRefresh}
+                      refreshing={refreshing}
+                    />
+                  ) : (
+                    <VercelAnalyticsPanel
+                      events={analyticsEvents}
+                      vercelMeta={vercelMeta}
+                      onRefresh={onRefresh}
+                      refreshing={refreshing}
+                      syncError={syncError}
+                    />
+                  )}
+                </div>
               )}
 
               {/* TAB 2: CHOSEN ONES (CREATOR FRIENDS SHARED SPACE IN SETTINGS) */}

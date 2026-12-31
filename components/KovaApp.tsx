@@ -82,6 +82,7 @@ import { splitArtistNames } from '@/lib/artist-parser';
 import { decodeSharedPlaylist } from '@/lib/playlist-share';
 import {
   REPEAT_STORAGE_KEY,
+  coerceRepeatForMode,
   loadRepeatPreference,
   nativeToRepeatCount,
   ordinalToRepeatMode,
@@ -92,6 +93,7 @@ import {
   type RepeatCount,
   type RepeatMode,
 } from '@/lib/repeat-logic';
+import { InfinityActivationOverlay } from './InfinityActivationOverlay';
 import { HEADPHONE_PROFILE_EQ, KovaAudioEngine } from '@/lib/audio-engine';
 import { KovaBackgroundDaemon } from '@/lib/background-daemon';
 import { AndroidUpdateBanner } from '@/components/AndroidUpdateBanner';
@@ -179,6 +181,7 @@ import { MobileNowPlayingSheet } from './MobileNowPlayingSheet';
 import { MobileBottomBar } from './MobileBottomBar';
 import { TrackCard } from './TrackCard';
 import { FloatingWidget } from './FloatingWidget';
+import { HeaderMorphPlayer } from './HeaderMorphPlayer';
 import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
 import {
   buildWidgetStateSnapshot,
@@ -432,6 +435,7 @@ export function KovaApp() {
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [topNavMenuOpen, setTopNavMenuOpen] = useState(false);
   const [headerPlayerExpanded, setHeaderPlayerExpanded] = useState(false);
+  const [morphSlotEl, setMorphSlotEl] = useState<HTMLDivElement | null>(null);
   const [sourceAvailability, setSourceAvailability] = useState<SourceAvailabilityStatus[]>([]);
   const [sourceAvailabilityLoading, setSourceAvailabilityLoading] = useState(false);
   const topNavMenuRef = useRef<HTMLDivElement | null>(null);
@@ -622,10 +626,11 @@ export function KovaApp() {
     if (repeatHydratedRef.current) return;
     repeatHydratedRef.current = true;
     const saved = loadRepeatPreference();
-    setRepeat(saved.mode);
-    setRepeatCount(saved.count);
-    repeatRef.current = saved.mode;
-    repeatCountRef.current = saved.count;
+    const coerced = coerceRepeatForMode(saved.mode, saved.count, 1);
+    setRepeat(coerced.mode);
+    setRepeatCount(coerced.count);
+    repeatRef.current = coerced.mode;
+    repeatCountRef.current = coerced.count;
   }, []);
   useEffect(() => {
     if (!repeatHydratedRef.current) return;
@@ -637,10 +642,17 @@ export function KovaApp() {
   }, [currentTrackId, repeat, repeatCount]);
   const updateRepeatPreference = useCallback(
     (nextMode: RepeatMode, nextCount?: RepeatCount, opts?: { syncNative?: boolean }) => {
-      const resolvedMode: RepeatMode =
+      const requestedMode: RepeatMode =
         nextMode === 'off' || nextMode === 'all' || nextMode === 'one' ? nextMode : 'all';
-      const resolvedCount: RepeatCount =
+      const requestedCount: RepeatCount =
         nextCount !== undefined ? nextCount : repeatCountRef.current;
+      const fallbackFinite: Exclude<RepeatCount, 'infinite'> =
+        repeatCountRef.current === 'infinite' ? 1 : repeatCountRef.current;
+      const { mode: resolvedMode, count: resolvedCount } = coerceRepeatForMode(
+        requestedMode,
+        requestedCount,
+        fallbackFinite,
+      );
       const modeChanged = resolvedMode !== repeatRef.current;
       const countChanged = resolvedCount !== repeatCountRef.current;
       repeatRef.current = resolvedMode;
@@ -3988,6 +4000,7 @@ export function KovaApp() {
       if (
         dir === 1 &&
         curIdx >= list.length - 1 &&
+        repeatRef.current !== 'all' &&
         queueSourceRef.current.type === 'playlist' &&
         autoplayEnabledRef.current &&
         autoplayQueueRef.current.length > 0
@@ -6194,7 +6207,9 @@ export function KovaApp() {
         {/* Center Fluid Stage */}
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
           {/* Cohesive Matte Obsidian Header (Desktop & Mobile) */}
-          <header className="relative h-[62px] lg:h-[58px] px-4 sm:px-6 border-b border-[var(--kova-glass-border)]/70 bg-[var(--kova-bg)] flex items-center justify-between gap-3 shrink-0 z-30">
+          <header
+            className="relative h-[62px] lg:h-[58px] px-4 sm:px-6 border-b border-[var(--kova-glass-border)]/70 bg-[var(--kova-bg)] flex items-center justify-between gap-3 shrink-0 z-30"
+          >
             {/* Left Circular Matte Button -> Sleek Animated Menu Box (Login, User Insights, Account, Quick Nav) */}
             <div ref={topNavMenuRef} className="relative flex items-center shrink-0">
               <button
@@ -6293,148 +6308,58 @@ export function KovaApp() {
                 Sync
               </button>
 
-              <button
-                type="button"
-                data-testid="topbar-music-pill-toggle"
-                onClick={() => setHeaderPlayerExpanded((v) => !v)}
-                aria-expanded={headerPlayerExpanded}
-                aria-label={headerPlayerExpanded ? 'Collapse now playing bar' : 'Show currently playing song'}
-                title="Toggle Now Playing pill bar"
-                className={`relative w-10 h-10 rounded-full border flex items-center justify-center active:scale-95 transition cursor-pointer ${
-                  headerPlayerExpanded
-                    ? 'border-[var(--kova-signal)]/65 bg-[var(--kova-signal)] text-[var(--kova-on-signal)]'
-                    : 'border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)] text-[var(--kova-text)] hover:border-[var(--kova-glass-border-hover)]'
-                }`}
-              >
-                <WinterSnowCap season={activeSeason} variant="circle" />
-                {isPlaying && !headerPlayerExpanded && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[var(--kova-signal)]"
-                  />
-                )}
-                <Music2 className="w-[18px] h-[18px]" />
-              </button>
+              <HeaderMorphPlayer
+                open={headerPlayerExpanded}
+                onOpenChange={setHeaderPlayerExpanded}
+                currentTrack={currentTrack}
+                isPlaying={isPlaying}
+                isBuffering={isBuffering}
+                currentTime={currentTime}
+                durationSec={trackDurationSec || currentTrack?.durationSec || 0}
+                shuffle={shuffle}
+                repeat={repeat}
+                repeatCount={repeatCount}
+                repeatsDone={repeatsDone}
+                userQueue={userQueue}
+                upcomingContextTracks={upcomingContextTracks}
+                getWaveFrame={getWaveFrame}
+                getSpectrum={getSpectrum}
+                onTogglePlay={() => void handleTogglePlay()}
+                onStartPlayback={() => {
+                  if (defaultPlaylistTracks[0]) {
+                    void playTrack(defaultPlaylistTracks[0], defaultPlaylistTracks);
+                  } else if (homeHub.latestReleases[0]) {
+                    void playTrack(homeHub.latestReleases[0], homeHub.latestReleases);
+                  }
+                }}
+                onPrev={() => stepTrack(-1)}
+                onNext={() => stepTrack(1)}
+                onSeek={(sec) => {
+                  engineRef.current?.seek(sec);
+                  setCurrentTime(sec);
+                  persistLastPlayback({ currentTime: sec, syncCloudNow: true });
+                }}
+                onToggleLike={handleToggleLike}
+                onToggleShuffle={handleToggleShuffle}
+                onSetRepeat={(mode, count) => updateRepeatPreference(mode, count)}
+                onSelectQueueTrack={(entry) =>
+                  entry.source === 'user'
+                    ? handlePlayFromUserQueue(entry.track)
+                    : void handleSelectQueueTrack(entry.track)
+                }
+                onRemoveQueueTrack={(entry) =>
+                  entry.source === 'user'
+                    ? handleRemoveFromUserQueue(entry.track.id)
+                    : handleRemoveFromContextQueue(entry.track.id)
+                }
+                onExpandFullSheet={() => setMobileSheetOpen(true)}
+                dockContainer={morphSlotEl}
+              />
             </div>
           </header>
 
-          {/* Animated Expandable Now Playing Pill Bar between Header & Hero Banner */}
-          <AnimatePresence initial={false}>
-            {headerPlayerExpanded && (
-              <motion.div
-                initial={{ opacity: 0, height: 0, y: -8 }}
-                animate={{ opacity: 1, height: 'auto', y: 0 }}
-                exit={{ opacity: 0, height: 0, y: -8 }}
-                transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                className="overflow-hidden shrink-0 z-20"
-              >
-                <div className="px-4 sm:px-6 pt-3 pb-1">
-                  <div
-                    data-testid="header-now-playing-pill"
-                    className="relative max-w-6xl mx-auto rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] shadow-[0_14px_34px_rgba(0,0,0,0.45)] overflow-hidden"
-                  >
-                    <WinterSnowCap season={activeSeason} variant="bar" />
-                    <div className="flex items-center gap-2.5 sm:gap-3 px-2.5 sm:px-3 py-2">
-                      {currentTrack ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => setMobileSheetOpen(true)}
-                            className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer group"
-                          >
-                            <div className="relative w-10 h-10 rounded-full overflow-hidden border border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)] shrink-0">
-                              <AlbumArt src={currentTrack.coverUrl} alt={currentTrack.title} sizes="40px" />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <span className="text-[13px] font-semibold text-[var(--kova-text)] truncate">
-                                  {currentTrack.title}
-                                </span>
-                                {activeSourceLabel && (
-                                  <span className="hidden sm:inline-block px-1.5 py-[1px] rounded-full bg-[var(--kova-surface-alt)] text-[9.5px] font-mono text-[var(--kova-muted)] shrink-0">
-                                    {activeSourceLabel.split('·')[0].trim()}
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-[11px] text-[var(--kova-muted)] truncate">
-                                {activeLyricText && isPlaying ? activeLyricText : currentTrack.artist}
-                              </div>
-                            </div>
-                          </button>
-
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => void handleTogglePlay()}
-                              aria-label={isPlaying ? 'Pause' : 'Play'}
-                              className="w-9 h-9 rounded-full bg-[var(--kova-text)] text-[var(--kova-bg)] flex items-center justify-center active:scale-90 transition cursor-pointer"
-                            >
-                              {isBuffering && !isPlaying ? (
-                                <Loader2 className="w-4 h-4 animate-spin" />
-                              ) : isPlaying ? (
-                                <Pause className="w-4 h-4 fill-current" />
-                              ) : (
-                                <Play className="w-4 h-4 fill-current ml-0.5" />
-                              )}
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => stepTrack(1)}
-                              aria-label="Next track"
-                              className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface-alt)] transition cursor-pointer"
-                            >
-                              <SkipForward className="w-4 h-4 fill-current" />
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => setMobileSheetOpen(true)}
-                              aria-label="Open full-screen music controller"
-                              title="Expand player"
-                              className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface-alt)] transition cursor-pointer"
-                            >
-                              <Maximize2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </>
-                      ) : (
-                        <div className="flex items-center justify-between gap-3 w-full px-2 py-1">
-                          <span className="text-xs text-[var(--kova-muted)] truncate">
-                            Nothing playing right now — tap Play to start listening.
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (defaultPlaylistTracks[0]) {
-                                void playTrack(defaultPlaylistTracks[0], defaultPlaylistTracks);
-                              } else if (homeHub.latestReleases[0]) {
-                                void playTrack(homeHub.latestReleases[0], homeHub.latestReleases);
-                              }
-                            }}
-                            className="h-8 px-3.5 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] text-[11px] font-semibold cursor-pointer shrink-0"
-                          >
-                            Play Now
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {currentTrack && (
-                      <div className="h-[2px] w-full bg-[var(--kova-surface-alt)]">
-                        <div
-                          className="h-full bg-[var(--kova-signal)] transition-all duration-150"
-                          style={{
-                            width: `${Math.max(0, Math.min(100, (currentTime / Math.max(1, trackDurationSec || currentTrack.durationSec || 1)) * 100))}%`,
-                          }}
-                        />
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+          {/* In-flow slot where HeaderMorphPlayer expands so the hero banner is pushed down cleanly with ZERO overlap */}
+          <div ref={setMorphSlotEl} className="shrink-0 relative z-20" />
 
           {/* Mobile Settings Sub-Tab Switcher (Albums & All Songs live under Playlists) */}
           {(['settings', 'signin', 'platforms', 'harvest', 'sync', 'creator'] as NavSection[]).includes(activeNav) && (
@@ -7913,7 +7838,9 @@ export function KovaApp() {
         repeatCount={repeatCount}
         repeatsDone={repeatsDone}
         onSetRepeatMode={(mode) => updateRepeatPreference(mode)}
-        onSetRepeatCount={(count) => updateRepeatPreference(repeatRef.current, count)}
+        onSetRepeatCount={(count) =>
+          updateRepeatPreference(count === 'infinite' ? 'one' : repeatRef.current, count)
+        }
         onToggleLike={handleToggleLike}
         onToggleLyrics={() => setLyricsOpen((o) => !o)}
         onToggleDock={() => setDockOpen((o) => !o)}
@@ -7934,6 +7861,9 @@ export function KovaApp() {
         onDownloadTrackFile={(t) => void handleDownloadTrackFile(t)}
         downloadingTrackFile={downloadingTrackFile}
       />
+
+
+      <InfinityActivationOverlay />
 
       {/* Automatic Android APK In-Place Update Prompt */}
       <AndroidUpdateBanner />
@@ -8063,13 +7993,17 @@ export function KovaApp() {
           setCurrentTime(sec);
         }}
         onToggleShuffle={handleToggleShuffle}
-        onCycleRepeat={() =>
-          setRepeat((r) => (r === 'off' ? 'all' : r === 'all' ? 'one' : 'off'))
-        }
+        onCycleRepeat={() => {
+          const nextMode: RepeatMode =
+            repeatRef.current === 'off' ? 'all' : repeatRef.current === 'all' ? 'one' : 'off';
+          updateRepeatPreference(nextMode);
+        }}
         repeatCount={repeatCount}
         repeatsDone={repeatsDone}
-        onSetRepeatMode={(mode) => setRepeat(mode)}
-        onSetRepeatCount={(count) => setRepeatCount(count)}
+        onSetRepeatMode={(mode) => updateRepeatPreference(mode)}
+        onSetRepeatCount={(count) =>
+          updateRepeatPreference(count === 'infinite' ? 'one' : repeatRef.current, count)
+        }
         onToggleLike={handleToggleLike}
         onDownloadOffline={(t) => void handleToggleOffline(t)}
         onDownloadTrackFile={(t) => void handleDownloadTrackFile(t)}

@@ -343,3 +343,141 @@ export async function fetchJioSaavnDirectSearch(
     clearTimeout(timer);
   }
 }
+
+export interface JioSaavnArtistPageResult {
+  artistId: string;
+  name: string;
+  imageUrl: string;
+  songs: JioSaavnDirectApiResult[];
+  albums: Array<{
+    id: string;
+    title: string;
+    year: number;
+    coverUrl: string;
+    language?: string;
+    subtitle?: string;
+  }>;
+}
+
+interface SaavnArtistSearchItem {
+  id?: string;
+  name?: string;
+  image?: string;
+}
+
+interface SaavnArtistDetailAlbum {
+  id?: string;
+  title?: string;
+  subtitle?: string;
+  image?: string;
+  language?: string;
+  year?: string | number;
+}
+
+function upgradeSaavnArtwork(url: string | undefined | null): string {
+  return String(url || '')
+    .trim()
+    .replace(/^http:\/\//i, 'https://')
+    .replace(/-\d+x\d+\.(jpg|jpeg|png|webp)$/i, '-500x500.$1');
+}
+
+export async function fetchJioSaavnArtistPage(
+  artistName: string,
+  timeoutMs = 4500,
+): Promise<JioSaavnArtistPageResult | null> {
+  const clean = artistName.trim();
+  if (!clean) return null;
+
+  const headers = {
+    'User-Agent':
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    Accept: 'application/json',
+    Referer: 'https://www.jiosaavn.com/',
+  };
+
+  const ctrl1 = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const t1 = setTimeout(() => ctrl1?.abort(), timeoutMs);
+  let matchedArtist: SaavnArtistSearchItem | null = null;
+  try {
+    const searchUrl = `https://www.jiosaavn.com/api.php?__call=search.getArtistResults&q=${encodeURIComponent(clean)}&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=8`;
+    const res = await fetch(searchUrl, { headers, signal: ctrl1?.signal });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { results?: SaavnArtistSearchItem[] };
+    const candidates = Array.isArray(json?.results) ? json.results : [];
+    const targetLower = clean.toLowerCase().replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim();
+    matchedArtist =
+      candidates.find((c) => {
+        const ck = String(c.name || '').toLowerCase().replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim();
+        return ck && ck === targetLower;
+      }) || null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(t1);
+  }
+
+  if (!matchedArtist?.id) return null;
+
+  const ctrl2 = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const t2 = setTimeout(() => ctrl2?.abort(), timeoutMs);
+  try {
+    const detailUrl = `https://www.jiosaavn.com/api.php?__call=artist.getArtistPageDetails&artistId=${encodeURIComponent(matchedArtist.id)}&type=songs&page=0&n_song=30&n_album=20&category=&sort_order=&_format=json&_marker=0&api_version=4&ctx=web6dot0`;
+    const res = await fetch(detailUrl, { headers, signal: ctrl2?.signal });
+    if (!res.ok) return null;
+    const detail = (await res.json()) as {
+      name?: string;
+      image?: string;
+      topSongs?: SaavnRawSearchItem[];
+      topAlbums?: SaavnArtistDetailAlbum[];
+    };
+
+    const songs: JioSaavnDirectApiResult[] = (Array.isArray(detail?.topSongs) ? detail.topSongs : []).map((item) => {
+      const more = item.more_info || {};
+      const primaryArtists = Array.isArray(more.artistMap?.primary_artists)
+        ? more.artistMap!.primary_artists!.map((a) => ({ name: a.name || '' })).filter((a) => a.name)
+        : [];
+      const fallbackSubtitleArtist =
+        primaryArtists.length === 0 && item.subtitle
+          ? item.subtitle.split(' - ')[0]?.trim() || ''
+          : '';
+      const dl = decodeJioSaavnMediaUrls(more.encrypted_media_url);
+      return {
+        id: item.id,
+        name: item.title,
+        title: item.title,
+        primaryArtists:
+          primaryArtists.map((a) => a.name).join(', ') || fallbackSubtitleArtist || matchedArtist?.name,
+        artists: primaryArtists.length > 0 ? { primary: primaryArtists } : undefined,
+        duration: more.duration,
+        language: item.language,
+        label: more.label,
+        album: more.album ? { name: more.album } : undefined,
+        downloadUrl: dl,
+      };
+    });
+
+    const albums = (Array.isArray(detail?.topAlbums) ? detail.topAlbums : [])
+      .filter((a) => Boolean(a.id && a.title))
+      .map((a) => ({
+        id: String(a.id),
+        title: String(a.title),
+        year: Number(a.year) || new Date().getFullYear(),
+        coverUrl: upgradeSaavnArtwork(a.image),
+        language: a.language,
+        subtitle: a.subtitle,
+      }));
+
+    return {
+      artistId: String(matchedArtist.id),
+      name: String(detail?.name || matchedArtist.name || clean),
+      imageUrl: upgradeSaavnArtwork(detail?.image || matchedArtist.image),
+      songs,
+      albums,
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(t2);
+  }
+}
+

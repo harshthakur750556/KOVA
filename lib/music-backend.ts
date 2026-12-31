@@ -6,7 +6,8 @@ import {
   isKnownPreviewClipUrl,
   sanitizeAddonUrl,
 } from './sources-config';
-import { fetchJioSaavnDirectSearch } from './jiosaavn-direct';
+import { fetchJioSaavnArtistPage, fetchJioSaavnDirectSearch } from './jiosaavn-direct';
+import { fetchYouTubeMusicArtistPage } from './ytmusic-artist';
 export { isKnownPreviewClipUrl };
 import {
   extractStructuredYouTubeVideos,
@@ -33,9 +34,12 @@ import type {
   Track,
 } from './types';
 import {
+  artistNamesMatchForLookup,
   isNoiseTributeTrack,
   normalizeArtistKey,
+  normalizeArtistLookupKey,
   splitArtistNames,
+  stripArtistChannelSuffix,
   trackMatchesArtist,
 } from './artist-parser';
 
@@ -4020,11 +4024,11 @@ export async function fetchArtistPageData(params: {
   name: string;
   artistId?: string;
 }): Promise<ArtistPageData> {
-  const rawInput = cleanSpaces(params.name || '');
+  const rawInput = cleanSpaces(stripArtistChannelSuffix(params.name || ''));
   const splitCandidates = splitArtistNames(rawInput);
   const isMulti = splitCandidates.length > 1;
   const cleanName = isMulti ? splitCandidates[0] : rawInput;
-  const cacheKey = cleanName.toLowerCase();
+  const cacheKey = normalizeArtistLookupKey(cleanName) || cleanName.toLowerCase();
   const cached = artistPageCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     return cached.data;
@@ -4045,30 +4049,24 @@ export async function fetchArtistPageData(params: {
       `https://api.deezer.com/artist/${dzArtistId}`,
       3600,
     );
-    // Verify the returned artist actually matches the requested name when one was supplied
-    const targetKey = normalizeArtistKey(cleanName);
-    const candKey = normalizeArtistKey(candidate?.name);
-    if (candidate?.id && (!targetKey || !candKey || candKey === targetKey)) {
+    if (candidate?.id && (!cleanName || !candidate.name || artistNamesMatchForLookup(candidate.name, cleanName))) {
       dzArtistInfo = candidate;
     } else {
       dzArtistId = null;
     }
   }
   if (!dzArtistInfo?.id && cleanName) {
-    const targetKey = normalizeArtistKey(cleanName);
+    const targetKey = normalizeArtistLookupKey(cleanName);
     const searchRes = await fetchJsonWithTimeout<{ data?: DeezerArtistFullRaw[] }>(
-      `https://api.deezer.com/search/artist?q=${encodeURIComponent(cleanName)}&limit=8`,
+      `https://api.deezer.com/search/artist?q=${encodeURIComponent(cleanName)}&limit=10`,
       3800,
     );
     const candidates = searchRes?.data || [];
-    const exact = candidates.find(
-      (a) => normalizeArtistKey(a.name) === targetKey,
-    );
-    // Only accept a near match if it is an unambiguous token-bounded match (never blindly pick [0])
+    const exact = candidates.find((a) => artistNamesMatchForLookup(a.name, cleanName));
     const nearMatch =
       !exact && targetKey.length >= 4
         ? candidates.find((a) => {
-            const ak = normalizeArtistKey(a.name);
+            const ak = normalizeArtistLookupKey(a.name);
             return Boolean(ak) && (ak.startsWith(`${targetKey} `) || ak === targetKey);
           })
         : null;
@@ -4077,12 +4075,16 @@ export async function fetchArtistPageData(params: {
     else dzArtistId = null;
   }
 
-  const resolvedName = cleanSpaces(dzArtistInfo?.name || cleanName || 'Artist');
+  const resolvedName = cleanSpaces(stripArtistChannelSuffix(dzArtistInfo?.name || cleanName || 'Artist'));
 
-  // 2. Parallel fan-out: Deezer graph, scoped Deezer artist search, authoritative iTunes Artist ID lookup,
-  //    iTunes artistTerm songs/albums, and JioSaavn (essential for non-famous & regional artists).
-  const targetNormKey = normalizeArtistKey(resolvedName);
+  // 2. Parallel fan-out across ALL reliable sources for both famous AND indie/regional artists:
+  //    - YouTube Music Innertube (keyless artist graph with songs, albums, related artists)
+  //    - Deezer artist graph + scoped artist search
+  //    - Apple / iTunes musicArtist lookup (songs & albums) + artistTerm search
+  //    - JioSaavn authoritative artist page + song search
+  const targetNormKey = normalizeArtistLookupKey(resolvedName);
   const [
+    ytmArtistPage,
     dzTopRes,
     dzAlbumsRes,
     dzRelatedRes,
@@ -4090,8 +4092,12 @@ export async function fetchArtistPageData(params: {
     itunesArtistEntity,
     itunesArtistSongs,
     itunesArtistAlbums,
+    jioArtistPage,
     jioArtistHits,
   ] = await Promise.all([
+    resolvedName && resolvedName !== 'Artist'
+      ? fetchYouTubeMusicArtistPage(resolvedName, 4800)
+      : Promise.resolve(null),
     dzArtistId
       ? fetchJsonWithTimeout<{ data?: DeezerTrackRaw[] }>(
           `https://api.deezer.com/artist/${dzArtistId}/top?limit=25`,
@@ -4117,40 +4123,80 @@ export async function fetchArtistPageData(params: {
       ? fetchJsonWithTimeout<{
           results?: Array<{ artistId?: number; artistName?: string; primaryGenreName?: string; artistLinkUrl?: string }>;
         }>(
-          `https://itunes.apple.com/search?term=${encodeURIComponent(resolvedName)}&media=music&entity=musicArtist&limit=6`,
+          `https://itunes.apple.com/search?term=${encodeURIComponent(resolvedName)}&media=music&entity=musicArtist&limit=8`,
           3800,
         )
       : Promise.resolve(null),
     fetchJsonWithTimeout<{ results?: ItunesTrackRaw[] }>(
-      `https://itunes.apple.com/search?term=${encodeURIComponent(resolvedName)}&media=music&entity=song&attribute=artistTerm&limit=30`,
+      `https://itunes.apple.com/search?term=${encodeURIComponent(resolvedName)}&media=music&entity=song&attribute=artistTerm&limit=36`,
       4200,
     ),
-    searchItunesAlbums(resolvedName, 14),
+    searchItunesAlbums(resolvedName, 16),
     resolvedName && resolvedName !== 'Artist'
-      ? searchJioSaavnSongs(resolvedName, 20)
+      ? fetchJioSaavnArtistPage(resolvedName, 4500)
+      : Promise.resolve(null),
+    resolvedName && resolvedName !== 'Artist'
+      ? searchJioSaavnSongs(resolvedName, 24)
       : Promise.resolve([]),
   ]);
 
-  // Authoritative Apple Music artistId lookup (captures small/indie artists with 100% exact ownership!)
+  // Authoritative Apple Music artistId lookup (both songs AND albums)
   let itunesLookupTracks: Track[] = [];
+  const itunesLookupAlbums: LiveAlbumCard[] = [];
   const exactItunesArtist = (itunesArtistEntity?.results || []).find(
-    (a) => a.artistId && normalizeArtistKey(a.artistName) === targetNormKey,
+    (a) => a.artistId && artistNamesMatchForLookup(a.artistName, resolvedName),
   );
   if (exactItunesArtist?.artistId) {
-    const lookupRes = await fetchJsonWithTimeout<{ results?: ItunesTrackRaw[] }>(
-      `https://itunes.apple.com/lookup?id=${exactItunesArtist.artistId}&entity=song&limit=30`,
-      4000,
-    );
-    itunesLookupTracks = (lookupRes?.results || [])
+    const [lookupSongsRes, lookupAlbumsRes] = await Promise.all([
+      fetchJsonWithTimeout<{ results?: ItunesTrackRaw[] }>(
+        `https://itunes.apple.com/lookup?id=${exactItunesArtist.artistId}&entity=song&limit=36`,
+        4200,
+      ),
+      fetchJsonWithTimeout<{
+        results?: Array<{
+          collectionId?: number;
+          collectionName?: string;
+          artistName?: string;
+          artworkUrl100?: string;
+          releaseDate?: string;
+          trackCount?: number;
+          collectionType?: string;
+          collectionViewUrl?: string;
+        }>;
+      }>(
+        `https://itunes.apple.com/lookup?id=${exactItunesArtist.artistId}&entity=album&limit=24`,
+        4000,
+      ),
+    ]);
+    itunesLookupTracks = (lookupSongsRes?.results || [])
       .filter((t) => Boolean(t.trackId && t.trackName && t.artistName && t.artworkUrl100))
       .filter((t) => !isNoiseTributeTrack(t.trackName, t.artistName, resolvedName))
       .sort((a, b) => (b.releaseDate || '').localeCompare(a.releaseDate || ''))
       .map((t) => normalizeItunesTrack(t, t.primaryGenreName || exactItunesArtist.primaryGenreName || 'Artist Track'))
       .filter((t): t is Track => Boolean(t));
+
+    for (const al of lookupAlbumsRes?.results || []) {
+      if (!al.collectionId || !al.collectionName || !al.artworkUrl100) continue;
+      if (al.collectionType && !/album/i.test(al.collectionType)) continue;
+      const hiRes = al.artworkUrl100.replace(/100x100bb/i, '600x600bb');
+      const year = al.releaseDate ? Number(al.releaseDate.slice(0, 4)) || new Date().getFullYear() : new Date().getFullYear();
+      itunesLookupAlbums.push({
+        id: `alb-it-${al.collectionId}`,
+        title: cleanSpaces(al.collectionName),
+        artist: cleanSpaces(al.artistName || resolvedName),
+        year,
+        releaseDate: al.releaseDate || undefined,
+        recordType: (al.trackCount || 0) <= 2 ? 'single' : (al.trackCount || 0) <= 6 ? 'ep' : 'album',
+        coverUrl: hiRes,
+        trackCount: al.trackCount || 1,
+        source: 'itunes',
+        externalUrl: al.collectionViewUrl || undefined,
+      });
+    }
   }
 
   const isByArtist = (t: Track) =>
-    trackMatchesArtist(t.artist, resolvedName) &&
+    (trackMatchesArtist(t.artist, resolvedName) || artistNamesMatchForLookup(t.artist, resolvedName)) &&
     !isNoiseTributeTrack(t.title, t.artist, resolvedName);
 
   const topTracksRaw = (dzTopRes?.data || [])
@@ -4160,15 +4206,14 @@ export async function fetchArtistPageData(params: {
       (t): t is Track =>
         Boolean(t) &&
         !isNoiseTributeTrack(t!.title, t!.artist, resolvedName) &&
-        (trackMatchesArtist(t!.artist, resolvedName) || Boolean(dzArtistId && t!.artist.trim().length > 0)),
+        (artistNamesMatchForLookup(t!.artist, resolvedName) || Boolean(dzArtistId && t!.artist.trim().length > 0)),
     );
 
-  // Strictly match credited artist name on iTunes & JioSaavn results so title-only mentions never leak in
   const itunesSorted = (itunesArtistSongs?.results || [])
     .filter((t) => {
       if (!t.trackId || !t.trackName || !t.artistName || !t.artworkUrl100) return false;
       return (
-        trackMatchesArtist(t.artistName, resolvedName) &&
+        artistNamesMatchForLookup(t.artistName, resolvedName) &&
         !isNoiseTributeTrack(t.trackName, t.artistName, resolvedName)
       );
     })
@@ -4176,25 +4221,117 @@ export async function fetchArtistPageData(params: {
     .map((t) => normalizeItunesTrack(t, t.primaryGenreName || 'Latest Release'))
     .filter((t): t is Track => Boolean(t));
 
+  // Authoritative JioSaavn artist page tracks
+  const jioPageTracks: Track[] = (jioArtistPage?.songs || [])
+    .filter((s) => Boolean(s.id && (s.title || s.name)))
+    .map((s) => {
+      const title = cleanSpaces(s.title || s.name || '');
+      const artist = cleanSpaces(
+        s.primaryArtists ||
+          s.artists?.primary?.map((a) => a.name || '').filter(Boolean).join(', ') ||
+          resolvedName,
+      );
+      const dur = Math.max(30, Number(s.duration || 210));
+      const seed = pickCoverForSeed(`jio:${s.id}`);
+      return {
+        id: `jio-${s.id}`,
+        title,
+        artist,
+        album: cleanSpaces(s.album?.name || 'Single'),
+        year: new Date().getFullYear(),
+        durationSec: dur,
+        codec: 'AAC' as AudioCodec,
+        bitDepth: 16,
+        sampleRateKhz: 44.1,
+        bitrateKbps: 320,
+        fileSizeBytes: Math.round(((320 * 1000) / 8) * dur),
+        coverUrl: jioArtistPage?.imageUrl || seed.coverUrl,
+        source: 'external' as const,
+        genre: s.language || 'Music',
+        synthPreset: seed.preset,
+        liked: false,
+        offlineCached: false,
+        addedAt: new Date().toISOString(),
+      };
+    })
+    .filter((t) => !isNoiseTributeTrack(t.title, t.artist, resolvedName));
+
   const jioStrict = jioArtistHits.filter(isByArtist);
+  const ytmTracks = (ytmArtistPage?.songs || []).filter((t) => !isNoiseTributeTrack(t.title, t.artist, resolvedName));
 
-  let topTracks = dedupeTracks([...topTracksRaw, ...itunesLookupTracks, ...dzArtistTrackHits, ...jioStrict, ...itunesSorted], 24);
-  let latestReleases = dedupeTracks([...itunesLookupTracks, ...itunesSorted, ...jioStrict, ...topTracksRaw, ...dzArtistTrackHits], 16);
+  let topTracks = dedupeTracks(
+    [...topTracksRaw, ...itunesLookupTracks, ...ytmTracks, ...jioPageTracks, ...dzArtistTrackHits, ...jioStrict, ...itunesSorted],
+    30,
+  );
+  let latestReleases = dedupeTracks(
+    [...itunesLookupTracks, ...itunesSorted, ...ytmTracks, ...jioPageTracks, ...jioStrict, ...topTracksRaw, ...dzArtistTrackHits],
+    18,
+  );
 
-  // Fallback for non-famous / underground / SoundCloud / Audius / YouTube indie artists:
-  if (topTracks.length < 4 && resolvedName && resolvedName !== 'Artist') {
-    const [ytFallbackTracks, audiusUserRes] = await Promise.all([
-      scrapeYouTubeMusicTracks(resolvedName, 14),
+  // Expanded Audius + YouTube Music fallback whenever catalog is still sparse (< 10 tracks)
+  let audiusUsed = false;
+  let ytScrapeUsed = false;
+  if (topTracks.length < 10 && resolvedName && resolvedName !== 'Artist') {
+    const [ytFallbackTracks, audiusUserRes, audiusTrackRes] = await Promise.all([
+      scrapeYouTubeMusicTracks(resolvedName, 18),
       fetchJsonWithTimeout<{ data?: Array<{ id?: string; name?: string; handle?: string }> }>(
         `https://api.audius.co/v1/users/search?query=${encodeURIComponent(resolvedName)}&app_name=kova`,
-        3200,
+        3600,
+      ),
+      fetchJsonWithTimeout<{
+        data?: Array<{
+          id?: string;
+          title?: string;
+          duration?: number;
+          genre?: string;
+          artwork?: { '480x480'?: string; '1000x1000'?: string; '150x150'?: string };
+          user?: { name?: string };
+        }>;
+      }>(
+        `https://api.audius.co/v1/tracks/search?query=${encodeURIComponent(resolvedName)}&app_name=kova`,
+        3600,
       ),
     ]);
 
     let audiusTracks: Track[] = [];
     const exactAudiusUser = (audiusUserRes?.data || []).find(
-      (u) => u.id && (normalizeArtistKey(u.name) === targetNormKey || normalizeArtistKey(u.handle) === targetNormKey),
+      (u) =>
+        u.id &&
+        (artistNamesMatchForLookup(u.name, resolvedName) || normalizeArtistLookupKey(u.handle) === targetNormKey),
     );
+    const mapAudiusTrack = (item: {
+      id?: string;
+      title?: string;
+      duration?: number;
+      genre?: string;
+      artwork?: { '480x480'?: string; '1000x1000'?: string; '150x150'?: string };
+      user?: { name?: string };
+    }): Track | null => {
+      if (!item.id || !item.title) return null;
+      const cover = item.artwork?.['1000x1000'] || item.artwork?.['480x480'] || item.artwork?.['150x150'] || '';
+      const dur = Math.max(30, Number(item.duration || 180));
+      return {
+        id: `aud-${item.id}`,
+        title: cleanSpaces(item.title),
+        artist: cleanSpaces(item.user?.name || exactAudiusUser?.name || resolvedName),
+        album: 'Audius Release',
+        year: new Date().getFullYear(),
+        durationSec: dur,
+        codec: 'AAC',
+        bitDepth: 16,
+        sampleRateKhz: 44.1,
+        bitrateKbps: 320,
+        fileSizeBytes: Math.round(((320 * 1000) / 8) * dur),
+        coverUrl: hasRealRemoteImage(cover) ? cover : pickCoverForSeed(`aud:${item.id}`).coverUrl,
+        source: 'external',
+        genre: item.genre || 'Indie',
+        synthPreset: pickCoverForSeed(`aud:${item.id}`).preset,
+        liked: false,
+        offlineCached: false,
+        addedAt: new Date().toISOString(),
+      };
+    };
+
     if (exactAudiusUser?.id) {
       const auTracksRes = await fetchJsonWithTimeout<{
         data?: Array<{
@@ -4207,50 +4344,39 @@ export async function fetchArtistPageData(params: {
         }>;
       }>(
         `https://api.audius.co/v1/users/${encodeURIComponent(exactAudiusUser.id)}/tracks?app_name=kova`,
-        3500,
+        3800,
       );
-      for (const item of auTracksRes?.data || []) {
-        if (!item.id || !item.title) continue;
-        const cover = item.artwork?.['1000x1000'] || item.artwork?.['480x480'] || item.artwork?.['150x150'] || '';
-        const dur = Math.max(30, Number(item.duration || 180));
-        audiusTracks.push({
-          id: `aud-${item.id}`,
-          title: cleanSpaces(item.title),
-          artist: cleanSpaces(item.user?.name || exactAudiusUser.name || resolvedName),
-          album: 'Audius Release',
-          year: new Date().getFullYear(),
-          durationSec: dur,
-          codec: 'AAC',
-          bitDepth: 16,
-          sampleRateKhz: 44.1,
-          bitrateKbps: 320,
-          fileSizeBytes: Math.round(((320 * 1000) / 8) * dur),
-          coverUrl: hasRealRemoteImage(cover) ? cover : pickCoverForSeed(`aud:${item.id}`).coverUrl,
-          source: 'external',
-          genre: item.genre || 'Indie',
-          synthPreset: pickCoverForSeed(`aud:${item.id}`).preset,
-          liked: false,
-          offlineCached: false,
-          addedAt: new Date().toISOString(),
-        });
-      }
-      audiusTracks = audiusTracks.filter((t) => !isNoiseTributeTrack(t.title, t.artist, resolvedName));
+      audiusTracks = (auTracksRes?.data || [])
+        .map(mapAudiusTrack)
+        .filter((t): t is Track => Boolean(t) && !isNoiseTributeTrack(t!.title, t!.artist, resolvedName));
     }
 
+    const searchAudiusTracks = (audiusTrackRes?.data || [])
+      .map(mapAudiusTrack)
+      .filter((t): t is Track => Boolean(t) && isByArtist(t!));
+
+    audiusTracks = dedupeTracks([...audiusTracks, ...searchAudiusTracks], 24);
+    if (audiusTracks.length > 0) audiusUsed = true;
+
     const matchingYt = ytFallbackTracks.filter(isByArtist);
+    if (matchingYt.length > 0) ytScrapeUsed = true;
+
     const combinedStrict = [...audiusTracks, ...matchingYt];
-    topTracks = dedupeTracks([...topTracks, ...combinedStrict], 24);
-    latestReleases = dedupeTracks([...latestReleases, ...audiusTracks, ...matchingYt], 16);
+    topTracks = dedupeTracks([...topTracks, ...combinedStrict], 30);
+    latestReleases = dedupeTracks([...latestReleases, ...audiusTracks, ...matchingYt], 18);
   }
 
-  // Merge & sort Albums newest-first
+  // Merge & sort Albums newest-first across Deezer, Apple lookup, YouTube Music, JioSaavn, and Apple search
   const albumMap = new Map<string, LiveAlbumCard>();
+  const addAlbum = (al: LiveAlbumCard) => {
+    if (!al.title || !hasRealRemoteImage(al.coverUrl)) return;
+    const key = cleanSpaces(al.title).toLowerCase();
+    if (!albumMap.has(key)) albumMap.set(key, al);
+  };
   for (const al of dzAlbumsRes?.data || []) {
     const cover = al.cover_xl || al.cover_big || al.cover_medium || '';
     if (!al.title || !hasRealRemoteImage(cover)) continue;
-    const key = cleanSpaces(al.title).toLowerCase();
-    if (albumMap.has(key)) continue;
-    albumMap.set(key, {
+    addAlbum({
       id: `alb-dz-${al.id}`,
       title: cleanSpaces(al.title),
       artist: resolvedName,
@@ -4263,16 +4389,30 @@ export async function fetchArtistPageData(params: {
       externalUrl: al.link || undefined,
     });
   }
+  for (const al of itunesLookupAlbums) addAlbum(al);
+  for (const al of ytmArtistPage?.albums || []) addAlbum(al);
+  for (const al of jioArtistPage?.albums || []) {
+    if (!hasRealRemoteImage(al.coverUrl)) continue;
+    addAlbum({
+      id: `alb-jio-${al.id}`,
+      title: cleanSpaces(al.title),
+      artist: resolvedName,
+      year: al.year,
+      recordType: 'album',
+      coverUrl: al.coverUrl,
+      trackCount: 1,
+      source: 'itunes',
+    });
+  }
   for (const al of itunesArtistAlbums) {
-    if (!trackMatchesArtist(al.artist, resolvedName)) continue;
-    const key = al.title.toLowerCase();
-    if (!albumMap.has(key)) albumMap.set(key, al);
+    if (!artistNamesMatchForLookup(al.artist, resolvedName)) continue;
+    addAlbum(al);
   }
   const albums = Array.from(albumMap.values())
     .sort((a, b) => (b.releaseDate || String(b.year)).localeCompare(a.releaseDate || String(a.year)))
-    .slice(0, 16);
+    .slice(0, 20);
 
-  const relatedArtists: ArtistProfile[] = (dzRelatedRes?.data || [])
+  const dzRelated: ArtistProfile[] = (dzRelatedRes?.data || [])
     .filter((a) => Boolean(a.name && hasRealRemoteImage(a.picture_big || a.picture_medium)))
     .slice(0, 10)
     .map((a) => ({
@@ -4285,18 +4425,37 @@ export async function fetchArtistPageData(params: {
       source: 'deezer',
       externalUrl: a.link || undefined,
     }));
+  const relatedArtists: ArtistProfile[] =
+    dzRelated.length > 0 ? dzRelated : (ytmArtistPage?.relatedArtists || []).slice(0, 10);
 
-  const artistImage =
-    dzArtistInfo?.picture_xl ||
-    dzArtistInfo?.picture_big ||
-    dzArtistInfo?.picture_medium ||
-    topTracks[0]?.coverUrl ||
-    latestReleases[0]?.coverUrl ||
-    albums[0]?.coverUrl ||
-    '';
+  const pickVerifiedArtistImage = (...candidates: Array<string | undefined | null>): string => {
+    for (const raw of candidates) {
+      const url = (raw || '').trim();
+      if (!url || !hasRealRemoteImage(url)) continue;
+      // Reject Deezer empty-hash default grey silhouette URLs (e.g. /images/artist//1000x1000...)
+      if (url.includes('/images/artist//')) continue;
+      return url;
+    }
+    return '';
+  };
+
+  const artistImage = pickVerifiedArtistImage(
+    dzArtistInfo?.picture_xl,
+    dzArtistInfo?.picture_big,
+    ytmArtistPage?.imageUrl,
+    jioArtistPage?.imageUrl,
+    dzArtistInfo?.picture_medium,
+    topTracks[0]?.coverUrl,
+    latestReleases[0]?.coverUrl,
+    albums[0]?.coverUrl,
+  );
 
   const artist: ArtistProfile = {
-    id: dzArtistId ? `art-dz-${dzArtistId}` : `art-live-${deterministicHash(cacheKey)}`,
+    id: dzArtistId
+      ? `art-dz-${dzArtistId}`
+      : ytmArtistPage?.browseId
+        ? `art-ytm-${ytmArtistPage.browseId}`
+        : `art-live-${deterministicHash(cacheKey)}`,
     name: resolvedName,
     imageUrl: artistImage,
     genre: latestReleases[0]?.genre || topTracks[0]?.genre || 'Artist',
@@ -4309,13 +4468,19 @@ export async function fetchArtistPageData(params: {
         : topTracks.length > 0
           ? `${topTracks.length} tracks`
           : 'Featured',
-    source: 'deezer',
-    externalUrl: dzArtistInfo?.link || undefined,
+    source: dzArtistId ? 'deezer' : ytmArtistPage?.browseId ? 'youtube_music' : 'itunes',
+    externalUrl:
+      dzArtistInfo?.link ||
+      (ytmArtistPage?.browseId ? `https://music.youtube.com/channel/${ytmArtistPage.browseId}` : undefined),
   };
 
   const sources: string[] = [];
-  if (dzTopRes?.data?.length) sources.push('Deezer Artist Graph');
-  if (itunesSorted.length > 0) sources.push('Apple / iTunes Releases');
+  if (ytmTracks.length > 0 || ytmArtistPage?.albums?.length) sources.push('YouTube Music Artist Graph');
+  if (dzTopRes?.data?.length || dzArtistTrackHits.length > 0) sources.push('Deezer Artist Graph');
+  if (itunesLookupTracks.length > 0 || itunesSorted.length > 0) sources.push('Apple / iTunes Artist Catalog');
+  if (jioPageTracks.length > 0 || jioStrict.length > 0) sources.push('JioSaavn Artist Page');
+  if (audiusUsed) sources.push('Audius Indie Catalog');
+  if (ytScrapeUsed) sources.push('YouTube Music Search');
   if (sources.length === 0) sources.push('Global Live Catalog');
 
   const pageData: ArtistPageData = {
@@ -4328,8 +4493,9 @@ export async function fetchArtistPageData(params: {
     syncedAt: new Date().toISOString(),
   };
 
+  const cacheTtlMs = topTracks.length < 4 ? 1000 * 45 : 1000 * 60 * 15;
   artistPageCache.set(cacheKey, {
-    expiresAt: Date.now() + 1000 * 60 * 15,
+    expiresAt: Date.now() + cacheTtlMs,
     data: pageData,
   });
   return pageData;

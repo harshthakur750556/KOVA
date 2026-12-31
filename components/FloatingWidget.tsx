@@ -740,7 +740,7 @@ export function KovaWidgetCard({
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
             data-testid="widget-playlist-popup"
-            className="border-t border-[var(--kova-line)] bg-[var(--kova-surface-alt)]/45 overflow-hidden flex flex-col"
+            className="border-t border-[var(--kova-line)] bg-[var(--kova-surface-alt)] overflow-hidden flex flex-col"
           >
             <div className="px-4 pt-3 pb-2 space-y-2.5">
               {playlists.length > 0 && (

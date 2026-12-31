@@ -150,7 +150,7 @@ export function SourceAvailabilityPanel({
             type="button"
             onClick={onProbeAvailability}
             disabled={availabilityLoading}
-            className="h-7 px-2.5 rounded-full border border-white/12 bg-white/[0.05] hover:bg-white/[0.1] text-[10.5px] font-medium text-[#f5f4f0] inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50 shrink-0"
+            className="h-7 px-2.5 rounded-full border border-white/14 bg-[#202026] hover:bg-[#2a2a32] text-[10.5px] font-medium text-[#f5f4f0] inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50 shrink-0"
           >
             {availabilityLoading ? (
               <Loader2 className="w-3 h-3 animate-spin" />
@@ -163,7 +163,7 @@ export function SourceAvailabilityPanel({
       </div>
 
       {activeIsEmbed && (
-        <div className="rounded-xl border border-[#e86f3f]/35 bg-[#e86f3f]/10 px-3 py-2 text-[11px] text-[#f5c7b2] leading-snug flex items-start gap-2">
+        <div className="rounded-xl border border-[#e86f3f]/45 bg-[#2a1a14] px-3 py-2 text-[11px] text-[#f8d2c1] leading-snug flex items-start gap-2">
           <Monitor className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#f08b5f]" />
           <span>
             YouTube Embed stops when the app closes. Switch to a <strong className="text-white">BG Play</strong> stream (like JioSaavn, Saavn Mirror, Audius, or Archive.org) for closed-app playback.
@@ -189,10 +189,10 @@ export function SourceAvailabilityPanel({
               onClick={() => onSwitchSource(src.id)}
               className={`w-full rounded-xl px-3 py-2.5 border text-left transition flex items-center justify-between gap-2.5 cursor-pointer disabled:opacity-50 ${
                 active
-                  ? 'border-[#e86f3f]/55 bg-[#e86f3f]/12 text-[#f5f4f0]'
+                  ? 'border-[#e86f3f]/65 bg-[#2a1a14] text-[#f5f4f0]'
                   : isAvail
-                    ? 'border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-[#f5f4f0]'
-                    : 'border-white/[0.05] bg-white/[0.015] hover:bg-white/[0.04] text-[#9d9ca3] opacity-80'
+                    ? 'border-white/12 bg-[#1a1a20] hover:bg-[#24242c] text-[#f5f4f0]'
+                    : 'border-white/8 bg-[#141418] hover:bg-[#1c1c22] text-[#b4b3bc]'
               }`}
             >
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -392,7 +392,7 @@ export function TrackSourceSwitcher({
               setOpen(false);
               onOpenSettings();
             }}
-            className="w-full px-2.5 py-2 rounded-full text-[11px] font-medium text-[#9d9ca3] hover:text-white hover:bg-white/[0.06] inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+            className="w-full px-2.5 py-2 rounded-full text-[11px] font-medium text-[#b4b3bc] hover:text-white hover:bg-[#24242c] inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
             Manage Source Priority
@@ -416,10 +416,10 @@ export function TrackSourceSwitcher({
           compact ? 'px-2.5 text-[11px]' : 'px-3 text-xs'
         } ${
           open || switching
-            ? 'border-[#e86f3f]/60 bg-[#e86f3f]/15 text-[#f08b5f] font-semibold'
+            ? 'border-[#e86f3f]/70 bg-[#2a1a14] text-[#f08b5f] font-semibold'
             : fgOnly
-              ? 'border-[#e86f3f]/40 bg-[#e86f3f]/10 text-[#f5c7b2]'
-              : 'border-white/14 bg-white/[0.07] text-[#f5f4f0] hover:bg-white/[0.12]'
+              ? 'border-[#e86f3f]/50 bg-[#251813] text-[#f8d2c1]'
+              : 'border-white/16 bg-[#1e1e24] text-[#f5f4f0] hover:bg-[#2a2a32]'
         }`}
       >
         {switching ? (

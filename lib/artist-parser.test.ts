@@ -1,6 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseArtistSegments, splitArtistNames } from './artist-parser';
+import {
+  artistNamesMatchForLookup,
+  parseArtistSegments,
+  splitArtistNames,
+  stripArtistChannelSuffix,
+} from './artist-parser';
 
 describe('artist-parser', () => {
   it('keeps single artist intact', () => {
@@ -52,4 +57,17 @@ describe('artist-parser', () => {
       'Count Basie',
     ]);
   });
+
+  it('strips channel suffixes and matches indie artist variants without substring false positives', () => {
+    assert.equal(stripArtistChannelSuffix('Anuv Jain - Topic'), 'Anuv Jain');
+    assert.equal(stripArtistChannelSuffix('Prateek Kuhad Official'), 'Prateek Kuhad');
+    assert.equal(stripArtistChannelSuffix('Music'), 'Music');
+    assert.equal(artistNamesMatchForLookup('Anuv Jain - Topic', 'Anuv Jain'), true);
+    assert.equal(artistNamesMatchForLookup('AnuvJain', 'Anuv Jain'), true);
+    assert.equal(artistNamesMatchForLookup('Florence and The Machine', 'Florence & The Machine'), true);
+    assert.equal(artistNamesMatchForLookup('ROSALIA', 'ROSALÍA'), true);
+    assert.equal(artistNamesMatchForLookup('Asian', 'Sia'), false);
+    assert.equal(artistNamesMatchForLookup('Sabrina Carpenter', 'Sabrina'), false);
+  });
 });
+

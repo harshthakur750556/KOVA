@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kova-audio-vault-v7';
+const CACHE_NAME = 'kova-audio-vault-v8';
 const APP_SHELL = [
   '/',
   '/manifest.webmanifest',
@@ -32,13 +32,13 @@ self.addEventListener('fetch', (e) => {
   if (
     url.origin !== self.location.origin ||
     url.pathname.startsWith('/api/') ||
-    url.pathname.startsWith('/_next/webpack-hmr')
+    url.pathname.startsWith('/_next/')
   ) {
     return;
   }
 
-  // Always network-first for page navigations and Next.js bundles/images so SSR HTML and Client JS never mismatch
-  if (req.mode === 'navigate' || url.pathname.startsWith('/_next/')) {
+  // Always network-first for page navigations so SSR HTML and Client JS never mismatch
+  if (req.mode === 'navigate') {
     e.respondWith(
       fetch(req)
         .then((r) => {
@@ -48,7 +48,7 @@ self.addEventListener('fetch', (e) => {
           }
           return r;
         })
-        .catch(() => caches.match(req).then((r) => r || (req.mode === 'navigate' ? caches.match('/') : undefined))),
+        .catch(() => caches.match(req).then((r) => r || caches.match('/'))),
     );
     return;
   }

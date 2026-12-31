@@ -114,7 +114,7 @@ export function ArtistDetailView({
               type="button"
               onClick={onBack}
               data-testid="artist-back-btn"
-              className="h-9 px-3.5 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] backdrop-blur-md hover:border-[var(--kova-signal)] font-mono text-xs uppercase text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer"
+              className="h-9 px-3.5 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)] font-mono text-xs uppercase text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
               Back
@@ -122,7 +122,7 @@ export function ArtistDetailView({
 
             <div className="flex items-center gap-2">
               {data?.sources && data.sources.length > 0 && (
-                <span className="hidden sm:inline px-2.5 py-1 rounded-full bg-[var(--kova-glass-strong)] backdrop-blur-md border border-[var(--kova-glass-border)] font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--kova-muted)]">
+                <span className="hidden sm:inline px-2.5 py-1 rounded-full bg-[var(--kova-surface)] border border-[var(--kova-glass-border)] font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--kova-muted)]">
                   Synced · {data.sources.join(' · ')}
                 </span>
               )}
@@ -130,7 +130,7 @@ export function ArtistDetailView({
                 type="button"
                 onClick={onRefreshSync}
                 disabled={loading}
-                className="h-9 px-3.5 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] backdrop-blur-md hover:border-[var(--kova-signal)] font-mono text-[11px] uppercase text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60"
+                className="h-9 px-3.5 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)] font-mono text-[11px] uppercase text-[var(--kova-text)] inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60"
               >
                 <RefreshCw className={`w-3.5 h-3.5 text-[var(--kova-signal)] ${loading ? 'animate-spin' : ''}`} />
                 Sync Artist
@@ -141,7 +141,7 @@ export function ArtistDetailView({
           {coArtists && coArtists.length > 1 && (
             <div
               data-testid="co-artist-switcher"
-              className="inline-flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-md px-3.5 py-2"
+              className="inline-flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] px-3.5 py-2"
             >
               <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--kova-muted)] mr-1">
                 Featured Artists
@@ -168,19 +168,32 @@ export function ArtistDetailView({
         </div>
 
         <ScrollReveal immediate y={10} className="relative z-10 max-w-6xl w-full space-y-3 pt-36 sm:pt-48 lg:pt-56">
-          <div className="space-y-1.5 max-w-3xl">
-            <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--kova-muted)]">
-              Verified Live Artist Catalog · {artist?.genre || 'Global Artist'}
-            </div>
-            <h1 className="font-editorial text-4xl sm:text-5xl font-normal tracking-[-0.025em] text-[var(--kova-text)] leading-[1.02] truncate">
-              {artist?.name || artistName}
-            </h1>
-            <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-[var(--kova-muted)] tabular-nums pt-0.5">
-              {artist?.fansCount ? (
-                <span>{(artist.fansCount / 1_000_000).toFixed(2)}M followers</span>
-              ) : null}
-              {artist?.albumCount ? <span>{artist.albumCount} releases</span> : null}
-              <span>{topTracks.length} top tracks</span>
+          <div className="flex flex-col sm:flex-row sm:items-end gap-4 max-w-3xl">
+            {heroImageUrl && (
+              <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] shadow-[0_12px_28px_rgba(0,0,0,0.45)] shrink-0">
+                <AlbumArt
+                  src={heroImageUrl}
+                  alt={artist?.name || artistName}
+                  sizes="96px"
+                  priority
+                  className="object-cover object-top"
+                />
+              </div>
+            )}
+            <div className="space-y-1.5 min-w-0">
+              <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--kova-muted)]">
+                Verified Live Artist Catalog · {artist?.genre || 'Global Artist'}
+              </div>
+              <h1 className="font-editorial text-4xl sm:text-5xl font-normal tracking-[-0.025em] text-[var(--kova-text)] leading-[1.02] truncate">
+                {artist?.name || artistName}
+              </h1>
+              <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-[var(--kova-muted)] tabular-nums pt-0.5">
+                {artist?.fansCount ? (
+                  <span>{(artist.fansCount / 1_000_000).toFixed(2)}M followers</span>
+                ) : null}
+                {artist?.albumCount ? <span>{artist.albumCount} releases</span> : null}
+                <span>{topTracks.length} top tracks</span>
+              </div>
             </div>
           </div>
 
@@ -208,7 +221,7 @@ export function ArtistDetailView({
               type="button"
               onClick={() => onPlayAll(topTracks.length > 0 ? topTracks : latestReleases, true)}
               disabled={topTracks.length === 0 && latestReleases.length === 0}
-              className="h-10 px-4 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] backdrop-blur-md hover:border-[var(--kova-signal)] font-mono text-xs uppercase text-[var(--kova-text)] inline-flex items-center gap-2 transition cursor-pointer disabled:opacity-40"
+              className="h-10 px-4 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)] font-mono text-xs uppercase text-[var(--kova-text)] inline-flex items-center gap-2 transition cursor-pointer disabled:opacity-40"
             >
               <Shuffle className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
               Shuffle
@@ -219,7 +232,7 @@ export function ArtistDetailView({
                 href={artist.externalUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="h-10 px-3.5 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] backdrop-blur-md hover:border-[var(--kova-signal)] font-mono text-[11px] uppercase text-[var(--kova-text)] inline-flex items-center gap-1.5 transition"
+                className="h-10 px-3.5 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)] font-mono text-[11px] uppercase text-[var(--kova-text)] inline-flex items-center gap-1.5 transition"
               >
                 Artist Source
                 <ExternalLink className="w-3 h-3 text-[var(--kova-signal)]" />

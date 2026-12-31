@@ -135,7 +135,7 @@ export function RightStudioDock({
       className={`hidden xl:flex relative flex-col w-[348px] shrink-0 border-l h-full overflow-hidden transition-[background] duration-300 ${
         track
           ? 'border-[var(--kova-line)] text-[var(--kova-text)]'
-          : 'border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] backdrop-blur-2xl'
+          : 'border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)]'
       }`}
     >
       {track && (
@@ -152,11 +152,9 @@ export function RightStudioDock({
         <div
           aria-hidden="true"
           style={{
-            backgroundColor: adaptiveBackdrop.isDark
-              ? 'rgba(0, 0, 0, 0.68)'
-              : 'rgba(255, 255, 255, 0.72)',
+            backgroundColor: adaptiveBackdrop.isDark ? '#0b0b0d' : '#f7f6f3',
           }}
-          className="pointer-events-none absolute inset-0 backdrop-blur-md z-0"
+          className="pointer-events-none absolute inset-0 z-0"
         />
       )}
 
@@ -167,7 +165,7 @@ export function RightStudioDock({
           track ? '' : 'border-b border-[var(--kova-glass-border)]'
         }`}
       >
-        <div className="flex items-center gap-1 bg-[var(--kova-glass-strong)] backdrop-blur-md rounded-xl p-1 border border-[var(--kova-glass-border)]">
+        <div className="flex items-center gap-1 bg-[var(--kova-glass-strong)] rounded-xl p-1 border border-[var(--kova-glass-border)]">
           <button
             type="button"
             onClick={() => {
@@ -200,7 +198,7 @@ export function RightStudioDock({
           type="button"
           onClick={onClose}
           aria-label="Close Now Playing panel"
-          className="w-8 h-8 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] backdrop-blur-md flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition cursor-pointer"
+          className="w-8 h-8 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-strong)] flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] transition cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -247,12 +245,12 @@ export function RightStudioDock({
                       ref={isActive ? activeLyricRef : null}
                       type="button"
                       onClick={() => onSeek(line.timeSec)}
-                      className={`w-full text-left px-3 py-2 rounded-xl transition-all duration-200 cursor-pointer ${
+                      className={`w-full text-left px-3 py-2 rounded-xl border transition-all duration-200 cursor-pointer ${
                         isActive
-                          ? 'bg-[var(--kova-signal)]/14 text-[var(--kova-text)] font-bold text-[17px] leading-snug scale-[1.01]'
+                          ? 'border-[var(--kova-signal)]/50 bg-[var(--kova-surface-alt)] text-[var(--kova-text)] font-bold text-[17px] leading-snug scale-[1.01]'
                           : isPast
-                            ? 'text-[var(--kova-muted)]/60 text-sm hover:text-[var(--kova-text)]'
-                            : 'text-[var(--kova-text)]/80 text-sm hover:bg-[var(--kova-glass)]'
+                            ? 'border-transparent text-[var(--kova-muted)] text-sm hover:text-[var(--kova-text)] hover:bg-[var(--kova-surface-alt)]'
+                            : 'border-transparent text-[var(--kova-text)] text-sm hover:bg-[var(--kova-surface-alt)]'
                       }`}
                     >
                       {line.text}
@@ -269,7 +267,7 @@ export function RightStudioDock({
               <div className="space-y-4">
                 <div className="pt-[248px] flex items-center justify-between gap-2 min-h-[272px]">
                   {streamSourceLabel ? (
-                    <span className="px-2.5 py-1 rounded-lg bg-[var(--kova-glass-panel)] backdrop-blur-md border border-[var(--kova-glass-border)] text-[10px] font-medium text-[var(--kova-text)]">
+                    <span className="px-2.5 py-1 rounded-lg bg-[var(--kova-glass-panel)] border border-[var(--kova-glass-border)] text-[10px] font-medium text-[var(--kova-text)]">
                       {streamSourceLabel}
                     </span>
                   ) : (
@@ -374,7 +372,7 @@ export function RightStudioDock({
             <div
               ref={queueSectionRef}
               data-testid="dock-queue-below-player"
-              className="pt-4 border-t border-[var(--kova-glass-border)] pb-24"
+              className="rounded-2xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass-panel)] p-3.5 pb-6"
             >
               <SpotifyQueuePanel
                 currentTrack={track}

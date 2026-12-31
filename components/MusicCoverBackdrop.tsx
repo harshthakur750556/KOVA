@@ -67,13 +67,13 @@ export function MusicCoverBackdrop({
             <Image
               key={`${src}-sharp`}
               src={src}
-              alt={alt}
+              alt=""
               fill
               priority
               sizes="100vw"
               referrerPolicy="no-referrer"
               onError={() => setFailedSrc(src)}
-              className={`object-cover object-[center_20%] kova-backdrop-drift ${pausedClass}`}
+              className={`object-cover object-top kova-backdrop-drift ${pausedClass}`}
             />
           )}
         </div>
@@ -95,7 +95,7 @@ export function MusicCoverBackdrop({
               sizes="100vw"
               referrerPolicy="no-referrer"
               style={{ filter: 'blur(12px) saturate(1.22)', transform: 'scale(1.06)' }}
-              className={`object-cover object-[center_20%] kova-blur-seam-breathe ${pausedClass}`}
+              className={`object-cover object-top kova-blur-seam-breathe ${pausedClass}`}
             />
           </div>
         )}
@@ -117,7 +117,7 @@ export function MusicCoverBackdrop({
               sizes="100vw"
               referrerPolicy="no-referrer"
               style={{ filter: 'blur(26px) saturate(1.28)', transform: 'scale(1.12)' }}
-              className={`object-cover object-[center_20%] kova-blur-seam-breathe ${pausedClass}`}
+              className={`object-cover object-top kova-blur-seam-breathe ${pausedClass}`}
             />
           </div>
         )}
@@ -173,7 +173,7 @@ export function MusicCoverBackdrop({
             <Image
               key={`${src}-sharp`}
               src={src}
-              alt={alt}
+              alt=""
               fill
               priority
               sizes="360px"
@@ -257,7 +257,7 @@ export function MusicCoverBackdrop({
           <Image
             key={`${src}-sharp`}
             src={src}
-            alt={alt}
+            alt=""
             fill
             priority
             sizes="(max-width: 1024px) 100vw, 50vw"

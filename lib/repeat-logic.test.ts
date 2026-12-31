@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   REPEAT_COUNT_STEPS,
+  coerceRepeatForMode,
   formatRepeatBadge,
   nativeToRepeatCount,
   nextOnComplete,
@@ -35,34 +36,80 @@ test('repeat slider steps cover 1x 3x 5x 10x 15x and infinite', () => {
   assert.equal(ordinalToRepeatMode(repeatModeToOrdinal('off')), 'off');
   assert.equal(ordinalToRepeatMode(repeatModeToOrdinal('all')), 'all');
   assert.equal(ordinalToRepeatMode(repeatModeToOrdinal('one')), 'one');
-  assert.equal(formatRepeatBadge('off', 3), null);
+  assert.equal(formatRepeatBadge('off', 1), null);
+  assert.equal(formatRepeatBadge('off', 3), '3×');
+  assert.equal(formatRepeatBadge('all', 5), '5×');
+  assert.equal(formatRepeatBadge('all', 'infinite'), '1×');
   assert.equal(formatRepeatBadge('one', 3), '3×');
-  assert.equal(formatRepeatBadge('all', 'infinite'), '∞');
+  assert.equal(formatRepeatBadge('one', 'infinite'), '∞');
+  assert.deepEqual(coerceRepeatForMode('all', 'infinite', 3), { mode: 'all', count: 3 });
+  assert.deepEqual(coerceRepeatForMode('off', 'infinite'), { mode: 'off', count: 1 });
+  assert.deepEqual(coerceRepeatForMode('one', 'infinite'), { mode: 'one', count: 'infinite' });
+  assert.deepEqual(coerceRepeatForMode('all', 5), { mode: 'all', count: 5 });
 });
 
-test('resolveCompletionWithRepeatCount handles finite and infinite repeat counts', () => {
-  // One mode with 3x repeats current song 3 times, then advances to next track
-  const r1 = resolveCompletionWithRepeatCount({ index: 1, queueLength: 4, mode: 'one', count: 3, repeatsDone: 0 });
-  assert.deepEqual(r1, { action: 'replay_current', nextIndex: 1, nextRepeatsDone: 1 });
-  const r2 = resolveCompletionWithRepeatCount({ index: 1, queueLength: 4, mode: 'one', count: 3, repeatsDone: 1 });
-  assert.deepEqual(r2, { action: 'replay_current', nextIndex: 1, nextRepeatsDone: 2 });
-  const r3 = resolveCompletionWithRepeatCount({ index: 1, queueLength: 4, mode: 'one', count: 3, repeatsDone: 2 });
-  assert.deepEqual(r3, { action: 'replay_current', nextIndex: 1, nextRepeatsDone: 3 });
-  const r4 = resolveCompletionWithRepeatCount({ index: 1, queueLength: 4, mode: 'one', count: 3, repeatsDone: 3 });
-  assert.deepEqual(r4, { action: 'advance', nextIndex: 2, nextRepeatsDone: 0 });
+test('resolveCompletionWithRepeatCount plays each song N times across All, Off, and One', () => {
+  // All mode with 5x plays track 0 five times total (4 replays), then advances to track 1
+  for (let done = 0; done < 4; done += 1) {
+    assert.deepEqual(
+      resolveCompletionWithRepeatCount({ index: 0, queueLength: 3, mode: 'all', count: 5, repeatsDone: done }),
+      { action: 'replay_current', nextIndex: 0, nextRepeatsDone: done + 1 },
+    );
+  }
+  assert.deepEqual(
+    resolveCompletionWithRepeatCount({ index: 0, queueLength: 3, mode: 'all', count: 5, repeatsDone: 4 }),
+    { action: 'advance', nextIndex: 1, nextRepeatsDone: 0 },
+  );
+  // Last song in All mode with 5x plays 5 times then wraps back to index 0
+  assert.deepEqual(
+    resolveCompletionWithRepeatCount({ index: 2, queueLength: 3, mode: 'all', count: 5, repeatsDone: 4 }),
+    { action: 'advance', nextIndex: 0, nextRepeatsDone: 0 },
+  );
+  // All mode with 1x advances once per song and wraps
+  assert.deepEqual(
+    resolveCompletionWithRepeatCount({ index: 2, queueLength: 3, mode: 'all', count: 1, repeatsDone: 0 }),
+    { action: 'advance', nextIndex: 0, nextRepeatsDone: 0 },
+  );
 
-  // One mode infinite always replays current song
-  const inf = resolveCompletionWithRepeatCount({ index: 2, queueLength: 4, mode: 'one', count: 'infinite', repeatsDone: 99 });
-  assert.equal(inf.action, 'replay_current');
-  assert.equal(inf.nextIndex, 2);
+  // Off mode with 3x plays each song 3 times then advances, stopping after the last song
+  assert.deepEqual(
+    resolveCompletionWithRepeatCount({ index: 0, queueLength: 2, mode: 'off', count: 3, repeatsDone: 0 }),
+    { action: 'replay_current', nextIndex: 0, nextRepeatsDone: 1 },
+  );
+  assert.deepEqual(
+    resolveCompletionWithRepeatCount({ index: 0, queueLength: 2, mode: 'off', count: 3, repeatsDone: 2 }),
+    { action: 'advance', nextIndex: 1, nextRepeatsDone: 0 },
+  );
+  assert.deepEqual(
+    resolveCompletionWithRepeatCount({ index: 1, queueLength: 2, mode: 'off', count: 3, repeatsDone: 2 }),
+    { action: 'stop', nextIndex: null, nextRepeatsDone: 0 },
+  );
 
-  // All mode with 1x loops once at end of queue, then stops
-  const a1 = resolveCompletionWithRepeatCount({ index: 3, queueLength: 4, mode: 'all', count: 1, repeatsDone: 0 });
-  assert.deepEqual(a1, { action: 'advance', nextIndex: 0, nextRepeatsDone: 1 });
-  const a2 = resolveCompletionWithRepeatCount({ index: 3, queueLength: 4, mode: 'all', count: 1, repeatsDone: 1 });
-  assert.deepEqual(a2, { action: 'stop', nextIndex: null, nextRepeatsDone: 0 });
+  // One mode with 3x plays current song 3 times total, then advances
+  assert.deepEqual(
+    resolveCompletionWithRepeatCount({ index: 1, queueLength: 4, mode: 'one', count: 3, repeatsDone: 0 }),
+    { action: 'replay_current', nextIndex: 1, nextRepeatsDone: 1 },
+  );
+  assert.deepEqual(
+    resolveCompletionWithRepeatCount({ index: 1, queueLength: 4, mode: 'one', count: 3, repeatsDone: 1 }),
+    { action: 'replay_current', nextIndex: 1, nextRepeatsDone: 2 },
+  );
+  assert.deepEqual(
+    resolveCompletionWithRepeatCount({ index: 1, queueLength: 4, mode: 'one', count: 3, repeatsDone: 2 }),
+    { action: 'advance', nextIndex: 2, nextRepeatsDone: 0 },
+  );
+});
 
-  // Off mode stops at end of queue
-  const o1 = resolveCompletionWithRepeatCount({ index: 3, queueLength: 4, mode: 'off', count: 'infinite', repeatsDone: 0 });
-  assert.deepEqual(o1, { action: 'stop', nextIndex: null, nextRepeatsDone: 0 });
+test('infinite repeat on single-track mode always replays the current song and never advances', () => {
+  for (const done of [0, 1, 5, 50]) {
+    const res = resolveCompletionWithRepeatCount({
+      index: 2,
+      queueLength: 6,
+      mode: 'one',
+      count: 'infinite',
+      repeatsDone: done,
+    });
+    assert.equal(res.action, 'replay_current');
+    assert.equal(res.nextIndex, 2);
+  }
 });

@@ -92,13 +92,19 @@ export function DesktopSyncedLyricsPane({
       data-testid="desktop-synced-lyrics-pane"
       style={
         adaptiveBackdrop
-          ? { background: adaptiveBackdrop.panelBackground }
+          ? { background: adaptiveBackdrop.surfaceBottom }
           : undefined
       }
-      className="hidden lg:flex flex-1 min-w-0 h-full flex-col border-l border-[var(--kova-line)] relative overflow-hidden"
+      className={`hidden lg:flex flex-1 min-w-0 h-full flex-col border-l border-[var(--kova-line)] relative overflow-hidden ${
+        isDark ? 'bg-[#0e0e11]' : 'bg-[#ffffff]'
+      }`}
     >
-      {/* Clean Single-Elevation Pane Header */}
-      <div className="px-6 xl:px-8 py-3.5 border-b border-[var(--kova-line)] bg-[var(--kova-glass)] backdrop-blur-md flex items-center justify-between gap-3 shrink-0 z-10">
+      {/* Clean Solid Single-Elevation Pane Header */}
+      <div
+        className={`px-6 xl:px-8 py-3.5 border-b border-[var(--kova-line)] flex items-center justify-between gap-3 shrink-0 z-10 ${
+          isDark ? 'bg-[#141418]' : 'bg-[#f6f5f1]'
+        }`}
+      >
         <div className="min-w-0 flex items-center gap-3">
           <div className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--kova-text)] shrink-0">
             <Mic2 className="w-4 h-4 text-[var(--kova-signal)]" />
@@ -221,18 +227,24 @@ export function DesktopSyncedLyricsPane({
                     className={`group w-full text-left px-4 py-3 rounded-2xl transition-all duration-200 cursor-pointer flex items-baseline gap-4 border ${
                       isActive
                         ? isDark
-                          ? 'bg-white/[0.09] border-white/15 text-white shadow-[0_8px_24px_rgba(0,0,0,0.35)]'
-                          : 'bg-white/85 border-slate-900/12 text-slate-950 shadow-[0_8px_24px_rgba(15,23,42,0.08)]'
+                          ? 'bg-[#212128] border-white/20 text-white shadow-[0_8px_24px_rgba(0,0,0,0.42)]'
+                          : 'bg-[#efeee9] border-slate-900/18 text-slate-950 shadow-[0_8px_24px_rgba(15,23,42,0.08)]'
                         : isPast
-                          ? 'border-transparent text-[var(--kova-muted)] opacity-60 hover:opacity-100 hover:bg-[var(--kova-glass)]'
-                          : 'border-transparent text-[var(--kova-text)] opacity-75 hover:opacity-100 hover:bg-[var(--kova-glass)]'
+                          ? isDark
+                            ? 'border-transparent text-[#b8b8c2] hover:text-white hover:bg-[#19191f]'
+                            : 'border-transparent text-slate-600 hover:text-slate-950 hover:bg-[#f2f1ec]'
+                          : isDark
+                            ? 'border-transparent text-[#e2e2ea] hover:text-white hover:bg-[#19191f]'
+                            : 'border-transparent text-slate-800 hover:text-slate-950 hover:bg-[#f2f1ec]'
                     }`}
                   >
                     <span
                       className={`font-mono text-[11px] tabular-nums shrink-0 transition-colors ${
                         isActive
                           ? 'text-[var(--kova-signal)] font-semibold'
-                          : 'text-[var(--kova-muted)] opacity-60 group-hover:opacity-100'
+                          : isDark
+                            ? 'text-[#9d9ca6] group-hover:text-white'
+                            : 'text-slate-500 group-hover:text-slate-900'
                       }`}
                     >
                       {formatTime(line.timeSec)}

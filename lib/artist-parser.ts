@@ -275,3 +275,67 @@ export function trackMatchesArtist(
   return false;
 }
 
+const CHANNEL_SUFFIX_RE =
+  /\s*(?:[-–—|•·]\s*topic|\bvevo\b|\bofficial(?:\s+(?:music|channel|artist|audio|video))?|\bmusic\b|\brecords\b|\bstudio(?:s)?\b)\s*$/i;
+
+/**
+ * Strips platform channel suffixes (e.g. " - Topic", "Official", "VEVO", "Music")
+ * from YouTube/streaming artist strings while preserving the real artist name.
+ */
+export function stripArtistChannelSuffix(raw: string | null | undefined): string {
+  let clean = String(raw || '').trim();
+  if (!clean) return '';
+  for (let i = 0; i < 3; i++) {
+    const next = clean.replace(CHANNEL_SUFFIX_RE, '').trim();
+    if (next === clean || !next) break;
+    clean = next;
+  }
+  return clean.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Normalizes an artist name for resilient cross-source lookup comparisons.
+ */
+export function normalizeArtistLookupKey(raw: string | null | undefined): string {
+  return normalizeArtistKey(
+    stripArtistChannelSuffix(raw).replace(/\s*&\s*/g, ' and '),
+  );
+}
+
+/**
+ * Resilient artist credit matcher for indie/regional catalog lookups.
+ * Accepts strict matches, channel-suffix variants ("Artist - Topic", "Artist Official"),
+ * and punctuation/diacritic variants without allowing loose substring false positives
+ * (e.g. "Sia" never matches "Asian", "Sabrina" never matches "Sabrina Carpenter").
+ */
+export function artistNamesMatchForLookup(
+  candidateArtist: string | null | undefined,
+  targetArtist: string | null | undefined,
+): boolean {
+  const cleanCandidate = stripArtistChannelSuffix(candidateArtist);
+  const cleanTarget = stripArtistChannelSuffix(targetArtist);
+  if (!cleanCandidate || !cleanTarget) return false;
+  if (trackMatchesArtist(cleanCandidate, cleanTarget)) return true;
+
+  const targetKey = normalizeArtistLookupKey(cleanTarget);
+  const candKey = normalizeArtistLookupKey(cleanCandidate);
+  if (!targetKey || !candKey || targetKey === 'various artists' || targetKey === 'artist') {
+    return false;
+  }
+  if (candKey === targetKey) return true;
+
+  // Compact whitespace comparison handles stylizations like "A R Rahman" vs "AR Rahman"
+  const compactTarget = targetKey.replace(/\s+/g, '');
+  const compactCand = candKey.replace(/\s+/g, '');
+  if (compactTarget.length >= 4 && compactTarget === compactCand) return true;
+
+  // Check each split credited performer after stripping suffixes
+  const parts = cleanCandidate.split(/\s*(?:,|&|\+|\/|\||;|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\bwith\b|\bx\b)\s*/i);
+  for (const part of parts) {
+    const pk = normalizeArtistLookupKey(part);
+    if (!pk) continue;
+    if (pk === targetKey) return true;
+    if (compactTarget.length >= 4 && pk.replace(/\s+/g, '') === compactTarget) return true;
+  }
+  return false;
+}

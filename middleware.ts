@@ -19,7 +19,7 @@ export function middleware(req: NextRequest) {
     method: req.method,
     userAgent: req.headers.get('user-agent') || '',
     origin: req.headers.get('origin'),
-    host: req.headers.get('host'),
+    host: req.headers.get('x-forwarded-host')?.split(',')[0]?.trim() || req.headers.get('host'),
     clientIp,
     hasAuthHeader: Boolean(req.headers.get('authorization')),
   });

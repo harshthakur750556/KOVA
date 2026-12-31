@@ -105,7 +105,7 @@ export function SpotifyQueuePanel({
           </div>
           <div
             data-testid="queue-now-playing-row"
-            className="flex items-center gap-3 p-2.5 rounded-2xl border border-[var(--kova-signal)]/45 bg-[var(--kova-glass-strong)] backdrop-blur-xl"
+            className="flex items-center gap-3 p-2.5 rounded-2xl border border-[var(--kova-signal)]/55 bg-[var(--kova-surface-alt)]"
           >
             <div className="relative w-11 h-11 rounded-xl overflow-hidden shrink-0 shadow-sm">
               <AlbumArt src={currentTrack.coverUrl} alt={currentTrack.title} sizes="44px" />
@@ -173,7 +173,7 @@ export function SpotifyQueuePanel({
                 className={`group flex items-center gap-2 p-2 rounded-xl border transition-all ${
                   dragSection === 'user' && dragOverIdx === idx
                     ? 'border-[var(--kova-signal)] bg-[var(--kova-signal)]/10'
-                    : 'border-[var(--kova-glass-border)] bg-[var(--kova-glass)] hover:bg-[var(--kova-glass-strong)]'
+                    : 'border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:bg-[var(--kova-surface-alt)]'
                 }`}
               >
                 <span
@@ -248,7 +248,7 @@ export function SpotifyQueuePanel({
         </div>
 
         {upcomingContextTracks.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-[var(--kova-glass-border)] bg-[var(--kova-glass)]/50 px-3 py-4 text-center text-xs text-[var(--kova-muted)]">
+          <div className="rounded-xl border border-dashed border-[var(--kova-glass-border)] bg-[var(--kova-surface)] px-3 py-4 text-center text-xs text-[var(--kova-muted)]">
             No more tracks left in this list. Add songs to Queue or turn on Autoplay below.
           </div>
         ) : (
@@ -275,7 +275,7 @@ export function SpotifyQueuePanel({
                 className={`group flex items-center gap-2 p-2 rounded-xl border transition-colors ${
                   dragSection === 'context' && dragOverIdx === idx
                     ? 'border-[var(--kova-signal)] bg-[var(--kova-signal)]/10'
-                    : 'border-transparent hover:border-[var(--kova-glass-border)] hover:bg-[var(--kova-glass)]'
+                    : 'border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:bg-[var(--kova-surface-alt)]'
                 }`}
               >
                 <span className="text-[11px] font-mono text-[var(--kova-muted)] w-4 text-center tabular-nums shrink-0 group-hover:hidden">
@@ -360,7 +360,7 @@ export function SpotifyQueuePanel({
               <div
                 key={`ear-${track.id}-${idx}`}
                 data-testid="queue-earlier-item"
-                className="group flex items-center gap-2 p-2 rounded-xl border border-transparent hover:border-[var(--kova-glass-border)] hover:bg-[var(--kova-glass)] transition-colors"
+                className="group flex items-center gap-2 p-2 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:bg-[var(--kova-surface-alt)] transition-colors"
               >
                 <span className="text-[11px] font-mono text-[var(--kova-muted)] w-5 text-center tabular-nums shrink-0">
                   {idx + 1}
@@ -427,7 +427,7 @@ export function SpotifyQueuePanel({
             {smartAutoplayTracks.slice(0, 8).map((track) => (
               <div
                 key={`ap-${track.id}`}
-                className="group flex items-center gap-2.5 p-2 rounded-xl hover:bg-[var(--kova-glass)] transition"
+                className="group flex items-center gap-2.5 p-2 rounded-xl border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:bg-[var(--kova-surface-alt)] transition"
               >
                 <button
                   type="button"

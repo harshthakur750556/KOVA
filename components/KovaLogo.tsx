@@ -187,12 +187,12 @@ export function KovaLogo({
           const pulseDist = (idx - pulseTick + 16) % 16;
           const isLoopTrail = activePhase === 'infinity_loop' && pulseDist < 5;
           const isIdleWave =
-            isAnimated && activePhase !== 'infinity_loop' && pulseDist < 3;
+            !bootSequence && isAnimated && activePhase !== 'infinity_loop' && pulseDist < 3;
           const isSignal = activePhase === 'infinity_loop' ? isLoopTrail : Boolean(block.accent);
 
           const angle = ((idx + scatterTick) / 16) * Math.PI * 2;
-          const scatterX = hovered ? Math.cos(angle) * 2.0 : 0;
-          const scatterY = hovered ? Math.sin(angle) * 1.8 : 0;
+          const scatterX = !bootSequence && hovered ? Math.cos(angle) * 2.0 : 0;
+          const scatterY = !bootSequence && hovered ? Math.sin(angle) * 1.8 : 0;
 
           const nodeRotate =
             activePhase === 'bird_up'
