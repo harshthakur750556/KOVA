@@ -26,7 +26,7 @@ function KovaLogoReplicaMark() {
       fill="none"
       role="img"
       aria-label="KOVA logo"
-      className="h-[min(66vh,460px)] w-auto max-w-[78vw] select-none overflow-visible"
+      className="h-[min(36vh,236px)] w-auto max-w-[52vw] select-none overflow-visible"
     >
       <defs>
         <linearGradient id="splashWhiteTile" x1="0" y1="0" x2="0" y2="1">
@@ -140,8 +140,8 @@ export function KovaStartupSplash({ onFinished }: KovaStartupSplashProps) {
       style={
         {
           background: SUNRISE_SPLASH_GRADIENT,
-          '--kova-signal': '#f07b42',
-          '--kova-on-signal': '#fffaf6',
+          '--kova-signal': '#f68c56',
+          '--kova-on-signal': '#ffffff',
         } as React.CSSProperties
       }
       className={`fixed inset-0 z-[220] flex items-center justify-center select-none overflow-hidden transition-opacity duration-[520ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
@@ -163,12 +163,12 @@ export function KovaStartupSplash({ onFinished }: KovaStartupSplashProps) {
           }`}
         >
           <KovaLogo
-            size={104}
+            size={190}
             animated
             bootSequence
             onPhaseChange={(nextPhase) => setPhase(nextPhase)}
             onBootComplete={beginExit}
-            className="text-[#1f242e]"
+            className="w-[min(78vw,380px)] h-auto text-white [filter:drop-shadow(0_4px_12px_rgba(92,75,64,0.22))]"
           />
         </div>
       )}
