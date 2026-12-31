@@ -36,7 +36,7 @@ import {
   type Firestore,
   type Unsubscribe,
 } from 'firebase/firestore';
-import firebaseConfig from '@/firebase-applet-config.json';
+import { firebaseConfig } from './firebase-config';
 import { getApiOrigin, resolveApiUrl } from './api-url';
 import {
   buildExternalGoogleLoginUrl,
@@ -145,12 +145,12 @@ export function getFirebaseDb(): Firestore {
               tabManager: persistentMultipleTabManager(),
             }),
           },
-          firebaseConfig.firestoreDatabaseId,
+          firebaseConfig.firestoreDatabaseId || '(default)',
         );
         cachedDbMeta = {
           branch: 'persistent_multi_tab',
           transport,
-          databaseId: firebaseConfig.firestoreDatabaseId,
+          databaseId: firebaseConfig.firestoreDatabaseId || '(default)',
           isAndroidWebView,
         };
       } catch {
@@ -161,31 +161,31 @@ export function getFirebaseDb(): Firestore {
               ...transportOpts,
               localCache: persistentLocalCache(),
             },
-            firebaseConfig.firestoreDatabaseId,
+            firebaseConfig.firestoreDatabaseId || '(default)',
           );
           cachedDbMeta = {
             branch: 'persistent_single_tab',
             transport,
-            databaseId: firebaseConfig.firestoreDatabaseId,
+            databaseId: firebaseConfig.firestoreDatabaseId || '(default)',
             isAndroidWebView,
           };
         } catch {
-          cachedDb = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+          cachedDb = getFirestore(app, firebaseConfig.firestoreDatabaseId || '(default)');
           cachedDbMeta = {
             branch: 'get_firestore_existing',
             transport: 'existing_instance',
-            databaseId: firebaseConfig.firestoreDatabaseId,
+            databaseId: firebaseConfig.firestoreDatabaseId || '(default)',
             isAndroidWebView,
           };
         }
       }
       logBetaEvent('AUTH_SYNC', 'firestore_db_init', cachedDbMeta, 'info');
     } else {
-      cachedDb = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+      cachedDb = getFirestore(app, firebaseConfig.firestoreDatabaseId || '(default)');
       cachedDbMeta = {
         branch: 'ssr_get_firestore',
         transport: 'default',
-        databaseId: firebaseConfig.firestoreDatabaseId,
+        databaseId: firebaseConfig.firestoreDatabaseId || '(default)',
         isAndroidWebView: false,
       };
     }
@@ -262,7 +262,7 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
 }
 
 export async function verifyFirestoreConnectionDetailed(): Promise<FirestoreConnectionCheckResult> {
-  const databaseId = firebaseConfig.firestoreDatabaseId;
+  const databaseId = firebaseConfig.firestoreDatabaseId || '(default)';
   if (typeof window === 'undefined') {
     return {
       ok: false,
@@ -513,7 +513,7 @@ export async function signInWithGoogleBrowserHandoff(): Promise<User | null> {
 async function tryAndroidNativeGoogleSignIn(): Promise<User | 'cancelled' | null> {
   if (typeof window === 'undefined') return null;
   const win = window as unknown as KovaNativeBridgeWindow;
-  const serverClientId = (firebaseConfig as { oAuthClientId?: string }).oAuthClientId || '';
+  const serverClientId = firebaseConfig.oAuthClientId || '';
   if (typeof win.KovaAndroidAuth?.startNativeGoogleSignIn !== 'function' || !serverClientId) {
     return null;
   }

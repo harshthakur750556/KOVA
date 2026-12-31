@@ -1,5 +1,5 @@
 import type { NextRequest } from 'next/server';
-import firebaseConfig from '@/firebase-applet-config.json';
+import { firebaseConfig } from './firebase-config';
 import {
   emailToDocKey,
   normalizeEmail,
@@ -194,6 +194,9 @@ export async function firestoreCreatePublicDoc(
   if (cleanId.length < 4) {
     return { ok: false, status: 400, error: 'Invalid document ID' };
   }
+  if (!PROJECT_ID || !API_KEY) {
+    return { ok: false, status: 503, error: 'Firebase configuration missing' };
+  }
   const url = `${FIRESTORE_BASE}/${cleanPath}?documentId=${encodeURIComponent(cleanId)}&key=${encodeURIComponent(API_KEY)}`;
   const res = await fetch(url, {
     method: 'POST',
@@ -264,7 +267,7 @@ export async function firestoreDeleteDoc(
  */
 export async function verifyFirebaseRequest(req: NextRequest): Promise<VerifiedSession | null> {
   const idToken = extractBearerToken(req);
-  if (!idToken) return null;
+  if (!idToken || !API_KEY || !PROJECT_ID) return null;
 
   try {
     const lookupRes = await fetch(
