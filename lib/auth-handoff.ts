@@ -52,6 +52,19 @@ export function buildExternalGoogleLoginUrl(params: {
   return `${origin}/auth/app-login?${qs.toString()}`;
 }
 
+function encodeBase64Url(input: string): string {
+  const b64 =
+    typeof Buffer !== 'undefined'
+      ? Buffer.from(input, 'utf8').toString('base64')
+      : (() => {
+          const bytes = new TextEncoder().encode(input);
+          let bin = '';
+          for (const b of bytes) bin += String.fromCharCode(b);
+          return btoa(bin);
+        })();
+  return b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
 export function encodeGoogleHandoffToken(creds: GoogleHandoffCredentials): string {
   const payload = {
     ...(creds.idToken ? { idToken: creds.idToken } : {}),
@@ -60,14 +73,7 @@ export function encodeGoogleHandoffToken(creds: GoogleHandoffCredentials): strin
     ...(creds.displayName ? { displayName: creds.displayName } : {}),
   };
   const json = JSON.stringify(payload);
-  if (typeof Buffer !== 'undefined') {
-    return `kova_auth_v1.${Buffer.from(json, 'utf8').toString('base64url')}`;
-  }
-  const bytes = new TextEncoder().encode(json);
-  let bin = '';
-  for (const b of bytes) bin += String.fromCharCode(b);
-  const b64 = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  return `kova_auth_v1.${b64}`;
+  return `kova_auth_v1.${encodeBase64Url(json)}`;
 }
 
 function decodeBase64Url(input: string): string {

@@ -54,6 +54,8 @@ test('encodeGoogleHandoffToken and parseGoogleHandoffInput round-trip credential
     accessToken: 'ya29.access',
     email: 'listener@gmail.com',
   });
+  const body = token.slice('kova_auth_v1.'.length);
+  assert.ok(!/[+/=]/.test(body), 'handoff token must be URL-safe base64url without padding');
   const parsed = parseGoogleHandoffInput(token);
   assert.deepEqual(parsed, {
     idToken: 'header.payload.sig',
@@ -61,6 +63,29 @@ test('encodeGoogleHandoffToken and parseGoogleHandoffInput round-trip credential
     email: 'listener@gmail.com',
     displayName: undefined,
   });
+
+  // Guard against browser Buffer polyfills that throw "Unknown encoding: base64url"
+  const origToString = Buffer.prototype.toString;
+  Buffer.prototype.toString = function patched(encoding?: BufferEncoding, start?: number, end?: number) {
+    if (encoding === 'base64url') {
+      throw new TypeError('Unknown encoding: base64url');
+    }
+    return origToString.call(this, encoding, start, end);
+  };
+  try {
+    const unicodeToken = encodeGoogleHandoffToken({
+      idToken: 'header.payload.sig',
+      displayName: 'Harsh ♫',
+    });
+    assert.deepEqual(parseGoogleHandoffInput(unicodeToken), {
+      idToken: 'header.payload.sig',
+      accessToken: undefined,
+      email: undefined,
+      displayName: 'Harsh ♫',
+    });
+  } finally {
+    Buffer.prototype.toString = origToString;
+  }
 });
 
 test('parseGoogleHandoffInput parses Android deep link and raw JWT', () => {
