@@ -5,6 +5,8 @@ import path from 'node:path';
 const rootDir = process.cwd();
 const apiDir = path.join(rootDir, 'app', 'api');
 const stashedApiDir = path.join(rootDir, '.kova-stashed-api');
+const middlewareFile = path.join(rootDir, 'middleware.ts');
+const stashedMiddlewareFile = path.join(rootDir, '.kova-stashed-middleware.ts');
 const outDir = path.join(rootDir, 'out');
 const mobileOutDir = path.join(rootDir, 'dist-mobile');
 
@@ -12,17 +14,22 @@ const apiOrigin = (process.env.NEXT_PUBLIC_KOVA_API_ORIGIN || 'https://kova.hars
   .trim()
   .replace(/\/+$/, '');
 
-if (fs.existsSync(stashedApiDir)) {
-  console.error('Found leftover .kova-stashed-api directory; aborting to avoid overwriting.');
+if (fs.existsSync(stashedApiDir) || fs.existsSync(stashedMiddlewareFile)) {
+  console.error('Found leftover stashed API or middleware file; aborting to avoid overwriting.');
   process.exit(1);
 }
 
 let stashed = false;
+let stashedMw = false;
 try {
-  // Static Next.js export cannot compile server-only app/api route handlers; stash temporarily
+  // Static Next.js export cannot compile server-only app/api route handlers or edge middleware; stash temporarily
   if (fs.existsSync(apiDir)) {
     fs.renameSync(apiDir, stashedApiDir);
     stashed = true;
+  }
+  if (fs.existsSync(middlewareFile)) {
+    fs.renameSync(middlewareFile, stashedMiddlewareFile);
+    stashedMw = true;
   }
 
   fs.rmSync(path.join(rootDir, '.next'), { recursive: true, force: true });
@@ -59,5 +66,8 @@ const isBetaClone =
 } finally {
   if (stashed && fs.existsSync(stashedApiDir)) {
     fs.renameSync(stashedApiDir, apiDir);
+  }
+  if (stashedMw && fs.existsSync(stashedMiddlewareFile)) {
+    fs.renameSync(stashedMiddlewareFile, middlewareFile);
   }
 }

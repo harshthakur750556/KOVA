@@ -1039,6 +1039,8 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          NEXT_PUBLIC_CF_WEB_ANALYTICS_TOKEN: ${{ vars.NEXT_PUBLIC_CF_WEB_ANALYTICS_TOKEN || secrets.NEXT_PUBLIC_CF_WEB_ANALYTICS_TOKEN }}
+          CF_VISITOR_HASH_SALT: ${{ secrets.CF_VISITOR_HASH_SALT }}
         run: |
           set -euo pipefail
           npm run cf:build

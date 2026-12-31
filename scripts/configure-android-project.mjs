@@ -222,8 +222,100 @@ fs.writeFileSync(
   `<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
     <corners android:radius="999dp" />
-    <solid android:color="#FFC7F249" />
+    <solid android:color="#FFDEFC5D" />
 </shape>
+`,
+);
+
+fs.writeFileSync(
+  path.join(drawableDir, 'kova_widget_bg_terracotta.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <corners android:radius="999dp" />
+    <solid android:color="#FFCE3F1F" />
+</shape>
+`,
+);
+
+fs.writeFileSync(
+  path.join(drawableDir, 'kova_repeat_slider_progress.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@android:id/background">
+        <shape android:shape="rectangle">
+            <corners android:radius="999dp" />
+            <solid android:color="#FF222228" />
+            <stroke android:width="1dp" android:color="#2EFFFFFF" />
+        </shape>
+    </item>
+    <item android:id="@android:id/progress">
+        <clip>
+            <shape android:shape="rectangle">
+                <corners android:radius="999dp" />
+                <solid android:color="#FFDEFC5D" />
+            </shape>
+        </clip>
+    </item>
+</layer-list>
+`,
+);
+
+fs.writeFileSync(
+  path.join(drawableDir, 'kova_repeat_slider_progress_cream.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@android:id/background">
+        <shape android:shape="rectangle">
+            <corners android:radius="999dp" />
+            <solid android:color="#FFE7DEC9" />
+            <stroke android:width="1dp" android:color="#241F1C18" />
+        </shape>
+    </item>
+    <item android:id="@android:id/progress">
+        <clip>
+            <shape android:shape="rectangle">
+                <corners android:radius="999dp" />
+                <solid android:color="#FFCE3F1F" />
+            </shape>
+        </clip>
+    </item>
+</layer-list>
+`,
+);
+
+fs.writeFileSync(
+  path.join(drawableDir, 'kova_ic_playlists.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFF5F4F8"
+        android:pathData="M4,6h2v2H4V6zM4,11h2v2H4v-2zM4,16h2v2H4v-2zM8,6h12v2H8V6zM8,11h12v2H8v-2zM8,16h8v2H8v-2z" />
+    <path
+        android:fillColor="#FFDEFC5D"
+        android:pathData="M19,14v4.18A2,2 0,1 0,20.5 20V16h2v-2H19z" />
+</vector>
+`,
+);
+
+fs.writeFileSync(
+  path.join(drawableDir, 'kova_ic_playlists_dark.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF231F1A"
+        android:pathData="M4,6h2v2H4V6zM4,11h2v2H4v-2zM4,16h2v2H4v-2zM8,6h12v2H8V6zM8,11h12v2H8v-2zM8,16h8v2H8v-2z" />
+    <path
+        android:fillColor="#FFCE3F1F"
+        android:pathData="M19,14v4.18A2,2 0,1 0,20.5 20V16h2v-2H19z" />
+</vector>
 `,
 );
 
@@ -491,7 +583,7 @@ fs.writeFileSync(
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:fillColor="#FFC7F249"
+        android:fillColor="#FFDEFC5D"
         android:pathData="M7,7h10v3l4,-4 -4,-4v3H5v6h2V7zM17,17H7v-3l-4,4 4,4v-3h12v-6h-2v4z" />
 </vector>
 `,
@@ -506,7 +598,7 @@ fs.writeFileSync(
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:fillColor="#FFC7F249"
+        android:fillColor="#FFDEFC5D"
         android:pathData="M7,7h10v3l4,-4 -4,-4v3H5v6h2V7zM17,17H7v-3l-4,4 4,4v-3h12v-6h-2v4zM13,15V9h-1l-2,1v1h1.5v4H13z" />
 </vector>
 `,
@@ -882,82 +974,105 @@ fs.writeFileSync(
             android:contentDescription="Close queue" />
     </LinearLayout>
 
-    <LinearLayout
+    <FrameLayout
         android:id="@+id/rep_slider_bar"
         android:layout_width="match_parent"
-        android:layout_height="28dp"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:padding="2dp"
-        android:layout_marginBottom="6dp"
-        android:background="@drawable/kova_widget_slider_track">
+        android:layout_height="32dp"
+        android:layout_marginBottom="6dp">
 
-        <TextView
-            android:id="@+id/rep_cnt_1"
-            android:layout_width="0dp"
-            android:layout_weight="1"
+        <ProgressBar
+            android:id="@+id/rep_slider_progress_dark"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:gravity="center"
-            android:text="1×"
-            android:textSize="10sp"
-            android:textStyle="bold"
-            android:textColor="#FFF5F4F8" />
+            android:max="1000"
+            android:progress="1000"
+            android:progressDrawable="@drawable/kova_repeat_slider_progress" />
 
-        <TextView
-            android:id="@+id/rep_cnt_3"
-            android:layout_width="0dp"
-            android:layout_weight="1"
+        <ProgressBar
+            android:id="@+id/rep_slider_progress_cream"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:gravity="center"
-            android:text="3×"
-            android:textSize="10sp"
-            android:textStyle="bold"
-            android:textColor="#FFF5F4F8" />
+            android:max="1000"
+            android:progress="1000"
+            android:progressDrawable="@drawable/kova_repeat_slider_progress_cream"
+            android:visibility="gone" />
 
-        <TextView
-            android:id="@+id/rep_cnt_5"
-            android:layout_width="0dp"
-            android:layout_weight="1"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:gravity="center"
-            android:text="5×"
-            android:textSize="10sp"
-            android:textStyle="bold"
-            android:textColor="#FFF5F4F8" />
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:padding="2dp">
 
-        <TextView
-            android:id="@+id/rep_cnt_10"
-            android:layout_width="0dp"
-            android:layout_weight="1"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:text="10×"
-            android:textSize="10sp"
-            android:textStyle="bold"
-            android:textColor="#FFF5F4F8" />
+            <TextView
+                android:id="@+id/rep_cnt_1"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="1×"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:textColor="#FFF5F4F8" />
 
-        <TextView
-            android:id="@+id/rep_cnt_15"
-            android:layout_width="0dp"
-            android:layout_weight="1"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:text="15×"
-            android:textSize="10sp"
-            android:textStyle="bold"
-            android:textColor="#FFF5F4F8" />
+            <TextView
+                android:id="@+id/rep_cnt_3"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="3×"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:textColor="#FFF5F4F8" />
 
-        <TextView
-            android:id="@+id/rep_cnt_inf"
-            android:layout_width="0dp"
-            android:layout_weight="1"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:text="∞"
-            android:textSize="12sp"
-            android:textStyle="bold"
-            android:textColor="#FFF5F4F8" />
-    </LinearLayout>
+            <TextView
+                android:id="@+id/rep_cnt_5"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="5×"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:textColor="#FFF5F4F8" />
+
+            <TextView
+                android:id="@+id/rep_cnt_10"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="10×"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:textColor="#FFF5F4F8" />
+
+            <TextView
+                android:id="@+id/rep_cnt_15"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="15×"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:textColor="#FFF5F4F8" />
+
+            <TextView
+                android:id="@+id/rep_cnt_inf"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="∞"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:textColor="#FFF5F4F8" />
+        </LinearLayout>
+    </FrameLayout>
 
     <ListView
         android:id="@+id/queue"
@@ -1312,11 +1427,21 @@ fs.writeFileSync(
                 </LinearLayout>
 
                 <ImageButton
-                    android:id="@+id/widget_btn_queue"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
+                    android:id="@+id/widget_btn_playlists"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
                     android:background="@android:color/transparent"
-                    android:padding="6dp"
+                    android:padding="5dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/kova_ic_playlists_dark"
+                    android:contentDescription="Select playlist" />
+
+                <ImageButton
+                    android:id="@+id/widget_btn_queue"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:background="@android:color/transparent"
+                    android:padding="5dp"
                     android:scaleType="fitCenter"
                     android:src="@drawable/kova_ic_queue_dark"
                     android:contentDescription="Open queue" />
@@ -1606,11 +1731,21 @@ fs.writeFileSync(
                 </LinearLayout>
 
                 <ImageButton
-                    android:id="@+id/widget_btn_queue"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
+                    android:id="@+id/widget_btn_playlists"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
                     android:background="@android:color/transparent"
-                    android:padding="6dp"
+                    android:padding="5dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/kova_ic_playlists_dark"
+                    android:contentDescription="Select playlist" />
+
+                <ImageButton
+                    android:id="@+id/widget_btn_queue"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:background="@android:color/transparent"
+                    android:padding="5dp"
                     android:scaleType="fitCenter"
                     android:src="@drawable/kova_ic_queue_dark"
                     android:contentDescription="Toggle queue" />
@@ -1834,8 +1969,8 @@ fs.writeFileSync(
                 android:text="All"
                 android:textSize="11sp"
                 android:textStyle="bold"
-                android:textColor="#FF1F2607"
-                android:background="@drawable/kova_widget_bg_lime" />
+                android:textColor="#FFFFFFFF"
+                android:background="@drawable/kova_widget_bg_terracotta" />
 
             <TextView
                 android:id="@+id/rep_one"
@@ -1861,82 +1996,95 @@ fs.writeFileSync(
                 android:contentDescription="Hide queue" />
         </LinearLayout>
 
-        <LinearLayout
+        <FrameLayout
             android:id="@+id/rep_slider_bar"
             android:layout_width="match_parent"
-            android:layout_height="26dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:padding="2dp"
-            android:layout_marginBottom="5dp"
-            android:background="@drawable/kova_widget_slider_track_cream">
+            android:layout_height="30dp"
+            android:layout_marginBottom="5dp">
 
-            <TextView
-                android:id="@+id/rep_cnt_1"
-                android:layout_width="0dp"
-                android:layout_weight="1"
+            <ProgressBar
+                android:id="@+id/rep_slider_progress_cream"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:gravity="center"
-                android:text="1×"
-                android:textSize="10sp"
-                android:textStyle="bold"
-                android:textColor="#FF231F1A" />
+                android:max="1000"
+                android:progress="1000"
+                android:progressDrawable="@drawable/kova_repeat_slider_progress_cream" />
 
-            <TextView
-                android:id="@+id/rep_cnt_3"
-                android:layout_width="0dp"
-                android:layout_weight="1"
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:gravity="center"
-                android:text="3×"
-                android:textSize="10sp"
-                android:textStyle="bold"
-                android:textColor="#FF231F1A" />
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:padding="2dp">
 
-            <TextView
-                android:id="@+id/rep_cnt_5"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="match_parent"
-                android:gravity="center"
-                android:text="5×"
-                android:textSize="10sp"
-                android:textStyle="bold"
-                android:textColor="#FF231F1A" />
+                <TextView
+                    android:id="@+id/rep_cnt_1"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:text="1×"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    android:textColor="#FF231F1A" />
 
-            <TextView
-                android:id="@+id/rep_cnt_10"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="match_parent"
-                android:gravity="center"
-                android:text="10×"
-                android:textSize="10sp"
-                android:textStyle="bold"
-                android:textColor="#FF231F1A" />
+                <TextView
+                    android:id="@+id/rep_cnt_3"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:text="3×"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    android:textColor="#FF231F1A" />
 
-            <TextView
-                android:id="@+id/rep_cnt_15"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="match_parent"
-                android:gravity="center"
-                android:text="15×"
-                android:textSize="10sp"
-                android:textStyle="bold"
-                android:textColor="#FF231F1A" />
+                <TextView
+                    android:id="@+id/rep_cnt_5"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:text="5×"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    android:textColor="#FF231F1A" />
 
-            <TextView
-                android:id="@+id/rep_cnt_inf"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="match_parent"
-                android:gravity="center"
-                android:text="∞"
-                android:textSize="12sp"
-                android:textStyle="bold"
-                android:textColor="#FF231F1A" />
-        </LinearLayout>
+                <TextView
+                    android:id="@+id/rep_cnt_10"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:text="10×"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    android:textColor="#FF231F1A" />
+
+                <TextView
+                    android:id="@+id/rep_cnt_15"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:text="15×"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    android:textColor="#FF231F1A" />
+
+                <TextView
+                    android:id="@+id/rep_cnt_inf"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:text="∞"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:textColor="#FF231F1A" />
+            </LinearLayout>
+        </FrameLayout>
 
         <ListView
             android:id="@+id/queue"
@@ -2415,11 +2563,28 @@ fs.writeFileSync(
             android:gravity="center">
 
             <ImageButton
-                android:id="@+id/widget_btn_queue"
-                android:layout_width="44dp"
+                android:id="@+id/widget_btn_playlists"
+                android:layout_width="40dp"
                 android:layout_height="38dp"
                 android:background="@drawable/kova_tiles_dock_btn"
-                android:padding="10dp"
+                android:padding="9dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/kova_ic_playlists"
+                android:contentDescription="Select playlist" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center">
+
+            <ImageButton
+                android:id="@+id/widget_btn_queue"
+                android:layout_width="40dp"
+                android:layout_height="38dp"
+                android:background="@drawable/kova_tiles_dock_btn"
+                android:padding="9dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/kova_ic_queue"
                 android:contentDescription="Open queue" />
@@ -5901,31 +6066,54 @@ public final class KovaWidgetHelper {
 
     static void bindRepeatPills(Context ctx, RemoteViews v, int mode, boolean light) {
         int[] ids = new int[] { R.id.rep_off, R.id.rep_all, R.id.rep_one };
+        int activeBg = light ? R.drawable.kova_widget_bg_terracotta : R.drawable.kova_widget_bg_lime;
+        int activeText = light ? 0xFFFFFFFF : 0xFF161A06;
         int inactiveText = light ? 0xFF231F1A : 0xFFF5F4F8;
         int inactiveBg = light ? R.drawable.kova_widget_pill_btn_cream : R.drawable.kova_widget_pill_btn;
         for (int m = 0; m < ids.length; m++) {
             boolean on = mode == m;
-            v.setInt(ids[m], "setBackgroundResource", on ? R.drawable.kova_widget_bg_lime : inactiveBg);
-            v.setTextColor(ids[m], on ? 0xFF1F2607 : inactiveText);
+            v.setInt(ids[m], "setBackgroundResource", on ? activeBg : inactiveBg);
+            v.setTextColor(ids[m], on ? activeText : inactiveText);
             v.setOnClickPendingIntent(ids[m], setRepeatIntent(ctx, m, (light ? 320 : 220) + m));
         }
     }
 
-    static void bindRepeatSlider(Context ctx, RemoteViews v, int mode, int repeatCount, boolean light) {
-        v.setInt(
-            R.id.rep_slider_bar,
-            "setBackgroundResource",
-            light ? R.drawable.kova_widget_slider_track_cream : R.drawable.kova_widget_slider_track
-        );
-        int activeBg = light ? R.drawable.kova_widget_slider_knob_active_cream : R.drawable.kova_widget_slider_knob_active;
-        int activeText = light ? 0xFFFFFFFF : 0xFF161A06;
-        int inactiveText = light ? 0xB8231F1A : 0xC8F5F4F8;
+    static int computeRepeatSliderProgress(int repeatCount, int mode) {
+        if (mode == KovaWidgetStore.REPEAT_OFF) return 0;
+        if (repeatCount == 1) return 170;
+        if (repeatCount == 3) return 335;
+        if (repeatCount == 5) return 500;
+        if (repeatCount == 10) return 665;
+        if (repeatCount == 15) return 835;
+        return 1000; // infinite
+    }
+
+    static void bindRepeatSlider(Context ctx, RemoteViews v, int mode, int repeatCount, boolean light, boolean hasDualBars) {
         int normCount = (repeatCount == 1 || repeatCount == 3 || repeatCount == 5 || repeatCount == 10 || repeatCount == 15) ? repeatCount : -1;
+        int sliderPermille = computeRepeatSliderProgress(normCount, mode);
+        if (hasDualBars) {
+            v.setViewVisibility(R.id.rep_slider_progress_dark, light ? View.GONE : View.VISIBLE);
+            v.setViewVisibility(R.id.rep_slider_progress_cream, light ? View.VISIBLE : View.GONE);
+            v.setProgressBar(light ? R.id.rep_slider_progress_cream : R.id.rep_slider_progress_dark, 1000, sliderPermille, false);
+        } else {
+            v.setProgressBar(R.id.rep_slider_progress_cream, 1000, sliderPermille, false);
+        }
+        int activeIdx = REPEAT_COUNT_STOPS.length - 1;
+        for (int i = 0; i < REPEAT_COUNT_STOPS.length; i++) {
+            if (REPEAT_COUNT_STOPS[i] == normCount) {
+                activeIdx = i;
+                break;
+            }
+        }
+        int selectedBg = light ? R.drawable.kova_widget_slider_knob_active_cream : R.drawable.kova_widget_slider_knob_active;
+        int filledText = light ? 0xFFFFFFFF : 0xFF161A06;
+        int emptyText = light ? 0xCC231F1A : 0xCCF5F4F8;
         for (int i = 0; i < REPEAT_SLIDER_IDS.length; i++) {
             int stopCount = REPEAT_COUNT_STOPS[i];
-            boolean on = (mode == KovaWidgetStore.REPEAT_ONE && normCount == stopCount);
-            v.setInt(REPEAT_SLIDER_IDS[i], "setBackgroundResource", on ? activeBg : 0);
-            v.setTextColor(REPEAT_SLIDER_IDS[i], on ? activeText : inactiveText);
+            boolean on = (mode != KovaWidgetStore.REPEAT_OFF && i == activeIdx);
+            boolean insideFill = (mode != KovaWidgetStore.REPEAT_OFF && i <= activeIdx);
+            v.setInt(REPEAT_SLIDER_IDS[i], "setBackgroundResource", on ? selectedBg : 0);
+            v.setTextColor(REPEAT_SLIDER_IDS[i], insideFill ? filledText : emptyText);
             v.setOnClickPendingIntent(
                 REPEAT_SLIDER_IDS[i],
                 setRepeatCountIntent(ctx, KovaWidgetStore.REPEAT_ONE, stopCount, (light ? 910 : 940) + i)
@@ -6096,7 +6284,7 @@ public final class KovaWidgetHelper {
         v.setOnClickPendingIntent(R.id.close_queue, panelBroadcastPi(ctx, cls, ACTION_CLOSE_PANEL, appWidgetId, 4300));
         v.setOnClickPendingIntent(R.id.btn_switch_playlist, panelBroadcastPi(ctx, cls, ACTION_OPEN_PLAYLISTS, appWidgetId, 4100));
         bindRepeatPills(ctx, v, mode, light);
-        bindRepeatSlider(ctx, v, mode, repeatCount, light);
+        bindRepeatSlider(ctx, v, mode, repeatCount, light, setRootBg);
         bindQueueRows(ctx, v, mode, light);
     }
 
@@ -6185,6 +6373,7 @@ public final class KovaWidgetHelper {
         PendingIntent openPi = openLibraryIntent(ctx, 510);
         views.setOnClickPendingIntent(R.id.widget_art_frame, openPi);
         views.setOnClickPendingIntent(R.id.widget_info_box, openPi);
+        views.setOnClickPendingIntent(R.id.widget_btn_playlists, panelBroadcastPi(ctx, KovaTurntableWidgetProvider.class, ACTION_OPEN_PLAYLISTS, appWidgetId, 4100));
         views.setOnClickPendingIntent(R.id.widget_btn_queue, toggleQueuePi(ctx, KovaTurntableWidgetProvider.class, appWidgetId));
         views.setOnClickPendingIntent(R.id.widget_btn_prev, serviceActionIntent(ctx, KovaMediaPlaybackService.ACTION_WIDGET_PREV, 501));
         views.setOnClickPendingIntent(R.id.widget_btn_play_pause, serviceActionIntent(ctx, KovaMediaPlaybackService.ACTION_WIDGET_PLAY_PAUSE, 502));
@@ -6246,6 +6435,7 @@ public final class KovaWidgetHelper {
         views.setOnClickPendingIntent(R.id.widget_art_frame, openPi);
         views.setOnClickPendingIntent(R.id.widget_info_box, openPi);
         views.setOnClickPendingIntent(R.id.widget_eq_tile, cycleRepeatIntent(ctx, 605));
+        views.setOnClickPendingIntent(R.id.widget_btn_playlists, panelBroadcastPi(ctx, KovaTilesWidgetProvider.class, ACTION_OPEN_PLAYLISTS, appWidgetId, 4100));
         views.setOnClickPendingIntent(R.id.widget_btn_queue, toggleQueuePi(ctx, KovaTilesWidgetProvider.class, appWidgetId));
         views.setOnClickPendingIntent(R.id.widget_btn_prev, serviceActionIntent(ctx, KovaMediaPlaybackService.ACTION_WIDGET_PREV, 601));
         views.setOnClickPendingIntent(R.id.widget_btn_play_pause, serviceActionIntent(ctx, KovaMediaPlaybackService.ACTION_WIDGET_PLAY_PAUSE, 602));
@@ -7168,9 +7358,10 @@ public class KovaMediaPlaybackService extends Service {
                     if (screenOn) {
                         KovaWidgetHelper.updateLiveTick(getApplicationContext(), pos, durSec, true, trackId);
                     }
+                    // Persist live position + updatedAt every 1s tick so reopening the app or syncing widgets never lags by 4s
+                    KovaWidgetStore.updateStreamContext(getApplicationContext(), trackId, title, artist, "", pos);
                     tickCount[0] += 1;
                     if (tickCount[0] % 4 == 0) {
-                        KovaWidgetStore.updateStreamContext(getApplicationContext(), trackId, title, artist, "", pos);
                         updateMediaSession(title, artist, KovaWidgetStore.getPlaylistName(getApplicationContext()), true);
                     }
                 }

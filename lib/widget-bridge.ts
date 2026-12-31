@@ -13,8 +13,28 @@ import { stripTrackTitleMetadataNoise } from './track-matcher';
 
 export const WIDGET_SYNC_CHANNEL = 'kova-widget-sync';
 export const WIDGET_STORAGE_KEY = 'kova_widget_snapshot_v1';
-export const MAX_WIDGET_PLAYLISTS = 8;
+export const MAX_WIDGET_PLAYLISTS = 24;
 export const MAX_WIDGET_TRACKS_PER_SNAPSHOT = 500;
+
+export function extrapolatePlayingPositionSec(params: {
+  positionSec: number;
+  durationSec: number;
+  isPlaying: boolean;
+  updatedAt: number;
+  nowMs?: number;
+}): number {
+  const base = Number.isFinite(params.positionSec) && params.positionSec > 0 ? params.positionSec : 0;
+  if (!params.isPlaying || !Number.isFinite(params.updatedAt) || params.updatedAt <= 0) {
+    return base;
+  }
+  const now = params.nowMs ?? Date.now();
+  const elapsedSec = Math.max(0, Math.min(15, (now - params.updatedAt) / 1000));
+  const next = base + elapsedSec;
+  if (Number.isFinite(params.durationSec) && params.durationSec > 0) {
+    return Math.min(params.durationSec, next);
+  }
+  return next;
+}
 
 export interface WidgetTrackSnapshot {
   id: string;
@@ -737,7 +757,12 @@ export function getAndroidWidgetPlaybackSnapshot(): AndroidWidgetPlaybackSnapsho
           }
         : {}),
       ...(parsed.repeatCount !== undefined ? { repeatCount: nativeToRepeatCount(parsed.repeatCount) } : {}),
-      positionSec: resolvedPosSec,
+      positionSec: extrapolatePlayingPositionSec({
+        positionSec: resolvedPosSec,
+        durationSec: resolvedDurationSec,
+        isPlaying: Boolean(parsed.isPlaying),
+        updatedAt: Number(parsed.updatedAt || 0),
+      }),
       durationSec: resolvedDurationSec,
       updatedAt: Number(parsed.updatedAt || 0),
     };
@@ -846,7 +871,7 @@ function buildGeneralWidgetStateSignature(snapshot: WidgetStateSnapshot): string
     snapshot.currentTrack?.id || '',
     snapshot.currentTrack?.title || '',
     snapshot.currentTrack?.artist || '',
-    Math.floor((snapshot.currentTimeSec || 0) / 2),
+    Math.floor(snapshot.currentTimeSec || 0),
     Math.round(snapshot.durationSec || 0),
     snapshot.playlists.length,
     snapshot.tracks.length,
@@ -873,6 +898,7 @@ export function consumeAndroidPendingResumeSnapshot(): AndroidWidgetPlaybackSnap
           ? Math.max(0, parsed.positionMs / 1000)
           : 0;
     const rawDurationSec = Number(parsed.durationSec);
+    const resolvedDurationSec = Number.isFinite(rawDurationSec) && rawDurationSec > 0 ? rawDurationSec : 0;
     return {
       playlistId: String(parsed.playlistId || ''),
       playlistName: String(parsed.playlistName || 'Library'),
@@ -896,8 +922,13 @@ export function consumeAndroidPendingResumeSnapshot(): AndroidWidgetPlaybackSnap
           }
         : {}),
       ...(parsed.repeatCount !== undefined ? { repeatCount: nativeToRepeatCount(parsed.repeatCount) } : {}),
-      positionSec: resolvedPosSec,
-      durationSec: Number.isFinite(rawDurationSec) && rawDurationSec > 0 ? rawDurationSec : 0,
+      positionSec: extrapolatePlayingPositionSec({
+        positionSec: resolvedPosSec,
+        durationSec: resolvedDurationSec,
+        isPlaying: Boolean(parsed.isPlaying),
+        updatedAt: Number(parsed.updatedAt || 0),
+      }),
+      durationSec: resolvedDurationSec,
       updatedAt: Number(parsed.updatedAt || 0),
     };
   } catch {
@@ -930,7 +961,7 @@ export function publishWidgetState(snapshot: WidgetStateSnapshot): void {
   const now = Date.now();
   const generalSig = buildGeneralWidgetStateSignature(snapshot);
   const shouldBroadcastLocal =
-    generalSig !== lastLocalWidgetSig || now - lastLocalWidgetPublishedAt >= 4000;
+    generalSig !== lastLocalWidgetSig || now - lastLocalWidgetPublishedAt >= 1000;
 
   if (shouldBroadcastLocal) {
     lastLocalWidgetSig = generalSig;

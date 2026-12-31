@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 28" width="1200" height="28" aria-hidden="true">
+  <defs>
+    <linearGradient id="wd" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#e86f3f" stop-opacity="0"/>
+      <stop offset="30%" stop-color="#e86f3f" stop-opacity="0.85"/>
+      <stop offset="70%" stop-color="#defc5d" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#defc5d" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <path d="M0 14 Q 75 2 150 14 T 300 14 T 450 14 T 600 14 T 750 14 T 900 14 T 1050 14 T 1200 14"
+        fill="none" stroke="url(#wd)" stroke-width="2" stroke-dasharray="14 8">
+    <animate attributeName="stroke-dashoffset" values="0;-44" dur="3.5s" repeatCount="indefinite"/>
+  </path>
+</svg>

@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 220" width="1200" height="220" role="img" aria-label="KOVA cross-platform architecture flow diagram">
+  <defs>
+    <linearGradient id="card" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#17171b"/>
+      <stop offset="100%" stop-color="#111114"/>
+    </linearGradient>
+    <style>
+      .h { font: 700 15px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #f5f4f0; }
+      .p { font: 500 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #a6a59f; }
+    </style>
+  </defs>
+  <rect width="1200" height="220" rx="22" fill="#0d0d10" stroke="rgba(255,255,255,0.08)" stroke-width="1.5"/>
+
+  <!-- Node 1: Clients -->
+  <rect x="34" y="46" width="235" height="128" rx="18" fill="url(#card)" stroke="#e86f3f" stroke-opacity="0.55" stroke-width="1.5"/>
+  <text x="56" y="82" class="h">Clients &amp; Widgets</text>
+  <text x="56" y="108" class="p">• Web / PWA (Next.js)</text>
+  <text x="56" y="128" class="p">• Android APK + Widgets</text>
+  <text x="56" y="148" class="p">• Win .exe / Linux .deb</text>
+
+  <!-- Animated Link 1 -->
+  <line x1="274" y1="110" x2="328" y2="110" stroke="#e86f3f" stroke-width="2.5" stroke-dasharray="6 6">
+    <animate attributeName="stroke-dashoffset" values="24;0" dur="1.4s" repeatCount="indefinite"/>
+  </line>
+  <polygon points="326,104 338,110 326,116" fill="#e86f3f"/>
+
+  <!-- Node 2: Edge Shield & Analytics -->
+  <rect x="342" y="46" width="248" height="128" rx="18" fill="url(#card)" stroke="#defc5d" stroke-opacity="0.55" stroke-width="1.5"/>
+  <text x="364" y="82" class="h">Cloudflare Edge Layer</text>
+  <text x="364" y="108" class="p">• Anti-Bot &amp; Rate Shield</text>
+  <text x="364" y="128" class="p">• Daily Visitor Analytics</text>
+  <text x="364" y="148" class="p">• Security Headers &amp; CORS</text>
+
+  <!-- Animated Link 2 -->
+  <line x1="595" y1="110" x2="649" y2="110" stroke="#defc5d" stroke-width="2.5" stroke-dasharray="6 6">
+    <animate attributeName="stroke-dashoffset" values="24;0" dur="1.4s" repeatCount="indefinite"/>
+  </line>
+  <polygon points="647,104 659,110 647,116" fill="#defc5d"/>
+
+  <!-- Node 3: Audio Sources -->
+  <rect x="663" y="46" width="242" height="128" rx="18" fill="url(#card)" stroke="#c5b6ff" stroke-opacity="0.55" stroke-width="1.5"/>
+  <text x="685" y="82" class="h">Multi-Source Engine</text>
+  <text x="685" y="108" class="p">• JioSaavn HD &amp; Audius</text>
+  <text x="685" y="128" class="p">• SoundCloud / yt-dlp</text>
+  <text x="685" y="148" class="p">• Invidious / Piped / LRC</text>
+
+  <!-- Animated Link 3 -->
+  <line x1="910" y1="110" x2="964" y2="110" stroke="#c5b6ff" stroke-width="2.5" stroke-dasharray="6 6">
+    <animate attributeName="stroke-dashoffset" values="24;0" dur="1.4s" repeatCount="indefinite"/>
+  </line>
+  <polygon points="962,104 974,110 962,116" fill="#c5b6ff"/>
+
+  <!-- Node 4: Vault & Sync -->
+  <rect x="978" y="46" width="188" height="128" rx="18" fill="url(#card)" stroke="rgba(255,255,255,0.28)" stroke-width="1.5"/>
+  <text x="998" y="82" class="h">Vault &amp; Sync</text>
+  <text x="998" y="108" class="p">• Firebase Auth</text>
+  <text x="998" y="128" class="p">• Firestore Sync</text>
+  <text x="998" y="148" class="p">• Offline IDB</text>
+</svg>

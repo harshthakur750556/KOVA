@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { ApiOriginBridge } from '@/components/ApiOriginBridge';
 import { KovaVercelAnalytics } from '@/components/KovaVercelAnalytics';
+import { CloudflareAnalytics } from '@/components/CloudflareAnalytics';
 import './globals.css';
 
 const GOOGLE_FONTS_STYLESHEET =
@@ -66,6 +67,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <ApiOriginBridge />
         {children}
         <KovaVercelAnalytics />
+        <CloudflareAnalytics />
       </body>
     </html>
   );

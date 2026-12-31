@@ -95,6 +95,7 @@ import {
 import { HEADPHONE_PROFILE_EQ, KovaAudioEngine } from '@/lib/audio-engine';
 import { KovaBackgroundDaemon } from '@/lib/background-daemon';
 import { AndroidUpdateBanner } from '@/components/AndroidUpdateBanner';
+import { FeaturesShowcaseModal } from '@/components/FeaturesShowcaseModal';
 import { buildClockSyncedWaveFrame, type AudioWaveFrame } from '@/lib/audio-wave';
 import {
   getAppRuntimeKind,
@@ -426,6 +427,7 @@ export function KovaApp() {
   const directUrlByTrackIdRef = useRef<Map<string, string>>(new Map());
   const lastWidgetPublishRef = useRef<number>(0);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [featuresShowcaseOpen, setFeaturesShowcaseOpen] = useState(false);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [topNavMenuOpen, setTopNavMenuOpen] = useState(false);
   const [headerPlayerExpanded, setHeaderPlayerExpanded] = useState(false);
@@ -5050,6 +5052,12 @@ export function KovaApp() {
     window.addEventListener('kova-widget-open', onWidgetOpen as EventListener);
     window.addEventListener('kova-widget-play-index', onWidgetPlayIndex as EventListener);
     window.addEventListener('kova-widget-select-playlist', onWidgetSelectPlaylist as EventListener);
+    const onImmediateForegroundSync = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      applyWidgetSyncSnapshot(getAndroidWidgetPlaybackSnapshot());
+    };
+    window.addEventListener('focus', onImmediateForegroundSync);
+    document.addEventListener('visibilitychange', onImmediateForegroundSync);
 
     queueMicrotask(() => {
       applyWidgetSyncSnapshot(getAndroidWidgetPlaybackSnapshot());
@@ -5144,6 +5152,8 @@ export function KovaApp() {
       window.removeEventListener('kova-widget-open', onWidgetOpen as EventListener);
       window.removeEventListener('kova-widget-play-index', onWidgetPlayIndex as EventListener);
       window.removeEventListener('kova-widget-select-playlist', onWidgetSelectPlaylist as EventListener);
+      window.removeEventListener('focus', onImmediateForegroundSync);
+      document.removeEventListener('visibilitychange', onImmediateForegroundSync);
       unsubWidgetCmd();
     };
   }, [
@@ -5518,7 +5528,7 @@ export function KovaApp() {
     const now = Date.now();
     if (!metaChanged) {
       if (typeof document !== 'undefined' && document.hidden) return;
-      if (now - lastWidgetPublishRef.current < 2500) return;
+      if (now - lastWidgetPublishRef.current < 1000) return;
     }
     lastWidgetMetaSigRef.current = metaSig;
     lastWidgetPublishRef.current = now;
@@ -8037,6 +8047,12 @@ export function KovaApp() {
 
       <KeyboardShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
+      <FeaturesShowcaseModal
+        open={featuresShowcaseOpen}
+        onClose={() => setFeaturesShowcaseOpen(false)}
+        onSignIn={() => setActiveNav('signin')}
+      />
+
       <AnimatePresence>
         {topNavMenuOpen && (
           <>
@@ -8177,6 +8193,25 @@ export function KovaApp() {
                     <LogIn className="w-4 h-4 shrink-0" />
                     <span>{cloudUser ? 'Account & Sign-In' : 'Login to KOVA'}</span>
                   </button>
+
+                  {!cloudUser && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-testid="menu-item-explore-features"
+                      onClick={() => {
+                        setTopNavMenuOpen(false);
+                        setFeaturesShowcaseOpen(true);
+                      }}
+                      className="w-full h-11 px-4 rounded-2xl border border-[var(--kova-signal)]/30 bg-[var(--kova-signal)]/10 hover:bg-[var(--kova-signal)]/16 text-[13px] font-medium text-[var(--kova-text)] flex items-center justify-between gap-2 transition cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Sparkles className="w-4 h-4 text-[var(--kova-signal)] shrink-0" />
+                        <span className="truncate">Explore all features</span>
+                      </span>
+                      <ChevronRight className="w-3.5 h-3.5 text-[var(--kova-signal)] shrink-0" />
+                    </button>
+                  )}
 
                   <button
                     type="button"
