@@ -479,16 +479,55 @@ export function scoreTrackMatch(
   const titleCoverage = targetTitleTokens.length > 0 ? titleHits / targetTitleTokens.length : 0;
   const exactTitlePhrase = candTitleNorm.includes(targetTitleNorm) || targetTitleNorm.includes(candTitleNorm);
 
-  // Artist overlap
+  // Artist overlap (strict protection for single-word artist names like "ROSÉ" vs "Emily Rose" / "Esme Rose")
   const targetArtistTokens = tokenizeMeaningful(primaryArtistRaw);
+  const candArtistTokens = tokenizeMeaningful(
+    (candidate.channelOrArtist || '')
+      .replace(/ - Topic$/i, '')
+      .replace(/VEVO$/i, '')
+      .replace(/\b(?:official|records|music|entertainment|channel)\b/gi, ''),
+  );
   let artistHits = 0;
   for (const tok of targetArtistTokens) {
     if (candCombinedTokens.has(tok)) artistHits += 1;
   }
   const artistCoverage = targetArtistTokens.length > 0 ? artistHits / targetArtistTokens.length : 0;
+  const exactArtistOnlyMatch =
+    targetArtistTokens.length > 0 &&
+    candArtistTokens.length === targetArtistTokens.length &&
+    targetArtistTokens.every((tok) => candArtistTokens.includes(tok));
+  const candHasCollabSeparator = /[,&/]|(?:\b(?:feat|ft|with|vs)\b\.?)|\sx\s/i.test(
+    candidate.channelOrArtist || '',
+  );
+  const candTitleNoAccent = (candidate.title || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+  const titleExplicitlyCreditsArtist =
+    Boolean(targetArtistNorm) &&
+    (new RegExp(`^${escapeRegex(targetArtistNorm)}\\s*[-–—:]`, 'i').test(candTitleNoAccent) ||
+      new RegExp(`\\b(?:by|feat|ft|with)\\s+${escapeRegex(targetArtistNorm)}\\b`, 'i').test(
+        candTitleNorm,
+      ));
+
+  if (
+    targetArtistTokens.length === 1 &&
+    targetArtistNorm !== 'spotify artist' &&
+    candArtistTokens.length >= 2 &&
+    candArtistTokens.includes(targetArtistNorm) &&
+    !candHasCollabSeparator &&
+    !titleExplicitlyCreditsArtist
+  ) {
+    // e.g. searching for "ROSÉ" must NOT accept "Emily Rose" or "Esme Rose"
+    return { score: -45, accepted: false, reason: 'artist mismatch (different solo artist)' };
+  }
+
   const artistMatched =
     !targetArtistNorm ||
     targetArtistNorm === 'spotify artist' ||
+    exactArtistOnlyMatch ||
+    titleExplicitlyCreditsArtist ||
     combinedCandNorm.includes(targetArtistNorm) ||
     artistCoverage >= 0.5;
 
@@ -516,6 +555,8 @@ export function scoreTrackMatch(
 
   let score = titleCoverage * 65 + artistCoverage * 30 - durationDeltaPenalty;
   if (exactTitlePhrase) score += 20;
+  if (exactArtistOnlyMatch) score += 22;
+  else if (titleExplicitlyCreditsArtist) score += 12;
   if (/topic$/i.test(candidate.channelOrArtist || '') || /official audio/i.test(candidate.title || '')) {
     score += 14;
   } else if (/vevo$/i.test(candidate.channelOrArtist || '') || /official music video/i.test(candidate.title || '')) {

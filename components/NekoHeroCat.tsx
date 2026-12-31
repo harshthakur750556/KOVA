@@ -1239,42 +1239,74 @@ export const NekoHeroCat = React.memo(function NekoHeroCat({
       window.matchMedia?.('(pointer: coarse)').matches ||
       /Android|iPhone|iPad|iPod|Mobile|wv|Capacitor/i.test(navigator.userAgent || '');
     let lastIsSleepingOrIdle = false;
+    let inView = true;
+    let timeoutId = 0;
+
+    const scheduleNext = (delayMs: number) => {
+      if (document.hidden || !inView || rafId || timeoutId) return;
+      if (delayMs > 20) {
+        timeoutId = window.setTimeout(() => {
+          timeoutId = 0;
+          if (!document.hidden && inView) {
+            rafId = window.requestAnimationFrame(animate);
+          }
+        }, delayMs);
+      } else {
+        rafId = window.requestAnimationFrame(animate);
+      }
+    };
 
     const animate = (now: number) => {
-      if (document.hidden) {
-        rafId = 0;
-        return;
-      }
+      rafId = 0;
+      if (document.hidden || !inView) return;
       const minFrameMs = lastIsSleepingOrIdle
-        ? 1000 / 16
-        : isCoarseMobile
+        ? 1000 / 12
+        : isCoarseMobile || stepGuard.isLite()
           ? 1000 / 24
-          : stepGuard.isLite()
-            ? 1000 / 24
-            : 1000 / 60;
-      if (now - lastDraw >= minFrameMs) {
+          : 1000 / 36;
+      const elapsed = now - lastDraw;
+      if (elapsed >= minFrameMs - 2) {
         lastDraw = now;
         const t0 = performance.now();
         lastIsSleepingOrIdle = renderFrame(now);
         stepGuard.recordFrameDuration(performance.now() - t0);
+        scheduleNext(minFrameMs);
+      } else {
+        scheduleNext(Math.max(4, minFrameMs - elapsed));
       }
-      rafId = window.requestAnimationFrame(animate);
     };
 
+    const io =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              inView = Boolean(entries[0]?.isIntersecting);
+              if (inView) {
+                lastRenderNow = performance.now();
+                scheduleNext(0);
+              }
+            },
+            { threshold: 0.01 },
+          )
+        : null;
+    io?.observe(canvas);
+
     const onVisibility = () => {
-      if (!document.hidden && !rafId) {
+      if (!document.hidden && inView) {
         lastRenderNow = performance.now();
-        rafId = window.requestAnimationFrame(animate);
+        scheduleNext(0);
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
 
     renderFrame(performance.now());
-    rafId = window.requestAnimationFrame(animate);
+    scheduleNext(0);
 
     return () => {
+      io?.disconnect();
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pointermove', handlePointerMove);
+      if (timeoutId) window.clearTimeout(timeoutId);
       if (rafId) window.cancelAnimationFrame(rafId);
     };
   }, []);

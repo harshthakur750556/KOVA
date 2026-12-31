@@ -512,7 +512,7 @@ export async function POST(req: NextRequest) {
     if (parsed.length === 0) {
       return NextResponse.json({ error: 'No tracks could be parsed from that tracklist.' }, { status: 400 });
     }
-    const entries = parsed.slice(0, 100);
+    const entries = parsed.slice(0, 500);
     const resolved = await mapWithConcurrency(entries, 6, async (entry, idx) => {
       const hits = await searchRealMusicBackend(`${entry.artist} ${entry.title}`, 1);
       if (hits[0]) {

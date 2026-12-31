@@ -2780,7 +2780,7 @@ export async function resolveFullAudioCandidates(
         return;
       }
       if (!graceTimer) {
-        graceTimer = setTimeout(finish, 260);
+        graceTimer = setTimeout(finish, 950);
       }
     };
 

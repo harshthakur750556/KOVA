@@ -378,4 +378,36 @@ describe('track-matcher', () => {
     );
     assert.equal(remixedRejected.accepted, false);
   });
+
+  it('matches Messy by ROSÉ strictly and rejects unrelated Emily Rose / Esme Rose tracks', () => {
+    const exactSaavn = scoreTrackMatch(
+      { title: 'Messy', artist: 'ROSÉ', durationSec: 179 },
+      { title: 'Messy', channelOrArtist: 'Rose', durationSec: 179 },
+    );
+    assert.equal(exactSaavn.accepted, true);
+
+    const exactF1YouTube = scoreTrackMatch(
+      { title: 'Messy', artist: 'ROSÉ', durationSec: 179 },
+      {
+        title: 'ROSÉ - Messy (From F1® The Movie) [Official Audio]',
+        channelOrArtist: 'F1 The Album',
+        durationSec: 179,
+      },
+    );
+    assert.equal(exactF1YouTube.accepted, true);
+
+    const wrongEmily = scoreTrackMatch(
+      { title: 'Messy', artist: 'ROSÉ', durationSec: 174 },
+      { title: 'Messy', channelOrArtist: 'Emily Rose', durationSec: 174 },
+    );
+    assert.equal(wrongEmily.accepted, false);
+
+    const wrongEsme = scoreTrackMatch(
+      { title: 'Messy', artist: 'ROSÉ', durationSec: 179 },
+      { title: 'Messy', channelOrArtist: 'Esme Rose', durationSec: 179 },
+    );
+    assert.equal(wrongEsme.accepted, false);
+
+    assert.ok(exactSaavn.score > exactF1YouTube.score - 20);
+  });
 });

@@ -34,7 +34,7 @@ export function MusicCoverBackdrop({
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const src = (coverUrl || '').trim();
   const hasImage = Boolean(src) && failedSrc !== src;
-  const pausedClass = isPlaying ? '' : 'kova-backdrop-paused';
+  void isPlaying;
 
   const activePalette =
     palette ?? buildAdaptiveBackdropTheme(buildFallbackRgb(alt || src), 'dark');
@@ -45,8 +45,6 @@ export function MusicCoverBackdrop({
       'linear-gradient(180deg, #000000 0%, #000000 42%, rgba(0,0,0,0.45) 58%, transparent 74%)';
     const midBlurMask =
       'linear-gradient(180deg, transparent 32%, rgba(0,0,0,0.92) 48%, rgba(0,0,0,0.92) 66%, transparent 82%)';
-    const deepBlurMask =
-      'linear-gradient(180deg, transparent 48%, rgba(0,0,0,0.96) 66%, rgba(0,0,0,0.86) 82%, transparent 100%)';
 
     return (
       <div
@@ -73,12 +71,12 @@ export function MusicCoverBackdrop({
               sizes="100vw"
               referrerPolicy="no-referrer"
               onError={() => setFailedSrc(src)}
-              className={`object-cover object-top kova-backdrop-drift ${pausedClass}`}
+              className="object-cover object-top"
             />
           )}
         </div>
 
-        {/* 2. Mid progressive blur transition band (visible soft blur between sharp photo and lower UI) */}
+        {/* 2. Static progressive blur transition band (GPU-friendly, zero per-frame blur recompute) */}
         {hasImage && (
           <div
             className="absolute inset-0 z-[1]"
@@ -94,30 +92,8 @@ export function MusicCoverBackdrop({
               fill
               sizes="100vw"
               referrerPolicy="no-referrer"
-              style={{ filter: 'blur(12px) saturate(1.22)', transform: 'scale(1.06)' }}
-              className={`object-cover object-top kova-blur-seam-breathe ${pausedClass}`}
-            />
-          </div>
-        )}
-
-        {/* 3. Deep progressive blur melt band right across the bottom intersection into page UI */}
-        {hasImage && (
-          <div
-            className="absolute inset-0 z-[2]"
-            style={{
-              maskImage: deepBlurMask,
-              WebkitMaskImage: deepBlurMask,
-            }}
-          >
-            <Image
-              key={`${src}-blur-deep`}
-              src={src}
-              alt=""
-              fill
-              sizes="100vw"
-              referrerPolicy="no-referrer"
-              style={{ filter: 'blur(26px) saturate(1.28)', transform: 'scale(1.12)' }}
-              className={`object-cover object-top kova-blur-seam-breathe ${pausedClass}`}
+              style={{ filter: 'blur(10px) saturate(1.14)', transform: 'scale(1.04)' }}
+              className="object-cover object-top"
             />
           </div>
         )}
@@ -200,21 +176,10 @@ export function MusicCoverBackdrop({
               fill
               sizes="360px"
               referrerPolicy="no-referrer"
-              className="object-cover object-center blur-[26px] scale-110 saturate-125"
+              className="object-cover object-center blur-[10px] scale-104 saturate-114"
             />
           </div>
         )}
-
-        {/* Deep optical backdrop-blur feather strictly over the lower intersection */}
-        <div
-          className="absolute inset-x-0 bottom-0 h-44 z-[2] backdrop-blur-2xl"
-          style={{
-            maskImage:
-              'linear-gradient(180deg, transparent 0%, rgba(0,0,0,0.88) 42%, rgba(0,0,0,0.94) 68%, transparent 100%)',
-            WebkitMaskImage:
-              'linear-gradient(180deg, transparent 0%, rgba(0,0,0,0.88) 42%, rgba(0,0,0,0.94) 68%, transparent 100%)',
-          }}
-        />
 
         {/* Smooth YouTube Music gradient dissolving 100% into surfaceTop before the title block */}
         <div
@@ -234,8 +199,6 @@ export function MusicCoverBackdrop({
     'linear-gradient(180deg, #000000 0%, #000000 44%, rgba(0,0,0,0.45) 60%, transparent 76%)';
   const sheetMidBlurMask =
     'linear-gradient(180deg, transparent 34%, rgba(0,0,0,0.92) 50%, rgba(0,0,0,0.92) 68%, transparent 84%)';
-  const sheetDeepBlurMask =
-    'linear-gradient(180deg, transparent 50%, rgba(0,0,0,0.96) 68%, rgba(0,0,0,0.88) 84%, transparent 100%)';
 
   return (
     <div
@@ -263,12 +226,12 @@ export function MusicCoverBackdrop({
             sizes="(max-width: 1024px) 100vw, 50vw"
             referrerPolicy="no-referrer"
             onError={() => setFailedSrc(src)}
-            className={`object-cover object-center kova-backdrop-drift ${pausedClass}`}
+            className="object-cover object-center"
           />
         )}
       </div>
 
-      {/* 2. Mid progressive blur transition band (clearly visible soft blur between cover and controls) */}
+      {/* 2. Static soft blur transition band (zero continuous GPU blur recompute) */}
       {hasImage && (
         <div
           className="absolute inset-0 z-[1]"
@@ -284,30 +247,8 @@ export function MusicCoverBackdrop({
             fill
             sizes="(max-width: 1024px) 100vw, 50vw"
             referrerPolicy="no-referrer"
-            style={{ filter: 'blur(12px) saturate(1.22)', transform: 'scale(1.06)' }}
-            className={`object-cover object-center kova-blur-seam-breathe ${pausedClass}`}
-          />
-        </div>
-      )}
-
-      {/* 3. Deep progressive blur melt band dissolving into the dark lower control plate */}
-      {hasImage && (
-        <div
-          className="absolute inset-0 z-[2]"
-          style={{
-            maskImage: sheetDeepBlurMask,
-            WebkitMaskImage: sheetDeepBlurMask,
-          }}
-        >
-          <Image
-            key={`${src}-blur-deep`}
-            src={src}
-            alt=""
-            fill
-            sizes="(max-width: 1024px) 100vw, 50vw"
-            referrerPolicy="no-referrer"
-            style={{ filter: 'blur(26px) saturate(1.3)', transform: 'scale(1.12)' }}
-            className={`object-cover object-center kova-blur-seam-breathe ${pausedClass}`}
+            style={{ filter: 'blur(10px) saturate(1.14)', transform: 'scale(1.04)' }}
+            className="object-cover object-center"
           />
         </div>
       )}

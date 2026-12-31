@@ -111,7 +111,8 @@ export function KovaLogo({
       }, 380);
       return () => window.clearTimeout(quick);
     }
-    if (!isAnimated) return;
+    const shouldLoop = bootSequence || hovered;
+    if (!isAnimated || !shouldLoop) return;
     const dur = durations[activePhase];
     const timer = window.setTimeout(() => {
       if (bootSequence && seqIndex >= sequence.length - 1) {
@@ -124,16 +125,16 @@ export function KovaLogo({
       setSeqIndex((prev) => (prev + 1) % sequence.length);
     }, dur);
     return () => window.clearTimeout(timer);
-  }, [activePhase, bootSequence, durations, isAnimated, reducedMotion, seqIndex, sequence.length]);
+  }, [activePhase, bootSequence, durations, hovered, isAnimated, reducedMotion, seqIndex, sequence.length]);
 
   useEffect(() => {
-    if (!isAnimated) return;
-    const intervalMs = activePhase === 'infinity_loop' ? 110 : 220;
+    if (!isAnimated || !(bootSequence || hovered)) return;
+    const intervalMs = activePhase === 'infinity_loop' ? 140 : 240;
     const iv = window.setInterval(() => {
       setPulseTick((p) => (p + 1) % 16);
     }, intervalMs);
     return () => window.clearInterval(iv);
-  }, [activePhase, isAnimated]);
+  }, [activePhase, bootSequence, hovered, isAnimated]);
 
   const blocks = KOVA_LOGO_FRAMES[activePhase];
   const conduits = useMemo(() => getLogoConduitSegments(activePhase), [activePhase]);

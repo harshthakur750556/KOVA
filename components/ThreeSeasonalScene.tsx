@@ -9,6 +9,7 @@ import type { SeasonId, ThemeMode } from '@/lib/types';
 interface ThreeSeasonalSceneProps {
   season: SeasonId;
   theme?: ThemeMode;
+  paused?: boolean;
 }
 
 interface ParticleState {
@@ -287,11 +288,18 @@ function initStates(
   return list;
 }
 
-export function ThreeSeasonalScene({ season, theme = 'dark' }: ThreeSeasonalSceneProps) {
+export function ThreeSeasonalScene({ season, theme = 'dark', paused = false }: ThreeSeasonalSceneProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const seasonRef = useRef<SeasonId>(season);
   const themeRef = useRef<ThemeMode>(theme);
+  const pausedRef = useRef<boolean>(paused);
   const rebuildFnRef = useRef<((nextSeason: SeasonId, nextTheme: ThemeMode) => void) | null>(null);
+  const wakeFnRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    pausedRef.current = paused;
+    if (!paused) wakeFnRef.current?.();
+  }, [paused]);
 
   useEffect(() => {
     seasonRef.current = season;
@@ -307,16 +315,19 @@ export function ThreeSeasonalScene({ season, theme = 'dark' }: ThreeSeasonalScen
 
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     const isSoftwareGl = probeSoftwareWebGL();
+    const isCoarseMobile =
+      window.matchMedia?.('(pointer: coarse)').matches ||
+      /Android|iPhone|iPad|iPod|Mobile|wv|Capacitor/i.test(navigator.userAgent || '');
     // Subtle, gentle seasonal particle density for smooth performance and clean readability
-    const primaryCount = 14;
-    const secondaryCount = 5;
+    const primaryCount = 12;
+    const secondaryCount = 4;
 
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
         alpha: true,
-        antialias: !isSoftwareGl,
-        powerPreference: isSoftwareGl ? 'low-power' : 'high-performance',
+        antialias: false,
+        powerPreference: 'low-power',
       });
     } catch {
       return;
@@ -573,64 +584,83 @@ export function ThreeSeasonalScene({ season, theme = 'dark' }: ThreeSeasonalScen
       initialLite: false,
     });
     let lastDrawMs = 0;
+    let paceTimerId = 0;
+    const staticOnly = isSoftwareGl || isCoarseMobile || probeLowPowerDevice() || reducedMotion;
+    const targetFrameMs = stepGuard.isLite() ? 66 : 50; // ~15–20fps calm low-power ambient motion
+
+    const scheduleTick = () => {
+      if (disposed || contextLost || document.hidden || pausedRef.current || staticOnly) return;
+      if (paceTimerId || rafId) return;
+      paceTimerId = window.setTimeout(() => {
+        paceTimerId = 0;
+        if (!disposed && !contextLost && !document.hidden && !pausedRef.current) {
+          rafId = window.requestAnimationFrame(tick);
+        }
+      }, targetFrameMs);
+    };
+
+    wakeFnRef.current = () => {
+      if (staticOnly || disposed || contextLost || document.hidden || pausedRef.current) return;
+      lastTime = performance.now();
+      scheduleTick();
+    };
 
     const tick = () => {
-      if (disposed || contextLost || document.hidden) {
-        rafId = 0;
-        return;
-      }
+      rafId = 0;
+      if (disposed || contextLost || document.hidden || pausedRef.current) return;
 
       const now = performance.now();
-      const shouldSkip = !isSoftwareGl && stepGuard.isLite() && now - lastDrawMs < 32;
-      if (!shouldSkip) {
-        const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
-        lastTime = now;
-        lastDrawMs = now;
-        const elapsed = now / 1000;
+      const dt = Math.min(0.08, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+      lastDrawMs = now;
+      const elapsed = now / 1000;
 
-        if (!reducedMotion && !isSoftwareGl) {
-          if (primaryMesh) stepInstances(primaryMesh, primaryStates, elapsed, dt);
-          if (secondaryMesh) stepInstances(secondaryMesh, secondaryStates, elapsed, dt * 0.78);
-        }
-
-        const renderStart = performance.now();
-        renderer.render(scene, camera);
-        if (!isSoftwareGl) {
-          stepGuard.recordFrameDuration(performance.now() - renderStart);
-        }
+      if (!staticOnly) {
+        if (primaryMesh) stepInstances(primaryMesh, primaryStates, elapsed, dt);
+        if (secondaryMesh) stepInstances(secondaryMesh, secondaryStates, elapsed, dt * 0.78);
       }
 
-      if (reducedMotion || isSoftwareGl) return;
+      const renderStart = performance.now();
+      renderer.render(scene, camera);
+      if (!isSoftwareGl) {
+        stepGuard.recordFrameDuration(performance.now() - renderStart);
+      }
 
-      rafId = window.requestAnimationFrame(tick);
+      void lastDrawMs;
+      scheduleTick();
     };
 
     const onVisibility = () => {
-      if (disposed || contextLost || reducedMotion || isSoftwareGl) return;
-      if (document.hidden) {
+      if (disposed || contextLost || staticOnly) return;
+      if (document.hidden || pausedRef.current) {
+        if (paceTimerId) {
+          window.clearTimeout(paceTimerId);
+          paceTimerId = 0;
+        }
         if (rafId) {
           window.cancelAnimationFrame(rafId);
           rafId = 0;
         }
-      } else if (!rafId) {
+      } else {
         lastTime = performance.now();
-        rafId = window.requestAnimationFrame(tick);
+        scheduleTick();
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
 
-    if (isSoftwareGl || probeLowPowerDevice() || reducedMotion) {
-      // Render a single crisp static frame on software WebGL / low-power hardware so UI & wave stay 60fps
-      renderer.render(scene, camera);
-    } else if (!document.hidden) {
-      rafId = window.requestAnimationFrame(tick);
+    renderer.render(scene, camera);
+    if (!staticOnly && !document.hidden && !pausedRef.current) {
+      lastTime = performance.now();
+      scheduleTick();
     }
 
     return () => {
       disposed = true;
       rebuildFnRef.current = null;
+      wakeFnRef.current = null;
       document.removeEventListener('visibilitychange', onVisibility);
       resizeObserver.disconnect();
+      if (paceTimerId) window.clearTimeout(paceTimerId);
       if (rafId) window.cancelAnimationFrame(rafId);
       if (timerId) clearTimeout(timerId);
       canvas.removeEventListener('webglcontextlost', onContextLost);

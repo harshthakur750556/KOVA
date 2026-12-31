@@ -224,7 +224,7 @@ fs.writeFileSync(
   `<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
     <corners android:radius="999dp" />
-    <solid android:color="#FFDEFC5D" />
+    <solid android:color="#FFE86F3F" />
 </shape>
 `,
 );
@@ -234,7 +234,7 @@ fs.writeFileSync(
   `<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
     <corners android:radius="999dp" />
-    <solid android:color="#FFCE3F1F" />
+    <solid android:color="#FFE86F3F" />
 </shape>
 `,
 );
@@ -246,15 +246,15 @@ fs.writeFileSync(
     <item android:id="@android:id/background">
         <shape android:shape="rectangle">
             <corners android:radius="999dp" />
-            <solid android:color="#FF222228" />
-            <stroke android:width="1dp" android:color="#2EFFFFFF" />
+            <solid android:color="#FF1E1E24" />
+            <stroke android:width="1dp" android:color="#26FFFFFF" />
         </shape>
     </item>
     <item android:id="@android:id/progress">
         <clip>
             <shape android:shape="rectangle">
                 <corners android:radius="999dp" />
-                <solid android:color="#FFDEFC5D" />
+                <solid android:color="#FFE86F3F" />
             </shape>
         </clip>
     </item>
@@ -277,7 +277,7 @@ fs.writeFileSync(
         <clip>
             <shape android:shape="rectangle">
                 <corners android:radius="999dp" />
-                <solid android:color="#FFCE3F1F" />
+                <solid android:color="#FFE86F3F" />
             </shape>
         </clip>
     </item>
@@ -379,7 +379,7 @@ fs.writeFileSync(
   `<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
     <corners android:radius="999dp" />
-    <solid android:color="#FFDEFC5D" />
+    <solid android:color="#FFFFFFFF" />
 </shape>
 `,
 );
@@ -389,7 +389,7 @@ fs.writeFileSync(
   `<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
     <corners android:radius="999dp" />
-    <solid android:color="#FFCE3F1F" />
+    <solid android:color="#FFFFFFFF" />
 </shape>
 `,
 );
@@ -398,7 +398,7 @@ fs.writeFileSync(
   path.join(drawableDir, 'kova_widget_dot_lime.xml'),
   `<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
-    <solid android:color="#FFDEFC5D" />
+    <solid android:color="#FFE86F3F" />
 </shape>
 `,
 );
@@ -407,7 +407,7 @@ fs.writeFileSync(
   path.join(drawableDir, 'kova_widget_dot_terracotta.xml'),
   `<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
-    <solid android:color="#FFCE3F1F" />
+    <solid android:color="#FFE86F3F" />
 </shape>
 `,
 );
@@ -599,12 +599,12 @@ fs.writeFileSync(
     android:height="56dp"
     android:viewportWidth="120"
     android:viewportHeight="56">
-    <path android:fillColor="#FF1C144A" android:pathData="M6,16h12a3,3 0,0 1,3 3v31a3,3 0,0 1,-3 3H6a3,3 0,0 1,-3 -3V19a3,3 0,0 1,3 -3z" />
-    <path android:fillColor="#FF1C144A" android:pathData="M26,25h12a3,3 0,0 1,3 3v22a3,3 0,0 1,-3 3H26a3,3 0,0 1,-3 -3V28a3,3 0,0 1,3 -3z" />
-    <path android:fillColor="#FF1C144A" android:pathData="M46,35h12a3,3 0,0 1,3 3v12a3,3 0,0 1,-3 3H46a3,3 0,0 1,-3 -3V38a3,3 0,0 1,3 -3z" />
-    <path android:fillColor="#FF1C144A" android:pathData="M66,10h12a3,3 0,0 1,3 3v37a3,3 0,0 1,-3 3H66a3,3 0,0 1,-3 -3V13a3,3 0,0 1,3 -3z" />
-    <path android:fillColor="#FF1C144A" android:pathData="M86,37h12a3,3 0,0 1,3 3v10a3,3 0,0 1,-3 3H86a3,3 0,0 1,-3 -3V40a3,3 0,0 1,3 -3z" />
-    <path android:fillColor="#FF1C144A" android:pathData="M106,29h8a3,3 0,0 1,3 3v18a3,3 0,0 1,-3 3h-8a3,3 0,0 1,-3 -3V32a3,3 0,0 1,3 -3z" />
+    <path android:fillColor="#FF1C144A" android:pathData="M9,14h8a3,3 0,0 1,3 3v26a3,3 0,0 1,-3 3H9a3,3 0,0 1,-3 -3V17a3,3 0,0 1,3 -3z" />
+    <path android:fillColor="#FF1C144A" android:pathData="M28,22h8a3,3 0,0 1,3 3v18a3,3 0,0 1,-3 3h-8a3,3 0,0 1,-3 -3V25a3,3 0,0 1,3 -3z" />
+    <path android:fillColor="#FF1C144A" android:pathData="M47,30h8a3,3 0,0 1,3 3v10a3,3 0,0 1,-3 3h-8a3,3 0,0 1,-3 -3V33a3,3 0,0 1,3 -3z" />
+    <path android:fillColor="#FF1C144A" android:pathData="M66,10h8a3,3 0,0 1,3 3v30a3,3 0,0 1,-3 3h-8a3,3 0,0 1,-3 -3V13a3,3 0,0 1,3 -3z" />
+    <path android:fillColor="#FF1C144A" android:pathData="M85,26h8a3,3 0,0 1,3 3v14a3,3 0,0 1,-3 3h-8a3,3 0,0 1,-3 -3V29a3,3 0,0 1,3 -3z" />
+    <path android:fillColor="#FF1C144A" android:pathData="M104,18h8a3,3 0,0 1,3 3v22a3,3 0,0 1,-3 3h-8a3,3 0,0 1,-3 -3V21a3,3 0,0 1,3 -3z" />
 </vector>
 `,
 );
@@ -617,12 +617,12 @@ fs.writeFileSync(
     android:height="56dp"
     android:viewportWidth="120"
     android:viewportHeight="56">
-    <path android:fillColor="#FF1C144A" android:pathData="M6,38h12a3,3 0,0 1,3 3v9a3,3 0,0 1,-3 3H6a3,3 0,0 1,-3 -3v-9a3,3 0,0 1,3 -3z" />
-    <path android:fillColor="#FF1C144A" android:pathData="M26,41h12a3,3 0,0 1,3 3v6a3,3 0,0 1,-3 3H26a3,3 0,0 1,-3 -3v-6a3,3 0,0 1,3 -3z" />
-    <path android:fillColor="#FF1C144A" android:pathData="M46,43h12a3,3 0,0 1,3 3v4a3,3 0,0 1,-3 3H46a3,3 0,0 1,-3 -3v-4a3,3 0,0 1,3 -3z" />
-    <path android:fillColor="#FF1C144A" android:pathData="M66,35h12a3,3 0,0 1,3 3v12a3,3 0,0 1,-3 3H66a3,3 0,0 1,-3 -3V38a3,3 0,0 1,3 -3z" />
-    <path android:fillColor="#FF1C144A" android:pathData="M86,42h12a3,3 0,0 1,3 3v5a3,3 0,0 1,-3 3H86a3,3 0,0 1,-3 -3v-5a3,3 0,0 1,3 -3z" />
-    <path android:fillColor="#FF1C144A" android:pathData="M106,39h8a3,3 0,0 1,3 3v8a3,3 0,0 1,-3 3h-8a3,3 0,0 1,-3 -3v-8a3,3 0,0 1,3 -3z" />
+    <path android:fillColor="#FF1C144A" android:pathData="M9,24h8a3,3 0,0 1,3 3v6a3,3 0,0 1,-3 3H9a3,3 0,0 1,-3 -3v-6a3,3 0,0 1,3 -3z" />
+    <path android:fillColor="#FF1C144A" android:pathData="M28,22h8a3,3 0,0 1,3 3v10a3,3 0,0 1,-3 3h-8a3,3 0,0 1,-3 -3V25a3,3 0,0 1,3 -3z" />
+    <path android:fillColor="#FF1C144A" android:pathData="M47,25h8a3,3 0,0 1,3 3v4a3,3 0,0 1,-3 3h-8a3,3 0,0 1,-3 -3v-4a3,3 0,0 1,3 -3z" />
+    <path android:fillColor="#FF1C144A" android:pathData="M66,20h8a3,3 0,0 1,3 3v14a3,3 0,0 1,-3 3h-8a3,3 0,0 1,-3 -3V23a3,3 0,0 1,3 -3z" />
+    <path android:fillColor="#FF1C144A" android:pathData="M85,24h8a3,3 0,0 1,3 3v6a3,3 0,0 1,-3 3h-8a3,3 0,0 1,-3 -3v-6a3,3 0,0 1,3 -3z" />
+    <path android:fillColor="#FF1C144A" android:pathData="M104,22h8a3,3 0,0 1,3 3v10a3,3 0,0 1,-3 3h-8a3,3 0,0 1,-3 -3V25a3,3 0,0 1,3 -3z" />
 </vector>
 `,
 );
@@ -1323,14 +1323,15 @@ const tilesEqFrames = [
   [34, 16, 26, 42, 34, 20],
 ];
 tilesEqFrames.forEach((heights, idx) => {
-  const xs = [3, 23, 43, 63, 83, 103];
-  const widths = [18, 18, 18, 18, 18, 14];
+  // Centered symmetrical 6-bar equalizer layout (all 6 bars identical 14dp width, centered vertically & horizontally)
+  const xs = [6, 25, 44, 63, 82, 101];
+  const barW = 14;
   const paths = heights
     .map((h, b) => {
-      const yTop = 53 - h;
-      const w = widths[b];
-      const inner = w - 6;
-      const bodyH = Math.max(0, h - 6);
+      const clampedH = Math.max(10, Math.min(44, h));
+      const yTop = Math.round((56 - clampedH) / 2);
+      const inner = barW - 6;
+      const bodyH = Math.max(0, clampedH - 6);
       return `    <path android:fillColor="#FF1C144A" android:pathData="M${xs[b] + 3},${yTop}h${inner}a3,3 0,0 1,3 3v${bodyH}a3,3 0,0 1,-3 3h-${inner}a3,3 0,0 1,-3 -3v-${bodyH}a3,3 0,0 1,3 -3z" />`;
     })
     .join('\n');
@@ -2508,28 +2509,27 @@ fs.writeFileSync(
                 android:id="@+id/widget_eq_flipper"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:layout_gravity="bottom|center_horizontal"
+                android:layout_gravity="center"
                 android:autoStart="true"
                 android:flipInterval="110"
                 android:visibility="visible">
-                <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/kova_tiles_eq_f0" android:scaleType="fitEnd" android:contentDescription="Equalizer frame 1" />
-                <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/kova_tiles_eq_f1" android:scaleType="fitEnd" android:contentDescription="Equalizer frame 2" />
-                <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/kova_tiles_eq_f2" android:scaleType="fitEnd" android:contentDescription="Equalizer frame 3" />
-                <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/kova_tiles_eq_f3" android:scaleType="fitEnd" android:contentDescription="Equalizer frame 4" />
-                <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/kova_tiles_eq_f4" android:scaleType="fitEnd" android:contentDescription="Equalizer frame 5" />
-                <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/kova_tiles_eq_f5" android:scaleType="fitEnd" android:contentDescription="Equalizer frame 6" />
-                <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/kova_tiles_eq_f6" android:scaleType="fitEnd" android:contentDescription="Equalizer frame 7" />
-                <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/kova_tiles_eq_f7" android:scaleType="fitEnd" android:contentDescription="Equalizer frame 8" />
+                <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/kova_tiles_eq_f0" android:scaleType="fitCenter" android:contentDescription="Equalizer frame 1" />
+                <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/kova_tiles_eq_f1" android:scaleType="fitCenter" android:contentDescription="Equalizer frame 2" />
+                <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/kova_tiles_eq_f2" android:scaleType="fitCenter" android:contentDescription="Equalizer frame 3" />
+                <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/kova_tiles_eq_f3" android:scaleType="fitCenter" android:contentDescription="Equalizer frame 4" />
+                <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/kova_tiles_eq_f4" android:scaleType="fitCenter" android:contentDescription="Equalizer frame 5" />
+                <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/kova_tiles_eq_f5" android:scaleType="fitCenter" android:contentDescription="Equalizer frame 6" />
+                <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/kova_tiles_eq_f6" android:scaleType="fitCenter" android:contentDescription="Equalizer frame 7" />
+                <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/kova_tiles_eq_f7" android:scaleType="fitCenter" android:contentDescription="Equalizer frame 8" />
             </ViewFlipper>
 
             <ImageView
                 android:id="@+id/widget_eq_paused"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:layout_gravity="bottom|center_horizontal"
-                android:background="@drawable/kova_tiles_lavender_bg"
+                android:layout_gravity="center"
                 android:src="@drawable/kova_tiles_eq_paused"
-                android:scaleType="fitEnd"
+                android:scaleType="fitCenter"
                 android:contentDescription="Equalizer paused" />
         </FrameLayout>
 
@@ -2865,9 +2865,9 @@ fs.writeFileSync(
             <ImageView
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:layout_gravity="bottom|center_horizontal"
+                android:layout_gravity="center"
                 android:src="@drawable/kova_tiles_eq_playing"
-                android:scaleType="fitEnd"
+                android:scaleType="fitCenter"
                 android:contentDescription="Equalizer" />
         </FrameLayout>
 
@@ -6527,8 +6527,8 @@ public final class KovaWidgetHelper {
 
     static void bindRepeatPills(Context ctx, RemoteViews v, int mode, boolean light) {
         int[] ids = new int[] { R.id.rep_off, R.id.rep_all, R.id.rep_one };
-        int activeBg = light ? R.drawable.kova_widget_bg_terracotta : R.drawable.kova_widget_bg_lime;
-        int activeText = light ? 0xFFFFFFFF : 0xFF161A06;
+        int activeBg = R.drawable.kova_widget_bg_terracotta;
+        int activeText = 0xFF111113;
         int inactiveText = light ? 0xFF231F1A : 0xFFF5F4F8;
         int inactiveBg = light ? R.drawable.kova_widget_pill_btn_cream : R.drawable.kova_widget_pill_btn;
         for (int m = 0; m < ids.length; m++) {
@@ -6540,7 +6540,7 @@ public final class KovaWidgetHelper {
     }
 
     static int computeRepeatSliderProgress(int repeatCount, int mode) {
-        if (mode == KovaWidgetStore.REPEAT_OFF) return 0;
+        if (mode == KovaWidgetStore.REPEAT_OFF && repeatCount == 1) return 0;
         if (repeatCount == 1) return 170;
         if (repeatCount == 3) return 335;
         if (repeatCount == 5) return 500;
@@ -6567,17 +6567,19 @@ public final class KovaWidgetHelper {
             }
         }
         int selectedBg = light ? R.drawable.kova_widget_slider_knob_active_cream : R.drawable.kova_widget_slider_knob_active;
-        int filledText = light ? 0xFFFFFFFF : 0xFF161A06;
+        int selectedText = 0xFF111113;
+        int filledText = 0xFF111113;
         int emptyText = light ? 0xCC231F1A : 0xCCF5F4F8;
         for (int i = 0; i < REPEAT_SLIDER_IDS.length; i++) {
             int stopCount = REPEAT_COUNT_STOPS[i];
-            boolean on = (mode != KovaWidgetStore.REPEAT_OFF && i == activeIdx);
-            boolean insideFill = (mode != KovaWidgetStore.REPEAT_OFF && i <= activeIdx);
+            boolean on = (i == activeIdx && (mode != KovaWidgetStore.REPEAT_OFF || repeatCount != 1));
+            boolean insideFill = (i <= activeIdx && (mode != KovaWidgetStore.REPEAT_OFF || repeatCount != 1));
+            int targetMode = (stopCount == -1) ? KovaWidgetStore.REPEAT_ONE : mode;
             v.setInt(REPEAT_SLIDER_IDS[i], "setBackgroundResource", on ? selectedBg : 0);
-            v.setTextColor(REPEAT_SLIDER_IDS[i], insideFill ? filledText : emptyText);
+            v.setTextColor(REPEAT_SLIDER_IDS[i], on ? selectedText : insideFill ? filledText : emptyText);
             v.setOnClickPendingIntent(
                 REPEAT_SLIDER_IDS[i],
-                setRepeatCountIntent(ctx, KovaWidgetStore.REPEAT_ONE, stopCount, (light ? 910 : 940) + i)
+                setRepeatCountIntent(ctx, targetMode, stopCount, (light ? 910 : 940) + i)
             );
         }
     }
@@ -6597,17 +6599,17 @@ public final class KovaWidgetHelper {
             RemoteViews.RemoteCollectionItems.Builder items = new RemoteViews.RemoteCollectionItems.Builder()
                 .setHasStableIds(true)
                 .setViewTypeCount(1);
-            int maxUpcoming = Math.min(20, Math.max(0, n - 1));
-            for (int k = 1; k <= maxUpcoming; k++) {
-                if (mode == KovaWidgetStore.REPEAT_OFF && curIdx + k >= n) break;
-                int j = (curIdx + k) % n;
+            // Show full synced queue (earlier + current + upcoming, up to 250 tracks safely under Binder IPC limit)
+            int maxRows = Math.min(250, n);
+            for (int j = 0; j < maxRows; j++) {
                 JSONObject item = tracks.optJSONObject(j);
                 if (item == null) continue;
+                boolean isCur = (j == curIdx);
                 RemoteViews row = new RemoteViews(ctx.getPackageName(), R.layout.queue_row);
                 row.setInt(R.id.q_row, "setBackgroundResource", rowBg);
                 row.setTextViewText(R.id.q_title, item.optString("title", "Track"));
                 row.setTextViewText(R.id.q_artist, item.optString("artist", ""));
-                row.setTextColor(R.id.q_title, titleColor);
+                row.setTextColor(R.id.q_title, isCur ? 0xFFE86F3F : titleColor);
                 row.setTextColor(R.id.q_artist, artistColor);
                 Intent fill = new Intent();
                 fill.putExtra("index", j);
@@ -6626,19 +6628,18 @@ public final class KovaWidgetHelper {
             v.setViewVisibility(R.id.queue, View.GONE);
             v.setViewVisibility(R.id.queue_legacy_list, View.VISIBLE);
             v.removeAllViews(R.id.queue_legacy_list);
-            int maxUpcoming = Math.min(12, Math.max(0, n - 1));
-            for (int k = 1; k <= maxUpcoming; k++) {
-                if (mode == KovaWidgetStore.REPEAT_OFF && curIdx + k >= n) break;
-                int j = (curIdx + k) % n;
+            int maxRows = Math.min(30, n);
+            for (int j = 0; j < maxRows; j++) {
                 JSONObject item = tracks.optJSONObject(j);
                 if (item == null) continue;
+                boolean isCur = (j == curIdx);
                 RemoteViews row = new RemoteViews(ctx.getPackageName(), R.layout.queue_row);
                 row.setInt(R.id.q_row, "setBackgroundResource", rowBg);
                 row.setTextViewText(R.id.q_title, item.optString("title", "Track"));
                 row.setTextViewText(R.id.q_artist, item.optString("artist", ""));
-                row.setTextColor(R.id.q_title, titleColor);
+                row.setTextColor(R.id.q_title, isCur ? 0xFFE86F3F : titleColor);
                 row.setTextColor(R.id.q_artist, artistColor);
-                row.setOnClickPendingIntent(R.id.q_row, playIndexServiceIntent(ctx, j, (light ? 350 : 250) + k));
+                row.setOnClickPendingIntent(R.id.q_row, playIndexServiceIntent(ctx, j, (light ? 350 : 250) + j));
                 v.addView(R.id.queue_legacy_list, row);
             }
         }

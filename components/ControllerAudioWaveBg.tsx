@@ -100,9 +100,13 @@ export function ControllerAudioWaveBg({
       }
     };
 
+    const isCoarseMobileDevice =
+      window.matchMedia?.('(pointer: coarse)').matches ||
+      /Android|iPhone|iPad|iPod|Mobile|wv|Capacitor/i.test(navigator.userAgent || '');
+
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, stepGuard.isLite() ? 1.0 : 1.5);
+      const dpr = isCoarseMobileDevice || stepGuard.isLite() ? 1.0 : Math.min(window.devicePixelRatio || 1, 1.35);
       width = Math.max(1, rect.width);
       height = Math.max(1, rect.height);
       const targetW = Math.round(width * dpr);
@@ -275,8 +279,9 @@ export function ControllerAudioWaveBg({
       }
 
       const isLite = isCoarseMobile || stepGuard.isLite();
-      // Native 60fps on capable desktop; smooth ~30fps cadence on mobile/WebView or low-power devices
-      if (!isLite || now - lastDrawMs >= 33) {
+      // Smooth ~40fps desktop / ~24fps mobile to drastically reduce continuous GPU & battery draw
+      const budgetMs = isLite ? 42 : 24;
+      if (now - lastDrawMs >= budgetMs) {
         const dtSec = Math.min(0.08, Math.max(0.001, (now - lastNow) / 1000));
         lastNow = now;
         lastDrawMs = now;

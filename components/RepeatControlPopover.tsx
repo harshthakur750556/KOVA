@@ -11,7 +11,7 @@ import {
   type RepeatCount,
   type RepeatMode,
 } from '@/lib/repeat-logic';
-import { triggerInfinityActivation } from './InfinityActivationOverlay';
+import { InfinityLineCanvas } from './InfinityLineCanvas';
 
 interface RepeatControlPopoverProps {
   open: boolean;
@@ -57,6 +57,7 @@ export function RepeatControlPopover({
   const [mounted, setMounted] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [dragFraction, setDragFraction] = useState<number | null>(null);
+  const [infinityAnimKey, setInfinityAnimKey] = useState(0);
 
   useEffect(() => {
     if (count !== 'infinite') {
@@ -122,15 +123,13 @@ export function RepeatControlPopover({
   const commitStopIndex = (idx: number) => {
     const safeIdx = Math.max(0, Math.min(maxIdx, Math.round(idx)));
     const nextCount = sliderIndexToRepeatCount(safeIdx);
-    const wasForever = mode === 'one' && count === 'infinite';
     // Finite counts (1x/3x/5x/10x/15x) stay in the selected mode (Off, All, or One).
     // Dragging/tapping ∞ switches strictly to One (single-track loop forever).
     if (nextCount === 'infinite') {
+      const wasForever = mode === 'one' && count === 'infinite';
       onChangeMode('one');
       onChangeCount('infinite');
-      if (!wasForever) {
-        triggerInfinityActivation();
-      }
+      if (!wasForever) setInfinityAnimKey((k) => k + 1);
       return;
     }
     lastFiniteCountRef.current = nextCount;
@@ -180,13 +179,11 @@ export function RepeatControlPopover({
         }
       }
       const nextCount = sliderIndexToRepeatCount(idx);
-      const wasForever = mode === 'one' && count === 'infinite';
       if (nextCount === 'infinite') {
+        const wasForever = mode === 'one' && count === 'infinite';
         onChangeMode('one');
         onChangeCount('infinite');
-        if (!wasForever) {
-          triggerInfinityActivation();
-        }
+        if (!wasForever) setInfinityAnimKey((k) => k + 1);
       } else {
         lastFiniteCountRef.current = nextCount;
         onChangeCount(nextCount);
@@ -250,12 +247,14 @@ export function RepeatControlPopover({
       data-testid="repeat-control-popover"
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
-      className="kova-repeat-sheet w-full max-w-[360px] mx-auto rounded-[28px] p-5 bg-[var(--kova-surface)] text-[var(--kova-text)] shadow-[0_28px_72px_rgba(0,0,0,0.78),0_0_0_1px_rgba(255,255,255,0.14)]"
+      className="relative overflow-hidden kova-repeat-sheet w-full max-w-[360px] mx-auto rounded-[28px] p-5 bg-[var(--kova-surface)] text-[var(--kova-text)] shadow-[0_28px_72px_rgba(0,0,0,0.78),0_0_0_1px_rgba(255,255,255,0.14)]"
       style={{
         backgroundColor: 'var(--kova-surface, #141416)',
         border: '1px solid var(--kova-glass-border, rgba(255,255,255,0.14))',
       }}
     >
+      {/* Minimal white ∞ reveal strictly contained inside the Repeat Controls box */}
+      <InfinityLineCanvas triggerKey={infinityAnimKey} />
 
       {/* Header */}
       <div className="flex items-center justify-between gap-3 mb-4">
@@ -475,7 +474,7 @@ export function RepeatControlPopover({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[140] flex items-center justify-center p-4 bg-black/60"
+      className="fixed inset-0 z-[140] flex items-center justify-center pt-24 px-4 pb-5 bg-black/60"
       onClick={onClose}
       onPointerDown={(e) => e.stopPropagation()}
     >

@@ -27,9 +27,10 @@ import {
   type RepeatCount,
   type RepeatMode,
 } from '@/lib/repeat-logic';
-import type { Track } from '@/lib/types';
+import type { QueueSourceInfo, Track } from '@/lib/types';
 import { AlbumArt } from './AlbumArt';
-import { triggerInfinityActivation } from './InfinityActivationOverlay';
+import { InfinityLineCanvas } from './InfinityLineCanvas';
+import { QueueCoverGallery3D, type GalleryTrackItem } from './QueueCoverGallery3D';
 
 export interface QueueEntry {
   track: Track;
@@ -50,6 +51,9 @@ interface HeaderMorphPlayerProps {
   repeatsDone: number;
   userQueue: Track[];
   upcomingContextTracks: Track[];
+  earlierContextTracks?: Track[];
+  queueSource?: QueueSourceInfo;
+  smartAutoplayTracks?: Track[];
   getWaveFrame?: (bars?: number) => AudioWaveFrame;
   getSpectrum?: (cols: number) => number[];
   onTogglePlay: () => void;
@@ -87,6 +91,9 @@ export function HeaderMorphPlayer({
   repeatsDone,
   userQueue,
   upcomingContextTracks,
+  earlierContextTracks = [],
+  queueSource,
+  smartAutoplayTracks = [],
   getWaveFrame,
   getSpectrum,
   onTogglePlay,
@@ -98,22 +105,21 @@ export function HeaderMorphPlayer({
   onToggleShuffle,
   onSetRepeat,
   onSelectQueueTrack,
-  onRemoveQueueTrack,
+  onExpandFullSheet,
   dockContainer,
 }: HeaderMorphPlayerProps) {
   const [mounted, setMounted] = useState(false);
   const [full, setFull] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const [repeatModalOpen, setRepeatModalOpen] = useState(false);
+  const [infinityAnimKey, setInfinityAnimKey] = useState(0);
   const [holdingRep, setHoldingRep] = useState(false);
+  const [holdingMini, setHoldingMini] = useState(false);
   const [draggingSlider, setDraggingSlider] = useState(false);
   const [dragPos, setDragPos] = useState(0);
-  const [maxPillH, setMaxPillH] = useState(520);
-  const [pillHeight, setPillHeight] = useState(72);
 
   const fabRef = useRef<HTMLButtonElement | null>(null);
   const pillRef = useRef<HTMLDivElement | null>(null);
-  const contentRef = useRef<HTMLDivElement | null>(null);
   const waveCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const sliderTrackRef = useRef<HTMLDivElement | null>(null);
   const lastFiniteCountRef = useRef<Exclude<RepeatCount, 'infinite'>>(
@@ -121,6 +127,9 @@ export function HeaderMorphPlayer({
   );
   const holdTimerRef = useRef<number | null>(null);
   const heldRef = useRef(false);
+  const miniHoldTimerRef = useRef<number | null>(null);
+  const miniLongPressedRef = useRef(false);
+  const miniPointerStartRef = useRef<{ x: number; y: number } | null>(null);
   const energyRef = useRef(0);
   const playingRef = useRef(isPlaying);
   const currentTimeRef = useRef(currentTime);
@@ -164,13 +173,58 @@ export function HeaderMorphPlayer({
     trackSeedRef.current = Math.abs(hash % 23);
   }, [currentTrack?.id]);
 
-  // Combined queue respecting KOVA's real user queue first, then context queue
+  const isCollectionContext =
+    queueSource?.type === 'playlist' || queueSource?.type === 'album';
+  const queueLabel = useMemo(() => {
+    if (!isCollectionContext) return 'Matching Songs';
+    const clean = (queueSource?.label || '').replace(/\s*·\s*Shuffled$/i, '').trim();
+    return clean || (queueSource?.type === 'album' ? 'Album' : 'Playlist');
+  }, [isCollectionContext, queueSource?.label, queueSource?.type]);
+
+  // Synced 1-to-1 with full-screen music control queue (ZERO 40-song cap):
+  // - Playlist/Album: FULL list in order (earlier played -> current -> user priority -> upcoming)
+  // - Standalone song: Matching Songs (current -> smartAutoplayTracks)
   const queueEntries = useMemo<QueueEntry[]>(() => {
     const combined: QueueEntry[] = [];
-    for (const t of userQueue) combined.push({ track: t, source: 'user' });
-    for (const t of upcomingContextTracks) combined.push({ track: t, source: 'context' });
-    return combined.slice(0, 40);
-  }, [userQueue, upcomingContextTracks]);
+    const seen = new Set<string>();
+    const pushUnique = (track: Track, source: 'user' | 'context') => {
+      if (!track || seen.has(track.id)) return;
+      seen.add(track.id);
+      combined.push({ track, source });
+    };
+    if (isCollectionContext) {
+      for (const t of earlierContextTracks) pushUnique(t, 'context');
+      if (currentTrack) pushUnique(currentTrack, 'context');
+      for (const t of userQueue) pushUnique(t, 'user');
+      for (const t of upcomingContextTracks) pushUnique(t, 'context');
+    } else {
+      if (currentTrack) pushUnique(currentTrack, 'context');
+      for (const t of userQueue) pushUnique(t, 'user');
+      for (const t of smartAutoplayTracks) pushUnique(t, 'context');
+      // Fallback only if no matching songs have loaded yet
+      if (combined.length <= 1) {
+        for (const t of upcomingContextTracks) pushUnique(t, 'context');
+      }
+    }
+    return combined;
+  }, [
+    isCollectionContext,
+    userQueue,
+    upcomingContextTracks,
+    earlierContextTracks,
+    smartAutoplayTracks,
+    currentTrack,
+  ]);
+
+  const galleryItems = useMemo<GalleryTrackItem<QueueEntry>[]>(
+    () =>
+      queueEntries.map((entry, idx) => ({
+        key: `${entry.source}-${entry.track.id}-${idx}`,
+        track: entry.track,
+        payload: entry,
+      })),
+    [queueEntries],
+  );
 
   const stopIndex = repeatCountToSliderIndex(repeatCount);
   const modeOrd = repeatModeToOrdinal(repeat);
@@ -184,25 +238,6 @@ export function HeaderMorphPlayer({
     }
   }, [repeatCount]);
 
-  // Keep maximum dock height responsive so the expanded player never clips off-screen or covers nav
-  const updateMaxHeight = useCallback(() => {
-    if (typeof window === 'undefined') return;
-    const headerEl = fabRef.current?.closest('header');
-    const headerBottom = headerEl ? headerEl.getBoundingClientRect().bottom : 62;
-    const bottomReserve = window.innerWidth < 1024 ? 112 : 120;
-    const nextMax = Math.max(240, Math.min(580, Math.round(window.innerHeight - headerBottom - bottomReserve - 24)));
-    setMaxPillH(nextMax);
-  }, []);
-
-  useEffect(() => {
-    if (!open) return;
-    updateMaxHeight();
-    window.addEventListener('resize', updateMaxHeight);
-    return () => {
-      window.removeEventListener('resize', updateMaxHeight);
-    };
-  }, [open, updateMaxHeight]);
-
   // Collapse sub-states whenever the pill closes
   useEffect(() => {
     if (!open) {
@@ -211,25 +246,13 @@ export function HeaderMorphPlayer({
     }
   }, [open]);
 
-  // ResizeObserver drives the exact smooth in-flow slot + pill height transition
+  // Clear timers on unmount
   useEffect(() => {
-    if (!mounted) return;
-    const el = contentRef.current;
-    if (!el) return;
-    const syncHeight = () => {
-      if (!full) {
-        setPillHeight(72);
-        return;
-      }
-      const nextH = Math.min(maxPillH, Math.max(72, Math.ceil(el.offsetHeight)));
-      setPillHeight(nextH);
+    return () => {
+      if (holdTimerRef.current !== null) window.clearTimeout(holdTimerRef.current);
+      if (miniHoldTimerRef.current !== null) window.clearTimeout(miniHoldTimerRef.current);
     };
-    syncHeight();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(syncHeight);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [mounted, full, queueOpen, open, maxPillH, queueEntries.length, dockContainer]);
+  }, []);
 
   // Click outside + Escape handling (never closes while Repeat Controls Modal is open)
   useEffect(() => {
@@ -266,8 +289,30 @@ export function HeaderMorphPlayer({
     if (!ctx) return;
 
     let rafId = 0;
+    let lastDraw = 0;
+    const isCoarseMobile =
+      window.matchMedia?.('(pointer: coarse)').matches ||
+      /Android|iPhone|iPad|iPod|Mobile|wv|Capacitor/i.test(navigator.userAgent || '');
+    const frameBudget = isCoarseMobile ? 42 : 24;
+    // Read CSS tokens ONCE per effect instead of forcing synchronous getComputedStyle every frame
+    const cachedAccent =
+      getComputedStyle(document.documentElement).getPropertyValue('--kova-signal').trim() || '#e86f42';
+    const cachedUnplayed = document.documentElement.classList.contains('light')
+      ? 'rgba(15,23,42,0.16)'
+      : 'rgba(255,255,255,0.16)';
+
     const render = (now: number) => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (document.hidden) {
+        rafId = 0;
+        return;
+      }
+      if (now - lastDraw < frameBudget) {
+        rafId = window.requestAnimationFrame(render);
+        return;
+      }
+      lastDraw = now;
+
+      const dpr = Math.min(window.devicePixelRatio || 1, isCoarseMobile ? 1 : 1.5);
       const W = canvas.clientWidth || 340;
       const H = 64;
       const targetW = Math.round(W * dpr);
@@ -280,18 +325,16 @@ export function HeaderMorphPlayer({
       ctx.clearRect(0, 0, W, H);
 
       const isPlayingNow = playingRef.current;
-      energyRef.current += ((isPlayingNow ? 1 : 0) - energyRef.current) * 0.08;
+      energyRef.current += ((isPlayingNow ? 1 : 0) - energyRef.current) * 0.1;
+      if (!isPlayingNow && energyRef.current < 0.005) energyRef.current = 0;
       const energy = energyRef.current;
-      const styles = getComputedStyle(document.documentElement);
-      const accent = styles.getPropertyValue('--kova-signal').trim() || '#e86f42';
-      const unplayedColor = document.documentElement.classList.contains('light')
-        ? 'rgba(15,23,42,0.16)'
-        : 'rgba(255,255,255,0.16)';
+      const accent = cachedAccent;
+      const unplayedColor = cachedUnplayed;
 
       const count = Math.max(20, Math.floor(W / 6));
       const done = Math.max(0, Math.min(1, currentTimeRef.current / Math.max(1, durationRef.current)));
-      const frame = getWaveFrameRef.current?.(count);
-      const bars = frame?.bands?.length ? frame.bands : getSpectrumRef.current?.(count) || [];
+      const frame = isPlayingNow ? getWaveFrameRef.current?.(count) : undefined;
+      const bars = frame?.bands?.length ? frame.bands : isPlayingNow ? getSpectrumRef.current?.(count) || [] : [];
       const seed = trackSeedRef.current;
 
       for (let i = 0; i < count; i += 1) {
@@ -304,30 +347,45 @@ export function HeaderMorphPlayer({
         ctx.fillRect(i * 6, (H - h) / 2, 3, h);
       }
 
-      const ribbons: Array<[number, number, string]> = [
-        [13, 260, 'rgba(255,179,122,0.6)'],
-        [8.5, -190, 'rgba(255,93,138,0.42)'],
-      ];
-      for (const [amp, speed, color] of ribbons) {
-        ctx.beginPath();
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1.5;
-        for (let x = 0; x <= W; x += 4) {
-          const y = H / 2 + Math.sin(x / 28 + now / speed) * amp * energy * Math.sin((Math.PI * x) / W);
-          if (x === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
+      if (energy > 0.005) {
+        const ribbons: Array<[number, number, string]> = [
+          [13, 260, 'rgba(255,179,122,0.6)'],
+          [8.5, -190, 'rgba(255,93,138,0.42)'],
+        ];
+        for (const [amp, speed, color] of ribbons) {
+          ctx.beginPath();
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1.5;
+          for (let x = 0; x <= W; x += 4) {
+            const y = H / 2 + Math.sin(x / 28 + now / speed) * amp * energy * Math.sin((Math.PI * x) / W);
+            if (x === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
         }
-        ctx.stroke();
       }
 
+      // Stop loop completely when paused and settled to save battery
+      if (!isPlayingNow && energy === 0) {
+        rafId = 0;
+        return;
+      }
       rafId = window.requestAnimationFrame(render);
     };
 
+    const onVisibility = () => {
+      if (!document.hidden && playingRef.current && !rafId) {
+        rafId = window.requestAnimationFrame(render);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
     rafId = window.requestAnimationFrame(render);
     return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [mounted, open, full]);
+  }, [mounted, open, full, isPlaying]);
 
   const applyRepeat = useCallback(
     (nextMode: RepeatMode, nextCount?: RepeatCount) => {
@@ -346,12 +404,61 @@ export function HeaderMorphPlayer({
       }
       const wasForever = repeat === 'one' && repeatCount === 'infinite';
       const nowForever = coerced.mode === 'one' && coerced.count === 'infinite';
-      onSetRepeat(coerced.mode, coerced.count);
       if (!wasForever && nowForever) {
-        triggerInfinityActivation();
+        setInfinityAnimKey((k) => k + 1);
       }
+      onSetRepeat(coerced.mode, coerced.count);
     },
     [onSetRepeat, repeat, repeatCount],
+  );
+
+  const clearMiniHoldTimer = useCallback(() => {
+    if (miniHoldTimerRef.current !== null) {
+      window.clearTimeout(miniHoldTimerRef.current);
+      miniHoldTimerRef.current = null;
+    }
+    miniPointerStartRef.current = null;
+    setHoldingMini(false);
+  }, []);
+
+  const handleMiniAreaPointerDown = useCallback((e: React.PointerEvent<HTMLButtonElement>) => {
+    miniLongPressedRef.current = false;
+    miniPointerStartRef.current = { x: e.clientX, y: e.clientY };
+    setHoldingMini(true);
+    miniHoldTimerRef.current = window.setTimeout(() => {
+      miniLongPressedRef.current = true;
+      miniHoldTimerRef.current = null;
+      setHoldingMini(false);
+      try {
+        navigator.vibrate?.(18);
+      } catch {
+        // ignore unsupported vibration
+      }
+      setFull((prev) => !prev);
+    }, 380);
+  }, []);
+
+  const handleMiniAreaPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>) => {
+      const start = miniPointerStartRef.current;
+      if (!start) return;
+      if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8) {
+        clearMiniHoldTimer();
+      }
+    },
+    [clearMiniHoldTimer],
+  );
+
+  const handleMiniAreaClick = useCallback(
+    (ev: React.MouseEvent<HTMLButtonElement>) => {
+      if (miniLongPressedRef.current && ev.detail > 0) {
+        miniLongPressedRef.current = false;
+        return;
+      }
+      miniLongPressedRef.current = false;
+      onExpandFullSheet?.();
+    },
+    [onExpandFullSheet],
   );
 
   const clearHoldTimer = useCallback(() => {
@@ -407,16 +514,29 @@ export function HeaderMorphPlayer({
     return Math.max(0, Math.min(1, raw));
   };
 
+  const lastDragInfRef = useRef(false);
+
   const handleSliderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
     const p = computeSliderPos(e.clientX);
+    const idx = Math.round(p * (REPEAT_COUNT_STEPS.length - 1));
+    lastDragInfRef.current = sliderIndexToRepeatCount(idx) === 'infinite';
     setDragPos(p);
     setDraggingSlider(true);
   };
 
   const handleSliderPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!draggingSlider) return;
-    setDragPos(computeSliderPos(e.clientX));
+    const p = computeSliderPos(e.clientX);
+    setDragPos(p);
+    const idx = Math.round(p * (REPEAT_COUNT_STEPS.length - 1));
+    const isNowInf = sliderIndexToRepeatCount(idx) === 'infinite';
+    if (isNowInf && !lastDragInfRef.current) {
+      lastDragInfRef.current = true;
+      setInfinityAnimKey((k) => k + 1);
+    } else if (!isNowInf) {
+      lastDragInfRef.current = false;
+    }
   };
 
   const handleSliderPointerUp = () => {
@@ -425,7 +545,13 @@ export function HeaderMorphPlayer({
     const idx = Math.round(dragPos * (REPEAT_COUNT_STEPS.length - 1));
     const nextCount = sliderIndexToRepeatCount(idx);
     // Keep current mode for all finite counts (1x, 3x, 5x, 10x, 15x); only ∞ forces 'one'
-    applyRepeat(nextCount === 'infinite' ? 'one' : repeat, nextCount);
+    const alreadyTriggeredDuringDrag = lastDragInfRef.current && nextCount === 'infinite';
+    lastDragInfRef.current = false;
+    if (alreadyTriggeredDuringDrag) {
+      onSetRepeat('one', 'infinite');
+    } else {
+      applyRepeat(nextCount === 'infinite' ? 'one' : repeat, nextCount);
+    }
   };
 
   const activeKnobPos = draggingSlider ? dragPos : stopIndex / (REPEAT_COUNT_STEPS.length - 1);
@@ -456,47 +582,47 @@ export function HeaderMorphPlayer({
       className={`kp-dock-slot ${open ? 'kp-open' : ''} ${full ? 'kp-full' : ''} ${
         queueOpen ? 'kp-queue-open' : ''
       } ${isForever ? 'kp-inf' : ''}`}
-      style={{
-        height: open ? `${pillHeight + 22}px` : '0px',
-      }}
     >
-      <div
-        ref={pillRef}
-        data-testid="header-now-playing-pill"
-        className="kp-pill"
-        style={{
-          width: 'min(392px, 100%)',
-          height: `${pillHeight}px`,
-          maxHeight: `${maxPillH}px`,
-        }}
-      >
-        <div
-          ref={contentRef}
-          className="flex flex-col"
-          style={full ? { maxHeight: `${maxPillH}px`, overflowY: 'auto' } : undefined}
-        >
-                {/* Top Row: Album Art + Track Info (click to expand) + Mini or Full Controls */}
-                <div className="flex items-center gap-1.5 px-2.5 py-3 min-h-[72px]">
-                  {currentTrack ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setFull((v) => !v)}
-                        aria-label={full ? 'Toggle mini view' : 'Expand player'}
-                        className="flex-1 min-w-0 flex items-center gap-2.5 text-left cursor-pointer"
-                      >
-                        <span className="kp-art bg-[var(--kova-surface-alt)] border border-[var(--kova-glass-border)] relative block">
-                          <AlbumArt src={currentTrack.coverUrl} alt={currentTrack.title} sizes="76px" />
+      <div className="kp-dock-inner">
+        <div className="kp-dock-pad">
+          <div
+            ref={pillRef}
+            data-testid="header-now-playing-pill"
+            className="kp-pill"
+          >
+            <div className="flex flex-col">
+              {/* Top Row: Album Art + Track Info (Tap = Full Music Player · Long-press = Expand Inline) */}
+              <div className="flex items-center gap-1.5 px-2.5 py-3 min-h-[72px]">
+                {currentTrack ? (
+                  <>
+                    <button
+                      type="button"
+                      data-testid="mini-player-track-trigger"
+                      onPointerDown={handleMiniAreaPointerDown}
+                      onPointerMove={handleMiniAreaPointerMove}
+                      onPointerUp={clearMiniHoldTimer}
+                      onPointerLeave={clearMiniHoldTimer}
+                      onPointerCancel={clearMiniHoldTimer}
+                      onContextMenu={(e) => e.preventDefault()}
+                      onClick={handleMiniAreaClick}
+                      aria-label="Tap to open full player, hold to expand mini player"
+                      title="Tap to open full player · Hold to expand inline"
+                      className={`flex-1 min-w-0 flex items-center gap-2.5 text-left cursor-pointer rounded-2xl transition-transform duration-150 ${
+                        holdingMini ? 'scale-[0.97]' : ''
+                      }`}
+                    >
+                      <span className="kp-art bg-[var(--kova-surface-alt)] border border-[var(--kova-glass-border)] relative block shrink-0">
+                        <AlbumArt src={currentTrack.coverUrl} alt={currentTrack.title} sizes="64px" />
+                      </span>
+                      <span className="min-w-0 flex-1 leading-[1.35]">
+                        <b className="block text-[14px] font-semibold text-[var(--kova-text)] truncate">
+                          {currentTrack.title}
+                        </b>
+                        <span className="block text-[12px] text-[var(--kova-muted)] truncate">
+                          {currentTrack.artist}
                         </span>
-                        <span className="min-w-0 flex-1 leading-[1.38]">
-                          <b className="block text-[14px] font-semibold text-[var(--kova-text)] truncate">
-                            {currentTrack.title}
-                          </b>
-                          <span className="block text-[12px] text-[var(--kova-muted)] truncate">
-                            {currentTrack.artist}
-                          </span>
-                        </span>
-                      </button>
+                      </span>
+                    </button>
 
                       {/* Mini Transport Cluster */}
                       <div className="kp-mini-group gap-0.5 shrink-0">
@@ -618,9 +744,11 @@ export function HeaderMorphPlayer({
                   )}
                 </div>
 
-                {/* Expanded Body: Live Interactive Waveform + Transport Row + Staggered Up Next Queue */}
+                {/* Expanded Body: Pure CSS grid accordion for zero-glitch expand/collapse */}
                 {currentTrack && (
-                  <div className="kp-more px-4 pb-3.5">
+                  <div className="kp-more-wrap">
+                    <div className="kp-more-inner">
+                      <div className="px-4 pb-3.5">
                     <canvas
                       ref={waveCanvasRef}
                       aria-label="Waveform, drag to seek"
@@ -734,66 +862,41 @@ export function HeaderMorphPlayer({
                     <button
                       type="button"
                       onClick={() => setQueueOpen((q) => !q)}
-                      className="w-full mt-3 px-3.5 py-2.5 rounded-[20px] bg-[var(--kova-surface-alt)] flex items-center justify-between gap-2.5 text-left cursor-pointer"
+                      aria-expanded={queueOpen}
+                      className="w-full mt-3 px-3.5 py-2.5 rounded-[20px] bg-[var(--kova-surface-alt)] border border-[var(--kova-glass-border)] flex items-center justify-between gap-2.5 text-left cursor-pointer"
                     >
                       <span className="min-w-0 flex-1 leading-tight">
-                        <span className="block text-[11px] text-[var(--kova-muted)]">Up next</span>
+                        <span className="block text-[11px] text-[var(--kova-muted)] truncate">
+                          {queueLabel} · {queueEntries.length} {queueEntries.length === 1 ? 'track' : 'tracks'}
+                        </span>
                         <b className="block text-[13px] font-semibold text-[var(--kova-text)] truncate mt-0.5">
-                          {queueEntries[0]?.track.title || 'Nothing queued'}
+                          {currentTrack?.title || queueEntries[0]?.track.title || 'Nothing queued'}
                         </b>
                       </span>
                       <ChevronDown className="w-4 h-4 text-[var(--kova-muted)] kp-q-chevron shrink-0" />
                     </button>
 
-                    {/* Staggered Queue List */}
-                    {queueOpen && (
-                      <div className="max-h-[232px] overflow-y-auto mt-2 space-y-1.5 pr-0.5">
-                        {queueEntries.length === 0 ? (
-                          <div className="py-5 text-center text-[12px] text-[var(--kova-muted)]">
-                            No upcoming tracks in queue.
-                          </div>
-                        ) : (
-                          queueEntries.map((entry, idx) => (
-                            <div
-                              key={`${entry.source}-${entry.track.id}-${idx}`}
-                              className="kp-queue-item flex items-center rounded-[18px] bg-[var(--kova-surface-alt)]"
-                              style={{ ['--kp-i' as string]: Math.min(idx, 10) }}
-                            >
-                              <button
-                                type="button"
-                                onClick={() => onSelectQueueTrack(entry)}
-                                className="flex-1 min-w-0 flex items-center gap-2.5 p-2 text-left cursor-pointer"
-                              >
-                                <span className="w-9 h-9 rounded-[12px] overflow-hidden bg-[var(--kova-bg)] shrink-0 block">
-                                  <AlbumArt src={entry.track.coverUrl} alt={entry.track.title} sizes="36px" />
-                                </span>
-                                <span className="min-w-0 flex-1 leading-tight">
-                                  <b className="block text-[13px] font-semibold text-[var(--kova-text)] truncate">
-                                    {entry.track.title}
-                                  </b>
-                                  <span className="block text-[11px] text-[var(--kova-muted)] truncate">
-                                    {entry.track.artist}
-                                  </span>
-                                </span>
-                                <small className="font-mono text-[11px] text-[var(--kova-muted)] tabular-nums shrink-0">
-                                  {formatTime(entry.track.durationSec)}
-                                </small>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onRemoveQueueTrack(entry)}
-                                aria-label={`Remove ${entry.track.title}`}
-                                className="w-8 h-10 rounded-full flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-signal)] transition cursor-pointer shrink-0 mr-1"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          ))
-                        )}
+                    {/* Virtualized 60fps 3D Square Cover-Only Gallery (unlimited songs, zero text) */}
+                    <div className="kp-queue-wrap">
+                      <div className="kp-queue-inner pt-1">
+                        <QueueCoverGallery3D
+                          items={galleryItems}
+                          activeTrackId={currentTrack?.id ?? null}
+                          size={80}
+                          showCenteredTitle={false}
+                          isVisible={open && full && queueOpen}
+                          ariaLabel="Mini player queue cover gallery"
+                          testId="mini-queue-cover-gallery"
+                          onSelect={onSelectQueueTrack}
+                        />
                       </div>
-                    )}
+                    </div>
+                      </div>
+                    </div>
                   </div>
                 )}
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -810,6 +913,9 @@ export function HeaderMorphPlayer({
       }}
     >
       <div className={`kp-modal-box ${isForever ? 'kp-forever' : ''}`}>
+        {/* Minimal white ∞ reveal strictly contained inside the Repeat Controls box */}
+        <InfinityLineCanvas triggerKey={infinityAnimKey} />
+
         <div className="flex items-center gap-3 mb-4">
           <span className="w-11 h-11 rounded-full bg-[var(--kova-signal)] text-[var(--kova-on-signal)] flex items-center justify-center shrink-0">
             <Repeat className="w-5 h-5" />
@@ -945,7 +1051,6 @@ export function HeaderMorphPlayer({
         type="button"
         data-testid="topbar-music-pill-toggle"
         onClick={() => {
-          updateMaxHeight();
           onOpenChange(!open);
         }}
         aria-expanded={open}
@@ -955,7 +1060,7 @@ export function HeaderMorphPlayer({
           isPlaying ? 'kp-playing' : ''
         } ${
           open
-            ? 'bg-[#2a1a15] text-[var(--kova-signal)]'
+            ? 'bg-[var(--kova-surface-alt)] text-[var(--kova-text)]'
             : 'bg-[var(--kova-surface)] text-[var(--kova-text)] hover:text-[var(--kova-signal)]'
         }`}
       >

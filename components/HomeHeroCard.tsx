@@ -337,12 +337,18 @@ const HeroFluidWaveCanvas = React.memo(function HeroFluidWaveCanvas({
       return true;
     };
 
+    let inView = true;
+    const isCoarseMobile =
+      window.matchMedia?.('(pointer: coarse)').matches ||
+      /Android|iPhone|iPad|iPod|Mobile|wv|Capacitor/i.test(navigator.userAgent || '');
+
     const loop = (now: number) => {
-      if (document.hidden) {
+      if (document.hidden || !inView || !isPlayingRef.current) {
         rafId = 0;
         return;
       }
-      if (!stepGuard.isLite() || now - lastDraw >= 32) {
+      const minGap = isCoarseMobile || stepGuard.isLite() ? 33 : 16;
+      if (now - lastDraw >= minGap) {
         const dtSec = Math.min(0.06, Math.max(0.001, (now - lastNow) / 1000));
         lastNow = now;
         lastDraw = now;
@@ -354,24 +360,37 @@ const HeroFluidWaveCanvas = React.memo(function HeroFluidWaveCanvas({
     };
 
     const startLoop = () => {
-      if (!rafId && !document.hidden) {
+      if (!rafId && !document.hidden && inView && isPlayingRef.current && !batterySaver) {
         lastNow = performance.now();
         rafId = window.requestAnimationFrame(loop);
       }
     };
 
+    const io =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              inView = Boolean(entries[0]?.isIntersecting);
+              if (inView) startLoop();
+            },
+            { threshold: 0.01 },
+          )
+        : null;
+    io?.observe(canvas);
+
     const onVisibility = () => {
-      if (!document.hidden && !batterySaver) startLoop();
+      if (!document.hidden && inView && isPlayingRef.current && !batterySaver) startLoop();
     };
     document.addEventListener('visibilitychange', onVisibility);
 
     drawStep(1 / 60);
-    if (!batterySaver) {
+    if (!batterySaver && isPlaying) {
       startLoop();
     }
 
     return () => {
       unsubTheme();
+      io?.disconnect();
       document.removeEventListener('visibilitychange', onVisibility);
       if (rafId) window.cancelAnimationFrame(rafId);
     };

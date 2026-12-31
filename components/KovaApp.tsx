@@ -93,7 +93,6 @@ import {
   type RepeatCount,
   type RepeatMode,
 } from '@/lib/repeat-logic';
-import { InfinityActivationOverlay } from './InfinityActivationOverlay';
 import { HEADPHONE_PROFILE_EQ, KovaAudioEngine } from '@/lib/audio-engine';
 import { KovaBackgroundDaemon } from '@/lib/background-daemon';
 import { AndroidUpdateBanner } from '@/components/AndroidUpdateBanner';
@@ -219,6 +218,7 @@ import { DiscoverRankingSection } from './DiscoverRankingSection';
 import { DiscoverLiveCharts } from './DiscoverLiveCharts';
 import { KovaAmbientBackdrop } from './SeasonalAtmosphere';
 import { WinterSnowCap } from './WinterSnowCap';
+import { GlobalDecipherEngine } from './GlobalDecipherEngine';
 import type { SourceAvailabilityStatus } from './TrackSourceSwitcher';
 
 // One-shot retry helper prevents transient chunk load failures during dev rebuilds / flaky mobile networks
@@ -895,7 +895,7 @@ export function KovaApp() {
           null;
         if (!targetTrack) return;
         const safeQueue = (activeQueueRef.current.length > 0 ? activeQueueRef.current : [targetTrack])
-          .slice(0, 40)
+          .slice(0, 500)
           .map((t) => ({ ...t, localObjectUrl: undefined }));
         const savedAtIso = new Date().toISOString();
         const safeCurrentTime = Math.max(
@@ -4522,7 +4522,8 @@ export function KovaApp() {
     let lastPosSyncAtMs = 0;
     let lastCheckpointAtMs = Date.now();
     let lastSessionFlushAtMs = Date.now();
-    const tickIntervalMs = batteryDataSaver ? 1500 : 500;
+    let lastEmittedTimeSec = -1;
+    const tickIntervalMs = batteryDataSaver ? 1500 : 1000;
     const timer = setInterval(() => {
       if (!engineRef.current) return;
       const nowMs = Date.now();
@@ -4532,12 +4533,21 @@ export function KovaApp() {
       currentTimeRef.current = nowSec;
 
       if (!hidden) {
-        setCurrentTime(nowSec);
+        if (Math.abs(nowSec - lastEmittedTimeSec) >= 0.25) {
+          lastEmittedTimeSec = nowSec;
+          setCurrentTime(nowSec);
+        }
         if (dur > 15) {
           setTrackDurationSec((prev) => (Math.abs(prev - dur) >= 0.5 ? dur : prev));
         }
-        // Mobile canvases read live spectrum directly via getWaveFrame/getSpectrumLevels without root re-renders
-        if (!isCoarseMobile && !batteryDataSaverRef.current && window.innerWidth >= 1024) {
+        // Only push React spectrum updates while actively playing on desktop Home (canvases read live refs directly)
+        if (
+          isPlayingRef.current &&
+          !isCoarseMobile &&
+          !batteryDataSaverRef.current &&
+          activeNavRef.current === 'home' &&
+          window.innerWidth >= 1024
+        ) {
           setSpectrum(engineRef.current.getSpectrumLevels(14));
         }
       }
@@ -5603,7 +5613,7 @@ export function KovaApp() {
     const activeYtId =
       engineYtId || currentTrack?.youtubeVideoId || currentTrack?.youtubeVideoIds?.[0] || null;
     const actionSig = `${isPlaying ? 1 : 0}|${currentTrack?.id || ''}|${repeat}|${repeatCount}|${shuffle ? 1 : 0}|${activePlId || ''}`;
-    const metaSig = `${theme}|${isBuffering ? 1 : 0}|${qualityMode}|${activeSourceLabel || ''}|${activeYtId || ''}|${playlists.length}|${tracks.length}|${actionSig}|${activeLyricText}`;
+    const metaSig = `${theme}|${isBuffering ? 1 : 0}|${qualityMode}|${activeSourceLabel || ''}|${activeYtId || ''}|${playlists.length}|${tracks.length}|${activeQueue.length}|${userQueue.length}|${autoplayQueue.length}|${actionSig}|${activeLyricText}`;
     const hadPreviousSig = lastWidgetMetaSigRef.current !== '';
     const actionChanged = hadPreviousSig && !lastWidgetMetaSigRef.current.includes(`|${actionSig}|`);
     const metaChanged = metaSig !== lastWidgetMetaSigRef.current;
@@ -5620,6 +5630,29 @@ export function KovaApp() {
     if (actionChanged) {
       lastAppPlaybackActionAtRef.current = now;
     }
+    const isCollection =
+      queueSource.type === 'playlist' || queueSource.type === 'album';
+    const matchedPl =
+      queueSource.type === 'playlist'
+        ? playlists.find((p) => p.id === queueSource.playlistId) || defaultPlaylist
+        : null;
+    const trkById = new Map(tracks.map((t) => [t.id, t]));
+    const fullCollectionTracks = matchedPl
+      ? matchedPl.trackIds.map((id) => trkById.get(id)).filter((t): t is Track => Boolean(t))
+      : activeQueue;
+    const syncedSnapshotTracks = isCollection
+      ? Array.from(new Map([...fullCollectionTracks, ...activeQueue, ...tracks].map((t) => [t.id, t])).values())
+      : Array.from(
+          new Map(
+            [
+              ...(currentTrack ? [currentTrack] : []),
+              ...userQueue,
+              ...autoplayQueue,
+              ...activeQueue,
+              ...tracks,
+            ].map((t) => [t.id, t]),
+          ).values(),
+        );
     publishWidgetState(
       buildWidgetStateSnapshot({
         theme,
@@ -5631,9 +5664,7 @@ export function KovaApp() {
         activeLyric: activeLyricText,
         currentTrack,
         playlists,
-        allTracks: activeQueue.length > 0
-          ? Array.from(new Map([...activeQueue, ...tracks].map((t) => [t.id, t])).values())
-          : tracks,
+        allTracks: syncedSnapshotTracks,
         activePlaylistId: activePlId ?? null,
         repeatMode: repeat,
         repeatCount,
@@ -5659,6 +5690,8 @@ export function KovaApp() {
     playlists,
     tracks,
     activeQueue,
+    userQueue,
+    autoplayQueue,
     queueSource,
     defaultPlaylist,
     catalogLoading,
@@ -5671,7 +5704,14 @@ export function KovaApp() {
     }
     const activePlId = queueSourceRef.current.type === 'playlist' ? queueSourceRef.current.playlistId : defaultPlaylist?.id || null;
     const mergedQueueTracks = Array.from(
-      new Map([...activeQueueRef.current, ...tracksRef.current].map((t) => [t.id, t])).values(),
+      new Map(
+        [
+          ...(currentTrack ? [currentTrack] : []),
+          ...userQueueRef.current,
+          ...activeQueueRef.current,
+          ...tracksRef.current,
+        ].map((t) => [t.id, t]),
+      ).values(),
     );
     const engineYtId =
       engineRef.current?.getCurrentTrackId() === currentTrack.id
@@ -5809,15 +5849,46 @@ export function KovaApp() {
 
   const isCurrentTrackInPlaylist = currentTrack ? playlistTrackIdSet.has(currentTrack.id) : true;
 
-  const effectiveQueue = useMemo(
-    () =>
+  const effectiveQueue = useMemo(() => {
+    const base =
       activeQueue.length > 0
         ? activeQueue
         : defaultPlaylistTracks.length > 0
           ? defaultPlaylistTracks
-          : tracks,
-    [activeQueue, defaultPlaylistTracks, tracks],
-  );
+          : tracks;
+
+    const cleanLabel = (queueSource.label || '').replace(/\s*·\s*Shuffled$/i, '').trim().toLowerCase();
+    const sourcePlaylistId =
+      queueSource.type === 'playlist' ? queueSource.playlistId : undefined;
+    const matchedPlaylist = sourcePlaylistId
+      ? playlists.find((pl) => pl.id === sourcePlaylistId)
+      : queueSource.type === 'playlist'
+        ? playlists.find((pl) => pl.name.trim().toLowerCase() === cleanLabel) ||
+          (currentTrackId ? playlists.find((pl) => pl.trackIds.includes(currentTrackId)) : undefined) ||
+          defaultPlaylist
+        : base.length === 40 && currentTrackId
+          ? playlists.find((pl) => pl.trackIds.length > 40 && pl.trackIds.includes(currentTrackId))
+          : undefined;
+
+    if (!matchedPlaylist || matchedPlaylist.trackIds.length === 0) return base;
+    if (base.length >= matchedPlaylist.trackIds.length) return base;
+
+    // Expand truncated (e.g., previously persisted 40-song) snapshots back to the FULL playlist
+    const trackById = new Map(tracks.map((t) => [t.id, t]));
+    const fullPlaylist = matchedPlaylist.trackIds
+      .map((id) => trackById.get(id))
+      .filter((t): t is Track => Boolean(t));
+    if (fullPlaylist.length <= base.length) return base;
+
+    const baseIds = new Set(base.map((t) => t.id));
+    const missing = fullPlaylist.filter((t) => !baseIds.has(t.id));
+    if (missing.length === 0) return base;
+    // Preserve full playlist order when not shuffled; otherwise keep current order and append missing
+    if (/shuffled/i.test(queueSource.label || '')) {
+      return [...base, ...missing];
+    }
+    return fullPlaylist;
+  }, [activeQueue, defaultPlaylistTracks, tracks, queueSource, playlists, defaultPlaylist, currentTrackId]);
 
   const upcomingContextTracks = useMemo(
     () => getUpcomingFromContext(effectiveQueue, currentTrackId, userQueue),
@@ -5828,6 +5899,45 @@ export function KovaApp() {
     () => getEarlierFromContext(effectiveQueue, currentTrackId, userQueue),
     [effectiveQueue, currentTrackId, userQueue],
   );
+
+  const isCollectionQueueContext =
+    queueSource.type === 'playlist' || queueSource.type === 'album';
+  const syncedQueueLabel = useMemo(() => {
+    if (!isCollectionQueueContext) return 'Matching Songs';
+    const clean = (queueSource.label || '').replace(/\s*·\s*Shuffled$/i, '').trim();
+    return clean || (queueSource.type === 'album' ? 'Album' : 'Playlist');
+  }, [isCollectionQueueContext, queueSource.label, queueSource.type]);
+
+  const syncedQueueTracks = useMemo<Track[]>(() => {
+    const out: Track[] = [];
+    const seen = new Set<string>();
+    const push = (t: Track | null | undefined) => {
+      if (!t || seen.has(t.id)) return;
+      seen.add(t.id);
+      out.push(t);
+    };
+    if (isCollectionQueueContext) {
+      for (const t of earlierContextTracks) push(t);
+      push(currentTrack);
+      for (const t of userQueue) push(t);
+      for (const t of upcomingContextTracks) push(t);
+    } else {
+      push(currentTrack);
+      for (const t of userQueue) push(t);
+      for (const t of autoplayQueue) push(t);
+      if (out.length <= 1) {
+        for (const t of upcomingContextTracks) push(t);
+      }
+    }
+    return out;
+  }, [
+    isCollectionQueueContext,
+    earlierContextTracks,
+    currentTrack,
+    userQueue,
+    upcomingContextTracks,
+    autoplayQueue,
+  ]);
 
   const handleAddToUserQueue = useCallback(
     (track: Track) => {
@@ -6171,7 +6281,11 @@ export function KovaApp() {
         theme={theme}
         skinId={uiSkin}
         coverUrl={currentTrack?.coverUrl}
+        paused={mobileSheetOpen}
       />
+
+      {/* Lightweight app-wide scroll-aware decipher reveal engine */}
+      <GlobalDecipherEngine />
 
       {/* Main Consumer Frosted-Glass Shell */}
       <div className="relative z-10 flex-1 flex min-h-0 overflow-hidden">
@@ -6310,7 +6424,12 @@ export function KovaApp() {
 
               <HeaderMorphPlayer
                 open={headerPlayerExpanded}
-                onOpenChange={setHeaderPlayerExpanded}
+                onOpenChange={(next) => {
+                  setHeaderPlayerExpanded(next);
+                  if (next) {
+                    mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                  }
+                }}
                 currentTrack={currentTrack}
                 isPlaying={isPlaying}
                 isBuffering={isBuffering}
@@ -6322,6 +6441,9 @@ export function KovaApp() {
                 repeatsDone={repeatsDone}
                 userQueue={userQueue}
                 upcomingContextTracks={upcomingContextTracks}
+                earlierContextTracks={earlierContextTracks}
+                queueSource={queueSource}
+                smartAutoplayTracks={autoplayQueue}
                 getWaveFrame={getWaveFrame}
                 getSpectrum={getSpectrum}
                 onTogglePlay={() => void handleTogglePlay()}
@@ -6357,9 +6479,6 @@ export function KovaApp() {
               />
             </div>
           </header>
-
-          {/* In-flow slot where HeaderMorphPlayer expands so the hero banner is pushed down cleanly with ZERO overlap */}
-          <div ref={setMorphSlotEl} className="shrink-0 relative z-20" />
 
           {/* Mobile Settings Sub-Tab Switcher (Albums & All Songs live under Playlists) */}
           {(['settings', 'signin', 'platforms', 'harvest', 'sync', 'creator'] as NavSection[]).includes(activeNav) && (
@@ -6402,6 +6521,9 @@ export function KovaApp() {
 
           {/* Scrollable Main Content Viewport (with mobile thumb-zone bottom clearance) */}
           <main ref={mainScrollRef} className="flex-1 overflow-y-auto overflow-x-hidden px-4 sm:px-6 lg:px-8 pt-5 pb-40 lg:py-6">
+            {/* In-flow non-fixed mini player dock — sits above the hero banner and scrolls naturally with the page */}
+            <div ref={setMorphSlotEl} className="w-full" />
+
             {/* Redesigned Global Search Studio View */}
             {searchQuery.trim() ? (
               <SearchStudioView
@@ -6485,13 +6607,13 @@ export function KovaApp() {
                 <HomeHeroCard
                   theme={theme}
                   season={activeSeason}
-                  isPlaying={isPlaying}
+                  isPlaying={isPlaying && !mobileSheetOpen}
                   isBuffering={isBuffering}
                   spectrum={spectrum}
                   getSpectrum={getSpectrum}
                   getWaveFrame={getWaveFrame}
                   currentTrack={currentTrack}
-                  batterySaver={batteryDataSaver}
+                  batterySaver={batteryDataSaver || mobileSheetOpen}
                   onQuickPlay={() => {
                     if (currentTrack) {
                       void handleTogglePlay();
@@ -7863,7 +7985,6 @@ export function KovaApp() {
       />
 
 
-      <InfinityActivationOverlay />
 
       {/* Automatic Android APK In-Place Update Prompt */}
       <AndroidUpdateBanner />
@@ -7920,8 +8041,13 @@ export function KovaApp() {
         activePlaylistName={
           queueSource.type === 'playlist'
             ? playlists.find((p) => p.id === queueSource.playlistId)?.name || 'Playlist'
-            : defaultPlaylist?.name || 'Library'
+            : queueSource.type === 'album'
+              ? syncedQueueLabel
+              : defaultPlaylist?.name || 'Library'
         }
+        syncedQueueTracks={syncedQueueTracks}
+        syncedQueueLabel={syncedQueueLabel}
+        isCollectionQueue={isCollectionQueueContext}
         repeatMode={repeat}
         shuffle={shuffle}
         activeSourceLabel={activeSourceLabel}

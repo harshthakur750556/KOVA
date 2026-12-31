@@ -841,7 +841,7 @@ export async function savePlaybackStateToCloud(uid: string, state: CloudPlayback
     safeQueue = Array.isArray(state.queue)
       ? state.queue
           .filter((t) => Boolean(t?.id && String(t.id).trim() && t.title && String(t.title).trim() && t.source !== 'local'))
-          .slice(0, 40)
+          .slice(0, 100)
           .map(sanitizeQueueTrackForCloudPlayback)
       : [];
     safeUserQueue = Array.isArray(state.userQueue)

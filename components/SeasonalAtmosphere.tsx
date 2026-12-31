@@ -19,11 +19,13 @@ export function KovaAmbientBackdrop({
   theme = 'dark',
   skinId = 'xeno',
   coverUrl,
+  paused = false,
 }: {
   season: SeasonId | null;
   theme?: ThemeMode;
   skinId?: InterfaceSkinId;
   coverUrl?: string | null;
+  paused?: boolean;
 }) {
   const isObsidianDefault = (!skinId || skinId === 'xeno') && theme === 'dark';
   const backdropBackground = isObsidianDefault
@@ -51,7 +53,7 @@ export function KovaAmbientBackdrop({
           }}
         />
       </div>
-      {!isObsidianDefault && <SeasonalViewportOverlay season={season} theme={theme} skinId={skinId} />}
+      {!isObsidianDefault && <SeasonalViewportOverlay season={season} theme={theme} skinId={skinId} paused={paused} />}
     </>
   );
 }
@@ -63,10 +65,12 @@ export function KovaAmbientBackdrop({
 export function SeasonalViewportOverlay({
   season,
   theme = 'dark',
+  paused = false,
 }: {
   season: SeasonId | null;
   theme?: ThemeMode;
   skinId?: InterfaceSkinId;
+  paused?: boolean;
 }) {
   if (!season) return null;
 
@@ -118,7 +122,7 @@ export function SeasonalViewportOverlay({
         />
       )}
 
-      <ThreeSeasonalScene season={season} theme={theme} />
+      <ThreeSeasonalScene season={season} theme={theme} paused={paused} />
     </div>
   );
 }

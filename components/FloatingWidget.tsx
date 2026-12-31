@@ -61,6 +61,9 @@ export interface KovaWidgetCardProps {
   allTracks: WidgetTrackItem[];
   activePlaylistId: string | null;
   activePlaylistName: string;
+  syncedQueueTracks?: WidgetTrackItem[];
+  syncedQueueLabel?: string;
+  isCollectionQueue?: boolean;
   repeatMode?: 'off' | 'all' | 'one';
   shuffle?: boolean;
   activeSourceLabel?: string | null;
@@ -324,22 +327,28 @@ const KovaWidgetWaveCanvas = React.memo(function KovaWidgetWaveCanvas({
 
         ctx.globalAlpha = 1;
       }
+      if (!playingRef.current && !bufferingRef.current) {
+        rafId = 0;
+        return;
+      }
       rafId = window.requestAnimationFrame(draw);
     };
 
     const onVis = () => {
-      if (!document.hidden && !rafId) {
+      if (!document.hidden && !rafId && (playingRef.current || bufferingRef.current)) {
         rafId = window.requestAnimationFrame(draw);
       }
     };
     document.addEventListener('visibilitychange', onVis);
+    // Draw initial frame immediately; loop only while actively playing or buffering
+    lastDraw = 0;
     rafId = window.requestAnimationFrame(draw);
     return () => {
       ro?.disconnect();
       document.removeEventListener('visibilitychange', onVis);
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, []);
+  }, [isPlaying, isBuffering]);
 
   return (
     <canvas
@@ -365,6 +374,9 @@ export function KovaWidgetCard({
   allTracks,
   activePlaylistId,
   activePlaylistName,
+  syncedQueueTracks,
+  syncedQueueLabel,
+  isCollectionQueue = true,
   repeatMode = 'off',
   shuffle = false,
   activeSourceLabel = null,
@@ -406,10 +418,13 @@ export function KovaWidgetCard({
     return map;
   }, [allTracks]);
 
+  const usingSyncedQueue = !selectedPlaylistId && Boolean(syncedQueueTracks && syncedQueueTracks.length > 0);
   const visiblePlaylistTracks = useMemo(() => {
-    const baseList = activePlObj
-      ? activePlObj.trackIds.map((id) => trackMap.get(id)).filter((t): t is WidgetTrackItem => Boolean(t))
-      : allTracks;
+    const baseList = usingSyncedQueue && syncedQueueTracks
+      ? syncedQueueTracks
+      : activePlObj
+        ? activePlObj.trackIds.map((id) => trackMap.get(id)).filter((t): t is WidgetTrackItem => Boolean(t))
+        : allTracks;
     const q = searchQuery.trim().toLowerCase();
     if (!q) return baseList;
     return baseList.filter(
@@ -418,7 +433,7 @@ export function KovaWidgetCard({
         t.artist.toLowerCase().includes(q) ||
         t.album.toLowerCase().includes(q),
     );
-  }, [activePlObj, allTracks, searchQuery, trackMap]);
+  }, [usingSyncedQueue, syncedQueueTracks, activePlObj, allTracks, searchQuery, trackMap]);
 
   const qualityText =
     qualityMode === 'data_saver'
@@ -444,7 +459,16 @@ export function KovaWidgetCard({
     ? ({ WebkitAppRegion: 'no-drag' } as React.CSSProperties)
     : undefined;
 
-  const queueCount = activePlObj ? activePlObj.trackCount : allTracks.length;
+  const queueCount = usingSyncedQueue && syncedQueueTracks
+    ? syncedQueueTracks.length
+    : activePlObj
+      ? activePlObj.trackCount
+      : allTracks.length;
+  const headerQueueLabel = usingSyncedQueue && syncedQueueLabel
+    ? syncedQueueLabel
+    : !isCollectionQueue && syncedQueueLabel
+      ? syncedQueueLabel
+      : activePlaylistName || 'KOVA';
 
   return (
     <div
@@ -471,7 +495,7 @@ export function KovaWidgetCard({
               <GripHorizontal className="w-3.5 h-3.5 text-[var(--kova-muted)] shrink-0" />
             )}
             <span className="text-[12px] font-semibold tracking-tight text-[var(--kova-text)] truncate max-w-[164px]">
-              {activePlaylistName || 'KOVA'}
+              {headerQueueLabel}
             </span>
             <span className="text-[11px] font-mono tabular-nums text-[var(--kova-muted)] shrink-0">
               {queueCount}
@@ -811,7 +835,7 @@ export function KovaWidgetCard({
                   No matching tracks in this playlist.
                 </div>
               ) : (
-                visiblePlaylistTracks.slice(0, 60).map((item) => {
+                visiblePlaylistTracks.map((item) => {
                   const isCurrent = track?.id === item.id;
                   return (
                     <button
@@ -887,6 +911,9 @@ interface FloatingWidgetProps {
   allTracks?: Track[];
   activePlaylistId?: string | null;
   activePlaylistName?: string;
+  syncedQueueTracks?: Track[];
+  syncedQueueLabel?: string;
+  isCollectionQueue?: boolean;
   repeatMode?: 'off' | 'all' | 'one';
   shuffle?: boolean;
   activeSourceLabel?: string | null;
@@ -923,6 +950,9 @@ export function FloatingWidget({
   allTracks = [],
   activePlaylistId = null,
   activePlaylistName = 'Library',
+  syncedQueueTracks,
+  syncedQueueLabel,
+  isCollectionQueue = true,
   repeatMode = 'off',
   shuffle = false,
   activeSourceLabel = null,
@@ -950,7 +980,15 @@ export function FloatingWidget({
     onExpandedPlaylistChange?.(next);
   };
 
-  const trackMap = useMemo(() => new Map(allTracks.map((t) => [t.id, t])), [allTracks]);
+  const trackMap = useMemo(() => {
+    const map = new Map(allTracks.map((t) => [t.id, t]));
+    if (syncedQueueTracks) {
+      for (const t of syncedQueueTracks) {
+        if (!map.has(t.id)) map.set(t.id, t);
+      }
+    }
+    return map;
+  }, [allTracks, syncedQueueTracks]);
 
   const widgetPlaylists = useMemo<WidgetPlaylistItem[]>(
     () =>
@@ -975,6 +1013,22 @@ export function FloatingWidget({
         offlineCached: t.offlineCached,
       })),
     [allTracks],
+  );
+
+  const widgetSyncedTracks = useMemo<WidgetTrackItem[] | undefined>(
+    () =>
+      syncedQueueTracks
+        ? syncedQueueTracks.map((t) => ({
+            id: t.id,
+            title: t.title,
+            artist: t.artist,
+            album: t.album,
+            coverUrl: t.coverUrl,
+            durationSec: t.durationSec,
+            offlineCached: t.offlineCached,
+          }))
+        : undefined,
+    [syncedQueueTracks],
   );
 
   const currentItem: WidgetTrackItem | null = track
@@ -1016,6 +1070,9 @@ export function FloatingWidget({
             allTracks={widgetTracks}
             activePlaylistId={activePlaylistId}
             activePlaylistName={activePlaylistName}
+            syncedQueueTracks={widgetSyncedTracks}
+            syncedQueueLabel={syncedQueueLabel}
+            isCollectionQueue={isCollectionQueue}
             repeatMode={repeatMode}
             shuffle={shuffle}
             activeSourceLabel={activeSourceLabel}

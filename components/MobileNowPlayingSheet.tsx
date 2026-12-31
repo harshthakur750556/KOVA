@@ -14,6 +14,8 @@ import {
   Headphones,
   Heart,
   Info,
+  Layers,
+  List,
   ListMusic,
   ListPlus,
   Loader2,
@@ -44,8 +46,10 @@ import type { AudioWaveFrame } from '@/lib/audio-wave';
 import { AlbumArt } from './AlbumArt';
 import { ArtistLinks } from './ArtistLinks';
 import { ControllerAudioWaveBg } from './ControllerAudioWaveBg';
+import { DecipherText } from './DecipherText';
 import { DesktopSyncedLyricsPane } from './DesktopSyncedLyricsPane';
 import { MusicCoverBackdrop } from './MusicCoverBackdrop';
+import { QueueCoverGallery3D, type GalleryTrackItem } from './QueueCoverGallery3D';
 import { SpotifyQueuePanel } from './SpotifyQueuePanel';
 import {
   SourceAvailabilityPanel,
@@ -176,6 +180,8 @@ export function MobileNowPlayingSheet({
 }: MobileNowPlayingSheetProps) {
   const [activeTab, setActiveTab] = useState<ControllerTab>('player');
   const [desktopSideTab, setDesktopSideTab] = useState<'lyrics' | 'queue' | 'info'>('lyrics');
+  const [queueSourceTab, setQueueSourceTab] = useState<'playlist' | 'matching'>('playlist');
+  const [queueViewMode, setQueueViewMode] = useState<'3d' | 'list'>('3d');
   const [repeatPopoverOpen, setRepeatPopoverOpen] = useState(false);
   const prefersReducedMotion = useReducedMotion();
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
@@ -204,7 +210,60 @@ export function MobileNowPlayingSheet({
     }
   }, [activeLyricIdx, activeTab, open]);
 
-  const totalUpNextCount = userQueue.length + upcomingContextTracks.length;
+  const isCollectionContext =
+    queueSource?.type === 'playlist' || queueSource?.type === 'album';
+  const collectionTabLabel = useMemo(() => {
+    const raw = (queueSource?.label || '').replace(/\s*·\s*Shuffled$/i, '').trim();
+    if (raw) return raw;
+    return queueSource?.type === 'album' ? 'Album' : 'Playlist';
+  }, [queueSource?.label, queueSource?.type]);
+
+  // Keep active queue tab strictly synced with playback context:
+  // standalone tracks hide the collection tab and show Matching Songs only.
+  useEffect(() => {
+    if (!isCollectionContext) {
+      setQueueSourceTab('matching');
+    } else {
+      setQueueSourceTab('playlist');
+    }
+  }, [isCollectionContext, queueSource?.playlistId, queueSource?.label]);
+
+  // Full playlist/album in true playback order: previously played (earlier) -> currently playing -> userQueue -> upcoming
+  const fullPlaylistGalleryItems = useMemo<GalleryTrackItem<{ track: Track; source: 'user' | 'context' }>[]>(() => {
+    if (!isCollectionContext) return [];
+    const out: GalleryTrackItem<{ track: Track; source: 'user' | 'context' }>[] = [];
+    const seen = new Set<string>();
+    const push = (item: Track | null, source: 'user' | 'context') => {
+      if (!item || seen.has(item.id)) return;
+      seen.add(item.id);
+      out.push({ key: `${source}-${item.id}`, track: item, payload: { track: item, source } });
+    };
+    for (const t of earlierContextTracks) push(t, 'context');
+    if (track) push(track, 'context');
+    for (const t of userQueue) push(t, 'user');
+    for (const t of upcomingContextTracks) push(t, 'context');
+    return out;
+  }, [isCollectionContext, earlierContextTracks, track, userQueue, upcomingContextTracks]);
+
+  // Matching / recommended songs from other sources
+  const matchingGalleryItems = useMemo<GalleryTrackItem<{ track: Track; source: 'matching' }>[]>(() => {
+    const out: GalleryTrackItem<{ track: Track; source: 'matching' }>[] = [];
+    const seen = new Set<string>();
+    if (!isCollectionContext && track) {
+      seen.add(track.id);
+      out.push({ key: `match-cur-${track.id}`, track, payload: { track, source: 'matching' } });
+    } else if (track) {
+      seen.add(track.id);
+    }
+    for (const t of smartAutoplayTracks) {
+      if (!t || seen.has(t.id)) continue;
+      seen.add(t.id);
+      out.push({ key: `match-${t.id}`, track: t, payload: { track: t, source: 'matching' } });
+    }
+    return out;
+  }, [smartAutoplayTracks, track, isCollectionContext]);
+
+  const totalUpNextCount = isCollectionContext ? fullPlaylistGalleryItems.length : matchingGalleryItems.length;
   const safeDuration = Math.max(1, duration || track?.durationSec || 1);
   const progressPct = Math.max(0, Math.min(100, (currentTime / safeDuration) * 100));
   const activeIsEmbed = Boolean(streamSourceLabel && /fg only|embed/i.test(streamSourceLabel));
@@ -238,16 +297,33 @@ export function MobileNowPlayingSheet({
       },
     ];
 
+    const isInfoVisible = activeTab === 'info' || desktopSideTab === 'info';
+    const infoKey = `${track.id}-${isInfoVisible ? 'on' : 'off'}`;
+
     return (
       <div className="space-y-5 pb-6" data-testid="player-info-panel">
         {/* Track Identity Card */}
-        <div className="rounded-2xl border border-white/12 bg-[#17171b] p-4 flex items-center gap-3.5">
-          <div className="relative w-16 h-16 rounded-xl overflow-hidden border border-white/10 bg-[#1a1a1d] shrink-0">
+        <div className="rounded-2xl border border-white/10 bg-[#0d0d10] p-4 flex items-center gap-3.5">
+          <div className="relative w-16 h-16 rounded-xl overflow-hidden border border-white/10 bg-black shrink-0">
             <AlbumArt src={track.coverUrl} alt={track.album || track.title} sizes="64px" />
           </div>
           <div className="min-w-0 flex-1">
-            <h3 className="text-[15px] font-bold text-[#f5f4f0] truncate">{track.title}</h3>
-            <p className="text-[12.5px] text-[#c5c4be] truncate mt-0.5">{track.artist}</p>
+            <DecipherText
+              as="h3"
+              text={track.title}
+              triggerKey={infoKey}
+              durationMs={1080}
+              enabled={isInfoVisible}
+              className="text-[15px] font-normal text-[#f5f4f0] truncate"
+            />
+            <DecipherText
+              as="p"
+              text={track.artist}
+              triggerKey={infoKey}
+              durationMs={880}
+              enabled={isInfoVisible}
+              className="text-[12.5px] font-normal text-[#a6a5b0] truncate mt-0.5"
+            />
             <div className="flex items-center gap-2 flex-wrap mt-1.5">
               <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-mono text-[#f5f4f0]">
                 {formatTime(duration || track.durationSec || 0)}
@@ -265,19 +341,24 @@ export function MobileNowPlayingSheet({
         </div>
 
         {/* Credits & Release Metadata */}
-        <div className="rounded-2xl border border-white/12 bg-[#17171b] divide-y divide-white/10">
-          {metaRows.map((row) => {
+        <div className="rounded-2xl border border-white/10 bg-[#0d0d10] divide-y divide-white/8">
+          {metaRows.map((row, rowIdx) => {
             const Icon = row.icon;
             return (
               <div key={row.label} className="px-4 py-3 flex items-start gap-3">
                 <Icon className="w-4 h-4 text-[#f08b5f] shrink-0 mt-0.5" />
                 <div className="min-w-0 flex-1">
-                  <div className="text-[10.5px] uppercase tracking-[0.12em] text-[#9d9ca3] font-medium">
+                  <div className="text-[10.5px] uppercase tracking-[0.12em] text-[#8d8c94] font-normal">
                     {row.label}
                   </div>
-                  <div className="text-[13px] text-[#f5f4f0] font-medium mt-0.5 leading-snug break-words">
-                    {row.value}
-                  </div>
+                  <DecipherText
+                    as="div"
+                    text={row.value}
+                    triggerKey={`${infoKey}-${rowIdx}`}
+                    durationMs={Math.min(1220, 780 + rowIdx * 55)}
+                    enabled={isInfoVisible}
+                    className="text-[13px] text-[#e8e7e2] font-normal mt-0.5 leading-snug break-words"
+                  />
                 </div>
               </div>
             );
@@ -335,31 +416,183 @@ export function MobileNowPlayingSheet({
     );
   };
 
-  const renderQueuePanel = () => {
+  const renderQueuePanel = (galleryVisible: boolean) => {
     if (!track) return null;
+    const showingCollection = isCollectionContext && queueSourceTab === 'playlist';
+    const isListMode = queueViewMode === 'list';
+
     return (
-      <div className="rounded-2xl border border-white/12 bg-[#101013] p-4 pb-6" data-testid="player-queue-panel">
-        <SpotifyQueuePanel
-          currentTrack={track}
-          isPlaying={isPlaying}
-          queueSource={queueSource}
-          userQueue={userQueue}
-          upcomingContextTracks={upcomingContextTracks}
-          earlierContextTracks={earlierContextTracks}
-          smartAutoplayEnabled={smartAutoplayEnabled}
-          smartAutoplayTracks={smartAutoplayTracks}
-          smartAutoplayReasons={smartAutoplayReasons}
-          onToggleSmartAutoplay={onToggleSmartAutoplay}
-          onSelectTrack={onSelectTrack}
-          onPlayFromUserQueue={onPlayFromUserQueue}
-          onRemoveFromUserQueue={onRemoveFromUserQueue}
-          onReorderUserQueue={onReorderUserQueue}
-          onClearUserQueue={onClearUserQueue}
-          onRemoveFromContextQueue={onRemoveFromContextQueue}
-          onReorderContextQueue={onReorderContextQueue}
-          onAddToUserQueue={onAddToUserQueue}
-          onOpenArtist={onOpenArtist}
-        />
+      <div
+        className="flex flex-col items-center justify-between w-full h-full min-h-0 bg-black py-2 sm:py-4 gap-3"
+        data-testid="player-queue-panel"
+      >
+        {/* Top Row: Context-aware Source Tabs + 3D / List Queue Style Switch (3D is default) */}
+        <div className="shrink-0 w-full flex flex-col items-center gap-2 px-4 max-w-full">
+          <div className="flex items-center justify-center gap-2 flex-wrap max-w-full">
+            {!isListMode && (
+              <div
+                role="tablist"
+                aria-label="Queue source tabs"
+                className="flex items-center gap-1 p-1 rounded-full border border-white/10 bg-[#0a0a0c] max-w-full"
+              >
+                {isCollectionContext && (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={showingCollection}
+                    data-testid="queue-tab-playlist"
+                    onClick={() => setQueueSourceTab('playlist')}
+                    className={`h-8.5 px-4 rounded-full text-[12px] font-normal transition-colors cursor-pointer whitespace-nowrap max-w-[180px] truncate ${
+                      showingCollection
+                        ? 'bg-[#e9e8e3] text-[#09090b]'
+                        : 'text-[#8e8e96] hover:text-white'
+                    }`}
+                  >
+                    {collectionTabLabel} ({fullPlaylistGalleryItems.length})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={!showingCollection}
+                  data-testid="queue-tab-matching"
+                  onClick={() => setQueueSourceTab('matching')}
+                  className={`h-8.5 px-4 rounded-full text-[12px] font-normal transition-colors cursor-pointer whitespace-nowrap ${
+                    !showingCollection
+                      ? 'bg-[#e9e8e3] text-[#09090b]'
+                      : 'text-[#8e8e96] hover:text-white'
+                  }`}
+                >
+                  Matching Songs ({matchingGalleryItems.length})
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              data-testid={isListMode ? 'queue-fallback-3d-btn' : 'queue-view-mode-toggle'}
+              aria-label={isListMode ? 'Switch back to 3D queue view' : 'Switch to classic queue list view'}
+              title={isListMode ? 'Back to 3D Queue' : 'List View'}
+              onClick={() => setQueueViewMode((m) => (m === '3d' ? 'list' : '3d'))}
+              className={`h-10 px-3.5 rounded-full border inline-flex items-center gap-1.5 text-[12px] font-normal transition-colors cursor-pointer shrink-0 active:scale-95 ${
+                isListMode
+                  ? 'border-white/25 bg-[#e9e8e3] text-[#09090b] hover:bg-white'
+                  : 'border-white/12 bg-[#0a0a0c] text-[#c4c3ca] hover:text-white hover:border-white/25'
+              }`}
+            >
+              {isListMode ? (
+                <>
+                  <Layers className="w-3.5 h-3.5 shrink-0" />
+                  <span>3D Mode</span>
+                </>
+              ) : (
+                <>
+                  <List className="w-3.5 h-3.5 shrink-0" />
+                  <span>List</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          <div className="text-[10.5px] font-mono font-normal uppercase tracking-[0.14em] text-[#6d6d75] truncate max-w-full">
+            {isListMode
+              ? 'Classic list queue · tap 3D Mode to return'
+              : showingCollection
+                ? `${queueSource?.type === 'album' ? 'Full album' : 'Full playlist'} · includes earlier played`
+                : 'Recommended from other sources'}
+          </div>
+        </div>
+
+        {/* Full-page pure-black Queue Stage: 3D Cover Gallery (default) or Classic List View */}
+        {isListMode ? (
+          <div
+            data-testid="full-queue-list-view"
+            className="w-full flex-1 min-h-0 overflow-y-auto bg-black px-4 pb-8 pt-1"
+          >
+            <div className="max-w-xl mx-auto">
+              <SpotifyQueuePanel
+                currentTrack={track}
+                isPlaying={isPlaying}
+                userQueue={userQueue}
+                upcomingContextTracks={upcomingContextTracks}
+                earlierContextTracks={earlierContextTracks}
+                queueSource={queueSource}
+                smartAutoplayEnabled={smartAutoplayEnabled}
+                smartAutoplayTracks={smartAutoplayTracks}
+                smartAutoplayReasons={smartAutoplayReasons}
+                onToggleSmartAutoplay={onToggleSmartAutoplay}
+                onSelectTrack={onSelectTrack}
+                onPlayFromUserQueue={onPlayFromUserQueue}
+                onRemoveFromUserQueue={onRemoveFromUserQueue}
+                onReorderUserQueue={onReorderUserQueue}
+                onClearUserQueue={onClearUserQueue}
+                onRemoveFromContextQueue={onRemoveFromContextQueue}
+                onReorderContextQueue={onReorderContextQueue}
+                onAddToUserQueue={onAddToUserQueue}
+                onOpenArtist={onOpenArtist}
+                compact
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="w-full flex-1 min-h-0 overflow-hidden flex flex-col items-center justify-center bg-black">
+            {showingCollection ? (
+              <QueueCoverGallery3D
+                key="gallery-playlist"
+                items={fullPlaylistGalleryItems}
+                activeTrackId={track.id}
+                aspectRatio={1.34}
+                responsiveWidthPct={0.64}
+                minSize={192}
+                maxSize={286}
+                showCenteredTitle
+                realisticReflection
+                isPlaying={isPlaying}
+                isVisible={open && galleryVisible && showingCollection && !isListMode}
+                ariaLabel={`${collectionTabLabel} 3D cover gallery`}
+                testId="full-queue-cover-gallery"
+                onSelect={(picked) => {
+                  if (picked.source === 'user') onPlayFromUserQueue(picked.track);
+                  else onSelectTrack(picked.track);
+                }}
+              />
+            ) : matchingGalleryItems.length > 0 ? (
+              <QueueCoverGallery3D
+                key="gallery-matching"
+                items={matchingGalleryItems}
+                activeTrackId={track.id}
+                aspectRatio={1.34}
+                responsiveWidthPct={0.64}
+                minSize={192}
+                maxSize={286}
+                showCenteredTitle
+                realisticReflection
+                isPlaying={isPlaying}
+                isVisible={open && galleryVisible && !showingCollection && !isListMode}
+                ariaLabel="Matching songs 3D cover gallery"
+                testId="full-queue-matching-gallery"
+                onSelect={(picked) => {
+                  onSelectTrack(picked.track);
+                }}
+              />
+            ) : (
+              <div className="py-12 px-6 text-center space-y-3">
+                <p className="text-[13px] font-normal text-[#8b8b93]">
+                  {smartAutoplayEnabled
+                    ? 'No matching songs ready yet for this track.'
+                    : 'Matching songs are currently turned off.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={onToggleSmartAutoplay}
+                  className="h-9 px-4 rounded-full bg-[#e86f3f] text-[#111113] text-[12px] font-medium cursor-pointer active:scale-95 transition"
+                >
+                  {smartAutoplayEnabled ? 'Refresh Matching' : 'Enable Matching Songs'}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     );
   };
@@ -627,12 +860,18 @@ export function MobileNowPlayingSheet({
           transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
           data-testid="mobile-now-playing-sheet"
           style={adaptiveBackdrop.surfaceCssVars}
-          className="fixed inset-0 z-50 flex flex-col bg-[#0b0b0c] text-[#f5f4f0] overflow-hidden"
+          className={`fixed inset-0 z-50 flex flex-col text-[#f5f4f0] overflow-hidden ${
+            activeTab === 'player' ? 'bg-[#0b0b0c]' : 'bg-black lg:bg-[#0b0b0c]'
+          }`}
         >
-          {/* YT Music Android-style crisp upper cover art fading through an animated optical blur seam (not full screen, not full blur) */}
+          {/* Poster background image & audio wave show ONLY on the main home player view (never behind Queue, Lyrics, or Info) */}
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-            <div className="absolute inset-0 bg-[#0b0b0c]" />
-            <div className="absolute inset-x-0 top-0 lg:right-1/2">
+            <div className={`absolute inset-0 ${activeTab === 'player' ? 'bg-[#0b0b0c]' : 'bg-black'}`} />
+            <div
+              className={`absolute inset-x-0 top-0 lg:right-1/2 ${
+                activeTab === 'player' ? 'block' : 'hidden lg:block'
+              }`}
+            >
               <MusicCoverBackdrop
                 coverUrl={track.coverUrl}
                 alt={track.title}
@@ -642,11 +881,21 @@ export function MobileNowPlayingSheet({
                 testId="mobile-sheet-cover-art"
               />
             </div>
-            <ControllerAudioWaveBg
-              isPlaying={isPlaying}
-              getWaveFrame={getWaveFrame}
-              variant="sheet"
-            />
+            <div
+              className={`absolute inset-0 lg:right-1/2 ${
+                activeTab === 'player' ? 'block' : 'hidden lg:block'
+              }`}
+            >
+              {activeTab === 'player' && (
+                <ControllerAudioWaveBg
+                  isPlaying={isPlaying}
+                  getWaveFrame={getWaveFrame}
+                  variant="sheet"
+                />
+              )}
+            </div>
+            {/* Solid pure black backing strictly behind the desktop right side panes (Lyrics / Queue / Info) */}
+            <div className="hidden lg:block absolute inset-y-0 left-1/2 right-0 bg-black" />
           </div>
 
           {/* Top Bar */}
@@ -693,7 +942,11 @@ export function MobileNowPlayingSheet({
           </div>
 
           {/* Main Body — Desktop Split / Mobile Tabbed (NO scroll-past-cover needed!) */}
-          <div className="relative z-10 flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[minmax(360px,460px)_1fr] lg:gap-8 px-4 lg:px-10 max-w-6xl w-full mx-auto overflow-hidden">
+          <div
+            className={`relative z-10 flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[minmax(360px,460px)_1fr] lg:gap-8 lg:px-10 max-w-6xl w-full mx-auto overflow-hidden ${
+              activeTab === 'queue' ? 'px-0' : 'px-4'
+            }`}
+          >
             {/* LEFT / MOBILE PLAYER STAGE */}
             <div
               className={`min-h-0 flex-1 flex flex-col justify-between pb-2 lg:pb-6 overflow-y-auto no-scrollbar ${
@@ -712,9 +965,15 @@ export function MobileNowPlayingSheet({
 
             {/* MOBILE NON-PLAYER TABS (Lyrics / Queue / Info) */}
             {activeTab !== 'player' && (
-              <div className="lg:hidden flex-1 min-h-0 overflow-y-auto no-scrollbar pt-2 pb-4">
+              <div
+                className={
+                  activeTab === 'queue'
+                    ? 'lg:hidden flex-1 min-h-0 flex flex-col overflow-hidden'
+                    : 'lg:hidden flex-1 min-h-0 overflow-y-auto no-scrollbar pt-2 pb-4'
+                }
+              >
                 {activeTab === 'lyrics' && renderLyricsPanel()}
-                {activeTab === 'queue' && renderQueuePanel()}
+                {activeTab === 'queue' && renderQueuePanel(activeTab === 'queue')}
                 {activeTab === 'info' && renderInfoPanel()}
               </div>
             )}
@@ -749,7 +1008,13 @@ export function MobileNowPlayingSheet({
                 })}
               </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto rounded-2xl border border-white/12 bg-[#0e0e11] p-2">
+              <div
+                className={
+                  desktopSideTab === 'queue'
+                    ? 'flex-1 min-h-0 flex flex-col overflow-hidden'
+                    : 'flex-1 min-h-0 overflow-y-auto rounded-2xl border border-white/12 bg-[#0e0e11] p-2'
+                }
+              >
                 {desktopSideTab === 'lyrics' && (
                   <DesktopSyncedLyricsPane
                     track={track}
@@ -762,14 +1027,18 @@ export function MobileNowPlayingSheet({
                     onRetryLyrics={onRetryLyrics}
                   />
                 )}
-                {desktopSideTab === 'queue' && renderQueuePanel()}
+                {desktopSideTab === 'queue' && renderQueuePanel(desktopSideTab === 'queue')}
                 {desktopSideTab === 'info' && renderInfoPanel()}
               </div>
             </div>
           </div>
 
           {/* MOBILE BOTTOM PILL NAVIGATION BAR INSIDE MUSIC CONTROLLER */}
-          <div className="lg:hidden relative z-20 px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] shrink-0 bg-[#0b0b0c] border-t border-white/10">
+          <div
+            className={`lg:hidden relative z-20 px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] shrink-0 border-t border-white/10 ${
+              activeTab === 'player' ? 'bg-[#0b0b0c]' : 'bg-black'
+            }`}
+          >
             <div
               role="tablist"
               aria-label="Music controller views"
