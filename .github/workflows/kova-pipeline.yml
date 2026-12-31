@@ -105,6 +105,7 @@ jobs:
       win_setup_file_name: ${{ steps.meta.outputs.win_setup_file_name }}
       win_portable_file_name: ${{ steps.meta.outputs.win_portable_file_name }}
       linux_deb_file_name: ${{ steps.meta.outputs.linux_deb_file_name }}
+      keystore_bootstrapped: ${{ steps.ks_bootstrap.outputs.bootstrapped || 'false' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -245,10 +246,83 @@ jobs:
             echo "- Release tag: \`${TAG}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Check if automatic permanent keystore bootstrap is needed
+        id: ks_check
+        env:
+          HAS_KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          HAS_PAT: ${{ secrets.KEYSTORE_SETUP_PAT != '' }}
+        run: |
+          set -euo pipefail
+          if [ "$HAS_KS" != "true" ] && [ "$HAS_PAT" = "true" ]; then
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Java 17 for automatic keystore bootstrap
+        if: steps.ks_check.outputs.needed == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Automatically generate & save permanent Android keystore
+        id: ks_bootstrap
+        if: steps.ks_check.outputs.needed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.KEYSTORE_SETUP_PAT }}
+          GH_REPO: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          WORK_DIR="$(mktemp -d)"
+          trap 'rm -rf "$WORK_DIR"' EXIT
+
+          KEY_ALIAS="kova"
+          STORE_PASS="$(openssl rand -base64 24 | tr -d '\n' | tr '+/' '-_' | tr -d '=')"
+          KEY_PASS="$STORE_PASS"
+          KS_PATH="$WORK_DIR/kova-release.keystore"
+
+          echo "::add-mask::$STORE_PASS"
+          echo "::add-mask::$KEY_PASS"
+
+          keytool -genkeypair -noprompt -storetype PKCS12 \
+            -keystore "$KS_PATH" \
+            -alias "$KEY_ALIAS" \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "$STORE_PASS" \
+            -keypass "$KEY_PASS" \
+            -dname "CN=KOVA, OU=Studio, O=xeno, L=Global, S=Global, C=US"
+
+          KS_B64="$(base64 < "$KS_PATH" | tr -d '\n\r\t ')"
+          echo "::add-mask::$KS_B64"
+
+          printf '%s' "$KS_B64" | gh secret set ANDROID_KEYSTORE_BASE64 --repo "$GH_REPO"
+          printf '%s' "$STORE_PASS" | gh secret set ANDROID_KEYSTORE_PASSWORD --repo "$GH_REPO"
+          printf '%s' "$KEY_ALIAS" | gh secret set ANDROID_KEY_ALIAS --repo "$GH_REPO"
+          printf '%s' "$KEY_PASS" | gh secret set ANDROID_KEY_PASSWORD --repo "$GH_REPO"
+
+          FP_OUT="$(keytool -list -v -keystore "$KS_PATH" -alias "$KEY_ALIAS" -storepass "$STORE_PASS")"
+          SHA1_FP="$(printf '%s\n' "$FP_OUT" | sed -nE 's/^[[:space:]]*SHA1:[[:space:]]*//p' | head -n 1)"
+          SHA256_FP="$(printf '%s\n' "$FP_OUT" | sed -nE 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -n 1)"
+
+          {
+            echo "### Permanent Android Keystore Created Automatically"
+            echo "Saved all 4 signing secrets to **${GH_REPO}** without exposing private keys in logs."
+            echo "- **SHA-1**: \`${SHA1_FP}\`"
+            echo "- **SHA-256**: \`${SHA256_FP}\`"
+            echo "Add both public fingerprints to Firebase Console for \`com.xeno.kova\` and \`com.xeno.kova.beta\`."
+            echo "Re-running KOVA Unified Pipeline automatically now with \`persistentKeystore: true\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "bootstrapped=true" >> "$GITHUB_OUTPUT"
+          gh workflow run kova-pipeline.yml --repo "$GH_REPO" --ref "$REF_NAME" -f build_apk=true -f build_beta_apk=true -f publish_release=true
+
   # Stage 2: Verify, yt-dlp + aria2c tools, Windows/Linux installers & Signed Android APK (all inline)
   verify-quality:
     name: Stage 2 · TypeCheck, Unit Tests & Lint
     needs: [reset-bun-lock]
+    if: ${{ needs.reset-bun-lock.outputs.keystore_bootstrapped != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
