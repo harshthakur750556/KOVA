@@ -24,6 +24,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 import {
+  assertFirebaseConfigured,
   getFirebaseAuth,
   getGoogleProvider,
   registerWithEmailVault,
@@ -113,9 +114,10 @@ function AppLoginContent() {
     setGoogleBusy(true);
     setError(null);
     setStatusMessage(null);
-    const authInstance = getFirebaseAuth();
-    const provider = getGoogleProvider();
     try {
+      assertFirebaseConfigured();
+      const authInstance = getFirebaseAuth();
+      const provider = getGoogleProvider();
       const result = await signInWithPopup(authInstance, provider);
       if (mode === 'web') {
         const oauthCred = GoogleAuthProvider.credentialFromResult(result);
@@ -131,7 +133,11 @@ function AppLoginContent() {
       }
     } catch (err) {
       const code = (err as { code?: string })?.code || '';
-      if (code === 'auth/unauthorized-domain') {
+      if (code === 'auth/missing-config' || code === 'auth/invalid-api-key') {
+        setError(
+          'Cloud sign-in is not configured in this build. Set the NEXT_PUBLIC_FIREBASE_* environment variables in your build/hosting settings and rebuild.',
+        );
+      } else if (code === 'auth/unauthorized-domain') {
         const host = typeof window !== 'undefined' ? window.location?.hostname : 'this domain';
         setError(
           `Domain "${host}" is not authorized in Firebase Auth. Add it under Firebase Console → Authentication → Settings → Authorized domains.`,
@@ -186,7 +192,11 @@ function AppLoginContent() {
       }
     } catch (err) {
       const code = (err as { code?: string })?.code || '';
-      if (code === 'auth/operation-not-allowed') {
+      if (code === 'auth/missing-config' || code === 'auth/invalid-api-key') {
+        setError(
+          'Cloud sign-in is not configured in this build. Set the NEXT_PUBLIC_FIREBASE_* environment variables in your build/hosting settings and rebuild.',
+        );
+      } else if (code === 'auth/operation-not-allowed') {
         setError('Email/Password sign-in is not yet enabled in Firebase Console. Enable it under Authentication → Sign-in method.');
       } else {
         setError(

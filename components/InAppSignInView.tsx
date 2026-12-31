@@ -43,6 +43,13 @@ function formatFirebaseAuthError(err: unknown): { message: string; needsEmailPro
   const code = (err as { code?: string })?.code || '';
   const raw = err instanceof Error ? err.message : String(err || 'Authentication failed.');
 
+  if (code === 'auth/missing-config' || code === 'auth/invalid-api-key' || /auth\/invalid-api-key/i.test(raw)) {
+    return {
+      needsEmailProviderSetup: false,
+      message:
+        'Cloud sign-in is not configured in this build. Add your NEXT_PUBLIC_FIREBASE_* variables to your hosting/GitHub build secrets and rebuild to enable login.',
+    };
+  }
   if (code === 'auth/operation-not-allowed') {
     return {
       needsEmailProviderSetup: true,

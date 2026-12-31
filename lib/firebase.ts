@@ -107,8 +107,19 @@ export interface FirestoreConnectionCheckResult {
   permissionDeniedReachable?: boolean;
 }
 
+export function assertFirebaseConfigured(): void {
+  if (!hasFirebaseConfig()) {
+    const err = new Error(
+      'Cloud sign-in is not configured in this build. Set the NEXT_PUBLIC_FIREBASE_* environment variables in your build/hosting settings and rebuild to enable login.',
+    ) as Error & { code?: string };
+    err.code = 'auth/missing-config';
+    throw err;
+  }
+}
+
 export function getFirebaseApp(): FirebaseApp {
   if (!cachedApp) {
+    assertFirebaseConfigured();
     cachedApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
   }
   return cachedApp;
@@ -364,6 +375,7 @@ export async function signInWithGoogleCredentialToken(rawInput: string): Promise
   if (!creds.idToken && !creds.accessToken) {
     throw new Error('No Google credential token was included.');
   }
+  assertFirebaseConfigured();
   const credential = GoogleAuthProvider.credential(creds.idToken || null, creds.accessToken || null);
   const res = await signInWithCredential(getFirebaseAuth(), credential);
   return res.user;
@@ -465,6 +477,7 @@ export async function signInWithEmailVault(email: string, password: string): Pro
   if (typeof window === 'undefined') {
     throw new Error('Sign-in is only available in the interactive app.');
   }
+  assertFirebaseConfigured();
   const res = await signInWithEmailAndPassword(getFirebaseAuth(), email.trim(), password);
   return res.user;
 }
@@ -477,6 +490,7 @@ export async function registerWithEmailVault(
   if (typeof window === 'undefined') {
     throw new Error('Account creation is only available in the interactive app.');
   }
+  assertFirebaseConfigured();
   const res = await createUserWithEmailAndPassword(getFirebaseAuth(), email.trim(), password);
   const cleanName = (displayName || '').trim();
   if (cleanName) {
@@ -491,6 +505,7 @@ export async function registerWithEmailVault(
 
 export async function sendPasswordResetVault(email: string): Promise<void> {
   if (typeof window === 'undefined') return;
+  assertFirebaseConfigured();
   await sendPasswordResetEmail(getFirebaseAuth(), email.trim());
 }
 
@@ -498,6 +513,7 @@ export async function signInWithGoogleBrowserHandoff(): Promise<User | null> {
   if (typeof window === 'undefined') {
     throw new Error('Google sign-in is only available in the interactive app.');
   }
+  assertFirebaseConfigured();
   const signals = readBrowserPlatformSignals();
   const runtimeKind = getAppRuntimeKind(signals);
   const win = window as unknown as KovaNativeBridgeWindow;
@@ -596,6 +612,7 @@ export async function signInWithGoogleVault(): Promise<User | null> {
   if (typeof window === 'undefined') {
     throw new Error('Google sign-in is only available in the interactive app.');
   }
+  assertFirebaseConfigured();
 
   const signals = readBrowserPlatformSignals();
   const runtimeKind = getAppRuntimeKind(signals);
@@ -679,6 +696,7 @@ export async function signOutVault(): Promise<void> {
   } catch {
     /* ignore */
   }
+  if (!hasFirebaseConfig()) return;
   await signOut(getFirebaseAuth());
 }
 

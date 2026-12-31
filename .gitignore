@@ -8,7 +8,6 @@ coverage/
 .open-next/
 .wrangler/
 cloudflare-env.d.ts
-firebase-applet-config.json
 firebase-debug.log
 firestore-debug.log
 ui-debug.log
