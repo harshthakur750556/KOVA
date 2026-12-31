@@ -507,7 +507,10 @@ export function FeaturesShowcaseModal({
       : true;
 
   const publicFeatures = useMemo(
-    () => evaluation.entries.filter((f) => f.category !== 'developer'),
+    () =>
+      evaluation.entries.filter(
+        (f) => f.category !== 'developer' && f.id !== 'creator_admin_console',
+      ),
     [evaluation.entries],
   );
 
@@ -575,7 +578,7 @@ export function FeaturesShowcaseModal({
             </button>
           </div>
 
-          {/* Live Telemetry Pulse Pills */}
+          {/* Live Runtime Status Pills */}
           <div className="flex flex-wrap items-center gap-2 text-[10.5px] font-mono">
             <span className="px-2.5 py-1 rounded-full bg-emerald-500/12 border border-emerald-400/25 text-emerald-400 inline-flex items-center gap-1.5">
               <Activity className="w-3 h-3" />

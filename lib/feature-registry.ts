@@ -252,11 +252,11 @@ export const FEATURE_REGISTRY: readonly FeatureRegistryEntry[] = [
   },
   {
     id: 'rbac_roles',
-    name: 'Role-Based Access Control (Member / VIP / Admin)',
+    name: 'Role-Based Access Control',
     category: 'sync_auth',
     channel: 'stable_and_beta',
     platforms: ['web', 'desktop', 'android'],
-    description: 'Enforces Creator Admin Console and Chosen Circle permissions cleanly across UI and Firestore rules.',
+    description: 'Enforces member and Chosen Circle permissions cleanly across the app and Firestore rules.',
   },
   // UI & Themes
   {
@@ -293,14 +293,6 @@ export const FEATURE_REGISTRY: readonly FeatureRegistryEntry[] = [
     channel: 'stable_and_beta',
     platforms: ['web', 'desktop', 'android'],
     description: 'Shared music presence, track recommendations, and real-time member finder.',
-  },
-  {
-    id: 'creator_admin_console',
-    name: 'Creator Admin Console & Analytics',
-    category: 'community',
-    channel: 'stable_and_beta',
-    platforms: ['web', 'desktop', 'android'],
-    description: 'Admin operational dashboard at `/admin` for member management and feedback review.',
   },
   {
     id: 'dual_release_distribution',

@@ -24,12 +24,12 @@
   </line>
   <polygon points="326,104 338,110 326,116" fill="#e86f3f"/>
 
-  <!-- Node 2: Edge Shield & Analytics -->
+  <!-- Node 2: Edge Shield -->
   <rect x="342" y="46" width="248" height="128" rx="18" fill="url(#card)" stroke="#defc5d" stroke-opacity="0.55" stroke-width="1.5"/>
   <text x="364" y="82" class="h">Cloudflare Edge Layer</text>
   <text x="364" y="108" class="p">• Anti-Bot &amp; Rate Shield</text>
-  <text x="364" y="128" class="p">• Daily Visitor Analytics</text>
-  <text x="364" y="148" class="p">• Security Headers &amp; CORS</text>
+  <text x="364" y="128" class="p">• Strict CSP &amp; Security</text>
+  <text x="364" y="148" class="p">• Fast Edge Routing</text>
 
   <!-- Animated Link 2 -->
   <line x1="595" y1="110" x2="649" y2="110" stroke="#defc5d" stroke-width="2.5" stroke-dasharray="6 6">
