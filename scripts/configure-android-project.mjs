@@ -33,15 +33,30 @@ for (const d of densities) {
   }
 }
 
-// 2. Configure pure black adaptive icon background & v26 adaptive icon XML
+// 2. Configure sunrise-to-sky pastel adaptive icon background & v26 adaptive icon XML
 const valuesDir = path.join(resDir, 'values');
 fs.mkdirSync(valuesDir, { recursive: true });
 fs.writeFileSync(
   path.join(valuesDir, 'ic_launcher_background.xml'),
   `<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#000000</color>
+    <color name="ic_launcher_background">#FDD8BE</color>
 </resources>
+`,
+);
+const drawableBaseDir = path.join(resDir, 'drawable');
+fs.mkdirSync(drawableBaseDir, { recursive: true });
+fs.writeFileSync(
+  path.join(drawableBaseDir, 'ic_launcher_sunrise_bg.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient
+        android:angle="270"
+        android:startColor="#FDD8BE"
+        android:centerColor="#E6EAEC"
+        android:endColor="#BFE1F8"
+        android:type="linear" />
+</shape>
 `,
 );
 
@@ -81,14 +96,14 @@ const anyDpiDir = path.join(resDir, 'mipmap-anydpi-v26');
 fs.mkdirSync(anyDpiDir, { recursive: true });
 const adaptiveXml = `<?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/ic_launcher_background"/>
+    <background android:drawable="@drawable/ic_launcher_sunrise_bg"/>
     <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
 </adaptive-icon>
 `;
 fs.writeFileSync(path.join(anyDpiDir, 'ic_launcher.xml'), adaptiveXml);
 fs.writeFileSync(path.join(anyDpiDir, 'ic_launcher_round.xml'), adaptiveXml);
 
-// 3. Copy sharp KOVA dark splash screen into drawable folders
+// 3. Copy sharp KOVA sunrise splash screen into drawable folders
 const splashSrc = path.join(iconsSrcDir, 'splash.png');
 if (fs.existsSync(splashSrc)) {
   const drawableDirs = [

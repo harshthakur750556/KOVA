@@ -107,10 +107,37 @@ const KOVA_LOGO_VOXELS = [
   { col: 2, row: 7, accent: true },
 ];
 
+const SUNRISE_STOPS = [
+  { t: 0.0, r: 253, g: 216, b: 190 }, // #fdd8be soft warm peach
+  { t: 0.28, r: 250, g: 226, b: 209 }, // #fae2d1 apricot cream
+  { t: 0.52, r: 230, g: 234, b: 236 }, // #e6eaec neutral mist
+  { t: 0.76, r: 208, g: 231, b: 246 }, // #d0e7f6 powder sky
+  { t: 1.0, r: 191, g: 225, b: 248 }, // #bfe1f8 pastel sky blue
+];
+
+function sampleSunriseGradient(tNorm) {
+  const t = Math.max(0, Math.min(1, tNorm));
+  for (let i = 0; i < SUNRISE_STOPS.length - 1; i++) {
+    const a = SUNRISE_STOPS[i];
+    const b = SUNRISE_STOPS[i + 1];
+    if (t >= a.t && t <= b.t) {
+      const u = (t - a.t) / Math.max(1e-6, b.t - a.t);
+      return [
+        a.r + (b.r - a.r) * u,
+        a.g + (b.g - a.g) * u,
+        a.b + (b.b - a.b) * u,
+      ];
+    }
+  }
+  const last = SUNRISE_STOPS[SUNRISE_STOPS.length - 1];
+  return [last.r, last.g, last.b];
+}
+
 function renderKovaIconRgba(width, height, options = {}) {
   const {
-    shape = 'square', // 'square' | 'round' | 'foreground'
-    paddingRatio = 0.14,
+    shape = 'square', // 'square' | 'round' | 'foreground' | 'fullbleed'
+    paddingRatio = 0.1,
+    cornerRadiusRatio = 0.2,
   } = options;
 
   const rgba = Buffer.alloc(width * height * 4);
@@ -118,41 +145,64 @@ function renderKovaIconRgba(width, height, options = {}) {
   const cxBg = width / 2;
   const cyBg = height / 2;
 
-  // 1. Background fill
+  // 1. Background fill: soft pastel sunrise-to-sky vertical linear gradient
   if (shape !== 'foreground') {
-    const bgRadius = shape === 'round' ? minDim / 2 : minDim * 0.2;
+    const bgRadius =
+      shape === 'fullbleed' ? 0 : shape === 'round' ? minDim / 2 : minDim * cornerRadiusRatio;
     const halfW = width / 2;
     const halfH = height / 2;
     for (let y = 0; y < height; y++) {
+      const [br, bg, bb] = sampleSunriseGradient((y + 0.5) / height);
       for (let x = 0; x < width; x++) {
         let cov = 1;
         if (shape === 'round') {
           const d = Math.hypot(x + 0.5 - cxBg, y + 0.5 - cyBg) - (minDim / 2 - 0.5);
           cov = Math.max(0, Math.min(1, 0.5 - d));
-        } else if (width === height && bgRadius > 0) {
+        } else if (bgRadius > 0) {
           const d = roundedRectSdf(x + 0.5, y + 0.5, cxBg, cyBg, halfW - 0.25, halfH - 0.25, bgRadius);
           cov = Math.max(0, Math.min(1, 0.5 - d));
         }
         if (cov > 0) {
-          setPixelBlend(rgba, width, height, x, y, 5, 6, 10, cov);
+          setPixelBlend(rgba, width, height, x, y, br, bg, bb, cov);
         }
       }
     }
   }
 
-  // 2. Render 16 crisp anti-aliased rounded voxel blocks
+  // 2. Render 16 crisp sculpted rounded squircle blocks with soft shadow & inner rim
   const availH = minDim * (1 - paddingRatio * 2);
   const cell = availH / 8;
-  const blockSize = cell * 0.84;
+  const blockSize = cell * 0.8;
   const halfBlock = blockSize / 2;
-  const cornerR = Math.max(1, blockSize * 0.24);
+  const cornerR = Math.max(1, blockSize * 0.23);
   const gridLeft = cxBg - cell * 2;
   const gridTop = cyBg - cell * 4;
+  const shadowOffY = Math.max(0.6, blockSize * 0.06);
+  const shadowBlur = Math.max(1.0, blockSize * 0.14);
+  const borderW = Math.max(0.6, blockSize * 0.045);
 
   for (const v of KOVA_LOGO_VOXELS) {
     const bx = gridLeft + (v.col + 0.5) * cell;
     const by = gridTop + (v.row + 0.5) * cell;
-    const [r, g, b] = v.accent ? [255, 98, 26] : [255, 255, 255];
+
+    // Soft ambient shadow behind each tile
+    if (shape !== 'foreground' && width >= 32) {
+      const sx0 = Math.max(0, Math.floor(bx - halfBlock - shadowBlur * 1.6));
+      const sx1 = Math.min(width - 1, Math.ceil(bx + halfBlock + shadowBlur * 1.6));
+      const sy0 = Math.max(0, Math.floor(by + shadowOffY - halfBlock - shadowBlur * 1.4));
+      const sy1 = Math.min(height - 1, Math.ceil(by + shadowOffY + halfBlock + shadowBlur * 1.8));
+      for (let y = sy0; y <= sy1; y++) {
+        for (let x = sx0; x <= sx1; x++) {
+          const sd = roundedRectSdf(x + 0.5, y + 0.5, bx, by + shadowOffY, halfBlock * 0.98, halfBlock * 0.98, cornerR);
+          if (sd > shadowBlur * 1.8) continue;
+          const t = Math.max(0, sd / shadowBlur);
+          const sa = (v.accent ? 0.2 : 0.15) * Math.exp(-t * t * 1.45);
+          if (sa > 0.004) {
+            setPixelBlend(rgba, width, height, x, y, v.accent ? 156 : 112, v.accent ? 84 : 98, v.accent ? 52 : 88, sa);
+          }
+        }
+      }
+    }
 
     const x0 = Math.max(0, Math.floor(bx - halfBlock - 2));
     const x1 = Math.min(width - 1, Math.ceil(bx + halfBlock + 2));
@@ -160,10 +210,21 @@ function renderKovaIconRgba(width, height, options = {}) {
     const y1 = Math.min(height - 1, Math.ceil(by + halfBlock + 2));
 
     for (let y = y0; y <= y1; y++) {
+      const vy = Math.max(0, Math.min(1, (y + 0.5 - (by - halfBlock)) / Math.max(1, blockSize)));
+      const [fr, fg, fb] = v.accent
+        ? [251 - 6 * vy, 160 - 22 * vy, 110 - 26 * vy] // #fba06e -> #f58a54
+        : [255 - 7 * vy, 255 - 11 * vy, 255 - 15 * vy]; // #ffffff -> #f8f4f0
+      const [er, eg, eb] = v.accent ? [233, 125, 72] : [235, 228, 221];
+
       for (let x = x0; x <= x1; x++) {
         const d = roundedRectSdf(x + 0.5, y + 0.5, bx, by, halfBlock, halfBlock, cornerR);
         const cov = Math.max(0, Math.min(1, 0.5 - d));
         if (cov > 0) {
+          const isRim = d > -borderW && width >= 32;
+          const rimMix = isRim ? Math.max(0, Math.min(1, (d + borderW) / borderW)) * 0.85 : 0;
+          const r = fr + (er - fr) * rimMix;
+          const g = fg + (eg - fg) * rimMix;
+          const b = fb + (eb - fb) * rimMix;
           setPixelBlend(rgba, width, height, x, y, r, g, b, cov);
         }
       }
@@ -903,9 +964,29 @@ function renderTilesPreviewRgba(width = 640, height = 520) {
 }
 
 writePng(path.join(androidDir, 'splash.png'), 720, 1280, {
-  shape: 'square',
-  paddingRatio: 0.34,
+  shape: 'fullbleed',
+  paddingRatio: 0.22,
 });
+
+// 3. Public web/PWA icons, Apple Touch Icon & Favicon matching the new sunrise logo
+const publicDir = path.join(rootDir, 'public');
+writePng(path.join(publicDir, 'pwa-192x192.png'), 192, 192, {
+  shape: 'fullbleed',
+  paddingRatio: 0.1,
+});
+writePng(path.join(publicDir, 'pwa-512x512.png'), 512, 512, {
+  shape: 'fullbleed',
+  paddingRatio: 0.1,
+});
+writePng(path.join(publicDir, 'pwa-maskable-512x512.png'), 512, 512, {
+  shape: 'fullbleed',
+  paddingRatio: 0.18,
+});
+writePng(path.join(publicDir, 'apple-touch-icon.png'), 180, 180, {
+  shape: 'fullbleed',
+  paddingRatio: 0.1,
+});
+fs.writeFileSync(path.join(publicDir, 'favicon.ico'), buildMultiResIco(icoEntries));
 
 const nodpiDir = path.join(androidDir, 'drawable-nodpi');
 fs.mkdirSync(nodpiDir, { recursive: true });
@@ -915,7 +996,7 @@ fs.writeFileSync(path.join(nodpiDir, 'kova_turntable_art_default.png'), encodePn
 fs.writeFileSync(path.join(nodpiDir, 'kova_tiles_art_default.png'), encodePngRgba(480, 340, renderTilesArtRgba(480, 340)));
 
 console.log(
-  `Generated KOVA desktop (.ico, .png, Linux icon set), Android adaptive icons${isBetaClone ? ' (BETA CLONE BADGE)' : ''}, Turntable & Tiles previews and default artworks in build/icons/.`,
+  `Generated new sunrise KOVA web/PWA icons, desktop (.ico, .png, Linux icon set), Android adaptive icons${isBetaClone ? ' (BETA CLONE BADGE)' : ''}, splash & widget assets.`,
 );
 
 
