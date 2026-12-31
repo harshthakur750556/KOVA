@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kova-audio-vault-v8';
+const CACHE_NAME = 'kova-audio-vault-v9';
 const APP_SHELL = [
   '/',
   '/manifest.webmanifest',
