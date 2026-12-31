@@ -597,6 +597,7 @@ export function MobileNowPlayingSheet({
               onChangeCount={onSetRepeatCount}
               onClose={() => setRepeatPopoverOpen(false)}
               align="right"
+              placement="sheet"
             />
           )}
         </div>

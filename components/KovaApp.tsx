@@ -182,6 +182,7 @@ import { FloatingWidget } from './FloatingWidget';
 import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
 import {
   buildWidgetStateSnapshot,
+  consumeAndroidPendingResumeSnapshot,
   getAndroidWidgetPlaybackSnapshot,
   getWidgetAndroidBridge,
   getWidgetElectronBridge,
@@ -493,6 +494,7 @@ export function KovaApp() {
   const engineRef = useRef<KovaAudioEngine | null>(null);
   const daemonRef = useRef<KovaBackgroundDaemon | null>(null);
   const lastAppPlaybackActionAtRef = useRef<number>(0);
+  const pendingWidgetSyncRef = useRef<AndroidWidgetPlaybackSnapshot | null>(null);
   const historyClearedAtRef = useRef<number>(0);
   const deviceIdRef = useRef<string>('');
   const localPlaybackSavedAtRef = useRef<number>(0);
@@ -4816,6 +4818,8 @@ export function KovaApp() {
           ? activeQueueRef.current
           : tracksRef.current;
 
+      const canUseIndexFallback =
+        !snap.playlistId || playlistsRef.current.some((p) => p.id === snap.playlistId);
       const matched =
         (snap.currentTrackId && tracksRef.current.find((t) => t.id === snap.currentTrackId)) ||
         tracksRef.current.find(
@@ -4824,8 +4828,15 @@ export function KovaApp() {
             t.title.toLowerCase() === snap.title.toLowerCase() &&
             (!snap.artist || t.artist.toLowerCase().includes(snap.artist.toLowerCase())),
         ) ||
-        ordered[snap.currentIndex] ||
+        (canUseIndexFallback ? ordered[snap.currentIndex] : null) ||
         null;
+
+      // On cold start, tracks/playlists from storage or Firestore may not be ready yet.
+      // Preserve the incoming widget snapshot so we replay it as soon as the catalog hydrates.
+      if (!matched && (snap.headlessActive || snap.stoppedOnResume) && (snap.currentTrackId || snap.title)) {
+        pendingWidgetSyncRef.current = snap;
+        return;
+      }
 
       const decision = shouldApplyWidgetSyncSnapshot({
         snapshot: snap,
@@ -4857,21 +4868,45 @@ export function KovaApp() {
         return;
       }
 
+      if (pendingWidgetSyncRef.current) {
+        pendingWidgetSyncRef.current = null;
+      }
+
       const seekSec = Math.max(0, snap.positionSec || 0);
       const wantsPlay = Boolean(snap.isPlaying || (snap.stoppedOnResume && snap.playIntent));
-      if (decision.switchTrack) {
-        if (pl) {
-          setActivePlaylistId((prev) => (prev === pl.id ? prev : pl.id));
+      const matchedExplicitPlaylist =
+        snap.playlistId ? playlistsRef.current.find((p) => p.id === snap.playlistId) || null : null;
+      const currentPlId =
+        queueSourceRef.current.type === 'playlist' ? queueSourceRef.current.playlistId : null;
+      const playlistNeedsSync = Boolean(
+        matchedExplicitPlaylist && matchedExplicitPlaylist.id !== currentPlId,
+      );
+      if (decision.switchTrack || playlistNeedsSync) {
+        const targetPl = matchedExplicitPlaylist || pl;
+        if (targetPl) {
+          setActivePlaylistId((prev) => (prev === targetPl.id ? prev : targetPl.id));
         }
-        setCurrentTrackId(matched.id);
-        currentTrackIdRef.current = matched.id;
         if (ordered.length > 0) {
-          setActiveQueue(ordered);
-          activeQueueRef.current = ordered;
-          if (pl) {
-            setQueueSource({ type: 'playlist', playlistId: pl.id, label: pl.name });
+          const plTracks = matchedExplicitPlaylist
+            ? matchedExplicitPlaylist.trackIds.map((id) => map.get(id)).filter((t): t is Track => Boolean(t))
+            : ordered;
+          const nextQueue = plTracks.length > 0 ? plTracks : ordered;
+          setActiveQueue(nextQueue);
+          activeQueueRef.current = nextQueue;
+          if (targetPl) {
+            const nextSource: QueueSourceInfo = {
+              type: 'playlist',
+              playlistId: targetPl.id,
+              label: targetPl.name,
+            };
+            setQueueSource(nextSource);
+            queueSourceRef.current = nextSource;
           }
         }
+      }
+      if (decision.switchTrack) {
+        setCurrentTrackId(matched.id);
+        currentTrackIdRef.current = matched.id;
       }
       if (decision.applyPlayState) {
         setIsPlaying(wantsPlay);
@@ -4929,12 +4964,12 @@ export function KovaApp() {
       daemonRef.current?.clearNativeHandoff();
       if (!detail?.stoppedOnResume) {
         engineRef.current?.onForegroundResume();
-        applyWidgetSyncSnapshot(getAndroidWidgetPlaybackSnapshot());
       }
+      applyWidgetSyncSnapshot(consumeAndroidPendingResumeSnapshot() || getAndroidWidgetPlaybackSnapshot());
     };
     const onWidgetStateSync = (ev: Event) => {
       const detail = (ev as CustomEvent<AndroidWidgetPlaybackSnapshot>).detail;
-      applyWidgetSyncSnapshot(detail || getAndroidWidgetPlaybackSnapshot());
+      applyWidgetSyncSnapshot(detail || consumeAndroidPendingResumeSnapshot() || getAndroidWidgetPlaybackSnapshot());
     };
     const onWidgetCyclePlaylistEvent = () => {
       handleCycleWidgetPlaylist();
@@ -4976,21 +5011,39 @@ export function KovaApp() {
       }
     };
     const onWidgetPlayIndex = (ev: Event) => {
-      const idx = (ev as CustomEvent<{ index?: number }>).detail?.index;
+      const detail = (
+        ev as CustomEvent<{ index?: number; trackId?: string; playlistId?: string } | undefined>
+      ).detail;
+      const idx = detail?.index;
       if (typeof idx !== 'number' || idx < 0) return;
+      const explicitPlId = detail?.playlistId || '';
+      const explicitTrackId = detail?.trackId || '';
       const activePlId = queueSourceRef.current.type === 'playlist' ? queueSourceRef.current.playlistId : null;
-      const pl = (activePlId && playlistsRef.current.find((p) => p.id === activePlId)) || playlistsRef.current.find((p) => p.isDefaultSet) || playlistsRef.current[0];
+      const pl =
+        (explicitPlId && playlistsRef.current.find((p) => p.id === explicitPlId)) ||
+        (activePlId && playlistsRef.current.find((p) => p.id === activePlId)) ||
+        playlistsRef.current.find((p) => p.isDefaultSet) ||
+        playlistsRef.current[0];
       const map = new Map(tracksRef.current.map((t) => [t.id, t]));
-      const ordered =
-        activeQueueRef.current.length > 0
+      const ordered = pl
+        ? pl.trackIds.map((id) => map.get(id)).filter((t): t is Track => Boolean(t))
+        : activeQueueRef.current.length > 0
           ? activeQueueRef.current
-          : pl
-            ? pl.trackIds.map((id) => map.get(id)).filter((t): t is Track => Boolean(t))
-            : tracksRef.current;
-      const target = ordered[idx];
+          : tracksRef.current;
+      const target =
+        (explicitTrackId && ordered.find((t) => t.id === explicitTrackId)) ||
+        (explicitTrackId && tracksRef.current.find((t) => t.id === explicitTrackId)) ||
+        ordered[idx];
       if (target) {
+        if (pl) {
+          setActivePlaylistId(pl.id);
+        }
         lastAppPlaybackActionAtRef.current = Date.now();
-        void playTrack(target, ordered, pl ? { type: 'playlist', playlistId: pl.id, label: pl.name } : queueSourceRef.current);
+        void playTrack(
+          target,
+          ordered,
+          pl ? { type: 'playlist', playlistId: pl.id, label: pl.name } : queueSourceRef.current,
+        );
       }
     };
     const onWidgetSelectPlaylist = (ev: Event) => {
@@ -5054,13 +5107,13 @@ export function KovaApp() {
     window.addEventListener('kova-widget-select-playlist', onWidgetSelectPlaylist as EventListener);
     const onImmediateForegroundSync = () => {
       if (typeof document !== 'undefined' && document.hidden) return;
-      applyWidgetSyncSnapshot(getAndroidWidgetPlaybackSnapshot());
+      applyWidgetSyncSnapshot(consumeAndroidPendingResumeSnapshot() || getAndroidWidgetPlaybackSnapshot());
     };
     window.addEventListener('focus', onImmediateForegroundSync);
     document.addEventListener('visibilitychange', onImmediateForegroundSync);
 
     queueMicrotask(() => {
-      applyWidgetSyncSnapshot(getAndroidWidgetPlaybackSnapshot());
+      applyWidgetSyncSnapshot(consumeAndroidPendingResumeSnapshot() || getAndroidWidgetPlaybackSnapshot());
     });
 
     // Handle cold-start Android widget deep link or ?widget=playlist query param
@@ -5508,10 +5561,25 @@ export function KovaApp() {
     [cloudUser],
   );
 
+  // Replay any widget playback snapshot captured during cold start once tracks/playlists hydrate
+  useEffect(() => {
+    const pending = pendingWidgetSyncRef.current;
+    if (!pending) return;
+    if (tracks.length === 0) return;
+    applyWidgetSyncSnapshot(pending);
+  }, [tracks, playlists, applyWidgetSyncSnapshot]);
+
   // Publish live cross-platform widget snapshot (Android native layer deduplicates metadata-only changes in widget-bridge)
   const lastWidgetMetaSigRef = useRef<string>('');
   useEffect(() => {
     if (daemonRef.current?.isHandedOffToNative()) {
+      return;
+    }
+    if (pendingWidgetSyncRef.current || catalogLoading) {
+      return;
+    }
+    const liveNativeSnap = getAndroidWidgetPlaybackSnapshot();
+    if (liveNativeSnap?.headlessActive) {
       return;
     }
     const activePlId = queueSource.type === 'playlist' ? queueSource.playlistId : defaultPlaylist?.id || null;
@@ -5523,20 +5591,21 @@ export function KovaApp() {
       engineYtId || currentTrack?.youtubeVideoId || currentTrack?.youtubeVideoIds?.[0] || null;
     const actionSig = `${isPlaying ? 1 : 0}|${currentTrack?.id || ''}|${repeat}|${repeatCount}|${shuffle ? 1 : 0}|${activePlId || ''}`;
     const metaSig = `${theme}|${isBuffering ? 1 : 0}|${qualityMode}|${activeSourceLabel || ''}|${activeYtId || ''}|${playlists.length}|${tracks.length}|${actionSig}|${activeLyricText}`;
-    const actionChanged = !lastWidgetMetaSigRef.current.includes(`|${actionSig}|`);
+    const hadPreviousSig = lastWidgetMetaSigRef.current !== '';
+    const actionChanged = hadPreviousSig && !lastWidgetMetaSigRef.current.includes(`|${actionSig}|`);
     const metaChanged = metaSig !== lastWidgetMetaSigRef.current;
     const now = Date.now();
     if (!metaChanged) {
       if (typeof document !== 'undefined' && document.hidden) return;
       if (now - lastWidgetPublishRef.current < 1000) return;
     }
+    if (tracks.length === 0 && !currentTrack) {
+      return;
+    }
     lastWidgetMetaSigRef.current = metaSig;
     lastWidgetPublishRef.current = now;
     if (actionChanged) {
       lastAppPlaybackActionAtRef.current = now;
-    }
-    if (tracks.length === 0 && !currentTrack) {
-      return;
     }
     publishWidgetState(
       buildWidgetStateSnapshot({
@@ -5579,6 +5648,7 @@ export function KovaApp() {
     activeQueue,
     queueSource,
     defaultPlaylist,
+    catalogLoading,
   ]);
 
   const handlePlayInWidgetBackground = useCallback(() => {
@@ -8051,6 +8121,12 @@ export function KovaApp() {
         open={featuresShowcaseOpen}
         onClose={() => setFeaturesShowcaseOpen(false)}
         onSignIn={() => setActiveNav('signin')}
+        totalTracks={tracks.length}
+        totalPlaylists={playlists.length}
+        offlineCount={offlineCount}
+        activeSourceLabel={activeSourceLabel}
+        isPlaying={isPlaying}
+        firestoreReachable={firestoreReachable}
       />
 
       <AnimatePresence>

@@ -16,6 +16,8 @@ interface KovaLogoProps {
   size?: number;
   animated?: boolean;
   bootSequence?: boolean;
+  onPhaseChange?: (phase: LogoMorphPhase, stepIndex: number, totalSteps: number) => void;
+  onBootComplete?: () => void;
 }
 
 const PHASE_DURATIONS_MS: Record<LogoMorphPhase, number> = {
@@ -31,14 +33,15 @@ const BOOT_MORPH_SEQUENCE: LogoMorphPhase[] = [
   'bird_up',
   'bird_down',
   'bird_up',
+  'bird_down',
   'infinity_loop',
 ];
 
 const BOOT_PHASE_DURATIONS_MS: Record<LogoMorphPhase, number> = {
-  trident: 820,
-  bird_up: 300,
-  bird_down: 300,
-  infinity_loop: 1700,
+  trident: 900,
+  bird_up: 320,
+  bird_down: 320,
+  infinity_loop: 1500,
   infinity: 900,
 };
 
@@ -46,13 +49,16 @@ const BOOT_PHASE_DURATIONS_MS: Record<LogoMorphPhase, number> = {
  * Restored original kinetic KOVA emblem morphing smoothly between
  * Infinity, Poseidon Trident, Bird wing-flap, and pulsing Infinity Loop.
  * Pauses timers automatically when tab is hidden or reduced-motion is preferred.
- * With `bootSequence`, starts directly from Poseidon Trident -> Bird -> Infinity Loop.
+ * With `bootSequence`, starts directly from Poseidon Trident -> Bird -> Infinity Loop
+ * and calls `onBootComplete` once the full sequence finishes.
  */
 export function KovaLogo({
   className = '',
   size = 24,
   animated = true,
   bootSequence = false,
+  onPhaseChange,
+  onBootComplete,
 }: KovaLogoProps) {
   const width = Math.round(size * 2);
   const sequence = bootSequence ? BOOT_MORPH_SEQUENCE : KOVA_MORPH_SEQUENCE;
@@ -63,6 +69,11 @@ export function KovaLogo({
   const [scatterTick, setScatterTick] = useState(0);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [pageHidden, setPageHidden] = useState(false);
+  const bootCompletedRef = React.useRef(false);
+  const onPhaseChangeRef = React.useRef(onPhaseChange);
+  const onBootCompleteRef = React.useRef(onBootComplete);
+  onPhaseChangeRef.current = onPhaseChange;
+  onBootCompleteRef.current = onBootComplete;
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -86,13 +97,34 @@ export function KovaLogo({
       : 'infinity';
 
   useEffect(() => {
+    if (!bootSequence) return;
+    onPhaseChangeRef.current?.(activePhase, seqIndex, sequence.length);
+  }, [activePhase, bootSequence, seqIndex, sequence.length]);
+
+  useEffect(() => {
+    if (bootSequence && reducedMotion && !bootCompletedRef.current) {
+      const quick = window.setTimeout(() => {
+        if (!bootCompletedRef.current) {
+          bootCompletedRef.current = true;
+          onBootCompleteRef.current?.();
+        }
+      }, 380);
+      return () => window.clearTimeout(quick);
+    }
     if (!isAnimated) return;
     const dur = durations[activePhase];
     const timer = window.setTimeout(() => {
+      if (bootSequence && seqIndex >= sequence.length - 1) {
+        if (!bootCompletedRef.current) {
+          bootCompletedRef.current = true;
+          onBootCompleteRef.current?.();
+        }
+        return;
+      }
       setSeqIndex((prev) => (prev + 1) % sequence.length);
     }, dur);
     return () => window.clearTimeout(timer);
-  }, [activePhase, durations, isAnimated, sequence.length]);
+  }, [activePhase, bootSequence, durations, isAnimated, reducedMotion, seqIndex, sequence.length]);
 
   useEffect(() => {
     if (!isAnimated) return;

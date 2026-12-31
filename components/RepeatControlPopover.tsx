@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { Infinity as InfinityIcon, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Infinity as InfinityIcon, Repeat, Repeat1, X } from 'lucide-react';
 import {
   REPEAT_COUNT_STEPS,
   formatRepeatCountLabel,
@@ -20,15 +21,18 @@ interface RepeatControlPopoverProps {
   onChangeCount: (count: RepeatCount) => void;
   onClose: () => void;
   align?: 'center' | 'right';
+  placement?: 'popover' | 'sheet';
+  anchorRef?: React.RefObject<HTMLElement | null>;
 }
 
-const MODE_OPTIONS: ReadonlyArray<{ id: RepeatMode; label: string }> = [
-  { id: 'off', label: 'Off' },
-  { id: 'all', label: 'All' },
-  { id: 'one', label: 'One' },
+const MODE_OPTIONS: ReadonlyArray<{ id: RepeatMode; label: string; hint: string }> = [
+  { id: 'off', label: 'Off', hint: 'Play queue once' },
+  { id: 'all', label: 'All', hint: 'Loop playlist' },
+  { id: 'one', label: 'One', hint: 'Loop this track' },
 ];
 
-const SMOOTH_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
+const SMOOTH_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+const POPOVER_WIDTH = 312;
 
 function clamp01(n: number): number {
   return Math.max(0, Math.min(1, n));
@@ -43,15 +47,55 @@ export function RepeatControlPopover({
   onChangeCount,
   onClose,
   align = 'right',
+  placement = 'popover',
+  anchorRef,
 }: RepeatControlPopoverProps) {
   const boxRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
   const lastPreviewIdxRef = useRef<number>(-1);
+  const [mounted, setMounted] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [dragFraction, setDragFraction] = useState<number | null>(null);
+  const [popoverCoords, setPopoverCoords] = useState<{ bottom: number; left: number } | null>(null);
 
-  // Delay outside-click registration briefly so releasing a 1-second hold
-  // doesn't immediately dismiss the freshly opened slider popover on touch/mouse.
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  // Measure anchor button so desktop popover renders via portal above all stacking contexts
+  useLayoutEffect(() => {
+    if (!open || placement !== 'popover' || typeof window === 'undefined') {
+      setPopoverCoords(null);
+      return;
+    }
+    const updatePos = () => {
+      const el = anchorRef?.current;
+      if (!el) {
+        setPopoverCoords({
+          bottom: 92,
+          left: Math.max(12, Math.min(window.innerWidth - POPOVER_WIDTH - 12, window.innerWidth - POPOVER_WIDTH - 24)),
+        });
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      const rawLeft =
+        align === 'center'
+          ? rect.left + rect.width / 2 - POPOVER_WIDTH / 2
+          : rect.right - POPOVER_WIDTH;
+      const clampedLeft = Math.max(12, Math.min(window.innerWidth - POPOVER_WIDTH - 12, rawLeft));
+      const bottom = Math.max(12, window.innerHeight - rect.top + 14);
+      setPopoverCoords({ bottom, left: clampedLeft });
+    };
+    updatePos();
+    window.addEventListener('resize', updatePos);
+    window.addEventListener('scroll', updatePos, true);
+    return () => {
+      window.removeEventListener('resize', updatePos);
+      window.removeEventListener('scroll', updatePos, true);
+    };
+  }, [open, placement, anchorRef, align]);
+
+  // Brief arming delay so releasing a 1-second hold doesn't immediately dismiss the sheet
   useEffect(() => {
     if (!open) return;
     let active = false;
@@ -63,6 +107,7 @@ export function RepeatControlPopover({
       const node = boxRef.current;
       if (!node) return;
       if (e.target instanceof Node && !node.contains(e.target)) {
+        if (anchorRef?.current && anchorRef.current.contains(e.target)) return;
         onClose();
       }
     };
@@ -78,7 +123,7 @@ export function RepeatControlPopover({
       document.removeEventListener('touchstart', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, onClose]);
+  }, [open, onClose, anchorRef]);
 
   useEffect(() => {
     if (!open) {
@@ -88,7 +133,7 @@ export function RepeatControlPopover({
     }
   }, [open]);
 
-  if (!open) return null;
+  if (!open || !mounted) return null;
 
   const maxIdx = REPEAT_COUNT_STEPS.length - 1;
   const committedIdx = repeatCountToSliderIndex(count);
@@ -114,9 +159,9 @@ export function RepeatControlPopover({
     const track = trackRef.current;
     if (!track) return committedFraction;
     const rect = track.getBoundingClientRect();
-    const usableInset = 19; // half thumb travel padding inside the pill
-    const usableWidth = Math.max(1, rect.width - usableInset * 2);
-    return clamp01((clientX - rect.left - usableInset) / usableWidth);
+    const pad = 26; // half thumb width (20) + outer track padding (6)
+    const usableWidth = Math.max(1, rect.width - pad * 2);
+    return clamp01((clientX - rect.left - pad) / usableWidth);
   };
 
   const handleTrackPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -188,17 +233,16 @@ export function RepeatControlPopover({
     }
   };
 
-  const alignClass = align === 'center' ? 'left-1/2 -translate-x-1/2' : 'right-0';
-
-  const statusText = (() => {
+  const badgeText = (() => {
     if (mode === 'off') return 'Off';
-    if (mode === 'all') {
-      return isInfinite ? 'Queue · ∞' : `Queue · ${remainingFinite ?? previewCount}/${previewCount}`;
-    }
-    return isInfinite ? 'This song · ∞' : `This song · ${remainingFinite ?? previewCount}/${previewCount}`;
+    const scope = mode === 'all' ? 'Queue' : 'Track';
+    if (isInfinite) return `${scope} · ∞`;
+    return `${scope} · ${remainingFinite ?? previewCount} of ${previewCount}`;
   })();
 
-  return (
+  const isSheet = placement === 'sheet';
+
+  const panelContent = (
     <div
       ref={boxRef}
       role="dialog"
@@ -206,52 +250,78 @@ export function RepeatControlPopover({
       data-testid="repeat-control-popover"
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
-      className={`kova-repeat-sheet absolute bottom-full mb-3 ${alignClass} z-50 w-[304px] max-w-[calc(100vw-1.5rem)] rounded-[28px] p-4 text-[var(--kova-text)] shadow-[0_22px_58px_rgba(0,0,0,0.52),0_4px_14px_rgba(0,0,0,0.28)]`}
+      className={
+        isSheet
+          ? 'w-full max-w-[430px] mx-auto rounded-[30px] p-5 bg-[var(--kova-surface)] text-[var(--kova-text)] shadow-[0_28px_72px_rgba(0,0,0,0.72),0_0_0_1px_rgba(255,255,255,0.12)]'
+          : 'rounded-[26px] p-4 bg-[var(--kova-surface)] text-[var(--kova-text)] shadow-[0_24px_64px_rgba(0,0,0,0.62),0_0_0_1px_rgba(255,255,255,0.12)]'
+      }
       style={{
-        // Solid opaque frosted surface so the control box is always crisp and readable over any cover artwork
-        backgroundColor: 'color-mix(in srgb, var(--kova-surface) 97%, var(--kova-bg))',
-        border: '1.5px solid color-mix(in srgb, var(--kova-text) 16%, transparent)',
+        width: isSheet ? undefined : `${POPOVER_WIDTH}px`,
+        backgroundColor: 'var(--kova-surface, #141416)',
+        border: '1px solid var(--kova-glass-border, rgba(255,255,255,0.14))',
       }}
     >
+      {/* Sheet grabber handle */}
+      {isSheet && (
+        <div aria-hidden="true" className="w-10 h-1 rounded-full bg-[var(--kova-muted)]/35 mx-auto mb-3.5" />
+      )}
+
       {/* Header */}
-      <div className="flex items-center justify-between gap-2 mb-3">
-        <div className="flex items-baseline gap-2 min-w-0">
-          <span className="text-[13.5px] font-semibold tracking-tight text-[var(--kova-text)]">
-            Repeat
-          </span>
-          <span className="text-[11px] font-medium text-[var(--kova-muted)] tabular-nums truncate">
-            {statusText}
-          </span>
+      <div className="flex items-center justify-between gap-3 mb-4">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div
+            className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
+            style={{
+              backgroundColor:
+                mode === 'off' ? 'var(--kova-surface-alt, #1f1f24)' : 'var(--kova-signal, #e86f3f)',
+              color:
+                mode === 'off' ? 'var(--kova-muted, #9d9ca3)' : 'var(--kova-on-signal, #111113)',
+            }}
+          >
+            {mode === 'one' ? (
+              <Repeat1 className="w-4 h-4 stroke-[2.2]" />
+            ) : (
+              <Repeat className="w-4 h-4 stroke-[2.2]" />
+            )}
+          </div>
+          <div className="min-w-0">
+            <div className="text-[14px] font-semibold tracking-tight text-[var(--kova-text)] leading-tight">
+              Repeat Controls
+            </div>
+            <div className="text-[11px] font-mono text-[var(--kova-muted)] tabular-nums truncate mt-0.5">
+              {badgeText}
+            </div>
+          </div>
         </div>
         <button
           type="button"
           onClick={onClose}
           aria-label="Close repeat controls"
-          className="w-7 h-7 rounded-full flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] active:scale-95 transition cursor-pointer shrink-0"
-          style={{ backgroundColor: 'color-mix(in srgb, var(--kova-text) 8%, transparent)' }}
+          className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--kova-muted)] hover:text-[var(--kova-text)] bg-[var(--kova-surface-alt)] active:scale-95 transition cursor-pointer shrink-0"
         >
-          <X className="w-3.5 h-3.5" />
+          <X className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Mode Switcher with Smooth Gliding Pill */}
+      {/* Mode Switcher with Smooth Gliding Solid Pill */}
       <div
-        className="relative grid grid-cols-3 p-1 rounded-full mb-3.5"
+        className="relative grid grid-cols-3 p-1 rounded-full mb-4"
         style={{
-          backgroundColor: 'color-mix(in srgb, var(--kova-text) 9%, var(--kova-surface))',
-          border: '1px solid color-mix(in srgb, var(--kova-text) 10%, transparent)',
+          backgroundColor: 'var(--kova-bg, #0b0b0c)',
+          border: '1px solid var(--kova-glass-border, rgba(255,255,255,0.1))',
         }}
       >
         <span
           aria-hidden="true"
-          className="absolute top-1 bottom-1 left-1 rounded-full shadow-[0_2px_8px_rgba(0,0,0,0.22)]"
+          className="absolute top-1 bottom-1 left-1 rounded-full shadow-[0_2px_10px_rgba(0,0,0,0.3)]"
           style={{
             width: 'calc((100% - 8px) / 3)',
             transform: `translateX(${modeIdx * 100}%)`,
-            backgroundColor: mode === 'off'
-              ? 'color-mix(in srgb, var(--kova-text) 16%, var(--kova-surface))'
-              : 'var(--kova-signal)',
-            transition: `transform 320ms ${SMOOTH_EASE}, background-color 220ms ease`,
+            backgroundColor:
+              mode === 'off'
+                ? 'var(--kova-surface-alt, #232328)'
+                : 'var(--kova-signal, #e86f3f)',
+            transition: `transform 300ms ${SMOOTH_EASE}, background-color 200ms ease`,
           }}
         />
         {MODE_OPTIONS.map((opt) => {
@@ -262,13 +332,13 @@ export function RepeatControlPopover({
               type="button"
               onClick={() => onChangeMode(opt.id)}
               aria-pressed={active}
-              className="relative z-10 h-8 rounded-full text-[11.5px] font-semibold transition-colors cursor-pointer"
+              className="relative z-10 h-9 rounded-full text-[12px] font-semibold transition-colors cursor-pointer"
               style={{
                 color: active
                   ? opt.id === 'off'
-                    ? 'var(--kova-text)'
-                    : 'var(--kova-on-signal)'
-                  : 'var(--kova-muted)',
+                    ? 'var(--kova-text, #f5f4f0)'
+                    : 'var(--kova-on-signal, #111113)'
+                  : 'var(--kova-muted, #9d9ca3)',
               }}
             >
               {opt.label}
@@ -277,7 +347,7 @@ export function RepeatControlPopover({
         })}
       </div>
 
-      {/* Continuous Smooth Capsule Slider — pixel-exact drag with spring deceleration settle */}
+      {/* Smooth Continuous Capsule Slider — zero clipping, solid contrast */}
       <div className="relative select-none">
         <div
           ref={trackRef}
@@ -293,33 +363,35 @@ export function RepeatControlPopover({
           onPointerUp={finishTrackDrag}
           onPointerCancel={finishTrackDrag}
           onKeyDown={handleTrackKeyDown}
-          className="relative h-[50px] rounded-full p-[5px] flex items-center touch-none cursor-grab active:cursor-grabbing outline-none focus-visible:ring-2 focus-visible:ring-[var(--kova-signal)]/60"
+          className="relative h-[52px] rounded-full p-[6px] flex items-center touch-none cursor-grab active:cursor-grabbing outline-none focus-visible:ring-2 focus-visible:ring-[var(--kova-signal)]"
           style={{
-            backgroundColor: 'color-mix(in srgb, var(--kova-text) 11%, var(--kova-surface))',
-            border: '1px solid color-mix(in srgb, var(--kova-text) 14%, transparent)',
-            boxShadow: 'inset 0 2px 5px rgba(0, 0, 0, 0.18)',
+            backgroundColor: 'var(--kova-bg, #0b0b0c)',
+            border: '1px solid var(--kova-glass-border, rgba(255,255,255,0.12))',
+            boxShadow: 'inset 0 2px 6px rgba(0, 0, 0, 0.35)',
           }}
         >
-          <div className="relative w-full h-full rounded-full overflow-hidden">
-            {/* Solid theme-accent fill pill smoothly tracking the continuous thumb position */}
+          {/* Inner Track Rail */}
+          <div className="relative w-full h-full rounded-full">
+            {/* Theme Accent Fill Pill */}
             <div
               className="absolute top-0 bottom-0 left-0 rounded-full will-change-[width]"
               style={{
-                width: `calc(38px + (100% - 38px) * ${visualFraction})`,
+                width: `calc(40px + (100% - 40px) * ${visualFraction})`,
                 backgroundColor:
                   mode === 'off'
-                    ? 'color-mix(in srgb, var(--kova-muted) 42%, transparent)'
-                    : 'var(--kova-signal)',
+                    ? 'var(--kova-surface-alt, #2c2c32)'
+                    : 'var(--kova-signal, #e86f3f)',
+                opacity: mode === 'off' ? 0.85 : 1,
                 transition: dragging
-                  ? 'background-color 180ms ease'
-                  : `width 360ms ${SMOOTH_EASE}, background-color 220ms ease`,
+                  ? 'background-color 160ms ease'
+                  : `width 320ms ${SMOOTH_EASE}, background-color 200ms ease`,
               }}
             />
 
-            {/* Detent Dots along the slider bar */}
+            {/* Stop Detent Dots */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 left-[19px] right-[19px] flex items-center justify-between"
+              className="pointer-events-none absolute inset-y-0 left-[20px] right-[20px] flex items-center justify-between"
             >
               {REPEAT_COUNT_STEPS.map((step, i) => {
                 const insideFill = i <= previewIdx;
@@ -327,41 +399,43 @@ export function RepeatControlPopover({
                 return (
                   <span
                     key={String(step)}
-                    className="w-2.5 h-2.5 rounded-full"
+                    className="w-2 h-2 rounded-full"
                     style={{
                       backgroundColor: insideFill
-                        ? 'color-mix(in srgb, var(--kova-on-signal) 52%, transparent)'
-                        : 'color-mix(in srgb, var(--kova-text) 24%, transparent)',
-                      opacity: isSelected ? 0 : 1,
-                      transform: isSelected ? 'scale(0.6)' : 'scale(1)',
-                      transition: `opacity 160ms ease, transform 220ms ${SMOOTH_EASE}`,
+                        ? mode === 'off'
+                          ? 'var(--kova-muted, #9d9ca3)'
+                          : 'var(--kova-on-signal, #111113)'
+                        : 'var(--kova-muted, #9d9ca3)',
+                      opacity: isSelected ? 0 : insideFill ? 0.45 : 0.35,
+                      transform: isSelected ? 'scale(0.5)' : 'scale(1)',
+                      transition: `opacity 160ms ease, transform 200ms ${SMOOTH_EASE}`,
                     }}
                   />
                 );
               })}
             </div>
 
-            {/* Smooth Circular Thumb Knob */}
+            {/* Crisp Centered Circular Thumb Knob (never clipped!) */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 -translate-y-1/2 w-[32px] h-[32px] rounded-full bg-white text-[#141413] shadow-[0_2px_10px_rgba(0,0,0,0.3)] flex items-center justify-center will-change-[left,transform]"
+              className="pointer-events-none absolute top-0 left-0 w-[40px] h-[40px] rounded-full bg-white text-[#121214] shadow-[0_3px_12px_rgba(0,0,0,0.42)] flex items-center justify-center z-10 will-change-[left,transform]"
               style={{
-                left: `calc(3px + (100% - 38px) * ${visualFraction})`,
-                transform: `translateY(-50%) scale(${dragging ? 1.1 : 1})`,
+                left: `calc((100% - 40px) * ${visualFraction})`,
+                transform: `scale(${dragging ? 1.07 : 1})`,
                 transition: dragging
-                  ? `transform 160ms ${SMOOTH_EASE}`
-                  : `left 360ms ${SMOOTH_EASE}, transform 280ms ${SMOOTH_EASE}`,
+                  ? `transform 150ms ${SMOOTH_EASE}`
+                  : `left 320ms ${SMOOTH_EASE}, transform 240ms ${SMOOTH_EASE}`,
               }}
             >
-              <span className="text-[10px] font-bold font-mono text-[#141413] leading-none">
-                {isInfinite ? <InfinityIcon className="w-3.5 h-3.5 stroke-[2.5]" /> : `${previewCount}×`}
+              <span className="text-[11px] font-bold font-mono text-[#121214] leading-none flex items-center justify-center">
+                {isInfinite ? <InfinityIcon className="w-4 h-4 stroke-[2.5]" /> : `${previewCount}×`}
               </span>
             </div>
           </div>
         </div>
 
-        {/* Crisp Tappable Stop Labels below the capsule */}
-        <div className="grid grid-cols-6 gap-1 mt-2.5 px-0.5">
+        {/* Clean Aligned Stop Labels */}
+        <div className="grid grid-cols-6 gap-1 mt-3 px-0.5">
           {REPEAT_COUNT_STEPS.map((step, i) => {
             const active = previewIdx === i && mode !== 'off';
             return (
@@ -369,12 +443,14 @@ export function RepeatControlPopover({
                 key={String(step)}
                 type="button"
                 onClick={() => commitStopIndex(i)}
-                className="h-6 rounded-full text-[10.5px] font-mono font-semibold flex items-center justify-center transition-all cursor-pointer active:scale-95"
+                className="h-7 rounded-full text-[11px] font-mono font-semibold flex items-center justify-center transition-all cursor-pointer active:scale-95"
                 style={{
                   backgroundColor: active
-                    ? 'color-mix(in srgb, var(--kova-signal) 22%, transparent)'
+                    ? 'var(--kova-signal, #e86f3f)'
                     : 'transparent',
-                  color: active ? 'var(--kova-signal)' : 'var(--kova-muted)',
+                  color: active
+                    ? 'var(--kova-on-signal, #111113)'
+                    : 'var(--kova-muted, #9d9ca3)',
                 }}
               >
                 {formatRepeatCountLabel(step)}
@@ -383,6 +459,39 @@ export function RepeatControlPopover({
           })}
         </div>
       </div>
+
+      {/* Subtle hint line */}
+      <div className="mt-3 pt-2.5 border-t border-[var(--kova-line)] flex items-center justify-between text-[10.5px] text-[var(--kova-muted)]">
+        <span>{MODE_OPTIONS[modeIdx].hint}</span>
+        <span className="font-mono">Drag or tap stop</span>
+      </div>
     </div>
+  );
+
+  if (isSheet) {
+    return createPortal(
+      <div
+        className="fixed inset-0 z-[140] flex flex-col justify-end p-3 pb-[calc(env(safe-area-inset-bottom,0px)+14px)] bg-black/55 backdrop-blur-[3px]"
+        onClick={onClose}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        {panelContent}
+      </div>,
+      document.body,
+    );
+  }
+
+  return createPortal(
+    <div
+      className="fixed z-[140]"
+      style={{
+        bottom: `${popoverCoords?.bottom ?? 92}px`,
+        left: `${popoverCoords?.left ?? 16}px`,
+      }}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      {panelContent}
+    </div>,
+    document.body,
   );
 }

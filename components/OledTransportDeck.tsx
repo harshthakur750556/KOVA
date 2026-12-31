@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Download,
   Heart,
@@ -138,6 +138,7 @@ export function OledTransportDeck({
 }: OledTransportDeckProps) {
   const [hoverInfo, setHoverInfo] = useState<{ sec: number; pct: number } | null>(null);
   const [repeatPopoverOpen, setRepeatPopoverOpen] = useState(false);
+  const repeatAnchorRef = useRef<HTMLDivElement | null>(null);
   const displayedWaveBars = IDLE_WAVE_BARS;
 
   const activeLyric = useMemo(() => {
@@ -288,7 +289,7 @@ export function OledTransportDeck({
                 <SkipForward className="w-4 h-4 fill-current" />
               </button>
 
-              <div className="relative">
+              <div ref={repeatAnchorRef} className="relative">
                 <RepeatHoldButton
                   mode={repeat}
                   count={repeatCount}
@@ -320,6 +321,8 @@ export function OledTransportDeck({
                     onChangeCount={onSetRepeatCount}
                     onClose={() => setRepeatPopoverOpen(false)}
                     align="center"
+                    placement="popover"
+                    anchorRef={repeatAnchorRef}
                   />
                 )}
               </div>

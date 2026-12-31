@@ -9403,7 +9403,15 @@ public class KovaMediaPlaybackService extends Service {
             } else if (ACTION_WIDGET_PREV.equals(action) || ACTION_PREV.equals(action)) {
                 MainActivity.dispatchJsMediaEvent("kova-media-prev");
             } else if (ACTION_WIDGET_PLAY_INDEX.equals(action) && explicitIndex >= 0) {
-                MainActivity.dispatchJsWidgetPlayIndex(explicitIndex);
+                String plId = KovaWidgetStore.getCurrentPlaylistId(this);
+                String tId = "";
+                try {
+                    JSONArray wTracks = KovaWidgetStore.getTracks(this);
+                    JSONObject wObj = wTracks.optJSONObject(explicitIndex);
+                    if (wObj != null) tId = wObj.optString("id", "");
+                } catch (Throwable ignored) {}
+                KovaWidgetStore.updateState(this, true, explicitIndex, null, null);
+                MainActivity.dispatchJsWidgetPlayIndex(explicitIndex, tId, plId);
             }
             return;
         }
@@ -10524,10 +10532,16 @@ public class MainActivity extends BridgeActivity {
     }
 
     public static void dispatchJsWidgetPlayIndex(final int index) {
+        dispatchJsWidgetPlayIndex(index, "", "");
+    }
+
+    public static void dispatchJsWidgetPlayIndex(final int index, final String trackId, final String playlistId) {
         MainActivity inst = activeInstance;
         if (inst == null || inst.bridge == null || inst.bridge.getWebView() == null) return;
+        final String quotedTrack = JSONObject.quote(trackId != null ? trackId : "");
+        final String quotedPl = JSONObject.quote(playlistId != null ? playlistId : "");
         inst.bridge.getWebView().post(() -> {
-            String js = "window.dispatchEvent(new CustomEvent('kova-widget-play-index',{detail:{index:" + index + "}}));";
+            String js = "window.dispatchEvent(new CustomEvent('kova-widget-play-index',{detail:{index:" + index + ",trackId:" + quotedTrack + ",playlistId:" + quotedPl + "}}));";
             inst.bridge.getWebView().evaluateJavascript(js, null);
         });
     }

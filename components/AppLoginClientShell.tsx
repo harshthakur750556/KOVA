@@ -11,9 +11,9 @@ const AppLoginClient = dynamic(() => import('./AppLoginClient'), {
       data-testid="app-login-boot-shell"
       role="status"
       aria-label="Starting KOVA Auth"
-      className="min-h-dvh w-full bg-[#141413] text-[#f4f3ee] flex flex-col items-center justify-center gap-5 px-6 select-none"
+      className="min-h-dvh w-full bg-[var(--kova-bg)] text-[var(--kova-text)] flex flex-col items-center justify-center gap-5 px-6 select-none"
     >
-      <KovaLogo size={44} animated bootSequence className="text-[#f4f3ee]" />
+      <KovaLogo size={44} animated bootSequence className="text-[var(--kova-text)]" />
     </div>
   ),
 });
