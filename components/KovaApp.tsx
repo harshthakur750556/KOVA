@@ -42,6 +42,7 @@ import {
   Settings,
   ShieldCheck,
   Maximize2,
+  Activity,
 } from 'lucide-react';
 import type {
   ArtistPageData,
@@ -6322,7 +6323,7 @@ export function KovaApp() {
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
           {/* Cohesive Matte Obsidian Header (Desktop & Mobile) */}
           <header
-            className="relative h-[62px] lg:h-[58px] px-4 sm:px-6 border-b border-[var(--kova-glass-border)]/70 bg-[var(--kova-bg)] flex items-center justify-between gap-3 shrink-0 z-30"
+            className="relative h-[62px] lg:h-[58px] px-4 sm:px-6 border-b border-black/[0.07] dark:border-white/[0.10] bg-white/60 dark:bg-black/35 backdrop-blur-2xl flex items-center justify-between gap-3 shrink-0 z-30"
           >
             {/* Left Circular Matte Button -> Sleek Animated Menu Box (Login, User Insights, Account, Quick Nav) */}
             <div ref={topNavMenuRef} className="relative flex items-center shrink-0">
@@ -6731,7 +6732,10 @@ export function KovaApp() {
 
                     {/* 5. Top Artists — Editorial Matte Portraits with Real Fan Stats */}
                     {homeHub.topArtists.length > 0 && (
-                      <section className="space-y-3.5" data-testid="home-artists-section">
+                      <section
+                        className="space-y-3.5 rounded-[24px] border border-black/[0.07] dark:border-white/[0.10] bg-white/55 dark:bg-white/[0.05] backdrop-blur-2xl p-3.5 sm:p-5 shadow-[0_10px_32px_rgba(15,23,42,0.05)] dark:shadow-[0_16px_42px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.08)]"
+                        data-testid="home-artists-section"
+                      >
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-baseline gap-2.5">
                             <h2 className="text-[19px] sm:text-[22px] font-bold tracking-[-0.02em] text-[var(--kova-text)]">
@@ -6904,7 +6908,7 @@ export function KovaApp() {
                                   handleOpenMix(mix);
                                 }
                               }}
-                              className="group relative w-[206px] sm:w-[228px] shrink-0 snap-start rounded-[16px] border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:border-[var(--kova-glass-border-hover)] p-2.5 text-left transition-transform duration-200 hover:-translate-y-0.5 cursor-pointer flex flex-col gap-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--kova-signal)]"
+                              className="group relative w-[206px] sm:w-[228px] shrink-0 snap-start rounded-[16px] border border-black/[0.07] dark:border-white/[0.12] bg-white/60 dark:bg-white/[0.07] backdrop-blur-xl hover:border-black/15 dark:hover:border-white/[0.22] p-2.5 text-left transition-transform duration-200 hover:-translate-y-0.5 cursor-pointer flex flex-col gap-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--kova-signal)]"
                             >
                               <div
                                 className="relative w-full aspect-[16/10] rounded-[12px] overflow-hidden p-2.5 flex items-end justify-between"
@@ -6947,7 +6951,10 @@ export function KovaApp() {
 
                     {/* 9. Albums */}
                     {homeHub.featuredAlbums.length > 0 && (
-                      <section className="space-y-3" data-testid="home-albums-section">
+                      <section
+                        className="space-y-3 rounded-[24px] border border-black/[0.07] dark:border-white/[0.10] bg-white/55 dark:bg-white/[0.05] backdrop-blur-2xl p-3.5 sm:p-5 shadow-[0_10px_32px_rgba(15,23,42,0.05)] dark:shadow-[0_16px_42px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.08)]"
+                        data-testid="home-albums-section"
+                      >
                         <div className="flex items-center justify-between gap-2">
                           <h2 className="text-[18px] sm:text-[21px] font-bold tracking-tight text-[var(--kova-text)]">
                             Albums
@@ -6968,7 +6975,7 @@ export function KovaApp() {
                               key={al.id}
                               type="button"
                               onClick={() => void handlePlayLiveAlbum(al)}
-                              className="group w-[124px] sm:w-auto shrink-0 snap-start rounded-[16px] border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:border-[var(--kova-glass-border-hover)] p-1.5 sm:p-2 text-left transition-transform duration-200 hover:-translate-y-0.5 cursor-pointer"
+                              className="group w-[124px] sm:w-auto shrink-0 snap-start rounded-[16px] border border-black/[0.07] dark:border-white/[0.12] bg-white/60 dark:bg-white/[0.07] backdrop-blur-xl hover:border-black/15 dark:hover:border-white/[0.22] p-1.5 sm:p-2 text-left transition-transform duration-200 hover:-translate-y-0.5 cursor-pointer"
                             >
                               <div className="relative w-full aspect-square rounded-xl overflow-hidden border border-[var(--kova-line)]/70 bg-[var(--kova-bg)] mb-2.5">
                                 <AlbumArt src={al.coverUrl} alt={al.title} sizes="180px" />
@@ -6993,7 +7000,7 @@ export function KovaApp() {
                       <ScrollReveal
                         as="section"
                         y={20}
-                        className="rounded-3xl border border-[var(--kova-line)] bg-[var(--kova-surface)] p-5 sm:p-6 flex flex-col sm:flex-row items-center gap-5"
+                        className="rounded-3xl border border-black/[0.07] dark:border-white/[0.12] bg-white/58 dark:bg-white/[0.06] backdrop-blur-2xl p-5 sm:p-6 flex flex-col sm:flex-row items-center gap-5 shadow-[0_12px_36px_rgba(15,23,42,0.06)] dark:shadow-[0_18px_46px_rgba(0,0,0,0.30),inset_0_1px_0_rgba(255,255,255,0.10)]"
                       >
                         <button
                           type="button"
@@ -7075,7 +7082,7 @@ export function KovaApp() {
                         as="section"
                         y={18}
                         data-testid="home-apps-section"
-                        className="rounded-3xl border border-[var(--kova-glass-border)] bg-[var(--kova-glass)] backdrop-blur-2xl p-5 sm:p-6 space-y-4 shadow-[0_8px_28px_rgba(15,23,42,0.05)] dark:shadow-[0_14px_34px_rgba(0,0,0,0.22)]"
+                        className="rounded-3xl border border-black/[0.07] dark:border-white/[0.12] bg-white/58 dark:bg-white/[0.06] backdrop-blur-2xl p-5 sm:p-6 space-y-4 shadow-[0_12px_36px_rgba(15,23,42,0.06)] dark:shadow-[0_18px_46px_rgba(0,0,0,0.30),inset_0_1px_0_rgba(255,255,255,0.10)]"
                       >
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                           <div className="space-y-1">
@@ -8187,6 +8194,7 @@ export function KovaApp() {
         activeSourceLabel={activeSourceLabel}
         isPlaying={isPlaying}
         firestoreReachable={firestoreReachable}
+        isSignedIn={Boolean(cloudUser)}
       />
 
       <AnimatePresence>
@@ -8330,24 +8338,36 @@ export function KovaApp() {
                     <span>{cloudUser ? 'Account & Sign-In' : 'Login to KOVA'}</span>
                   </button>
 
-                  {!cloudUser && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      data-testid="menu-item-explore-features"
-                      onClick={() => {
-                        setTopNavMenuOpen(false);
-                        setFeaturesShowcaseOpen(true);
-                      }}
-                      className="w-full h-11 px-4 rounded-2xl border border-[var(--kova-signal)]/30 bg-[var(--kova-signal)]/10 hover:bg-[var(--kova-signal)]/16 text-[13px] font-medium text-[var(--kova-text)] flex items-center justify-between gap-2 transition cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2.5 min-w-0">
-                        <Sparkles className="w-4 h-4 text-[var(--kova-signal)] shrink-0" />
-                        <span className="truncate">Explore all features</span>
-                      </span>
-                      <ChevronRight className="w-3.5 h-3.5 text-[var(--kova-signal)] shrink-0" />
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="menu-item-explore-features"
+                    onClick={() => {
+                      setTopNavMenuOpen(false);
+                      setFeaturesShowcaseOpen(true);
+                    }}
+                    className="w-full h-11 px-4 rounded-2xl border border-[var(--kova-signal)]/30 bg-[var(--kova-signal)]/10 hover:bg-[var(--kova-signal)]/16 text-[13px] font-medium text-[var(--kova-text)] flex items-center justify-between gap-2 transition cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Sparkles className="w-4 h-4 text-[var(--kova-signal)] shrink-0" />
+                      <span className="truncate">Features Gallery</span>
+                    </span>
+                    <ChevronRight className="w-3.5 h-3.5 text-[var(--kova-signal)] shrink-0" />
+                  </button>
+
+                  <Link
+                    href="/status"
+                    role="menuitem"
+                    data-testid="menu-item-status"
+                    onClick={() => setTopNavMenuOpen(false)}
+                    className="w-full h-11 px-4 rounded-2xl hover:bg-[var(--kova-surface)] text-[13px] font-medium text-[var(--kova-text)] flex items-center justify-between gap-2 transition"
+                  >
+                    <span className="flex items-center gap-3 min-w-0">
+                      <Activity className="w-4 h-4 text-[var(--kova-signal)] shrink-0" />
+                      <span className="truncate">System Status</span>
+                    </span>
+                    <ChevronRight className="w-3.5 h-3.5 text-[var(--kova-muted)] shrink-0" />
+                  </Link>
 
                   <button
                     type="button"

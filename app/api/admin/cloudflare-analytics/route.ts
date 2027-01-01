@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
+  getCloudflareBeaconMeta,
   getCloudflareBeaconToken,
   getCloudflareDailySummaries,
   getUtcDayKey,
@@ -56,7 +57,7 @@ export async function GET(req: NextRequest) {
   if (hasApiToken && hasZoneId) {
     try {
       const endDate = new Date();
-      const startDate = new Date(endDate.getTime() - 13 * 24 * 60 * 60 * 1000);
+      const startDate = new Date(endDate.getTime() - 89 * 24 * 60 * 60 * 1000);
       const startStr = startDate.toISOString().slice(0, 10);
       const endStr = endDate.toISOString().slice(0, 10);
       const query = `
@@ -64,7 +65,7 @@ export async function GET(req: NextRequest) {
           viewer {
             zones(filter: { zoneTag: $zoneTag }) {
               httpRequests1dGroups(
-                limit: 14
+                limit: 90
                 orderBy: [date_DESC]
                 filter: { date_geq: $start, date_leq: $end }
               ) {
@@ -136,7 +137,8 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  const daily = getCloudflareDailySummaries(30);
+  const daily = getCloudflareDailySummaries(366);
+  const beaconMeta = getCloudflareBeaconMeta();
   const todayKey = getUtcDayKey();
   const today = daily.find((d) => d.day === todayKey) || {
     day: todayKey,
@@ -145,6 +147,12 @@ export async function GET(req: NextRequest) {
     countries: {},
     routes: {},
   };
+
+  const hostedSince =
+    process.env.KOVA_HOSTED_SINCE ||
+    process.env.NEXT_PUBLIC_KOVA_HOSTED_SINCE ||
+    beaconMeta.firstSeenDay ||
+    null;
 
   return NextResponse.json(
     {
@@ -162,6 +170,7 @@ export async function GET(req: NextRequest) {
       today,
       daily,
       zoneDays,
+      hostedSince,
       checkedAt: new Date().toISOString(),
     },
     { status: 200, headers: { ...CORS_HEADERS, 'Cache-Control': 'no-store' } },

@@ -12,8 +12,15 @@ export interface CloudflareDailySummary {
   day: string;
   uniqueVisitors: number;
   pageviews: number;
+  visits?: number;
+  hostingPageVisitors?: number;
   countries: Record<string, number>;
   routes: Record<string, number>;
+  devices?: Record<string, number>;
+  os?: Record<string, number>;
+  browsers?: Record<string, number>;
+  referrers?: Record<string, number>;
+  hourly?: number[];
 }
 
 export function getCloudflareBeaconToken(rawEnvToken?: string): string {
@@ -64,33 +71,70 @@ export function sanitizeAnalyticsRoute(rawRoute?: string | null): string {
 
 interface DayBucket {
   visitors: Set<string>;
+  hostingVisitors: Set<string>;
   pageviews: number;
   countries: Map<string, number>;
   routes: Map<string, number>;
+  devices: Map<string, number>;
+  os: Map<string, number>;
+  browsers: Map<string, number>;
+  referrers: Map<string, number>;
+  hourly: number[];
 }
 
-const MAX_DAYS_RETAINED = 31;
+const MAX_DAYS_RETAINED = 366;
 const MAX_UNIQUE_PER_DAY = 50_000;
 const dailyBuckets = new Map<string, DayBucket>();
+let serverFirstSeenDay: string | null = null;
+let allTimePageviews = 0;
 
 export function resetCloudflareDailyBucketsForTests(): void {
   dailyBuckets.clear();
+  serverFirstSeenDay = null;
+  allTimePageviews = 0;
+}
+
+export function getCloudflareBeaconMeta(): {
+  firstSeenDay: string | null;
+  allTimePageviews: number;
+  trackedDays: number;
+} {
+  return {
+    firstSeenDay: serverFirstSeenDay,
+    allTimePageviews,
+    trackedDays: dailyBuckets.size,
+  };
 }
 
 export function recordCloudflareDailyVisit(params: {
   visitorHash: string;
   route?: string;
   country?: string;
+  device?: string;
+  os?: string;
+  browser?: string;
+  referrer?: string;
   nowMs?: number;
 }): CloudflareDailySummary {
-  const day = getUtcDayKey(params.nowMs);
+  const nowMs = params.nowMs ?? Date.now();
+  const day = getUtcDayKey(nowMs);
+  if (!serverFirstSeenDay || day < serverFirstSeenDay) {
+    serverFirstSeenDay = day;
+  }
+
   let bucket = dailyBuckets.get(day);
   if (!bucket) {
     bucket = {
       visitors: new Set<string>(),
+      hostingVisitors: new Set<string>(),
       pageviews: 0,
       countries: new Map<string, number>(),
       routes: new Map<string, number>(),
+      devices: new Map<string, number>(),
+      os: new Map<string, number>(),
+      browsers: new Map<string, number>(),
+      referrers: new Map<string, number>(),
+      hourly: new Array<number>(24).fill(0),
     };
     dailyBuckets.set(day, bucket);
     if (dailyBuckets.size > MAX_DAYS_RETAINED) {
@@ -100,6 +144,7 @@ export function recordCloudflareDailyVisit(params: {
   }
 
   bucket.pageviews += 1;
+  allTimePageviews += 1;
   if (bucket.visitors.size < MAX_UNIQUE_PER_DAY && params.visitorHash) {
     bucket.visitors.add(params.visitorHash);
   }
@@ -109,8 +154,38 @@ export function recordCloudflareDailyVisit(params: {
 
   const safeRoute = sanitizeAnalyticsRoute(params.route);
   bucket.routes.set(safeRoute, (bucket.routes.get(safeRoute) || 0) + 1);
+  if (safeRoute === '/' && bucket.hostingVisitors.size < MAX_UNIQUE_PER_DAY && params.visitorHash) {
+    bucket.hostingVisitors.add(params.visitorHash);
+  }
+
+  if (params.device) {
+    const dev = params.device.trim().slice(0, 24);
+    if (dev) bucket.devices.set(dev, (bucket.devices.get(dev) || 0) + 1);
+  }
+  if (params.os) {
+    const osName = params.os.trim().slice(0, 32);
+    if (osName) bucket.os.set(osName, (bucket.os.get(osName) || 0) + 1);
+  }
+  if (params.browser) {
+    const br = params.browser.trim().slice(0, 32);
+    if (br) bucket.browsers.set(br, (bucket.browsers.get(br) || 0) + 1);
+  }
+  if (params.referrer) {
+    const ref = params.referrer.trim().slice(0, 80);
+    if (ref) bucket.referrers.set(ref, (bucket.referrers.get(ref) || 0) + 1);
+  }
+  const hourUtc = new Date(nowMs).getUTCHours();
+  if (hourUtc >= 0 && hourUtc < 24) {
+    bucket.hourly[hourUtc] += 1;
+  }
 
   return serializeBucket(day, bucket);
+}
+
+function serializeTopMap(map: Map<string, number>, limit = 20): Record<string, number> {
+  return Object.fromEntries(
+    Array.from(map.entries()).sort((a, b) => b[1] - a[1]).slice(0, limit),
+  );
 }
 
 function serializeBucket(day: string, bucket: DayBucket): CloudflareDailySummary {
@@ -118,12 +193,15 @@ function serializeBucket(day: string, bucket: DayBucket): CloudflareDailySummary
     day,
     uniqueVisitors: bucket.visitors.size,
     pageviews: bucket.pageviews,
-    countries: Object.fromEntries(
-      Array.from(bucket.countries.entries()).sort((a, b) => b[1] - a[1]).slice(0, 20),
-    ),
-    routes: Object.fromEntries(
-      Array.from(bucket.routes.entries()).sort((a, b) => b[1] - a[1]).slice(0, 20),
-    ),
+    visits: bucket.visitors.size,
+    hostingPageVisitors: bucket.hostingVisitors.size,
+    countries: serializeTopMap(bucket.countries, 20),
+    routes: serializeTopMap(bucket.routes, 20),
+    devices: serializeTopMap(bucket.devices, 8),
+    os: serializeTopMap(bucket.os, 10),
+    browsers: serializeTopMap(bucket.browsers, 10),
+    referrers: serializeTopMap(bucket.referrers, 12),
+    hourly: [...bucket.hourly],
   };
 }
 

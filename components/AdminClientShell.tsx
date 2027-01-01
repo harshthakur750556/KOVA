@@ -13,7 +13,7 @@ const AdminConsoleClient = dynamic(() => import('./AdminConsoleClient'), {
       aria-label="Starting Creator Console"
       className="fixed inset-0 w-full h-full overflow-hidden select-none"
     >
-      <KovaStartupSplash />
+      <KovaStartupSplash mode="loading" />
     </div>
   ),
 });

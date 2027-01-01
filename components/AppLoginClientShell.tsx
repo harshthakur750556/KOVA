@@ -13,7 +13,7 @@ const AppLoginClient = dynamic(() => import('./AppLoginClient'), {
       aria-label="Starting KOVA Auth"
       className="fixed inset-0 w-full h-full overflow-hidden select-none"
     >
-      <KovaStartupSplash />
+      <KovaStartupSplash mode="loading" />
     </div>
   ),
 });

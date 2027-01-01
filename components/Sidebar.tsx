@@ -71,7 +71,7 @@ export const Sidebar = React.memo(function Sidebar({
     : MORE_ITEMS;
 
   return (
-    <aside className="hidden lg:flex lg:flex-col lg:w-[244px] lg:shrink-0 border-r border-[var(--kova-glass-border)] bg-[var(--kova-bg)] h-full select-none">
+    <aside className="hidden lg:flex lg:flex-col lg:w-[244px] lg:shrink-0 border-r border-black/[0.07] dark:border-white/[0.10] bg-white/58 dark:bg-black/35 backdrop-blur-2xl h-full select-none">
       {/* Brand Header */}
       <div className="h-14 px-4 border-b border-[var(--kova-glass-border)] flex items-center justify-between gap-2 shrink-0">
         <button

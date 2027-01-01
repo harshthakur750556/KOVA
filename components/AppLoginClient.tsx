@@ -707,7 +707,7 @@ export default function AppLoginPage() {
     <Suspense
       fallback={
         <div className="fixed inset-0 w-full h-full overflow-hidden select-none">
-          <KovaStartupSplash />
+          <KovaStartupSplash mode="loading" />
         </div>
       }
     >

@@ -449,14 +449,14 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
       data-testid="home-hero-card"
-      className={`kova-preserve-theme relative rounded-3xl overflow-visible border transition-colors ${
+      className={`kova-preserve-theme relative rounded-3xl overflow-visible border backdrop-blur-2xl transition-colors ${
         isAutumn
           ? isLight
-            ? 'border-orange-200/80 bg-white/90 shadow-[0_12px_36px_rgba(234,88,12,0.07)]'
-            : 'border-orange-400/25 bg-[#19120c]/85 shadow-[0_20px_50px_rgba(234,88,12,0.14)]'
+            ? 'border-orange-200/80 bg-white/62 shadow-[0_12px_36px_rgba(234,88,12,0.08)]'
+            : 'border-orange-400/25 bg-[#19120c]/55 shadow-[0_20px_50px_rgba(234,88,12,0.16)]'
           : isLight
-            ? 'border-[var(--kova-glass-border)] bg-[var(--kova-surface)] shadow-[0_10px_34px_rgba(15,23,42,0.06)]'
-            : 'border-[var(--kova-glass-border)] bg-[var(--kova-glass)] shadow-[0_18px_48px_rgba(0,0,0,0.22)]'
+            ? 'border-white/75 bg-white/58 shadow-[0_14px_40px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.8)]'
+            : 'border-white/[0.14] bg-white/[0.07] shadow-[0_20px_54px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.14)]'
       }`}
     >
       {/* Clipped inner backdrop layer so outer banner can stay overflow-visible for the cat's dangling tail */}
@@ -551,7 +551,7 @@ export const HomeHeroCard = React.memo(function HomeHeroCard({
             <button
               type="button"
               onClick={onOpenPlaylists}
-              className="relative h-10 px-5 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)]/75 hover:bg-[var(--kova-surface-alt)] hover:border-[var(--kova-signal)]/50 text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-2 active:scale-95 transition cursor-pointer whitespace-nowrap"
+              className="relative h-10 px-5 rounded-full border border-black/10 dark:border-white/[0.16] bg-white/65 dark:bg-white/[0.08] hover:bg-white/85 dark:hover:bg-white/[0.14] backdrop-blur-xl hover:border-[var(--kova-signal)]/50 text-xs font-semibold text-[var(--kova-text)] inline-flex items-center gap-2 active:scale-95 transition cursor-pointer whitespace-nowrap"
             >
               <WinterSnowCap season={season} variant="button" />
               Browse Playlists

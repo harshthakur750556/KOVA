@@ -126,7 +126,7 @@ if (fs.existsSync(splashSrc)) {
   }
 }
 
-// 3a-0. Avoid black/white launch flash across Android 12+ (API 31+) and pre-31 using #FFD3B4
+// 3a-0. Avoid white/flash launch across Android 12+ (API 31+) and pre-31 using #000000 (KovaIntro)
 const valuesV31Dir = path.join(resDir, 'values-v31');
 fs.mkdirSync(valuesV31Dir, { recursive: true });
 const stylesXmlPath = path.join(valuesDir, 'styles.xml');
@@ -146,10 +146,10 @@ if (fs.existsSync(stylesXmlPath)) {
         if (body.includes('android:windowBackground')) {
           return full.replace(
             /(<item name="android:windowBackground">)[^<]*(<\/item>)/,
-            '$1#FFD3B4$2',
+            '$1#000000$2',
           );
         }
-        return `${open}${body}        <item name="android:windowBackground">#FFD3B4</item>\n    ${close}`;
+        return `${open}${body}        <item name="android:windowBackground">#000000</item>\n    ${close}`;
       },
     );
     fs.writeFileSync(stylesXmlPath, stylesXml);
@@ -164,8 +164,8 @@ fs.writeFileSync(
   `<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="AppTheme.NoActionBarLaunch" parent="${launchThemeParent}">
-        <item name="android:windowSplashScreenBackground">#FFD3B4</item>
-        <item name="android:windowBackground">#FFD3B4</item>${v31PostSplashItem}
+        <item name="android:windowSplashScreenBackground">#000000</item>
+        <item name="android:windowBackground">#000000</item>${v31PostSplashItem}
     </style>
 </resources>
 `,
@@ -13357,8 +13357,8 @@ if (fs.existsSync(variablesGradlePath)) {
 const appGradlePath = path.join(androidDir, 'app', 'build.gradle');
 if (fs.existsSync(appGradlePath)) {
   let gradle = fs.readFileSync(appGradlePath, 'utf8');
-  const versionCode = Number(process.env.KOVA_ANDROID_VERSION_CODE || '100') || 100;
-  const versionName = (process.env.KOVA_ANDROID_VERSION_NAME || '1.0.0').replace(/^v/i, '');
+  const versionCode = Number(process.env.KOVA_ANDROID_VERSION_CODE || '2000') || 2000;
+  const versionName = (process.env.KOVA_ANDROID_VERSION_NAME || '2.0.0').replace(/^v/i, '');
 
   gradle = gradle.replace(/applicationId\s+"[^"]+"/, `applicationId "${targetAppId}"`);
   gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${versionCode}`);

@@ -46,7 +46,7 @@ export function PlaylistsHubView({
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-6" data-testid="playlists-hub-view">
       {/* Editorial Header + Inline Creator */}
-      <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-[var(--kova-line)] pb-5">
+      <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 rounded-[26px] border border-black/[0.07] dark:border-white/[0.10] bg-white/58 dark:bg-white/[0.06] backdrop-blur-2xl p-5 sm:p-6 shadow-[0_12px_36px_rgba(15,23,42,0.06)] dark:shadow-[0_18px_44px_rgba(0,0,0,0.30),inset_0_1px_0_rgba(255,255,255,0.10)]">
         <div className="space-y-1.5">
           <div className="text-[11px] font-mono uppercase tracking-[0.16em] text-[var(--kova-signal-text)]">
             Your Library
@@ -94,7 +94,7 @@ export function PlaylistsHubView({
 
       {/* Editorial Grid of Playlist Collections */}
       {playlists.length === 0 ? (
-        <div className="rounded-[26px] border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] p-12 text-center space-y-3">
+        <div className="rounded-[26px] border border-black/[0.07] dark:border-white/[0.10] bg-white/58 dark:bg-white/[0.06] backdrop-blur-2xl p-12 text-center space-y-3">
           <ListMusic className="w-9 h-9 text-[var(--kova-signal)] mx-auto opacity-85" />
           <div className="font-editorial text-2xl text-[var(--kova-text)]">No playlists yet</div>
           <p className="text-xs sm:text-sm text-[var(--kova-muted)] max-w-sm mx-auto">
@@ -124,7 +124,7 @@ export function PlaylistsHubView({
               <div
                 key={pl.id}
                 data-testid="playlist-hub-card"
-                className="group relative flex flex-col"
+                className="group relative flex flex-col rounded-[22px] border border-black/[0.07] dark:border-white/[0.10] bg-white/55 dark:bg-white/[0.055] backdrop-blur-2xl p-2 shadow-[0_10px_30px_rgba(15,23,42,0.05)] dark:shadow-[0_14px_38px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.08)] hover:border-black/15 dark:hover:border-white/[0.20] transition"
               >
                 <div className="relative aspect-square w-full rounded-[22px] overflow-hidden border border-[var(--kova-glass-border)] bg-[var(--kova-surface-alt)] shadow-[0_12px_28px_-14px_rgba(0,0,0,0.65)] group-hover:border-[var(--kova-glass-border-hover)] transition">
                   <button

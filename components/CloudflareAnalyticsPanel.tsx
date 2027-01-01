@@ -26,6 +26,7 @@ export interface CloudflareAdminAnalyticsPayload {
   today?: CloudflareDailySummary;
   daily?: CloudflareDailySummary[];
   zoneDays?: CloudflareZoneDayMetric[];
+  hostedSince?: string | null;
   checkedAt?: string;
 }
 

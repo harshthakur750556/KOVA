@@ -33,7 +33,11 @@ export function CloudflareAnalytics() {
     }
 
     const endpoint = resolveApiUrl('/api/analytics/cloudflare-beacon');
-    const payload = JSON.stringify({ route });
+    const payload = JSON.stringify({
+      route,
+      referrer: typeof document !== 'undefined' ? document.referrer : '',
+      viewportWidth: window.innerWidth || 1280,
+    });
     try {
       if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
         const blob = new Blob([payload], { type: 'application/json' });

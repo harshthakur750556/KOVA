@@ -251,6 +251,8 @@ export default function AdminConsolePage() {
             analyticsEvents: snap.received.analyticsEvents
               ? mergeUniqueAnalyticsEvents(snap.analyticsEvents, prev?.analyticsEvents || [])
               : prev?.analyticsEvents || snap.analyticsEvents,
+            activityLogs: prev?.activityLogs,
+            cloudflareAnalytics: prev?.cloudflareAnalytics,
             generatedAt: snap.updatedAt,
           };
         });

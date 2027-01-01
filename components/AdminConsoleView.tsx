@@ -43,6 +43,8 @@ import {
   CloudflareAnalyticsPanel,
   type CloudflareAdminAnalyticsPayload,
 } from './CloudflareAnalyticsPanel';
+import { AdminVisitorInfographics } from './AdminVisitorInfographics';
+import type { ActivityLogRecord } from '@/lib/rbac';
 
 export interface AdminOverviewPayload {
   admin: { uid: string; email: string; displayName: string };
@@ -61,9 +63,11 @@ export interface AdminOverviewPayload {
   chosenCircle?: ChosenMemberRecord[];
   onlineDirectory?: OnlineDirectoryRecord[];
   analyticsEvents?: VercelAnalyticsEventRecord[];
+  activityLogs?: ActivityLogRecord[];
   cloudflareAnalytics?: {
     today?: CloudflareAdminAnalyticsPayload['today'];
     daily?: CloudflareAdminAnalyticsPayload['daily'];
+    hostedSince?: string | null;
   };
   generatedAt: string;
 }
@@ -154,7 +158,7 @@ export function AdminConsoleView({
   onRevokeChosen,
 }: AdminConsoleViewProps) {
   const [tab, setTab] = useState<AdminTab>('vercel');
-  const [analyticsProvider, setAnalyticsProvider] = useState<'cloudflare' | 'vercel'>('cloudflare');
+  const [analyticsProvider, setAnalyticsProvider] = useState<'overview' | 'cloudflare' | 'vercel'>('overview');
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteNote, setInviteNote] = useState('');
   const [chosenSearch, setChosenSearch] = useState('');
@@ -521,12 +525,13 @@ export function AdminConsoleView({
                 </div>
               )}
 
-              {/* TAB 1: UNIFIED ANALYTICS (CLOUDFLARE & VERCEL) */}
+              {/* TAB 1: UNIFIED ANALYTICS (VISITOR OVERVIEW, CLOUDFLARE & VERCEL) */}
               {tab === 'vercel' && (
                 <div className="space-y-4">
-                  <div className="inline-flex items-center p-1 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)]">
+                  <div className="inline-flex flex-wrap items-center p-1 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)]">
                     {(
                       [
+                        { id: 'overview', label: 'Visitors & Infographics' },
                         { id: 'cloudflare', label: 'Cloudflare Analytics' },
                         { id: 'vercel', label: 'Vercel Analytics' },
                       ] as const
@@ -539,7 +544,7 @@ export function AdminConsoleView({
                           data-testid={`analytics-provider-${opt.id}`}
                           onClick={() => setAnalyticsProvider(opt.id)}
                           aria-pressed={active}
-                          className={`h-8 px-4 rounded-full text-xs font-semibold transition cursor-pointer ${
+                          className={`h-8 px-4 rounded-full text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                             active
                               ? 'bg-[var(--kova-signal)] text-[var(--kova-on-signal)]'
                               : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
@@ -551,7 +556,17 @@ export function AdminConsoleView({
                     })}
                   </div>
 
-                  {analyticsProvider === 'cloudflare' ? (
+                  {analyticsProvider === 'overview' ? (
+                    <AdminVisitorInfographics
+                      cloudflareDaily={cloudflareData?.daily || overview.cloudflareAnalytics?.daily || []}
+                      cloudflareZoneDays={cloudflareData?.zoneDays || []}
+                      firestoreEvents={analyticsEvents}
+                      activityLogs={overview.activityLogs || []}
+                      hostedSince={cloudflareData?.hostedSince || overview.cloudflareAnalytics?.hostedSince || null}
+                      onRefresh={onRefresh}
+                      refreshing={refreshing}
+                    />
+                  ) : analyticsProvider === 'cloudflare' ? (
                     <CloudflareAnalyticsPanel
                       data={cloudflareData || overview.cloudflareAnalytics || null}
                       fallbackEvents={analyticsEvents}

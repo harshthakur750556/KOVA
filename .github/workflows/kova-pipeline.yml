@@ -56,6 +56,11 @@ on:
         type: string
         required: false
         default: 'https://kova.harshthakur750556.workers.dev'
+      app_version:
+        description: 'Base release version line (default: 2.0.0)'
+        type: string
+        required: false
+        default: '2.0.0'
       hosting_target:
         description: 'Hosting deployment after Stage 2 & 3 finish (auto, cloudflare, vercel, none)'
         type: choice
@@ -75,6 +80,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  KOVA_BASE_VERSION: '2.0.0'
   ELECTRON_VERSION: '35.2.0'
   ELECTRON_BUILDER_VERSION: '25.1.8'
   CAPACITOR_VERSION: '6.2.0'
@@ -95,6 +101,8 @@ jobs:
       should_build_beta_apk: ${{ steps.meta.outputs.should_build_beta_apk }}
       should_publish_release: ${{ steps.meta.outputs.should_publish_release }}
       release_tag: ${{ steps.meta.outputs.release_tag }}
+      base_version: ${{ steps.meta.outputs.base_version }}
+      semver_version: ${{ steps.meta.outputs.semver_version }}
       apk_version_name: ${{ steps.meta.outputs.apk_version_name }}
       apk_version_code: ${{ steps.meta.outputs.apk_version_code }}
       apk_build_date: ${{ steps.meta.outputs.apk_build_date }}
@@ -160,7 +168,7 @@ jobs:
             echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Compute smart execution plan & merged APK version
+      - name: Compute smart execution plan & merged v2.0.0 version
         id: meta
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -169,6 +177,7 @@ jobs:
           INPUT_BETA_APK: ${{ inputs.build_beta_apk }}
           INPUT_RELEASE: ${{ inputs.publish_release }}
           INPUT_TAG: ${{ inputs.release_tag }}
+          INPUT_APP_VERSION: ${{ inputs.app_version }}
           EVENT_RELEASE_TAG: ${{ github.event.release.tag_name }}
           RUN_NUMBER: ${{ github.run_number }}
           RESET_SHA: ${{ steps.bun_reset.outputs.sha }}
@@ -200,11 +209,30 @@ jobs:
             TAG="latest"
           fi
 
-          # Merged version: <package.json major.minor>.<run_number>-<YYYY.MM.DD>
-          BASE_VER=$(node -e "const v=(require('./package.json').version||'1.0.0').replace(/^v/i,''); const p=v.split('.'); console.log((p[0]||'1')+'.'+(p[1]||'0'));")
+          # Resolve base v2.0.0 version: exact git tag vX.Y.Z -> dispatch input -> package.json -> KOVA_BASE_VERSION
+          PKG_VER=$(node -e "console.log((require('./package.json').version||'2.0.0').replace(/^v/i,'').trim());")
+          EXACT_TAG_SEMVER=""
+          if [[ "$GITHUB_REF" =~ ^refs/tags/v?([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            EXACT_TAG_SEMVER="${BASH_REMATCH[1]}"
+          fi
+          RAW_BASE="${EXACT_TAG_SEMVER:-${INPUT_APP_VERSION:-${PKG_VER:-$KOVA_BASE_VERSION}}}"
+          BASE_SEMVER=$(node -e "const raw=String(process.argv[1]||'2.0.0').replace(/^v/i,'').trim(); const m=raw.match(/^(\d+)\.(\d+)\.(\d+)/); console.log(m ? m[1]+'.'+m[2]+'.'+m[3] : '2.0.0');" "$RAW_BASE")
+          MAJOR_VER=$(echo "$BASE_SEMVER" | cut -d. -f1)
+          MINOR_VER=$(echo "$BASE_SEMVER" | cut -d. -f2)
+          BASE_LINE="${MAJOR_VER}.${MINOR_VER}"
+
           BUILD_DATE=$(date -u +%Y.%m.%d)
-          APK_VERSION_NAME="${BASE_VER}.${RUN_NUMBER}-${BUILD_DATE}"
-          APK_VERSION_CODE=$((1000 + RUN_NUMBER))
+          if [ -n "$EXACT_TAG_SEMVER" ]; then
+            SEMVER_VERSION="$EXACT_TAG_SEMVER"
+          else
+            SEMVER_VERSION="${BASE_LINE}.${RUN_NUMBER}"
+          fi
+          APK_VERSION_NAME="${SEMVER_VERSION}-${BUILD_DATE}"
+          if [ "$MAJOR_VER" -ge 2 ]; then
+            APK_VERSION_CODE=$((MAJOR_VER * 1000 + RUN_NUMBER))
+          else
+            APK_VERSION_CODE=$((1000 + RUN_NUMBER))
+          fi
 
           APK_FILE_NAME="KOVA-android-v${APK_VERSION_NAME}.apk"
           APK_PACKAGE_NAME="com.xeno.kova"
@@ -224,6 +252,8 @@ jobs:
           echo "should_build_beta_apk=${BUILD_BETA_APK}" >> "$GITHUB_OUTPUT"
           echo "should_publish_release=${PUBLISH_RELEASE}" >> "$GITHUB_OUTPUT"
           echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "base_version=${BASE_SEMVER}" >> "$GITHUB_OUTPUT"
+          echo "semver_version=${SEMVER_VERSION}" >> "$GITHUB_OUTPUT"
           echo "apk_version_name=${APK_VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "apk_version_code=${APK_VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "apk_build_date=${BUILD_DATE}" >> "$GITHUB_OUTPUT"
@@ -236,13 +266,14 @@ jobs:
           echo "linux_deb_file_name=${LINUX_DEB_FILE_NAME}" >> "$GITHUB_OUTPUT"
 
           {
-            echo "### KOVA Pipeline Plan"
+            echo "### KOVA v${BASE_SEMVER} Pipeline Plan"
             echo "- Commit: \`${SHA:0:7}\`"
-            echo "- Version: \`v${APK_VERSION_NAME}\` (code \`${APK_VERSION_CODE}\`)"
+            echo "- Release line: \`v${BASE_SEMVER}\` · SemVer: \`${SEMVER_VERSION}\`"
+            echo "- Build version: \`v${APK_VERSION_NAME}\` (code \`${APK_VERSION_CODE}\`)"
             echo "- Stable Android APK: \`${BUILD_APK}\` · \`${APK_FILE_NAME}\` (\`${APK_PACKAGE_NAME}\`)"
             echo "- Developer Beta APK: \`${BUILD_BETA_APK}\` · \`${APK_BETA_FILE_NAME}\` (\`${APK_BETA_PACKAGE_NAME}\`)"
-            echo "- Windows Desktop: \`${BUILD_DESKTOP}\` · \`${WIN_SETUP_FILE_NAME}\`, \`${WIN_PORTABLE_FILE_NAME}\`"
-            echo "- Linux Desktop: \`${BUILD_DESKTOP}\` · \`${LINUX_DEB_FILE_NAME}\`"
+            echo "- Windows Desktop (x64): \`${BUILD_DESKTOP}\` · \`${WIN_SETUP_FILE_NAME}\`, \`${WIN_PORTABLE_FILE_NAME}\`"
+            echo "- Linux Desktop (amd64): \`${BUILD_DESKTOP}\` · \`${LINUX_DEB_FILE_NAME}\`"
             echo "- Release tag: \`${TAG}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -340,7 +371,7 @@ jobs:
           npm install --no-audit --no-fund
           ./node_modules/.bin/tsc --noEmit
           bun test lib/
-          ./node_modules/.bin/eslint lib/ytdlp-engine.ts lib/ytdlp-engine.test.ts app/api/ytdlp-audio/route.ts lib/audio-engine.ts lib/background-daemon.ts lib/release-links.ts lib/release-links.test.ts lib/beta-logger.ts lib/beta-logger.test.ts lib/feature-registry.ts lib/feature-registry.test.ts scripts/setup-media-tools.mjs scripts/configure-android-project.mjs scripts/setup-android-keystore.mjs scripts/prepare-app-icons.mjs scripts/prepare-android-web.mjs
+          ./node_modules/.bin/eslint lib/ytdlp-engine.ts lib/ytdlp-engine.test.ts app/api/ytdlp-audio/route.ts lib/audio-engine.ts lib/background-daemon.ts lib/release-links.ts lib/release-links.test.ts lib/beta-logger.ts lib/beta-logger.test.ts lib/feature-registry.ts lib/feature-registry.test.ts lib/kova-intro.ts lib/kova-intro.test.ts scripts/setup-media-tools.mjs scripts/configure-android-project.mjs scripts/setup-android-keystore.mjs scripts/prepare-app-icons.mjs scripts/prepare-android-web.mjs
 
   setup-media-tools-linux:
     name: Stage 2 · Package yt-dlp + aria2c (Linux)
@@ -459,13 +490,14 @@ jobs:
         shell: pwsh
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          SEMVER_VERSION: ${{ needs.reset-bun-lock.outputs.semver_version }}
           WIN_SETUP_FILE_NAME: ${{ needs.reset-bun-lock.outputs.win_setup_file_name }}
           WIN_PORTABLE_FILE_NAME: ${{ needs.reset-bun-lock.outputs.win_portable_file_name }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           node scripts/prepare-app-icons.mjs
-          npx electron-builder --win nsis portable --x64 --config electron-builder.yml "-c.electronVersion=$env:ELECTRON_VERSION" "-c.nsis.artifactName=$env:WIN_SETUP_FILE_NAME" "-c.portable.artifactName=$env:WIN_PORTABLE_FILE_NAME" --publish never
+          npx electron-builder --win nsis portable --x64 --config electron-builder.yml "-c.electronVersion=$env:ELECTRON_VERSION" "-c.extraMetadata.version=$env:SEMVER_VERSION" "-c.nsis.artifactName=$env:WIN_SETUP_FILE_NAME" "-c.portable.artifactName=$env:WIN_PORTABLE_FILE_NAME" --publish never
           Get-ChildItem dist-desktop
       - uses: actions/upload-artifact@v4
         with:
@@ -511,11 +543,12 @@ jobs:
           node scripts/prepare-standalone-desktop.mjs
       - name: Package Standalone Linux Debian (.deb)
         env:
+          SEMVER_VERSION: ${{ needs.reset-bun-lock.outputs.semver_version }}
           LINUX_DEB_FILE_NAME: ${{ needs.reset-bun-lock.outputs.linux_deb_file_name }}
         run: |
           set -euo pipefail
           node scripts/prepare-app-icons.mjs
-          npx electron-builder --linux deb --x64 --config electron-builder.yml "-c.electronVersion=${ELECTRON_VERSION}" "-c.linux.artifactName=${LINUX_DEB_FILE_NAME}" --publish never
+          npx electron-builder --linux deb --x64 --config electron-builder.yml "-c.electronVersion=${ELECTRON_VERSION}" "-c.extraMetadata.version=${SEMVER_VERSION}" "-c.linux.artifactName=${LINUX_DEB_FILE_NAME}" --publish never
           ls -lh dist-desktop/
       - uses: actions/upload-artifact@v4
         with:
@@ -655,6 +688,7 @@ jobs:
           KOVA_KEYSTORE_PASSWORD: ${{ env.KOVA_RESOLVED_STORE_PASS }}
           KOVA_KEY_ALIAS: ${{ env.KOVA_RESOLVED_KEY_ALIAS }}
           KOVA_KEY_PASSWORD: ${{ env.KOVA_RESOLVED_KEY_PASS }}
+          BASE_VERSION: ${{ needs.reset-bun-lock.outputs.base_version }}
           APK_VERSION_NAME: ${{ needs.reset-bun-lock.outputs.apk_version_name }}
           APK_VERSION_CODE: ${{ needs.reset-bun-lock.outputs.apk_version_code }}
           APK_BUILD_DATE: ${{ needs.reset-bun-lock.outputs.apk_build_date }}
@@ -748,6 +782,7 @@ jobs:
             fs.writeFileSync('../dist-android/android-version.json', JSON.stringify({
               versionName: process.env.APK_VERSION_NAME,
               versionCode: Number(process.env.APK_VERSION_CODE),
+              releaseLine: process.env.BASE_VERSION || '2.0.0',
               buildDate: process.env.APK_BUILD_DATE,
               fileName: process.env.APK_FILE_NAME,
               packageName: process.env.APK_PACKAGE_NAME,
@@ -900,6 +935,7 @@ jobs:
           KOVA_KEYSTORE_PASSWORD: ${{ env.KOVA_RESOLVED_STORE_PASS }}
           KOVA_KEY_ALIAS: ${{ env.KOVA_RESOLVED_KEY_ALIAS }}
           KOVA_KEY_PASSWORD: ${{ env.KOVA_RESOLVED_KEY_PASS }}
+          BASE_VERSION: ${{ needs.reset-bun-lock.outputs.base_version }}
           APK_VERSION_NAME: ${{ needs.reset-bun-lock.outputs.apk_version_name }}
           APK_VERSION_CODE: ${{ needs.reset-bun-lock.outputs.apk_version_code }}
           APK_BUILD_DATE: ${{ needs.reset-bun-lock.outputs.apk_build_date }}
@@ -982,6 +1018,7 @@ jobs:
             fs.writeFileSync('../dist-android-beta/android-beta-version.json', JSON.stringify({
               versionName: process.env.APK_VERSION_NAME,
               versionCode: Number(process.env.APK_VERSION_CODE),
+              releaseLine: process.env.BASE_VERSION || '2.0.0',
               buildDate: process.env.APK_BUILD_DATE,
               fileName: process.env.APK_FILE_NAME,
               packageName: process.env.APK_PACKAGE_NAME,
@@ -1044,6 +1081,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.reset-bun-lock.outputs.release_tag || 'latest' }}
           TARGET_SHA: ${{ needs.reset-bun-lock.outputs.checkout_ref || github.sha }}
+          BASE_VERSION: ${{ needs.reset-bun-lock.outputs.base_version || '2.0.0' }}
+          SEMVER_VERSION: ${{ needs.reset-bun-lock.outputs.semver_version }}
           APK_VERSION_NAME: ${{ needs.reset-bun-lock.outputs.apk_version_name }}
           APK_VERSION_CODE: ${{ needs.reset-bun-lock.outputs.apk_version_code }}
           APK_FILE_NAME: ${{ needs.reset-bun-lock.outputs.apk_file_name }}
@@ -1063,8 +1102,13 @@ jobs:
             echo "Error: No release assets found in out/"
             exit 1
           fi
-          TITLE="KOVA ${RELEASE_TAG} · v${APK_VERSION_NAME}"
+          if [[ "$RELEASE_TAG" == v* ]]; then
+            TITLE="KOVA ${RELEASE_TAG} · v${APK_VERSION_NAME}"
+          else
+            TITLE="KOVA v${BASE_VERSION} (${RELEASE_TAG}) · v${APK_VERSION_NAME}"
+          fi
           NOTES_LINES=()
+          NOTES_LINES+=("**Release Line:** v${BASE_VERSION} · **SemVer:** \`${SEMVER_VERSION}\`")
           if [ "$STABLE_RESULT" = "success" ]; then
             NOTES_LINES+=("- **Stable APK (\`com.xeno.kova\`)**: **v${APK_VERSION_NAME}** (code \`${APK_VERSION_CODE}\`, file \`${APK_FILE_NAME}\`)")
           fi

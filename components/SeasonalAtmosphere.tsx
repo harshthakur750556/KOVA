@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import type { InterfaceSkinId, SeasonId, ThemeMode } from '@/lib/types';
 import { getSeasonalBackdropStyle } from '@/lib/atmosphere';
 import { getSkinBackdropStyle } from '@/lib/interface-skins';
+import { KovaGlassSpheres } from './KovaGlassSpheres';
 
 const ThreeSeasonalScene = dynamic(
   () => import('./ThreeSeasonalScene').then((m) => m.ThreeSeasonalScene),
@@ -13,6 +14,7 @@ const ThreeSeasonalScene = dynamic(
 
 /**
  * Shared dynamic frosted-glass seasonal & interface-skin stage backdrop used by / and /admin.
+ * Includes the drifting cyan & peach B-spline blurred spheres from KovaIntro for depth.
  */
 export function KovaAmbientBackdrop({
   season,
@@ -29,7 +31,7 @@ export function KovaAmbientBackdrop({
 }) {
   const isObsidianDefault = (!skinId || skinId === 'xeno') && theme === 'dark';
   const backdropBackground = isObsidianDefault
-    ? 'radial-gradient(ellipse 72% 40% at 50% 0%, rgba(232, 111, 63, 0.045), transparent 72%), #0b0b0c'
+    ? '#050608'
     : skinId && skinId !== 'xeno'
       ? getSkinBackdropStyle(skinId, theme)
       : getSeasonalBackdropStyle(theme, season);
@@ -37,6 +39,12 @@ export function KovaAmbientBackdrop({
   return (
     <>
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+        <div
+          className="absolute inset-0 transition-colors duration-300"
+          style={{
+            background: backdropBackground,
+          }}
+        />
         {coverUrl && !isObsidianDefault && (
           <div
             className="w-full h-full bg-cover bg-center opacity-[0.07] dark:opacity-[0.09] transition-opacity duration-500"
@@ -46,11 +54,12 @@ export function KovaAmbientBackdrop({
             }}
           />
         )}
-        <div
-          className="absolute inset-0 transition-colors duration-300"
-          style={{
-            background: backdropBackground,
-          }}
+        <KovaGlassSpheres
+          variant="home"
+          theme={theme}
+          visible
+          active={!paused}
+          seed={42}
         />
       </div>
       {!isObsidianDefault && <SeasonalViewportOverlay season={season} theme={theme} skinId={skinId} paused={paused} />}

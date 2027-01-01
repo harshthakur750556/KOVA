@@ -135,12 +135,15 @@ export function parseVersionFromAssetName(fileName: string | null | undefined): 
 } | null {
   const clean = (fileName || '').trim();
   if (!clean || !/\.(apk|exe|msi|deb)$/i.test(clean)) return null;
-  // Matches KOVA-android-v0.1.42-2026.12.22.apk, KOVA-Setup-v0.1.42-2026.12.22.exe, KOVA-linux-amd64-v0.1.42-2026.12.22.deb
+  // Matches KOVA-android-v2.0.42-2026.12.31.apk, KOVA-beta-android-v2.0.42-2026.12.31.apk, KOVA-Setup-v2.0.42-2026.12.31.exe
   const merged = /v?(\d+\.\d+\.\d+)-(\d{4}\.\d{2}\.\d{2})\.(apk|exe|msi|deb)$/i.exec(clean);
   if (merged) {
     const versionName = `${merged[1]}-${merged[2]}`;
-    const patch = Number(merged[1].split('.')[2]);
-    const versionCode = Number.isFinite(patch) && patch >= 0 ? 1000 + patch : null;
+    const [majorRaw, , patchRaw] = merged[1].split('.');
+    const major = Number(majorRaw);
+    const patch = Number(patchRaw);
+    const baseCode = Number.isFinite(major) && major >= 2 ? major * 1000 : 1000;
+    const versionCode = Number.isFinite(patch) && patch >= 0 ? baseCode + patch : null;
     return { versionName, versionCode, buildDate: merged[2] };
   }
   // Matches KOVA-android-1.0.5.apk, KOVA-Setup-1.0.5.exe, kova-studio_2.1.0_amd64.deb

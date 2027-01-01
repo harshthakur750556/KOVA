@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
   Activity,
+  ArrowUpRight,
   CheckCircle2,
   Cloud,
   Disc3,
@@ -30,7 +32,9 @@ import {
   type FeatureCategory,
   type FeatureRuntimeStatus,
 } from '@/lib/feature-registry';
+import { isPublicFeature } from '@/lib/status-checks';
 import { KovaLogo } from './KovaLogo';
+import { FeatureUiShowcase } from './FeatureUiShowcase';
 
 interface FeaturesShowcaseModalProps {
   open: boolean;
@@ -42,6 +46,7 @@ interface FeaturesShowcaseModalProps {
   activeSourceLabel?: string | null;
   isPlaying?: boolean;
   firestoreReachable?: boolean | null;
+  isSignedIn?: boolean;
 }
 
 const PUBLIC_CATEGORIES: FeatureCategory[] = [
@@ -477,10 +482,12 @@ export function FeaturesShowcaseModal({
   activeSourceLabel = null,
   isPlaying = false,
   firestoreReachable = null,
+  isSignedIn = false,
 }: FeaturesShowcaseModalProps) {
   const [selectedCategory, setSelectedCategory] = useState<FeatureCategory | 'all'>('all');
   const [query, setQuery] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [stageTab, setStageTab] = useState<'ui' | 'category'>('ui');
 
   useEffect(() => {
     if (!open) return;
@@ -507,10 +514,7 @@ export function FeaturesShowcaseModal({
       : true;
 
   const publicFeatures = useMemo(
-    () =>
-      evaluation.entries.filter(
-        (f) => f.category !== 'developer' && f.id !== 'creator_admin_console',
-      ),
+    () => evaluation.entries.filter((f) => isPublicFeature(f)),
     [evaluation.entries],
   );
 
@@ -595,21 +599,66 @@ export function FeaturesShowcaseModal({
             <span className="px-2.5 py-1 rounded-full bg-[var(--kova-bg)] border border-[var(--kova-line)] text-[var(--kova-muted)]">
               {evaluation.buildChannel === 'beta_dev' ? 'Beta Channel' : 'Stable Channel'}
             </span>
+            <Link
+              href="/status"
+              onClick={onClose}
+              className="px-2.5 py-1 rounded-full bg-[var(--kova-surface-alt)] border border-[var(--kova-glass-border)] hover:border-[var(--kova-signal)]/60 text-[var(--kova-text)] inline-flex items-center gap-1 transition"
+            >
+              <span>Full Status Page</span>
+              <ArrowUpRight className="w-3 h-3 text-[var(--kova-signal)]" />
+            </Link>
           </div>
         </div>
 
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-4">
-          <InteractiveCategoryStage
-            category={selectedCategory}
-            features={publicFeatures}
-            totalTracks={totalTracks}
-            totalPlaylists={totalPlaylists}
-            offlineCount={offlineCount}
-            isOnline={isOnline}
-            isPlaying={isPlaying}
-            activeSourceLabel={activeSourceLabel}
-          />
+          {/* Interactive Showcase Switcher */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-1 p-0.5 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-bg)]">
+              <button
+                type="button"
+                data-testid="features-stage-tab-ui"
+                onClick={() => setStageTab('ui')}
+                className={`h-7 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                  stageTab === 'ui'
+                    ? 'bg-[var(--kova-signal)] text-[var(--kova-on-signal)]'
+                    : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
+                }`}
+              >
+                UI Examples (Header Box)
+              </button>
+              <button
+                type="button"
+                data-testid="features-stage-tab-category"
+                onClick={() => setStageTab('category')}
+                className={`h-7 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                  stageTab === 'category'
+                    ? 'bg-[var(--kova-signal)] text-[var(--kova-on-signal)]'
+                    : 'text-[var(--kova-muted)] hover:text-[var(--kova-text)]'
+                }`}
+              >
+                Live System Preview
+              </button>
+            </div>
+            <span className="hidden sm:inline text-[11px] font-mono text-[var(--kova-muted)]">
+              Interactive · Click any control
+            </span>
+          </div>
+
+          {stageTab === 'ui' ? (
+            <FeatureUiShowcase />
+          ) : (
+            <InteractiveCategoryStage
+              category={selectedCategory}
+              features={publicFeatures}
+              totalTracks={totalTracks}
+              totalPlaylists={totalPlaylists}
+              offlineCount={offlineCount}
+              isOnline={isOnline}
+              isPlaying={isPlaying}
+              activeSourceLabel={activeSourceLabel}
+            />
+          )}
 
           {/* Search & Category Pills */}
           <div className="space-y-2.5">
@@ -645,7 +694,12 @@ export function FeaturesShowcaseModal({
                   <button
                     key={cat}
                     type="button"
-                    onClick={() => setSelectedCategory(cat)}
+                    onClick={() => {
+                      setSelectedCategory(cat);
+                      if (cat === 'sources' || cat === 'android_native' || cat === 'offline' || cat === 'sync_auth' || cat === 'ui_themes') {
+                        setStageTab('category');
+                      }
+                    }}
                     className="px-3 h-8 rounded-full text-xs font-medium whitespace-nowrap border inline-flex items-center gap-1.5 transition cursor-pointer shrink-0"
                     style={{
                       backgroundColor: active ? 'var(--kova-signal)' : 'var(--kova-bg)',
@@ -750,23 +804,49 @@ export function FeaturesShowcaseModal({
         {/* Footer CTA */}
         <div className="px-5 sm:px-6 py-3.5 border-t border-[var(--kova-line)] bg-[var(--kova-bg)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
           <p className="text-xs text-[var(--kova-muted)]">
-            Sign in once to activate cloud playlists, offline vault &amp; live multi-device sync.
+            {isSignedIn
+              ? 'All cloud sync, playlists, and library features are active on your account.'
+              : 'Sign in once to activate cloud playlists, offline vault & live multi-device sync.'}
           </p>
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onSignIn();
-            }}
-            className="h-10 px-5 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-2 transition cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
-            style={{
-              backgroundColor: 'var(--kova-signal)',
-              color: 'var(--kova-on-signal)',
-            }}
-          >
-            <LogIn className="w-3.5 h-3.5" />
-            Sign in to unlock
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href="/status"
+              onClick={onClose}
+              className="h-10 px-4 rounded-full border border-[var(--kova-glass-border)] bg-[var(--kova-surface)] hover:border-[var(--kova-signal)]/50 text-xs font-semibold text-[var(--kova-text)] inline-flex items-center justify-center gap-1.5 transition whitespace-nowrap"
+            >
+              <Activity className="w-3.5 h-3.5 text-[var(--kova-signal)]" />
+              System Status
+            </Link>
+            {isSignedIn ? (
+              <button
+                type="button"
+                onClick={onClose}
+                className="h-10 px-5 rounded-full text-xs font-semibold inline-flex items-center justify-center transition cursor-pointer active:scale-95 whitespace-nowrap"
+                style={{
+                  backgroundColor: 'var(--kova-signal)',
+                  color: 'var(--kova-on-signal)',
+                }}
+              >
+                Done Exploring
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onSignIn();
+                }}
+                className="h-10 px-5 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-2 transition cursor-pointer active:scale-95 whitespace-nowrap"
+                style={{
+                  backgroundColor: 'var(--kova-signal)',
+                  color: 'var(--kova-on-signal)',
+                }}
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                Sign in to unlock
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>

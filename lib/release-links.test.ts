@@ -199,6 +199,28 @@ test('parses merged APK version names, compares updates, and points workflow lin
     buildDate: '2026.12.22',
   });
 
+  const parsedV2Stable = parseAndroidVersionFromAssetName('KOVA-android-v2.0.0-2026.12.31.apk');
+  assert.deepEqual(parsedV2Stable, {
+    versionName: '2.0.0-2026.12.31',
+    versionCode: 2000,
+    buildDate: '2026.12.31',
+  });
+
+  const parsedV2Beta = parseAndroidVersionFromAssetName('KOVA-beta-android-v2.0.42-2026.12.31.apk');
+  assert.deepEqual(parsedV2Beta, {
+    versionName: '2.0.42-2026.12.31',
+    versionCode: 2042,
+    buildDate: '2026.12.31',
+  });
+
+  assert.equal(
+    isNewerAndroidRelease(
+      { versionName: '0.1.42-2026.12.22', versionCode: 1042, packageName: 'com.xeno.kova' },
+      { versionName: '2.0.0-2026.12.31', versionCode: 2000, packageName: 'com.xeno.kova' },
+    ),
+    true,
+  );
+
   assert.equal(parseAndroidVersionFromAssetName('KOVA-android-latest.apk'), null);
   assert.equal(
     isNewerAndroidRelease(
