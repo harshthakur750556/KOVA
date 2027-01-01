@@ -126,6 +126,51 @@ if (fs.existsSync(splashSrc)) {
   }
 }
 
+// 3a-0. Avoid black/white launch flash across Android 12+ (API 31+) and pre-31 using #FFD3B4
+const valuesV31Dir = path.join(resDir, 'values-v31');
+fs.mkdirSync(valuesV31Dir, { recursive: true });
+const stylesXmlPath = path.join(valuesDir, 'styles.xml');
+let launchThemeParent = 'AppTheme.NoActionBar';
+if (fs.existsSync(stylesXmlPath)) {
+  let stylesXml = fs.readFileSync(stylesXmlPath, 'utf8');
+  const launchParentMatch = stylesXml.match(
+    /<style\s+name="AppTheme\.NoActionBarLaunch"[^>]*parent="([^"]+)"/,
+  );
+  if (launchParentMatch) {
+    launchThemeParent = launchParentMatch[1];
+  }
+  if (stylesXml.includes('name="AppTheme.NoActionBarLaunch"')) {
+    stylesXml = stylesXml.replace(
+      /(<style\s+name="AppTheme\.NoActionBarLaunch"[^>]*>)([\s\S]*?)(<\/style>)/,
+      (full, open, body, close) => {
+        if (body.includes('android:windowBackground')) {
+          return full.replace(
+            /(<item name="android:windowBackground">)[^<]*(<\/item>)/,
+            '$1#FFD3B4$2',
+          );
+        }
+        return `${open}${body}        <item name="android:windowBackground">#FFD3B4</item>\n    ${close}`;
+      },
+    );
+    fs.writeFileSync(stylesXmlPath, stylesXml);
+  }
+}
+const v31PostSplashItem =
+  launchThemeParent === 'Theme.SplashScreen'
+    ? '\n        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>'
+    : '';
+fs.writeFileSync(
+  path.join(valuesV31Dir, 'themes.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme.NoActionBarLaunch" parent="${launchThemeParent}">
+        <item name="android:windowSplashScreenBackground">#FFD3B4</item>
+        <item name="android:windowBackground">#FFD3B4</item>${v31PostSplashItem}
+    </style>
+</resources>
+`,
+);
+
 // 3a. Copy static widget picker preview & default sunset artwork PNGs (nodpi)
 const drawableNodpiDir = path.join(resDir, 'drawable-nodpi');
 fs.mkdirSync(drawableNodpiDir, { recursive: true });

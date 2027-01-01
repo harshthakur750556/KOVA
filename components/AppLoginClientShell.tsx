@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import React from 'react';
-import { KovaLogo } from './KovaLogo';
+import { KovaStartupSplash } from './KovaStartupSplash';
 
 const AppLoginClient = dynamic(() => import('./AppLoginClient'), {
   ssr: false,
@@ -11,9 +11,9 @@ const AppLoginClient = dynamic(() => import('./AppLoginClient'), {
       data-testid="app-login-boot-shell"
       role="status"
       aria-label="Starting KOVA Auth"
-      className="min-h-dvh w-full bg-[var(--kova-bg)] text-[var(--kova-text)] flex flex-col items-center justify-center gap-5 px-6 select-none"
+      className="fixed inset-0 w-full h-full overflow-hidden select-none"
     >
-      <KovaLogo size={44} animated bootSequence className="text-[var(--kova-text)]" />
+      <KovaStartupSplash />
     </div>
   ),
 });

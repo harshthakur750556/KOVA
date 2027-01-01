@@ -16,7 +16,7 @@
       "launchShowDuration": 0,
       "launchFadeOutDuration": 0,
       "launchAutoHide": true,
-      "backgroundColor": "#000000",
+      "backgroundColor": "#FFD3B4",
       "androidSplashResourceName": "splash",
       "androidScaleType": "CENTER_CROP",
       "showSpinner": false
@@ -26,6 +26,6 @@
     "allowMixedContent": false,
     "captureInput": true,
     "webContentsDebuggingEnabled": false,
-    "backgroundColor": "#000000"
+    "backgroundColor": "#FFD3B4"
   }
 }

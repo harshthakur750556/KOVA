@@ -246,37 +246,89 @@ function buildSplashDataUrl() {
 <meta charset="utf-8" />
 <title>KOVA</title>
 <style>
-  html,body{margin:0;height:100%;background:#000;color:#fff;font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;overflow:hidden}
-  .wrap{display:flex;flex-direction:column;align-items:center;gap:18px;text-align:center}
-  .mark{width:76px;height:132px;display:block;animation:pulse 1.6s ease-in-out infinite}
-  .title{font-size:15px;letter-spacing:0.28em;font-weight:700;color:#fff}
-  .sub{font-size:12px;color:#94a3b8}
-  @keyframes pulse{0%,100%{transform:scale(1);opacity:.95}50%{transform:scale(1.04);opacity:1}}
+  html,body{margin:0;width:100%;height:100%;background:#FFD3B4;overflow:hidden}
+  canvas{display:block;width:100%;height:100%}
 </style>
 </head>
 <body>
-  <div class="wrap">
-    <svg class="mark" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <rect x="208" y="56" width="44" height="44" rx="10" fill="#FFF"/>
-      <rect x="260" y="56" width="44" height="44" rx="10" fill="#FFF"/>
-      <rect x="156" y="108" width="44" height="44" rx="10" fill="#FFF"/>
-      <rect x="312" y="108" width="44" height="44" rx="10" fill="#FFF"/>
-      <rect x="156" y="160" width="44" height="44" rx="10" fill="#FFF"/>
-      <rect x="312" y="160" width="44" height="44" rx="10" fill="#FFF"/>
-      <rect x="208" y="212" width="44" height="44" rx="10" fill="#FFF"/>
-      <rect x="260" y="212" width="44" height="44" rx="10" fill="#FF6200"/>
-      <rect x="208" y="264" width="44" height="44" rx="10" fill="#FF6200"/>
-      <rect x="260" y="264" width="44" height="44" rx="10" fill="#FFF"/>
-      <rect x="156" y="316" width="44" height="44" rx="10" fill="#FF6200"/>
-      <rect x="312" y="316" width="44" height="44" rx="10" fill="#FF6200"/>
-      <rect x="156" y="368" width="44" height="44" rx="10" fill="#FF6200"/>
-      <rect x="312" y="368" width="44" height="44" rx="10" fill="#FF6200"/>
-      <rect x="208" y="420" width="44" height="44" rx="10" fill="#FF6200"/>
-      <rect x="260" y="420" width="44" height="44" rx="10" fill="#FF6200"/>
-    </svg>
-    <div class="title">KOVA</div>
-    <div class="sub">Starting standalone studio engine...</div>
-  </div>
+<canvas id="c" aria-label="Starting KOVA"></canvas>
+<script>
+(function(){
+  var W=300,H=420,SPEED=0.23,START=2000,GAP=90,CALM_MS=700;
+  var PLUM='#3B2440',ORANGE='#F26B2C',TILE_O='#FF9A66',TILE_O_S='#FFB995',TILE_W='#FFFBF8',TILE_W_S='#FFFFFF';
+  var SLOTS=[[1,0],[2,0],[3,1],[3,2],[2,3],[1,4],[0,5],[0,6],[1,7],[2,7],[3,6],[3,5],[2,4],[1,3],[0,2],[0,1]];
+  function unit(v){return v<0?0:v>1?1:v}
+  function easeBack(p){var q=p-1;return 1+2.4*q*q*q+1.4*q*q}
+  function line(a){var p=[];for(var i=0;i<a.length;i+=2)p.push({x:a[i],y:a[i+1]});return p}
+  function arc(l,t,r,b,sd,sw,n){var cx=(l+r)/2,cy=(t+b)/2,rx=(r-l)/2,ry=(b-t)/2,p=[];for(var i=0;i<=n;i++){var rad=(sd+sw*i/n)*Math.PI/180;p.push({x:cx+rx*Math.cos(rad),y:cy+ry*Math.sin(rad)})}return p}
+  function buildInk(){
+    var defs=[line([59,318,59,362]),line([87,318,61,341,87,362]),arc(103,318,141,362,-90,-359.9,240),line([157,318,174,362,191,318]),line([207,362,224,318,241,362]),line([214,347,234,347])];
+    var at=START;
+    return defs.map(function(pts){
+      var cum=[0],len=0;
+      for(var i=1;i<pts.length;i++){len+=Math.hypot(pts[i].x-pts[i-1].x,pts[i].y-pts[i-1].y);cum.push(len)}
+      var dur=len/SPEED,s={pts:pts,cum:cum,len:len,start:at,dur:dur};at+=dur+GAP;return s;
+    });
+  }
+  function seg(s,d){
+    var c=Math.max(0,Math.min(s.len,d)),out=[s.pts[0]],tip=s.pts[0];
+    if(c<=0)return{seg:out,tip:tip};
+    if(c>=s.len)return{seg:s.pts.slice(),tip:s.pts[s.pts.length-1]};
+    for(var i=1;i<s.pts.length;i++){
+      if(s.cum[i]<c)out.push(s.pts[i]);
+      else{var f=(c-s.cum[i-1])/(s.cum[i]-s.cum[i-1]||1);tip={x:s.pts[i-1].x+(s.pts[i].x-s.pts[i-1].x)*f,y:s.pts[i-1].y+(s.pts[i].y-s.pts[i-1].y)*f};out.push(tip);break}
+    }
+    return{seg:out,tip:tip};
+  }
+  function rrect(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);ctx.quadraticCurveTo(x+w,y,x+w,y+r);ctx.lineTo(x+w,y+h-r);ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);ctx.lineTo(x+r,y+h);ctx.quadraticCurveTo(x,y+h,x,y+h-r);ctx.lineTo(x,y+r);ctx.quadraticCurveTo(x,y,x+r,y);ctx.closePath()}
+  function poly(ctx,pts){if(!pts.length)return;ctx.beginPath();ctx.moveTo(pts[0].x,pts[0].y);for(var i=1;i<pts.length;i++)ctx.lineTo(pts[i].x,pts[i].y);ctx.stroke()}
+  var ink=buildInk(),last=ink[ink.length-1],writeEnd=last.start+last.dur+GAP,end=writeEnd+CALM_MS;
+  var cv=document.getElementById('c'),ctx=cv.getContext('2d'),off=document.createElement('canvas'),octx=off.getContext('2d');
+  var w=1,h=1,dpr=1;
+  function resize(){w=Math.max(1,window.innerWidth);h=Math.max(1,window.innerHeight);dpr=Math.min(window.devicePixelRatio||1,3);cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr)}
+  function draw(t){
+    var s=Math.min(w/W,h/H),ox=(w-W*s)/2,oy=(h-H*s)/2;
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    var g=ctx.createLinearGradient(0,oy,0,oy+H*s);g.addColorStop(0,'#FFD3B4');g.addColorStop(1,'#9CCBEF');
+    ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+    ctx.save();ctx.translate(ox,oy);ctx.scale(s,s);
+    var l=-ox/s,r=(w-ox)/s,b=(h-oy)/s,amp=8+26*Math.exp(-t/1400);
+    ctx.fillStyle='rgba(255,255,255,0.22)';
+    for(var i=0;i<=3;i++){ctx.beginPath();ctx.moveTo(l,b);var x=l;while(x<r+10){ctx.lineTo(x,250+i*36+amp*Math.sin(x/42+i*1.7+t/420));x+=10}ctx.lineTo(x,b);ctx.closePath();ctx.fill()}
+    for(var ti=0;ti<SLOTS.length;ti++){
+      var col=SLOTS[ti][0],row=SLOTS[ti][1],j=0;
+      for(var k=0;k<SLOTS.length;k++)if(SLOTS[k][0]===col&&SLOTS[k][1]>row)j++;
+      var bn=0.3+0.7*Math.abs(Math.sin(t/170+col*1.9)),sy=282-j*30*bn,ty=44+row*34,p=unit((t-1100-col*90-j*40)/700);
+      var tx=150+(col-1.5)*34,tyy=sy+(ty-sy)*easeBack(p),sc=Math.max(0,easeBack(unit((t-j*60)/300))),isO=ti>=4&&ti<=11;
+      if(sc>0.001){ctx.save();ctx.translate(tx,tyy);ctx.scale(sc,sc);rrect(ctx,-14,-10.5,28,28,8);ctx.fillStyle='rgba(107,74,58,0.15)';ctx.fill();rrect(ctx,-14,-14,28,28,8);ctx.fillStyle=isO?TILE_O:TILE_W;ctx.fill();ctx.strokeStyle=isO?TILE_O_S:TILE_W_S;ctx.lineWidth=1.5;ctx.stroke();ctx.restore()}
+    }
+    var pen=null,vis=[];
+    for(var si=0;si<ink.length;si++){var st=ink[si],q=unit((t-st.start)/st.dur);if(q<=0)continue;var d=st.len*(0.5-0.5*Math.cos(Math.PI*q)),sm=seg(st,d);vis.push(sm.seg);if(q<1)pen=sm.tip}
+    if(vis.length){
+      var cs=Math.min(4,Math.max(1,dpr*s)),ow=Math.round(W*cs),oh=Math.round(H*cs);
+      if(off.width!==ow||off.height!==oh){off.width=ow;off.height=oh}
+      octx.save();octx.setTransform(1,0,0,1,0,0);octx.clearRect(0,0,ow,oh);octx.scale(ow/W,oh/H);octx.lineCap='round';octx.lineJoin='round';octx.strokeStyle=PLUM;
+      function pass(lw,m){octx.globalCompositeOperation=m;octx.lineWidth=lw;for(var vi=0;vi<vis.length;vi++)poly(octx,vis[vi])}
+      pass(10,'source-over');pass(6,'destination-out');pass(2,'source-over');octx.restore();
+      ctx.drawImage(off,0,0,W,H);
+    }
+    var grow=unit((t-1500)/900);
+    if(grow>0){
+      var calm=unit((t-writeEnd)/CALM_MS),ph=(Math.min(t,writeEnd)+CALM_MS*(calm-calm*calm/2))/170;
+      ctx.save();ctx.globalAlpha=grow;ctx.lineCap='round';ctx.lineJoin='round';
+      function strand(col,lw,a,sh){var pts=[];for(var n=0;n<=120;n++){var u=n/120,sx=150+(u-0.5)*240*grow,env=Math.pow(Math.max(0,Math.sin(Math.PI*u)),1.5),hit=pen?Math.exp(-Math.pow(sx-pen.x,2)/900):0,sa=(6+3*(1-calm)+11*hit)*env*a;pts.push({x:sx,y:392+sa*Math.sin(sx/11-ph+sh)})}ctx.strokeStyle=col;ctx.lineWidth=lw;poly(ctx,pts)}
+      strand(ORANGE,3,1,0);strand('#FFFFFF',3,-1,0);strand(PLUM,1.2,0.55,Math.PI/2);ctx.restore();
+    }
+    if(pen){ctx.beginPath();ctx.arc(pen.x,pen.y,4.5,0,Math.PI*2);ctx.fillStyle=ORANGE;ctx.fill();ctx.strokeStyle='#FFFFFF';ctx.lineWidth=2;ctx.stroke()}
+    ctx.restore();
+  }
+  resize();window.addEventListener('resize',resize);
+  var reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if(reduce){draw(end);return}
+  var t0=null;function tick(now){if(t0===null)t0=now;var t=Math.min(end,Math.max(0,now-t0));draw(t);if(t<end)requestAnimationFrame(tick)}
+  requestAnimationFrame(tick);
+})();
+</script>
 </body>
 </html>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
@@ -390,7 +442,7 @@ function createMainWindow() {
     height: 880,
     minWidth: 960,
     minHeight: 680,
-    backgroundColor: '#000000',
+    backgroundColor: '#FFD3B4',
     icon: iconPath || undefined,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     title: 'KOVA — Studio Music Player',

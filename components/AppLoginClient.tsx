@@ -38,6 +38,7 @@ import {
 } from '@/lib/auth-handoff';
 import { useKovaThemeSync } from '@/hooks/use-kova-theme';
 import { KovaLogo } from '@/components/KovaLogo';
+import { KovaStartupSplash } from '@/components/KovaStartupSplash';
 import { GoogleLogo } from '@/components/GoogleLogo';
 
 type AuthTab = 'signin' | 'signup' | 'reset';
@@ -705,8 +706,8 @@ export default function AppLoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-dvh bg-[var(--kova-bg)] text-[var(--kova-text)] flex items-center justify-center">
-          <KovaLogo size={44} animated bootSequence className="text-[var(--kova-text)]" />
+        <div className="fixed inset-0 w-full h-full overflow-hidden select-none">
+          <KovaStartupSplash />
         </div>
       }
     >

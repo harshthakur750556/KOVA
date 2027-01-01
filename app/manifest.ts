@@ -11,7 +11,7 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: '/',
     display: 'standalone',
     orientation: 'portrait-primary',
-    background_color: '#0c0c0e',
+    background_color: '#FFD3B4',
     theme_color: '#0c0c0e',
     launch_handler: { client_mode: 'focus-existing' },
     categories: ['music', 'entertainment', 'utilities'],
